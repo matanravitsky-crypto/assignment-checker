@@ -121,7 +121,10 @@ rules' decision order (סדר ההכרעה): the row that names this very mistak
 a doubtful reading by what the student did with it on the next line, and what cannot be seen on the page earns
 nothing; a conclusion not written (A=B after one inclusion, the set the question asks for) is not done when the rubric has
 a row for it; one mistake, one deduction (a conclusion lost because of a mistake already deducted in that section is
-not deducted again); a mistake with no row here by the same mistake's row elsewhere. The points are one number (`points_low` =
+not deducted again); a mistake with no row here by the same mistake's row elsewhere; a row applies only to what it
+describes (a slip in a helper calculation that does not change the answer takes the 0 row, not "wrong point");
+"missing" only after searching the whole section, words included, and a method the rubric does not require is not
+missing when the result is right. The points are one number (`points_low` =
 `points_high` = `points`). Only a doubt of more than 3 points over the whole work goes to a person (`needs_review`),
 the code checks that sum itself, and after the decision order there is almost never one. An unreadable spot, a
 missing part or a submission off the rules is decided by the rules, never sent to a person.
