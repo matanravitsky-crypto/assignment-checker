@@ -777,8 +777,19 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
             mark.deduct = max(_num(a.get("deduct")), 0.0)
             marks.append(mark)
     see_first(marks, [q.label for q in ctx.questions])
+    comments = solved_not_missing(comments, points, [q.points for q in ctx.questions], submitted)
     return Graded(points, [plain(c) for c in comments], compute_grade(points, ctx), plain(str(data.get("feedback") or "").strip()),
                   marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
+
+
+_SAYS_MISSING = re.compile(r"חסר לגמרי|לא נמצא בהגשה|לא הוגש|לא נמצאה בהגשה")
+
+
+def solved_not_missing(comments: list[str], points: list[float], full: list[float], submitted: list[bool]) -> list[str]:
+    """A part that was handed in and got all its points can't also be "missing": that comment is dropped. LA0 round 3
+    (0165, 12ב): the part was solved and got 4/4, and the student still read "הסעיף חסר לגמרי" on the summary page."""
+    return ["" if s and f > 0 and p >= f and _SAYS_MISSING.search(c) else c
+            for c, p, f, s in zip(comments, points, full, submitted)]
 
 
 def part_label(raw, labels: list[str]) -> str:
