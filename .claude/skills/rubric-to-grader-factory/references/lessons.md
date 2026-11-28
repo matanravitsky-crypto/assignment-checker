@@ -90,3 +90,13 @@ its part. Never a student's name; works by number only.
 - 2026-11-28, decisive round 3 (rule 6 added; the 12 works furthest from the TA in round 2): queue 0, mean gap to the
   TA 4.3 -> 2.4, the size of a grader's own run-to-run noise; 0427 76 = TA (85 in round 1, 72 in round 2). The one
   large gap left (0954, 5 points) is a section where the TA gave 8/8 against the rubric's row.
+- 2026-11-28, critics loop on marks and notes (references/layers.md now routes every finding). Round 3, 4 critics on
+  12 works: 83 findings (rules 44, engine 35, rubric 2, course 2), about 12 of severity 3. Fixed in the rules (what
+  "שגוי:" quotes, no answer for a comprehension mistake, "ראו הערה" only to the same mistake, the box on the mistake
+  itself, a self-check of repeated form errors and of the final answer against every row) and the engine ("ב-(-1)",
+  dots and number lists in right-to-left text, "שימו לב" from the marks). Round 4, the 6 works the critics hit
+  hardest: 13 of 13 regression cases pass, queue 0, gap to the TA 2.2 with no lean (-0.2); 2 critics: 33 findings on
+  6 works (5.5 a work, was 6.9), 2 of severity 3. Left: the ✓ above its section (the section's first-line box from
+  the grader, with the zoom pass off), a dropped term priced by cause or by outcome (decision step 7 added), and two
+  rubric questions (a general pair: -3 or -6 in 11ג; a row for "ℝ" in 12ד). A critic's claim about drawing is
+  checked by rendering before it is fixed: "math drawn reversed" was a misreading, "6, 7, 8א" reversed was real.
