@@ -86,6 +86,10 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 continue
             start += lead
             add(text[pos:start], False)
+            # "x=..." / "A∩B=…": dots right after an open expression belong to it, or they show on its far side
+            tail = re.match(r"(?:\.\.\.|…)", text[start + len(core):])
+            if tail and core[-1:] in "=+-,(":
+                core += tail.group(0)
             add(re.sub(r"(\d+(?:[./]\d+)?)-$", r"-\1", core), True)
             pos = start + len(core)
     add(text[pos:], False)

@@ -21,7 +21,8 @@ left that is worth fixing.
    text: Hebrew, the rubric's fixed wording where it has one, no "כתבו"/"רשמו", no grader's words, no names.
 
 **A finding** is something you can show on the page and in the rubric, never a taste. For each one:
-`{"work": "NNNN", "section": "...", "kind": "G" | "R" | "P", "severity": 1-3, "what": "...", "evidence": "page N:
+`{"work": "NNNN", "section": "...", "layer": one id of `layers.json` (where the fix goes, by the five questions of
+`layers.md`), "kind": "G" | "R" | "P", "severity": 1-3, "what": "...", "evidence": "page N:
 what is written; rubric: the row", "fix": "..."}`
 - **G** (the skeleton: the grading steps, the engine, the marking, cost): it would happen with any rubric.
 - **R** (this rubric): a row missing, two rows that fit the same thing, a price that contradicts another row, a
