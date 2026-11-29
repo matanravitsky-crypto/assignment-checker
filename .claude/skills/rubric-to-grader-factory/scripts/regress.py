@@ -86,7 +86,20 @@ def judge(case: dict, got: dict) -> tuple[bool, str]:
     return (found if kind == "note_has" else not found), (" | ".join(t for t in texts if t)[:160] or "אין הערות")
 
 
+def round_dir(rnd: str | Path) -> Path:
+    """A round's folder: a path, or a round's name under ~/.skill-bench/<id>/ (`pilot-r5`). A name that is in no
+    assignment, or in two, is an error: a wrong name must not read as "0 of 0 passed"."""
+    p = Path(rnd)
+    if (p / "runs").is_dir():
+        return p
+    found = sorted(d for d in (Path.home() / ".skill-bench").glob(f"*/{p.name}") if (d / "runs").is_dir())
+    if len(found) != 1:
+        raise SystemExit(f"אין סבב בשם {rnd}" if not found else f"הסבב {rnd} קיים בכמה מטלות: תן את הנתיב המלא")
+    return found[0]
+
+
 def check(skill: str, rnd: Path) -> list[dict]:
+    rnd = round_dir(rnd)
     out = []
     for c in cases(skill):
         marked = sorted((Path(rnd) / "runs" / c["work"] / "out").glob("*.json"))
@@ -141,6 +154,9 @@ def main(argv: list[str]) -> int:
                     print(f"  {c['work']} {c['section']}: {_expected(c)}  ({c['why']})")
         return 0
     res = check(x.skill, x.round)
+    if not res:
+        print(f"אף מקרה של {x.skill} לא נמצא בעבודות של הסבב הזה ({len(cases(x.skill))} מקרים רשומים)")
+        return 1
     for r in res:
         print(f"{'עבר' if r['pass'] else 'נכשל'} [{r['layer']}]: {r['work']} {r['section']} צפוי {_expected(r)}, "
               f"התקבל {r['got']}  ({r['why']})")

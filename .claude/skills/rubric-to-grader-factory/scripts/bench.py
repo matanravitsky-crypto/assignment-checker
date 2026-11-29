@@ -38,6 +38,9 @@ sys.path.insert(0, str(REPO))
 from moodle import claude_code, grades, paths, shared_folder  # noqa: E402
 
 BENCH = Path.home() / ".skill-bench"
+# The skill's operator, as a teammate runs it (tools/assignment_skill.OPERATOR_MODEL). Without it the run took the
+# CLI's default, Opus: $1.03 a work instead of $0.64 (LA1 pilot round 4, 2026-11-29)
+OPERATOR_MODEL = "claude-sonnet-5-5"
 TIMEOUT_S = 30 * 60
 BUDGET_USD = "6"
 END = ("את העבודה הבדוקה שמור בתיקייה {out} (לא בשולחן העבודה), ואל תפתח את התיקייה בסייר. "
@@ -326,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--numbers", nargs="*")
     r.add_argument("--n", type=int)
     r.add_argument("--parallel", type=int, default=3)
-    r.add_argument("--model")
+    r.add_argument("--model", default=OPERATOR_MODEL)
     r.add_argument("--seed", type=int, default=7)
     r.add_argument("--arm", choices=sorted(PROMPTS), default="skill")
     bl = sub.add_parser("baseline")

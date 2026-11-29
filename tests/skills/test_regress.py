@@ -54,3 +54,21 @@ def test_old_cases_read_as_points_with_unknown_layer(tmp_path, monkeypatch):
     (tmp_path / "s-regressions.jsonl").write_text(json.dumps({"work": "1", "section": "8ב", "points": 2, "why": "w"})
                                                   + "\n", encoding="utf-8")
     assert regress.cases("s")[0]["kind"] == "points" and regress.cases("s")[0]["layer"] == "?"
+
+
+def test_a_round_by_name_or_path_and_a_wrong_name_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    rnd = tmp_path / ".skill-bench" / "3438638" / "pilot-r5"
+    (rnd / "runs").mkdir(parents=True)
+    assert regress.round_dir("pilot-r5") == rnd and regress.round_dir(rnd) == rnd
+    with pytest.raises(SystemExit):
+        regress.round_dir("pilot-r9")
+
+
+def test_the_bench_runs_the_skill_with_the_operator_a_teammate_gets():
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from tools import assignment_skill
+    bench = (ROOT / ".claude/skills/rubric-to-grader-factory/scripts/bench.py").read_text(encoding="utf-8")
+    assert f'OPERATOR_MODEL = "{assignment_skill.OPERATOR_MODEL}"' in bench
+    assert 'r.add_argument("--model", default=OPERATOR_MODEL)' in bench
