@@ -20,6 +20,9 @@ Two halves, kept apart on purpose:
                        new rule of the grader) reaches every rubric's skill by itself; the rubric changes only by `build`
 
     python tools/assignment_skill.py build <moodle id> [--draft] [--name grade-linear-1] [--by <who>] [--triggers "..."]
+    python tools/assignment_skill.py build <moodle id> --from <draft source> --replace
+                                                           the draft becomes THE skill of the assignment (grade-<course>-<N>):
+                                                           the current one moves to Earlier versions/, the draft leaves
     python tools/assignment_skill.py check <moodle id>     the rubric changed since the package was built?
     python tools/assignment_skill.py list                  every package, its version, up to date or behind
     python tools/assignment_skill.py install               assemble every package into ~/.claude/skills (new or changed)
@@ -153,23 +156,29 @@ def _rmtree(folder: Path) -> None:
 
 # ---------- the rubric package (shared folder) ----------
 DRAFTS = Path.home() / ".grading-skill-drafts"  # a draft's package: this computer only, never the shared folder
+EARLIER = "Earlier versions"  # <course>/Grading skills/Earlier versions/<name> v<N>/: a published package never deleted
 
 
 def build(assignment_id: str, name: str | None = None, by: str | None = None, triggers: list[str] | None = None,
           install_to: Path | None = None, draft: bool = False, drafts: Path | None = None,
-          source: Path | None = None) -> dict:
+          source: Path | None = None, replace: bool = False) -> dict:
     """Freezes the assignment's rubric into <course>/Grading skills/<name>/ and assembles the skill on this computer
     (`install_to`, default ~/.claude/skills). Refuses a rubric without points for every question, and a copy that would
     not grade exactly like the assignment folder. `draft`: the package goes to ~/.grading-skill-drafts/ (this computer
-    only), for the calibration round before the team gets it; the same build without it publishes."""
+    only), for the calibration round before the team gets it; the same build without it publishes. `replace` (Ori,
+    2026-11-29: "I want it to replace the current skill"): a draft built `--from` a brought rubric is published as the
+    assignment's skill, grade-<course>-<N>; the package it replaces moves to Earlier versions/, and this computer's
+    draft skills of the same assignment leave ~/.claude/skills, so one skill answers "תבדוק עבודה של הגשה N"."""
     home = paths.assignment_dir(assignment_id)  # the assignment the skill is for (its course, its slot, its works)
     # `source`: a rubric package someone brought (the pedagogical team's assignment folder: Assignment details.json and
     # פדגוגי/), dressed instead of the shared folder's own; a draft only, never published from here
     folder = Path(source) if source else home
     if source:
         supplement(Path(source), home)
-    if source and not draft:
-        raise SystemExit("a rubric brought from outside is built as a --draft; publish only from the assignment folder")
+    if replace and (draft or not source):
+        raise SystemExit("--replace publishes a draft's rubric: give --from <its source>, without --draft")
+    if source and not draft and not replace:
+        raise SystemExit("a rubric brought from outside is built as a --draft, or published with --replace")
     name = name or default_name(home)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", name):
         raise SystemExit(f"{name}: a skill name is lowercase letters, digits and '-'")
@@ -184,7 +193,7 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         raise SystemExit("no points for: " + (", ".join(missing) or "any question") + " (fix the rubric first)")
     info = paths.read_info(folder)
     files = sources(folder)
-    dest = (Path(drafts) if drafts else DRAFTS) / name if draft else packages_dir_of(folder) / name
+    dest = (Path(drafts) if drafts else DRAFTS) / name if draft else packages_dir_of(home) / name
     old = _manifest(dest)
     if dest.exists() and any(dest.iterdir()) and old is None:
         raise SystemExit(f"{dest} exists and was not built by this tool: not touching it")
@@ -221,12 +230,44 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
     if same["context"] != rubric["context"] or same["questions"] != rubric["questions"]:
         _rmtree(tmp)
         raise SystemExit("the copy does not grade like the assignment folder (context differs): nothing written")
-    if dest.exists():
+    kept = None
+    if dest.exists() and old is not None and not draft:  # a published package is kept, never deleted
+        kept = _free(dest.parent / EARLIER / f"{name} v{old.get('version', 0)}")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        dest.rename(kept)
+    elif dest.exists():
         _rmtree(dest)
     tmp.rename(dest)
-    return {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
-            "questions": rubric["questions"], "total_points": rubric["total_points"],
-            "approved": manifest["approved"], "draft": draft, "installed": install_one(dest, install_to)}
+    out = {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
+           "questions": rubric["questions"], "total_points": rubric["total_points"],
+           "approved": manifest["approved"], "draft": draft, "installed": install_one(dest, install_to),
+           "earlier": str(kept) if kept else None}
+    if replace:
+        out["drafts_removed"] = remove_drafts(manifest["assignment_id"], name, install_to)
+    return out
+
+
+def _free(path: Path) -> Path:
+    """`path`, or `path (2)`, `(3)`... when it is taken."""
+    n, p = 2, path
+    while p.exists():
+        p, n = path.with_name(f"{path.name} ({n})"), n + 1
+    return p
+
+
+def remove_drafts(assignment_id: str, keep: str, skills: Path | None = None, drafts: Path | None = None) -> list[str]:
+    """This computer's draft skills of the assignment (built by this tool, with a package in ~/.grading-skill-drafts),
+    out of the skills folder once its skill is published: two skills would answer the same sentence. The draft's
+    package stays in the drafts folder, so it can be built again; a skill made by hand is never touched."""
+    skills = Path(skills) if skills else Path.home() / ".claude" / "skills"
+    drafts = Path(drafts) if drafts else DRAFTS
+    gone = []
+    for d in sorted(skills.iterdir()) if skills.is_dir() else []:
+        m = _manifest(d)
+        if d.name != keep and m and str(m.get("assignment_id")) == str(assignment_id) and (drafts / d.name).is_dir():
+            _rmtree(d)
+            gone.append(d.name)
+    return gone
 
 
 SUPPORT = ("Solutions", "Solution methods")  # files of פדגוגי that are not the rubric: the solutions and accepted methods
@@ -260,6 +301,8 @@ def stale(package: Path) -> list[str]:
     if m is None:
         raise SystemExit(f"{package} is not a rubric package")
     folder = Path(m["source"]) if m.get("source") else paths.assignment_dir(m["assignment_id"])
+    if m.get("source") and not folder.is_dir():  # a draft's rubric, published from another computer: frozen as it was
+        return []
     now = {rel: _sha(f) for rel, f in sources(folder).items()}
     return sorted(rel for rel in set(now) | set(m["files"]) if now.get(rel) != m["files"].get(rel))
 
@@ -378,14 +421,15 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--by")
     b.add_argument("--triggers", action="append", default=[], help="another phrase that starts the skill")
     b.add_argument("--draft", action="store_true", help="this computer only, for the calibration round")
-    b.add_argument("--from", dest="source", type=Path, help="a rubric package brought from outside (with --draft)")
+    b.add_argument("--from", dest="source", type=Path, help="a rubric package brought from outside (with --draft or --replace)")
+    b.add_argument("--replace", action="store_true", help="publish the --from draft as the assignment's skill, replacing the current one")
     c = sub.add_parser("check")
     c.add_argument("id")
     sub.add_parser("list")
     sub.add_parser("install")
     a = p.parse_args(argv)
     if a.cmd == "build":
-        print(json.dumps(build(a.id, a.name, a.by, a.triggers, draft=a.draft, source=a.source), ensure_ascii=False, indent=1))
+        print(json.dumps(build(a.id, a.name, a.by, a.triggers, draft=a.draft, source=a.source, replace=a.replace), ensure_ascii=False, indent=1))
         return 0
     if a.cmd == "check":
         want = str(paths.read_info(paths.assignment_dir(a.id)).get("id"))

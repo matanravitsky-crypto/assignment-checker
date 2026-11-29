@@ -170,3 +170,38 @@ def test_a_brought_rubric_gets_the_assignments_solutions_not_its_rubric(data, tm
     added = S.supplement(src, assignment(data))
     assert sorted(added) == [S.grade.SOLUTION, "פדגוגי/Solution methods.md", "פדגוגי/Solutions.md"]
     assert "מה-PDF" in (src / "פדגוגי" / "Rubric.md").read_text(encoding="utf-8")   # the brought rubric stays
+
+
+def test_a_draft_from_a_brought_rubric_replaces_the_assignments_skill(data, tmp_path):
+    # Ori, 2026-11-29: the skill the maker gives back replaces the current one
+    skills, drafts = tmp_path / "skills", tmp_path / "drafts"
+    current = S.build("3438638", install_to=skills)
+    src = tmp_path / "from-pdf"
+    (src / "פדגוגי").mkdir(parents=True)
+    (src / "פדגוגי" / "Rubric.md").write_text("# מחוון מה-PDF\n", encoding="utf-8")
+    (src / paths.INFO).write_text(json.dumps({"title": "הגשה 1", "rubric": {"questions": [{"label": l, "points": 50} for l in LABELS]}},
+                                             ensure_ascii=False), encoding="utf-8")
+    S.build("3438638", name="grade-linear-1-pilot", install_to=skills, draft=True, drafts=drafts, source=src)
+    (skills / "my-own").mkdir()  # made by hand: never touched
+    with pytest.raises(SystemExit):
+        S.build("3438638", install_to=skills, source=src)  # a brought rubric is never published by accident
+    S.DRAFTS, old = drafts, S.DRAFTS
+    try:
+        out = S.build("3438638", install_to=skills, source=src, replace=True)
+    finally:
+        S.DRAFTS = old
+    assert out["skill"] == "grade-linear-1" and out["version"] == current["version"] + 1
+    assert out["drafts_removed"] == ["grade-linear-1-pilot"] and sorted(p.name for p in skills.iterdir()) == ["grade-linear-1", "my-own"]
+    assert (drafts / "grade-linear-1-pilot").is_dir()  # the draft's package stays, to build again
+    assert "מה-PDF" in (skills / "grade-linear-1" / S.SNAPSHOT / "פדגוגי" / "Rubric.md").read_text(encoding="utf-8")
+    earlier = Path(out["earlier"])
+    assert earlier.name == "grade-linear-1 v1" and (earlier / S.MANIFEST).is_file()  # kept, not deleted
+    assert S.all_packages() == [Path(out["package"])]  # the earlier one is not a package the computers install
+    assert S.install_all(skills)[0]["action"] == "up_to_date"
+
+
+def test_replace_needs_a_draft_source_and_no_draft_flag(data, tmp_path):
+    with pytest.raises(SystemExit):
+        S.build("3438638", install_to=tmp_path / "skills", replace=True)
+    with pytest.raises(SystemExit):
+        S.build("3438638", install_to=tmp_path / "skills", replace=True, draft=True, source=tmp_path)

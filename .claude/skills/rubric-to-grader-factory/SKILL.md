@@ -23,7 +23,7 @@ Anything they have to open in a browser: open it for them in Chrome. Never open 
 | 3 | Waits ~10 minutes | Grade those works, judge every section, fix what is wrong in the rules, grade again only what changed | ≈ $0.64 a work + ≈ $1 the judges |
 | 4 | Gets the marked PDFs and one table (work, grade, the team's grade, where points went), plus concrete questions on the rubric | – | – |
 | 5 | Gives remarks ("כאן היה צריך 5", "ההערה לא במקום") | Each remark to its place, a regression case for it, re-grade only the works it touches | the same per work |
-| 6 | Says "מאשר" | Publish to the team; tell them the sentence that starts it | – |
+| 6 | Says "מאשר" | Publish it in place of the current skill of the assignment; tell them the sentence that starts it | – |
 
 Steps 4-5 repeat as many times as they want. The sample is the user's call: never pick or pull works by yourself; if
 they say only "5", take 5 of the assignment's works spread over sizes and say which numbers.
@@ -96,11 +96,20 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
 4. Keep `~\.grading-skill-drafts\<name>-loop.md`: per round, what the user said, what changed where, and the numbers
    before and after (grades, $ a work, regression cases passed).
 
-## 4. Publish (their step 6)
-Only on the user's explicit word: for an assignment of the shared folder, `build <id>` without `--draft` (every
-teammate's computer assembles it at its next start). A brought package is published by putting its (remarked)
-`assignment\` into the assignment's folder first, which is the pedagogical team's call: say so, don't do it.
-Tell the team the sentence that starts it.
+## 4. Publish: it replaces the current skill (their step 6)
+Only on the user's explicit word ("מאשר"). The result is THE grading skill of the assignment, `grade-<course>-<N>`,
+replacing the one the team has now (Ori, 2026-11-29):
+- **A draft from a brought rubric (a PDF):** `python tools/assignment_skill.py build <id> --from <source> --replace`.
+- **An assignment whose rubric is in the shared folder:** `build <id>` without `--draft`.
+Either way the package goes to `<course>\Grading skills\grade-<course>-<N>\`, one version up. The current one moves
+to `Grading skills\Earlier versions\<name> v<N>\` (never deleted; to go back, move it back). This computer's draft
+skills of the assignment leave `~\.claude\skills` (their packages stay in the drafts folder). Every teammate's computer
+installs the new one at its next start.
+Tell the user in Hebrew:
+- which version replaced which;
+- the sentence that starts it ("תבדוק עבודה של הגשה N ב<course>");
+- that the site's "בדוק" button still grades by the rubric in the assignment's folder. Making it the same means copying
+  the draft's `פדגוגי\` and points into that folder. That is the pedagogical team's call: say so, and don't do it.
 
 ## Cost (say it before every round)
 A work ≈ $0.64 with everything: Sonnet operator $0.17, Opus grade $0.38, zoom $0.09 (the system: $0.62). Judges ≈
