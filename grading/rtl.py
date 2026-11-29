@@ -86,6 +86,17 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 continue
             start += lead
             add(text[pos:start], False)
+            # "6, 7, 8א": a list of plain numbers is Hebrew text with numbers in it, not one left-to-right expression,
+            # or it reads "8, 7, 6" (critic of 2026-11-28, a summary line); each number stands alone
+            if re.fullmatch(r"\d+(?:\s*,\s*\d+)+", core):
+                for k, piece in enumerate(re.split(r"(\s*,\s*)", core)):
+                    add(piece, k % 2 == 0)
+                pos = start + len(core)
+                continue
+            # "x=..." / "A∩B=…": dots right after an open expression belong to it, or they show on its far side
+            tail = re.match(r"(?:\.\.\.|…)", text[start + len(core):])
+            if tail and core[-1:] in "=+-,(":
+                core += tail.group(0)
             add(re.sub(r"(\d+(?:[./]\d+)?)-$", r"-\1", core), True)
             pos = start + len(core)
     add(text[pos:], False)

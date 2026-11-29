@@ -26,9 +26,10 @@ one's marking and feedback is. Work slowly and thoroughly: this is the step the 
 6. Score each arm for this work: `points_right` (sections whose points the rubric supports), `marking` 0-3,
    `feedback` 0-3.
 
-**Each finding:** `{"work", "section", "kind": "G" | "R" | "P", "severity": 1-3, "better": "X" | "Y" | "neither",
+**Each finding:** `{"work", "section", "layer": one id of `layers.json`, "kind": "G" | "R" | "P", "severity": 1-3, "better": "X" | "Y" | "neither",
 "what", "evidence", "fix"}`. G = the grading skeleton (steps, engine, marking: it would happen with any rubric); R =
-the rubric lets two readings through or lacks a row; P = team policy. Severity 3 = a grade wrong by ≥ 2 points or a
+the rubric lets two readings through or lacks a row; P = team policy. The layer says exactly where the fix goes (`layers.md`, its five questions): G is one of rules,
+engine, procedure; R is rubric or material; P is course. Severity 3 = a grade wrong by ≥ 2 points or a
 false statement to the student; 2 = a wrong spot, tag or wording the student sees; 1 = cosmetic.
 
 **Privacy:** 4-digit numbers only; never a name or ID number.

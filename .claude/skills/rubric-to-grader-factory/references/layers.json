@@ -1,0 +1,32 @@
+{
+ "about": "The six layers of a grading skill, top (changes every assignment) to bottom (changes for everyone). Every remark of the person in the loop belongs to exactly one layer. regress.py refuses a case without one. Read references/layers.md for the full map.",
+ "layers": [
+  {"id": "rubric", "he": "המחוון של המטלה", "scope": "this assignment only",
+   "files": ["<assignment>/פדגוגי/Rubric.md", "<assignment>/פדגוגי/Working notes/rubric.json", "<assignment>/פדגוגי/הערות לבדיקה.md"],
+   "belongs": "how many points a step is worth, which rows exist for a section, a fixed note of the rubric, an answer the rubric accepts",
+   "test": "points of a section in a named work"},
+  {"id": "material", "he": "חומר המטלה", "scope": "this assignment only",
+   "files": ["<assignment>/Assignment details.json", "<assignment>/פדגוגי/Solutions.md", "<assignment>/פדגוגי/Solution methods.md", "<assignment>/פדגוגי/Manual review rules.md", "<assignment>/Official solution.pdf"],
+   "belongs": "the questions and their points, the Moodle grade policy (moodle_grade), the official solution, accepted alternative methods",
+   "test": "points of a section, or the Moodle grade of a named work"},
+  {"id": "course", "he": "כללים לכל מחוון", "scope": "every assignment of the course",
+   "files": [".claude/skills/rubric-builder/assets/universal-rules.json"],
+   "belongs": "a deduction or note the team applies in every assignment (straight scans, a set written as an equation)",
+   "test": "the same case in works of two assignments"},
+  {"id": "rules", "he": "כללי הבדיקה (השלד)", "scope": "every grading, every course",
+   "files": ["grading/grade.py: SYSTEM (איך בודקים, סדר ההכרעה, בדיקה ידנית, annotations, feedback, SCHEMA)"],
+   "belongs": "how Claude decides (the decision order), what a note may say and how long, where a box goes, what the feedback holds, when a person is asked",
+   "test": "a note's text (must / must not contain), a mark's section, no range, review yes/no"},
+  {"id": "engine", "he": "המנוע (קוד)", "scope": "every grading, every course",
+   "files": ["grading/render.py", "grading/grade.py: code (submission_pdf, split_tall, parse_answer, rubric_rows, canonical_tag, plain, see_first, mark_pdf)", "grading/locate.py", "grading/summary.py", "grading/one_submission.py", "moodle/grades.py"],
+   "belongs": "pages (cut, rendered, none skipped), how marks and notes are drawn, the summary page, the zoom pass, tags snapped to rows, the Moodle grade arithmetic",
+   "test": "a unit test in tests/grading, plus the case on a named work"},
+  {"id": "procedure", "he": "הוראות ההפעלה של הסקיל", "scope": "how a teammate's Claude runs a skill",
+   "files": ["grading/skill/SKILL.md (outside the rubric slots)", "tools/assignment_skill.py: SLOTS"],
+   "belongs": "the order of steps, what to ask the user, where the PDF is saved, what the reply says, install and update",
+   "test": "a dry run of the skill on one work"}
+ ],
+ "built": {"he": "חבילת הסקיל (נבנית, לא עורכים ביד)",
+   "files": ["<course>/Grading skills/<name>/ (assignment snapshot + MANIFEST.json)", "~/.claude/skills/<name>/"],
+   "note": "Assembled by tools/assignment_skill.py from the layers above. A fix goes to its layer, then `build` again."}
+}

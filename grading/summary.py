@@ -331,6 +331,17 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
     lost = [it for it in items if it["kind"] in ("part", "zero")]
     notes = [(it, g.mistakes[it["i"]]) for it in items
              if it["kind"] == "full" and it["i"] < len(g.mistakes) and g.mistakes[it["i"]] and it["comment"]]
+    # what the page itself says without a deduction, not the section's comment (that is often praise, "נכון: ..."):
+    # the critics of 2026-11-28 found the on-page remark missing from this list in 3 of 12 works
+    said: dict[str, list[str]] = {}
+    for m in g.marks:
+        text = " ".join(str(m.text or "").split())
+        if m.deduct or not text or text.startswith("ראו הערה"):
+            continue
+        said.setdefault(" ".join(str(m.part or "").split()), []).append(text.removeprefix("הערה:").strip())
+    notes = sorted([({**it, "comment": "; ".join(said[" ".join(it["label"].split())])}, None) for it in items
+                    if it["kind"] == "full" and said.get(" ".join(it["label"].split()))] +
+                   [(it, t) for it, t in notes if not said.get(" ".join(it["label"].split()))], key=lambda n: n[0]["i"])
     frac = g.grade / ctx.max_grade if ctx.max_grade else 0
     color, _ = _band(frac)  # רק הצבע של הטבעת; בלי מילת הערכה
 

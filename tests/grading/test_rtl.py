@@ -230,3 +230,23 @@ def test_a_note_is_balanced_with_no_word_alone_on_its_last_line():
     even = rtl.balance(text, 150, 10)
     assert len(even.lines) == len(greedy.lines) == 2
     assert min(even.widths) > 0.5 * max(even.widths) and min(greedy.widths) < min(even.widths)
+
+
+# ---------- critics of 2026-11-28 ----------
+def test_a_list_of_numbers_is_hebrew_with_numbers_not_one_expression():
+    """"שאלות 6, 7, 8א" drawn as one left-to-right run read "8, 7, 6א"."""
+    assert rtl.segments("שאלות 6, 7, 8א") == [("שאלות ", False), ("6", True), (", ", False), ("7", True),
+                                             (", ", False), ("8", True), ("א", False)]
+    assert rtl.segments("(3,7,-6) נכון")[0] == ("(3,7,-6)", True)  # a tuple stays one expression
+
+
+def test_dots_after_an_open_expression_stay_with_it():
+    assert rtl.segments("יש לכתוב x=...")[-1] == ("x=...", True)
+    assert rtl.segments("לבדוק את x=2.")[-1] == (".", False)
+
+
+def test_a_negative_number_after_a_hebrew_prefix_goes_in_brackets():
+    from grading.grade import plain
+    assert plain("כפל ב--1") == "כפל ב-(-1)"
+    assert plain("הקבוע 2 ו--1+2i") == "הקבוע 2 ו-(-1+2i)"
+    assert plain("מ-3 ל-5") == "מ-3 ל-5"
