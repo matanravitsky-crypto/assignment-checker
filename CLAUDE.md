@@ -526,8 +526,11 @@ and a line in a spreadsheet. So per submission the grader writes:
 - a row in `Grades.csv`: `number,grade,feedback`, where `feedback` is a short summary.
 - `Grading notes/0001.json`: what Claude said per question (comment, mistakes, unsure), the marks, and why it needs a person.
 
-**Manual review.** Claude sends every work it is not sure of (`needs_review`, with `review_reason` saying which question and page,
-and `review_kind`) and every work whose grading failed to the site's "בדיקה ידנית" queue (`#/review`). There a TA picks ready-made
+**Manual review: only what really needs a person** (Ori, 2026-11-29). The site's "בדיקה ידנית" queue (`#/review`) gets
+a work with a part that cannot be read even after zooming (`needs_review`, `review_kind` "unreadable", `review_reason`
+saying which part, page and line), a work with files that were not graded, and a work whose grading failed. Every doubt in
+the points, however big, and points above the rubric (cut to it) are decided by the rubric and the decision order
+(`grade.parse_answer` drops any other request). There a TA picks ready-made
 comments (the rubric's `deductions`, the assignment's common mistakes, Claude's own), the points follow, and "approve" calls
 `grading.save_review`: it writes `approved = "<user> (<PC>) <time>"` in `Grades.csv` and redraws the marked PDF's summary page.
 

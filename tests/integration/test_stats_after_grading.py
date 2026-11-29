@@ -32,12 +32,12 @@ def stats_file(root):
 
 def test_grading_writes_the_statistics_and_approval_updates_them(root):
     a = asg(root)
-    rep = grading.grade_assignment(a.dir, ask=lambda req: detailed(review="שאלה 8 לא נמצאה", kind="missing", unsure=(4,)), parallel=1)
+    rep = grading.grade_assignment(a.dir, ask=lambda req: detailed(review="שאלה 8, עמוד 1: לא קריאה", kind="unreadable", unsure=(4,)), parallel=1)
     f = stats_file(root)
     assert f.is_file()
     s = json.loads(f.read_text(encoding="utf-8"))
     assert s["counts"]["graded"] == len(rep.graded) and s["counts"]["needs_review"] == len(rep.graded)
-    assert s["counts"]["review_kinds"] == {"uncertain": len(rep.graded)} and s["counts"]["approved"] == 0
+    assert s["counts"]["review_kinds"] == {"unreadable": len(rep.graded)} and s["counts"]["approved"] == 0
     assert s["per_question"][1]["mistakes"][0]["text"] == "חסר נימוק"
     assert stats.is_fresh(a.dir, s)
     n = rep.graded[0]
