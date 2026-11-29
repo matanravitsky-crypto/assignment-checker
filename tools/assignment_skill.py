@@ -64,7 +64,7 @@ SLOTS = {
             "3. **The work is of this assignment.** If its pages plainly answer other questions, say so before grading."),
     "rubric": ("The rubric is the folder `<skill>\\" + SNAPSHOT + "` (use its absolute path): an assignment folder with "
                "`Assignment details.json` and `פדגוגי\\`, read exactly as the system reads the real one. Wherever a "
-               "command below takes the rubric (`rubric`, `mark`), pass that folder. Never write a `rubric.json` by hand."),
+               "command below takes the rubric (`rubric`, `grade`, `mark`), pass that folder. Never write a `rubric.json` by hand."),
     "current": ("## Keeping it current\n\n"
                 "This skill = the grading skeleton of this computer + the rubric package "
                 "`<course>\\" + paths.GRADING_SKILLS + "\\<name>` in the shared folder. The system assembles it again at "
@@ -72,6 +72,12 @@ SLOTS = {
                 "again by the rubric team (`rubric-to-grader-factory`); in the repo, `python tools/assignment_skill.py check "
                 "{id}` says whether it fell behind."),
 }
+
+
+# The model the skill's own Claude runs on. It only runs the commands and checks the preview: the grade itself is one
+# request on the system's grading model (`run.py grade`, grade.DEFAULT_MODEL). Measured 2026-11-28 on 5 LA1 works:
+# the same grades with a Sonnet operator, $0.64 a work against $1.20 with Opus (the system: $0.62).
+OPERATOR_MODEL = "claude-sonnet-5-5"
 
 
 def _sha(p: Path) -> str:
@@ -292,7 +298,7 @@ def skill_md(package: Path) -> str:
                    f"someone sends a work of this assignment and says {quoted}, or names this assignment. Not for other "
                    f"assignments: each has its own grade-<course>-<N> skill; exercise-grader grades with a rubric the "
                    f"user brings.")
-    head = (f"---\nname: {m['skill']}\ndescription: {json.dumps(description, ensure_ascii=False)}\nmodel: {grade.DEFAULT_MODEL}\neffort: {grade.EFFORT}\n---\n\n"
+    head = (f"---\nname: {m['skill']}\ndescription: {json.dumps(description, ensure_ascii=False)}\nmodel: {OPERATOR_MODEL}\neffort: {grade.EFFORT}\n---\n\n"
             f"> **The rubric of this skill:** {m['assignment']}, version {m['version']}, frozen {m['built_at'][:16].replace('T', ' ')} "
             f"by {m['built_by']} ({approved}). Total {rubric['total_points']:g} points, grade out of {rubric['max_grade']:g}.\n>\n"
             f"> | שאלה | נקודות |\n> |---|---|\n" + "\n".join("> " + r for r in rows.splitlines()) + "\n\n")

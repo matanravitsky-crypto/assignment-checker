@@ -65,6 +65,27 @@ py -3 -m venv "$env:LOCALAPPDATA\BodekHacham\grader-venv"
 and use that python below (`PY`). If `import pymupdf` fails with a DLL error, Windows Smart App Control is blocking it:
 tell the user; it can't be fixed from here.
 
+## 1b. The fast way: one request per work (use it whenever you can)
+
+When `claude auth status` says `"loggedIn": true` (or `ANTHROPIC_API_KEY` is set), the code grades the work itself,
+in one request, exactly like the system's "בדוק" button: the rules and the rubric go in a cached system prompt, then
+the page images, then the zoom pass and the marked PDF. You don't read the rules, the rubric or the pages. It costs
+about $0.6 a work, against $1.6-2.4 when you grade it yourself step by step (2026-11-28, the same works and model).
+Per work, in its own work folder outside OneDrive (`%TEMP%\exercise-grader\<random>`):
+1. `PY "<skill>\scripts\run.py" prepare <work folder> <submission files in order>`
+2. `PY "<skill>\scripts\run.py" grade <work folder> <the rubric of step 2> "<output.pdf>"` (output as in step 5).
+   It prints the same summary as `mark` and leaves `answer.json` in the work folder. Exit code 2 = no points for some
+   question (step 0.2); 3 = a part "not found" on a page with no mark: read that page, and if it really holds nothing of
+   it run `mark` with `--all-pages-read`.
+3. `preview` of the pages with marks (step 5), in one message. A mark on the wrong spot: fix it in `answer.json` and
+   run `mark` (never `grade` again: that pays for the whole work a second time).
+Then reply (step 6). For an assignment skill the rubric is already a folder (step 2); for a rubric the user brought,
+write `rubric.json` first (step 2) and pass it.
+**Not signed in and no key:** start `claude auth login` for the user (they sign in in the browser; open the link in
+Chrome; never type a code for them), then the fast way. An assignment skill (`grade-<course>-<N>`) runs on Sonnet to
+keep this cheap, and its grade must come from the system's Opus: so grade yourself (steps 2-5) only when the user
+cannot sign in AND this conversation runs on Opus; otherwise say what is missing and stop.
+
 ## 2. The rubric
 
 Make a work folder outside OneDrive: `%TEMP%\exercise-grader\<random>`.

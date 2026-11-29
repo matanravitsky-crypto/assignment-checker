@@ -23,6 +23,11 @@
       העבודה המסומנת (מלבנים אדומים צמודים לכתב היד, הערות, עמוד סיכום ראשון, עד 2 MB). מדפיס סיכום JSON וכותב
       אותו ליד ה-PDF (<הפלט>.json). קובץ פלט שכבר קיים לא נדרס: נוסף לשם " (2)", " (3)"...
 
+  python -m grading grade <תיקיית עבודה> <המחוון, כמו ב-rubric> <קובץ הפלט.pdf> [--no-zoom]
+      הכול בבקשה אחת, בדיוק כמו המערכת (grade.build_request: הכללים והמחוון במטמון, ואחריהם העמודים), דרך Claude Code
+      שמחובר במחשב או ANTHROPIC_API_KEY. התשובה נשמרת כ-answer.json בתיקיית העבודה, ואחר כך mark. 0.6$ לעבודה במקום
+      1.6-2.4$ כש-Claude שבשיחה בודק בעצמו (2026-11-28).
+
 כאן לא נכתב כלום בתיקיית מטלה: לא ציונים, לא Grading notes, לא מי בודק מה. בדיקה של מטלה שלמה: `python -m grading <id>`.
 """
 from __future__ import annotations
@@ -40,7 +45,7 @@ from moodle import paths
 
 from . import grade, render
 
-COMMANDS = ("prepare", "rules", "rubric", "mark", "preview", "zoom")
+COMMANDS = ("prepare", "rules", "rubric", "grade", "mark", "preview", "zoom")
 SUBMISSION = "submission.pdf"
 PAGES = "pages.json"
 UNTITLED = "מטלה"
@@ -225,6 +230,23 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     return summary
 
 
+def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_read: bool = False) -> dict:
+    """The whole grading of one prepared work in ONE request, exactly the system's (`grade.build_request`: the rules
+    and the assignment's text in the cached system prompt, then the page images), then `mark`. The skill's Claude
+    only runs this and checks the preview: grading the work itself, step by step, re-read the conversation 25-48 times
+    and cost $1.6-2.4 a work against the system's $0.54 (2026-11-28, LA1 pilot, Opus 5.5 both). `answer.json` is
+    written to the work folder, so a wrong spot can be fixed there and `mark` run again."""
+    work = Path(work)
+    source = Path(source)
+    ctx = grade.load_context(source) if source.is_dir() else context(source)  # a folder: the solution PDF as the system decides
+    grade.require_rubric(ctx)
+    images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT)
+    raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
+    answer = work / "answer.json"
+    answer.write_text(raw, encoding="utf-8")
+    return mark(work, source, answer, output, ask=zoom, all_read=all_read)
+
+
 def preview(work: Path, pdf: Path, pages: list[int] | None = None) -> dict:
     """עמודים של העבודה המסומנת כתמונות בתיקיית העבודה (check_p1.png...), לבדיקה של הסימונים בקריאה אחת."""
     work = Path(work)
@@ -288,6 +310,9 @@ def main(argv: list[str]) -> int:
         elif cmd == "mark" and len(args) >= 4 and set(args[4:]) <= {"--no-zoom", "--all-pages-read"}:
             out = mark(*(Path(a) for a in args[:4]), ask=None if "--no-zoom" in args[4:] else zoom_ask,
                        all_read="--all-pages-read" in args[4:])
+        elif cmd == "grade" and len(args) >= 3 and set(args[3:]) <= {"--no-zoom", "--all-pages-read"}:
+            out = auto(*(Path(a) for a in args[:3]), zoom=None if "--no-zoom" in args[3:] else zoom_ask,
+                       all_read="--all-pages-read" in args[3:])
         elif cmd == "zoom" and len(args) in (2, 6):
             out = zoom(Path(args[0]), int(args[1]), [float(a) for a in args[2:]] or None)
         elif cmd == "preview" and len(args) >= 2:

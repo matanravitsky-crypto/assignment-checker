@@ -84,8 +84,13 @@ teammate's computer assembles it at its next start). A brought package is publis
 Tell the team the sentence that starts it.
 
 ## Cost (say it before every round)
-Grading ≈ 65K tokens a work in batches of 5; a judge ≈ 50-60K a work; the system's own grading ≈ $0.6 a work. A
-round of 10 works with 2 judges ≈ 1.2M tokens. Never re-grade a whole sample for one fix.
+Grade with `bench.py run` (Claude Code signed in: `claude auth status`; if not, run `claude auth login` for the user
+and open the link in Chrome): the skill grades each work in one request, like the system, ≈ $0.64 a work with
+everything (Sonnet operator $0.17, Opus grade $0.38, zoom $0.09; the system: $0.62). Agent graders (`brief-grade.md`)
+only when it can't be signed in: ≈ 70K tokens a work, no zoom, no measured $. A judge ≈ 50-60K tokens a work
+(Sonnet). A round of 5 works + 2 judges ≈ $3 + $1. Never re-grade a whole sample for one fix.
+**Measured 2026-11-28 (LA1 pilot, 5 works graded by the team):** agent grading $2.10 a work, one request with an Opus
+operator $1.20, with a Sonnet operator $0.64, the same grades.
 
 ## Other requests
 - **"איזה סקילי בדיקה יש"**: `python tools/assignment_skill.py list`.
