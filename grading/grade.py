@@ -1815,6 +1815,21 @@ def submission_numbers(assignment_dir: Path) -> list[str]:
     return list(submission_files(assignment_dir))
 
 
+def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
+    """Copies the PDF's pages into `out`. A PDF that opens but holds a broken object (LA1 0562, 2026-11-29: an iPhone
+    markup stamp whose appearance points to object 0) fails the copy with "source object number out of range"; it is
+    saved again with its broken objects dropped (garbage=4, clean) and copied from that. Raises if that fails too."""
+    pages = out.page_count
+    try:
+        out.insert_pdf(doc)
+        return
+    except RuntimeError:
+        if out.page_count > pages:  # a copy that stopped halfway: no page twice
+            out.delete_pages(from_page=pages, to_page=out.page_count - 1)
+    with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
+        out.insert_pdf(fixed)
+
+
 def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
     """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק."""
     out = pymupdf.open()
@@ -1824,7 +1839,7 @@ def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
         try:
             if kind == ".pdf":
                 with pymupdf.open(f) as doc:
-                    out.insert_pdf(doc)
+                    _insert_repaired(out, doc)
             elif kind in IMAGE_TYPES:
                 with pymupdf.open(f) as img:
                     with pymupdf.open("pdf", img.convert_to_pdf()) as page:
