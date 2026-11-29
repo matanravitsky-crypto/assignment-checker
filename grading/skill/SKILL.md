@@ -208,7 +208,8 @@ what is written on that line: the next step finds every quoted mistake, and a st
   with marks in the preview below. `--no-zoom` at the end skips it.
 - It prints (and writes next to the PDF as `.json`) the grade, the points per question, the review reason, the marks
   actually drawn, and notes it moved to the summary page (a box with no handwriting near it). Points above the rubric
-  are cut to the rubric and the work is flagged for manual review, like in the system.
+  are cut to the rubric. Only a part that cannot be read even after zooming is flagged for a person, like in the
+  system; every other doubt is decided by the rubric and the decision order.
 - Check it once: `PY "<skill>\scripts\run.py" preview <work folder> "<output.pdf>"` writes the summary page and the
   first page of the work as small images (`check_p1.png`, `check_p2.png`). Page numbers after the PDF (`1 4 5`) draw
   just those pages, by the PDF's own numbers: the summary is 1, work page N is N+1. Check every page with marks. Read them in one message and check that the summary page, the ✓/✗ and the red notes look right

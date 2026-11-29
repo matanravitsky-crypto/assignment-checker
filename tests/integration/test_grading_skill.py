@@ -108,8 +108,8 @@ def test_the_skill_runs_alone_and_grades_like_the_system(tmp_path, submission):
 
     assert summary["grade"] == float(row["grade"]) == 85
     assert [q["points"] for q in summary["questions"]] == note["points"] == [20, 15, 20, 20, 10]
-    assert summary["review"] == note["review"] == row["review"] and "נחתך למחוון" in summary["review"]
-    assert summary["review_kind"] == note["review_kind"] == "uncertain"
+    assert summary["review"] == note["review"] == row["review"] == ""  # above the rubric: cut, no person
+    assert summary["review_kind"] == note["review_kind"] == ""
     assert summary["marks"] == note["marks"] and len(summary["marks"]) == 2
     assert summary["notes_moved_to_summary"] == ["עמוד 2: אין כאן כתב"]
     assert summary["output"] == str(out_pdf.resolve()) and out_pdf.with_suffix(".json").is_file()

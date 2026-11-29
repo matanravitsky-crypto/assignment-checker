@@ -90,14 +90,13 @@ def save_details(a: Assignment, d: dict) -> None:
 
 
 def answer(points=(20, 15, 20, 20, 10), feedback="עבודה טובה. בשאלה 12 חסר נימוק.", marks=None, review=""):
-    # a work that goes to a person: the doubt over the whole submission is over 3 points (grade.spread)
-    doubt = lambda i, p: {"points_low": max(p - 4, 0), "points_high": p} if review and i == 0 else {}  # noqa: E731
+    # a work that goes to a person: a part that cannot be read (the only kind the code queues, 2026-11-29)
     return json.dumps({
-        "questions": [{"label": l, "points": p, "comment": "חסר נימוק" if p < 20 else "נכון", **doubt(i, p)}
+        "questions": [{"label": l, "points": p, "comment": "חסר נימוק" if p < 20 else "נכון"}
                       for i, (l, p) in enumerate(zip(LABELS, points))],
         "feedback": feedback,
         "annotations": marks if marks is not None else [{"page": 1, "x0": 100, "y0": 100, "x1": 900, "y1": 160, "text": "חסר נימוק"}],
-        "needs_review": bool(review), "review_reason": review,
+        "needs_review": bool(review), "review_reason": review, "review_kind": "unreadable" if review else "",
     }, ensure_ascii=False)
 
 
@@ -186,7 +185,7 @@ def test_parse_answer_clamps_and_computes_the_grade(root):
     assert g.grade == 36
     assert [(m.x0, m.y0, m.x1, m.y1) for m in g.marks] == [(100, 20, 900, 50)]
     assert g.lost == ["עמוד 9 (אין עמוד כזה): עמוד שלא קיים"]  # לא נזרקת: תגיע לעמוד הסיכום
-    assert "25 מתוך 20" in g.review and "שאלות במקום" not in g.review
+    assert g.review == ""  # above the rubric: cut to the rubric, no person (2026-11-29)
     with pytest.raises(grading.GradingError):
         grading.parse_answer("not json", ctx, 1)
 
@@ -551,7 +550,7 @@ def detailed(points=(20, 15, 20, 20, 10), review="", kind="", unsure=(), mistake
     mistakes = mistakes or {1: ["חסר נימוק", "חסר נימוק."], 4: ["תחום לא נכון"]}
     return json.dumps({
         "questions": [{"label": l, "points": p, "comment": "", "mistakes": mistakes.get(i, []), "unsure": i in unsure,
-                       **({"points_low": max(p - 4, 0), "points_high": p} if review and i == 0 else {})}
+                       }
                       for i, (l, p) in enumerate(zip(LABELS, points))],
         "feedback": "יפה", "annotations": [{"page": 1, "x0": 100, "y0": 100, "x1": 900, "y1": 160, "text": "חסר נימוק"}],
         "needs_review": bool(review), "review_reason": review, "review_kind": kind,
@@ -573,9 +572,9 @@ def test_answer_keeps_mistakes_unsure_and_the_kind_of_problem(root):
     ctx = grading.load_context(asg(root).dir)
     g = grading.parse_answer(detailed(review="שאלה 12, עמוד 1: לא קריא", kind="unreadable", unsure=(1,)), ctx, 1)
     assert g.mistakes[1] == ["חסר נימוק"] and g.mistakes[4] == ["תחום לא נכון"] and g.mistakes[0] == []
-    # a doubt of over 3 points goes to a person, always as "uncertain" (the pedagogical team, 2026-11-18)
-    assert g.unsure == [False, True, False, False, False] and g.review_kind == "uncertain" and "לא קריא" in g.review
-    assert grading.parse_answer(detailed(review="משהו", kind="weird"), ctx, 1).review_kind == "uncertain"
+    # only a part that cannot be read goes to a person (Ori, 2026-11-29)
+    assert g.unsure == [False, True, False, False, False] and g.review_kind == "unreadable" and "לא קריא" in g.review
+    assert grading.parse_answer(detailed(review="משהו", kind="weird"), ctx, 1).review == ""
     assert grading.parse_answer(detailed(kind="unreadable"), ctx, 1).review_kind == ""  # בלי סיבה אין בדיקה ידנית
     assert grading.parse_answer(answer(), ctx, 1).mistakes == [[]] * 5  # תשובה בלי השדות החדשים עדיין נקראת
 
@@ -636,7 +635,7 @@ def test_points_above_the_rubric_are_never_kept(root):
     a = asg(root)
     ctx = grading.load_context(a.dir)
     g = grading.parse_answer(detailed(points=(20, 20, 20, 20, 23)), ctx, 1)
-    assert g.points[4] == 20 and "יותר מהמחוון" in g.review and f"{LABELS[4]}: 23 מתוך 20" in g.review
+    assert g.points[4] == 20 and g.review == ""  # cut to the rubric; no person for it (2026-11-29)
     with pytest.raises(grading.GradingError) as e:
         grading.save_review(a.dir, "0001", [20, 20, 20, 20, 24], [], "", by="x")
     assert f"{LABELS[4]}: 24 מתוך 20" in str(e.value) and not (a.dir / grading.GRADES).exists()
@@ -914,8 +913,8 @@ def test_a_dash_after_a_number_is_punctuation_not_a_minus():
     assert grading._ltr("הגשה 0 - קבוצות") == "הגשה \u202a0\u202c - קבוצות"
 
 
-def test_a_person_gets_a_work_only_when_the_doubt_over_the_whole_work_is_over_3_points(root):
-    # the pedagogical team, 2026-11-18: almost a quarter of assignment 0 went to manual review over doubts of 1-3 points
+def test_a_person_gets_a_work_only_when_a_part_cannot_be_read(root):
+    # Ori, 2026-11-29: "only what really needs a person". A doubt in the points, however big, is decided by the rubric
     ctx = grading.load_context(asg(root).dir)
 
     def reply(ranges, review="12ו לא מוכרע", kind="uncertain", points=(20, 15, 20, 20, 10)):
@@ -923,28 +922,23 @@ def test_a_person_gets_a_work_only_when_the_doubt_over_the_whole_work_is_over_3_
                                          for i, (l, p) in enumerate(zip(LABELS, points))],
                            "feedback": "", "annotations": [], "typed": False,
                            "needs_review": bool(review), "review_reason": review, "review_kind": kind}, ensure_ascii=False)
-    small = {1: {"points_low": 14, "points_high": 16}, 3: {"points_low": 19, "points_high": 20}}  # 2 + 1 = 3
-    g = grading.parse_answer(reply(small), ctx, 1)
-    assert (g.review, g.review_kind) == ("", "")  # Claude asked, but 3 points is Claude's to decide
-    big = {1: {"points_low": 13, "points_high": 16}, 3: {"points_low": 19, "points_high": 20}}  # 3 + 1 = 4
+    big = {1: {"points_low": 5, "points_high": 16, "unsure": True}, 3: {"points_low": 10, "points_high": 20}}
     g = grading.parse_answer(reply(big), ctx, 1)
-    assert g.review == "12ו לא מוכרע" and g.review_kind == "uncertain"
-    g = grading.parse_answer(reply(big, review="", kind=""), ctx, 1)  # Claude didn't ask: the code does
-    assert g.review_kind == "uncertain" and "ספק בניקוד של 4 נקודות" in g.review
-    g = grading.parse_answer(reply({}, review="שאלה 8 לא קריאה", kind="unreadable"), ctx, 1)
-    assert g.review == ""  # unreadable, missing, off the rules: decided by the rules, no person
+    assert (g.review, g.review_kind) == ("", "") and not any(g.unsure)  # 21 points of doubt: still decided here
+    for kind in ("missing", "format", "other", "uncertain"):
+        assert grading.parse_answer(reply({}, review="סיבה", kind=kind), ctx, 1).review == ""
+    g = grading.parse_answer(reply({}, review="8, עמוד 2: 3 או 8", kind="unreadable"), ctx, 1)
+    assert (g.review, g.review_kind) == ("8, עמוד 2: 3 או 8", "unreadable")
     over = grading.parse_answer(reply({}, review="", points=(25, 15, 20, 20, 10)), ctx, 1)
-    assert over.review_kind == "uncertain" and "יותר מהמחוון" in over.review  # what the code sends stays
-    wild = {0: {"points_low": -5, "points_high": 99}}  # outside 0..20: counted within the rubric's points
-    assert grading.spread(json.loads(reply(wild))["questions"], ctx) == 20
-    assert grading.manual_range({"manual_range": 5}) == 5 and grading.manual_range({}) == 3
-    assert grading.manual_range({"manual_range": "x"}) == 3
+    assert over.points[0] == 20 and over.review == ""  # cut to the rubric, no person
+    assert "manual_range" not in grading.Context.__dataclass_fields__
 
 
 def test_the_rules_send_no_unreadable_or_missing_part_to_a_person():
     s = grading.SYSTEM
-    assert "רק כשסכום הטווחים בכל ההגשה" in s and "points_low" in s and "points_high" in s
+    assert "רק מה שבאמת צריך אדם" in s and "סכום הטווחים" not in s and "אין טווחים" in s
     assert "לא מבקשים בדיקה ידנית" in s and "להבא סריקה ישרה בלבד!" in s and "לא נמצא בהגשה" in s
+    assert 'review_kind "unreadable"' in s  # the one case left for a person
     assert "ומבקשים בדיקה ידנית (needs_review=true" not in s  # the rule of 2026-11-15 that filled the queue
     req = grading.SCHEMA["properties"]["questions"]["items"]["required"]
     assert "points_low" in req and "points_high" in req
