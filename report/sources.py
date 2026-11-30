@@ -1,0 +1,135 @@
+"""מאיפה הדוח לוקח את מה שאין בסטטיסטיקה: נוסח השאלה והפתרון של המרצה, ושמות הטעויות עם הסוג שלהן.
+
+המקור הקבוע של השאלות והפתרונות: גיליונות התרגילים של המרצה, `For bot/NN-*-sheet.tex` (ובתת-תיקייה `new/`), לצד תיקיית
+הנתונים בוואן דרייב של המרצה. שאלה וסעיפיה, ולכל אחד הפתרון המלא (`tex.py`). איזה גיליון ואיזו שאלה: מ-`Assignment details.json`
+של המטלה (`questions`: שם הגיליון ומספרי השאלות), ושם הגיליון מותאם לכותרת בראש הקובץ ("גיליון תרגילים 01: קבוצות").
+אילו סעיפים: אלה שבסטטיסטיקה (כלומר במחוון של המטלה). בלי גיליון: הכותרת והתשובה מ-`rubric.json`
+(`פדגוגי/Working notes/rubric.json`, שממנו rubric-builder בונה את המחוון).
+"""
+from __future__ import annotations
+
+import json
+import re
+from difflib import SequenceMatcher
+from functools import lru_cache
+from pathlib import Path
+
+from moodle import paths
+
+from . import tex as _tex
+
+MATCH = 0.7   # דמיון מינימלי בין שם הגיליון במטלה לכותרת בקובץ ("וגאומטריה" מול "וגיאומטריה")
+
+
+def rubric_path(assignment_dir: Path) -> Path:
+    return Path(assignment_dir) / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / paths.RUBRIC_JSON
+
+
+def read_rubric(assignment_dir: Path) -> dict | None:
+    """`rubric.json` של המטלה, או None כשאין אותו או שהוא פגום (הדוח נבנה גם בלעדיו, בלי תשובות)."""
+    try:
+        data = json.loads(rubric_path(assignment_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def blocks(assignment_dir: Path) -> list[dict]:
+    """בלוקי המחוון: בלוק לכל `section` ב-rubric.json. `letter` יכול להכיל כמה סעיפים זהים ("א, ב, ד, ה", `count`),
+    ואז הבלוק אחד והסעיפים בו חולקים תשובה. כל בלוק:
+    `{"question", "letters", "labels", "title", "answer", "solution", "errors": [{"desc", "type"}]}`.
+    התווית היא שם השאלה ואות הסעיף ("קבוצות 11" + "א" = "קבוצות 11א"), כמו התוויות בציונים ובסטטיסטיקה."""
+    rubric = read_rubric(assignment_dir)
+    out: list[dict] = []
+    for q in (rubric or {}).get("questions") or []:
+        if not isinstance(q, dict):
+            continue
+        name = str(q.get("n") or "").strip()
+        for s in q.get("sections") or []:
+            if not isinstance(s, dict):
+                continue
+            letters = [x.strip() for x in str(s.get("letter") or "").split(",") if x.strip()]
+            out.append({
+                "question": name, "letters": letters, "labels": [f"{name}{x}" for x in letters],
+                "title": str(s.get("title") or "").strip(), "answer": str(s.get("answer") or "").strip(),
+                "solution": str(s.get("solution") or "").strip(),
+                "errors": [{"desc": str(e.get("desc") or "").strip(), "type": str(e.get("type") or "").strip()}
+                           for e in s.get("errors") or [] if isinstance(e, dict) and e.get("desc")],
+            })
+    return out
+
+
+def question_text(assignment_dir: Path, block: dict) -> str:
+    """כשאין גיליון של המרצה: כותרת הסעיף במחוון (תיאור קצר, לא הנוסח המלא)."""
+    return block.get("title") or ""
+
+
+def solution_text(assignment_dir: Path, block: dict) -> tuple[str, str]:
+    """כשאין גיליון של המרצה: (התשובה הסופית, קווי הפתרון) מהמחוון. קווי הפתרון הם שורות מתמטיקה (LaTeX) או ריק."""
+    return block.get("answer") or "", block.get("solution") or ""
+
+
+# ---------- גיליונות התרגילים של המרצה ----------
+def sheets_dir(assignment_dir: Path) -> Path:
+    """`For bot`, לצד תיקיית הנתונים (`Exercise Checking System`) בוואן דרייב של המרצה."""
+    return Path(assignment_dir).parent.parent.parent / paths.FOR_BOT
+
+
+def find_sheets(folder: Path) -> list[tuple[int, str, Path]]:
+    """`[(מספר גיליון, שם, נתיב)]` לכל `*-sheet.tex` בתיקייה ובתת-תיקיות. אותו מספר בכמה מקומות: העדכני."""
+    best: dict[int, tuple[float, int, str, Path]] = {}
+    for p in sorted(Path(folder).rglob("*-sheet.tex")) if Path(folder).is_dir() else []:
+        try:
+            head = p.read_text(encoding="utf-8")[:2000]
+            mtime = p.stat().st_mtime
+        except OSError:
+            continue
+        found = _tex.sheet_title(head)
+        if found and (found[0] not in best or mtime > best[found[0]][0]):
+            best[found[0]] = (mtime, found[0], found[1], p)
+    return [(n, title, p) for _, n, title, p in sorted(best.values(), key=lambda t: t[1])]
+
+
+def _norm(name: str) -> str:
+    """שם גיליון להשוואה: בלי "דף ", בלי LaTeX וסימני פיסוק ורווחים."""
+    s = re.sub(r"^דף\s+", "", name.strip())
+    s = re.sub(r"\$?\\mathbb\{R\}\^2\$?", "ℝ²", s)
+    s = re.sub(r"\$?\\mathbb\{R\}\^3\$?", "ℝ³", s)
+    s = s.replace("$", "")
+    return re.sub(r"[\s,.:;\-–()]+", "", s)
+
+
+@lru_cache(maxsize=32)
+def _parsed(path: str, mtime: float) -> dict:
+    return _tex.parse_sheet(Path(path).read_text(encoding="utf-8"))
+
+
+def sheet_lookup(assignment_dir: Path):
+    """פונקציה `lookup(שם שאלה)` -> `{"text", "solutions", "parts"}` מגיליון התרגילים של המרצה, או None כשאין
+    (אין `For bot`, אין לשאלה גיליון במטלה, או הגיליון לא נמצא). שם השאלה נגמר במספר שלה ("קבוצות 11")."""
+    a = Path(assignment_dir)
+    wanted = [(str(q.get("sheet") or ""), [int(n) for n in q.get("numbers") or [] if str(n).isdigit()])
+              for q in (paths.read_info(a).get("questions") or []) if isinstance(q, dict)]
+    sheets = find_sheets(sheets_dir(a))
+
+    def lookup(qname: str) -> dict | None:
+        m = re.search(r"(\d+)\s*$", qname)
+        if not m or not sheets:
+            return None
+        num = int(m.group(1))
+        cands = [name for name, nums in wanted if num in nums]
+        if len(cands) > 1:   # אותו מספר שאלה בשני גיליונות: לפי המילה הראשונה בשם השאלה
+            word = (qname[:m.start()].split() or [""])[0]
+            cands = [c for c in cands if word and word in c] or cands[:1]
+        if not cands:
+            return None
+        want = _norm(cands[0])
+        score, path = max(((SequenceMatcher(None, want, _norm(t)).ratio(), p) for _, t, p in sheets), key=lambda x: x[0])
+        if score < MATCH:
+            return None
+        try:
+            return _parsed(str(path), path.stat().st_mtime).get(num)
+        except OSError:
+            return None
+
+    return lookup

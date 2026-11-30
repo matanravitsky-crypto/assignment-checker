@@ -1,0 +1,94 @@
+"""/api/report: the lecturers' PDF report through the dashboard (the window's options, generating, the saved report), and the
+saved full report that appears by itself when the last work of an assignment is checked."""
+from __future__ import annotations
+
+import time
+from urllib.parse import quote
+
+import pytest
+
+import report
+import stats
+from dashboard import actions
+from moodle import grades, paths
+from report import pdf
+
+from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call
+from tests.dashboard.test_stats_api import grade_two
+
+URL = f"/api/report?course={quote(COURSE)}&assignment={quote(HW)}"
+URL_FILE = f"/api/report/file?course={quote(COURSE)}&assignment={quote(HW)}"
+
+
+@pytest.fixture(autouse=True)
+def fake_printer(monkeypatch):
+    """No Chrome in the tests: the HTML is built for real, only the printing is replaced."""
+    monkeypatch.setattr(pdf, "html_to_pdf", lambda html, run=None: b"%PDF-1.4 fake report " + str(len(html)).encode() + b" " * 1000)
+    monkeypatch.setattr(pdf, "find_pages", lambda data: {})
+
+
+def test_view_lists_the_questions_and_sections_and_says_nothing_is_saved_yet(root, server):
+    grade_two(root)
+    status, v = call(server, "GET", URL, headers=HDR)
+    assert status == 200 and v["ready"] and v["graded"] == 2 and v["saved"] is None
+    assert v["options"]["cover"] is True and v["options"]["units"] is None
+
+
+def test_view_without_graded_works_is_not_ready_and_generating_says_why(root, server):
+    status, v = call(server, "GET", URL, headers=HDR)
+    assert status == 200 and v["ready"] is False
+    status, err = call(server, "POST", "/api/report", {**BODY, "options": None}, headers=HDR)
+    assert status == 422 and "עבודות שנבדקו" in err["error"]
+
+
+def test_generating_returns_a_pdf_and_a_full_report_is_saved_for_the_team(root, server):
+    grade_two(root)
+    status, data = call(server, "POST", "/api/report", {**BODY, "options": None}, headers=HDR)
+    assert status == 200 and data.startswith(b"%PDF")
+    assert (root / paths.REPORTS / COURSE / "Assignment 0.pdf").is_file()
+    status, v = call(server, "GET", URL, headers=HDR)
+    assert v["saved"]["graded"] == 2 and v["saved"]["complete"] is False
+    status, again = call(server, "GET", URL_FILE, headers=HDR)
+    assert status == 200 and again == data                                # anyone downloads the saved one without printing again
+
+
+def test_a_partial_report_is_returned_but_not_saved(root, server):
+    grade_two(root)
+    status, v = call(server, "GET", URL, headers=HDR)
+    status, data = call(server, "POST", "/api/report", {**BODY, "options": {"mistakes": False}}, headers=HDR)
+    assert status == 200 and data.startswith(b"%PDF")
+    assert not (root / paths.REPORTS).exists()
+    status, err = call(server, "GET", URL_FILE, headers=HDR)
+    assert status == 404
+
+
+def test_a_missing_assignment_or_course_is_an_error_not_a_crash(root, server):
+    assert call(server, "GET", "/api/report?course=Nope&assignment=Nope", headers=HDR)[0] == 404
+    assert call(server, "GET", "/api/report", headers=HDR)[0] == 400
+    assert call(server, "POST", "/api/report", {"course": COURSE}, headers=HDR)[0] == 400
+
+
+def test_post_needs_the_site_header(root, server):
+    grade_two(root)
+    assert call(server, "POST", "/api/report", BODY)[0] == 403
+
+
+def test_the_report_appears_by_itself_when_every_submission_is_checked(root):
+    a = root / COURSE / HW
+    numbers = sorted(paths.files_by_number(a / paths.TO_GRADE))
+    assert len(numbers) >= 2
+    grade_two(root)                                                          # שתי עבודות, אחת מהן "לא בטוח"
+    st = stats.read(a)
+    assert st["counts"]["graded"] == 2 and st["counts"]["submitted"] == len(numbers)
+    assert not actions.report_in_background(a, st)                          # לא הכול נבדק: עוד לא
+    grades.write_file(a / paths.GRADES_BY.format("מתן"), {
+        n: {"number": n, "grade": "90", "points": "", "approved": "x", "review": "", "graded_at": "2026-11-01T10:00:00", "graded_by": "מתן"}
+        for n in numbers})
+    st = stats.build(a)
+    assert report.is_complete(st) and actions.report_in_background(a, st)
+    for _ in range(200):
+        if report.saved(a):
+            break
+        time.sleep(0.05)
+    info = report.saved(a)
+    assert info["complete"] is True and info["graded"] == len(numbers) == info["submitted"]

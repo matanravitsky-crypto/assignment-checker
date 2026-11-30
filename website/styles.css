@@ -1042,3 +1042,25 @@ span.rv-arrow { visibility: hidden; }
 .sq-list .track { height: 8px; }
 .sq-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .sq-list li { grid-template-columns: 64px 1fr 44px; } .sq-list small { display: none; } }
+
+/* חלון "הפקת דוח" (report.js): מצויר מעל הדף */
+.rp-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(12, 18, 34, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.rp-dialog { background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--r-lg); box-shadow: var(--lift);
+  width: min(560px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.rp-dialog header { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 8px; }
+.rp-dialog header h2 { margin: 0; font-size: 1.15rem; }
+.rp-dialog header p { margin: 2px 0 0; }
+.rp-x { margin-inline-start: auto; background: none; border: 0; font-size: 1.6rem; line-height: 1; color: var(--ink-2); cursor: pointer; padding: 0 4px; }
+.rp-x:hover { color: var(--ink); }
+.rp-body { padding: 8px 18px; overflow-y: auto; display: grid; gap: 12px; }
+.rp-saved { background: var(--sheet-2); border: 1px solid var(--rule); border-radius: var(--r-md); padding: 10px 12px; display: grid; gap: 8px; justify-items: start; }
+.rp-saved p, .rp-basis { margin: 0; line-height: 1.5; }
+.rp-set { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 8px 12px 10px; margin: 0; display: grid; gap: 2px; }
+.rp-set legend { font-weight: 600; padding: 0 6px; }
+.rp-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.rp-sub { padding-inline-start: 26px; }
+.rp-urow { padding-inline-start: 24px; }
+.rp-q + .rp-q { border-top: 1px solid var(--rule); margin-top: 4px; padding-top: 4px; }
+.rp-dialog footer { display: flex; align-items: center; gap: 8px; padding: 10px 18px 16px; flex-wrap: wrap; }
+.rp-status { color: var(--ink-2); font-size: .9rem; }
+.btn-pair { display: flex; gap: 8px; flex-wrap: wrap; }

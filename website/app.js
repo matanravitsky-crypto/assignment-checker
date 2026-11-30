@@ -2376,7 +2376,8 @@
     return `<section class="panel a-stats" aria-label="הסטטיסטיקה של המטלה">
       <div class="panel-head"><h3>הסטטיסטיקה של המטלה</h3>
         <span class="meta">ממסד הנתונים בדרייב · חושב ${when(S.computed_at)}</span>
-        <button class="btn ghost small end" data-stats-open="${esc(S.key)}">${ICON.chev}כל הנתונים</button></div>
+        <span class="end btn-pair"><button class="btn secondary small" data-report-open="${esc(S.course)}|${esc(S.folder)}|${esc(S.title || "")}">${ICON.file}הפקת דוח</button>
+          <button class="btn ghost small" data-stats-open="${esc(S.key)}">${ICON.chev}כל הנתונים</button></span></div>
       <div class="panel-body">
         <div class="stat-row">
           ${tile("נבדקו", `${k.graded}<small>/${k.submitted}</small>`, k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "")}
@@ -2483,7 +2484,8 @@
         <span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
       ${mistakes.length > top.length ? `<p class="hint">ועוד ${mistakes.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
     return `<section class="st-detail" aria-live="polite">
-      <div class="page-head st-detail-head"><div><h2>${esc(S.title || `הגשה ${S.slot}`)}</h2><p class="muted">${esc(course)}${S.moodle_id ? ` · מזהה מודל ${esc(S.moodle_id)}` : ""} · חושב ${when(S.computed_at)}${S.computed_by ? ` על ידי ${esc(S.computed_by)}` : ""}</p></div></div>
+      <div class="page-head st-detail-head"><div><h2>${esc(S.title || `הגשה ${S.slot}`)}</h2><p class="muted">${esc(course)}${S.moodle_id ? ` · מזהה מודל ${esc(S.moodle_id)}` : ""} · חושב ${when(S.computed_at)}${S.computed_by ? ` על ידי ${esc(S.computed_by)}` : ""}</p></div>
+        <button class="btn secondary" data-report-open="${esc(S.course)}|${esc(S.folder)}|${esc(S.title || "")}">${ICON.file}הפקת דוח לסגל</button></div>
       <div class="stat-row compact">
         ${tile("נבדקו", `${k.graded}<small>/${k.submitted}</small>`, k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "")}
         ${tile("ממוצע", fmt(g.mean), `מתוך ${S.max_grade}`)}
@@ -2835,6 +2837,14 @@
     // שער השלמות: פרטים ותיקון
     if (t.closest("[data-integrity-toggle]")) { state.integrityOpen = !state.integrityOpen; render(); return; }
     if (t.closest("[data-integrity-fix]")) { runIntegrityFix(); return; }
+
+    // הפקת דוח PDF לסגל ההוראה: חלון משלו (report.js). קורס|תיקיית מטלה|כותרת
+    const ro = t.closest("[data-report-open]");
+    if (ro) {
+      const [course, assignment, title] = ro.dataset.reportOpen.split("|");
+      window.ReportDialog.open({ api, base: BASE, course, assignment, title });
+      return;
+    }
 
     // סטטיסטיקה: מטלה שנבחרה בטבלה
     const so = t.closest("[data-stats-open]");

@@ -1,0 +1,299 @@
+"""הדוח כ-HTML מוכן להדפסה ל-PDF (Chrome): מודל (`model.build`) פנימה, מחרוזת אחת החוצה. בלי קבצים ובלי Chrome.
+
+עברית מימין לשמאל, מספר עמוד בתחתית כל עמוד (`@page`), שאלה חדשה בעמוד חדש, וסעיף שלא נכנס בשארית העמוד עובר
+כולו לבא (`break-inside: avoid`), כך שכמה סעיפים קצרים יושבים יחד עם קו הפרדה. נוסחאות LaTeX (`$...$`) מצוירות
+ב-KaTeX שנשמר בריפו (`assets/katex`), כך שאין צורך באינטרנט.
+
+תוכן העניינים צריך מספרי עמודים, שידועים רק אחרי ההדפסה: לכל כותרת יש סימון בלתי נראה (`@@Q1@@`, `@@U1_2@@`)
+ש-`pdf.py` מוצא ב-PDF, ואז מדפיס שוב עם המספרים (`pages`).
+"""
+from __future__ import annotations
+
+import base64
+import re
+from functools import lru_cache
+from html import escape
+from pathlib import Path
+
+from . import tex
+from .model import MISTAKE_MIN_PCT, NOTATION_PCT, RECOMMEND_PCT
+
+ASSETS = Path(__file__).parent / "assets" / "katex"
+
+CSS = """
+@page { size: A4; margin: 14mm 15mm 17mm; @bottom-center { content: counter(page); font: 10pt "Segoe UI", Arial, sans-serif; color: #555; } }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; direction: rtl; font: 11pt/1.45 "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif; color: #1c2430; }
+h1 { font-size: 24pt; margin: 0 0 6mm; line-height: 1.2; }
+h2 { font-size: 17pt; margin: 0 0 3mm; }
+h3 { font-size: 13.5pt; margin: 0 0 2mm; }
+h4 { font-size: 10.5pt; margin: 4mm 0 1.5mm; color: #3b4a5e; }
+p { margin: 0 0 2mm; }
+.mk { display: block; height: 0; overflow: visible; font-size: 1px; line-height: 1px; color: #fff; direction: ltr; unicode-bidi: isolate; }
+.muted { color: #667085; }
+.kicker { color: #3b6ea8; font-weight: 600; margin: 0 0 3mm; }
+.meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2mm 8mm; margin: 0 0 6mm; }
+.meta dt { font-size: 9pt; color: #667085; }
+.meta dd { margin: 0; font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0 0 5mm; }
+.tile { border: 1px solid #d5dbe5; border-radius: 3mm; padding: 3mm; background: #f6f8fb; }
+.tile span { display: block; font-size: 9pt; color: #667085; }
+.tile b { display: block; font-size: 17pt; line-height: 1.2; }
+.tile small { font-size: 9pt; color: #667085; }
+.basis { background: #eef4fb; border-right: 1.2mm solid #3b6ea8; padding: 2.5mm 3.5mm; margin: 0 0 5mm; }
+.hist { display: flex; align-items: flex-end; gap: 2mm; height: 46mm; margin: 2mm 0 1mm; direction: ltr; }
+.hist div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+.hist i { display: block; width: 100%; background: #3b6ea8; border-radius: 1mm 1mm 0 0; min-height: 0.4mm; }
+.hist i.low { background: #d0554b; }
+.hist b { font-size: 9pt; margin-bottom: 0.7mm; }
+.hist-l { display: flex; gap: 2mm; direction: ltr; margin: 0 0 4mm; }
+.hist-l span { flex: 1; text-align: center; font-size: 8pt; color: #667085; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; }
+th, td { padding: 1.6mm 2.2mm; text-align: right; vertical-align: top; border-bottom: 1px solid #e2e7ef; }
+th { font-size: 9pt; color: #667085; font-weight: 600; background: #f6f8fb; }
+td.n, th.n { text-align: center; white-space: nowrap; }
+tr.qrow td { font-weight: 700; background: #f1f5fa; }
+tr.urow td:first-child { padding-right: 7mm; }
+.bar { display: inline-block; width: 22mm; height: 2.6mm; background: #e8ecf2; border-radius: 1.3mm; vertical-align: middle; margin-left: 2mm; overflow: hidden; direction: ltr; }
+.bar i { display: block; height: 100%; }
+.toc { break-before: page; }
+.question { break-before: page; }
+.q-head { margin-bottom: 3mm; }
+.q-succ { margin: 0 0 3mm; }
+.unit { padding: 0 0 3mm; }
+.mk-block { break-inside: avoid; }
+h3, h4 { break-after: avoid; }
+.unit + .unit { border-top: 0.4mm solid #aab4c4; padding-top: 4mm; margin-top: 0; }
+.box { border: 1px solid #d5dbe5; border-radius: 2mm; padding: 2.5mm 3.5mm; margin: 0 0 2.5mm; }
+.box h4 { margin: 0 0 1mm; }
+.box p { margin: 0; }
+.rec { background: #fff7e6; border-right: 1.2mm solid #e0a030; padding: 2mm 3.5mm; margin: 2mm 0 0; }
+.recs { break-before: page; }
+.recs li { margin: 0 0 3mm; }
+.small { font-size: 9pt; color: #667085; }
+.boxed { display: inline-block; border: 1px solid #1c2430; padding: 0 1.2mm; margin: 0 0.6mm; }
+.part { break-inside: avoid; margin: 0 0 3mm; }
+.part > h4 { margin: 2mm 0 1mm; }
+.qtext { margin: 0 0 1.5mm; }
+.sol { font-size: 10pt; }
+.sol ul, .sol ol { margin: 1mm 0; padding-right: 5mm; }
+.katex { font-size: 1.04em; direction: ltr; unicode-bidi: isolate; }
+.katex-display { margin: 1.5mm 0; }
+"""
+
+
+def esc(text) -> str:
+    return escape(str(text), quote=False)
+
+
+@lru_cache(maxsize=1)
+def katex_head() -> str:
+    """KaTeX כולו בתוך ה-HTML: ה-CSS עם הגופנים כ-data URI (קובץ HTML בתיקיית temp לא תמיד טוען גופנים מקבצים), והסקריפטים."""
+    css = (ASSETS / "katex.min.css").read_text(encoding="utf-8")
+
+    def font(m: re.Match) -> str:
+        data = (ASSETS / "fonts" / m.group(1)).read_bytes()
+        return f'url(data:font/woff2;base64,{base64.b64encode(data).decode()}) format("woff2")'
+
+    css = re.sub(r"url\(fonts/([^)]+\.woff2)\)\s*format\(\"woff2\"\)", font, css)
+    css = re.sub(r",url\(fonts/[^)]+\)\s*format\(\"(?:woff|truetype)\"\)", "", css)
+    js = (ASSETS / "katex.min.js").read_text(encoding="utf-8") + "\n" + (ASSETS / "auto-render.min.js").read_text(encoding="utf-8")
+    init = ('document.addEventListener("DOMContentLoaded",function(){renderMathInElement(document.body,'
+            '{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});});')
+    return f"<style>{css}</style><script>{js}</script><script>{init}</script>"
+
+
+def _pct(v) -> str:
+    return "—" if v is None else f"{v}%"
+
+
+def _num(v) -> str:
+    if v is None:
+        return "—"
+    return str(int(v)) if float(v).is_integer() else str(round(float(v), 1))
+
+
+def _color(pct) -> str:
+    """אדום מתחת ל-60, ירוק מ-90: כמו בלשונית הסטטיסטיקה באתר."""
+    if pct is None:
+        return "#c9d1de"
+    if pct < 60:
+        return "#d0554b"
+    if pct >= 90:
+        return "#3f9a5a"
+    return "#e0a030"
+
+
+def _bar(pct) -> str:
+    return f'<span class="bar"><i style="width:{pct or 0}%;background:{_color(pct)}"></i></span>{_pct(pct)}'
+
+
+def _page(pages: dict | None, key: str) -> str:
+    return str((pages or {}).get(key, "00"))
+
+
+def _histogram(grade: dict, max_grade) -> str:
+    h = grade.get("histogram") or {}
+    counts, bins = h.get("counts") or [], h.get("bins") or []
+    if not counts:
+        return ""
+    most = max(counts) or 1
+    bars = "".join(
+        f'<div><b>{c or ""}</b><i class="{"low" if b["to"] <= 0.6 * (max_grade or 100) else ""}" style="height:{100 * c / most * 0.82:.1f}%"></i></div>'
+        for c, b in zip(counts, bins))
+    labels = "".join(
+        f'<span>{_num(b["from"])}–{_num(b["to"] if i == len(bins) - 1 else (b["to"] - 1 if float(b["to"]).is_integer() else b["to"]))}</span>'
+        for i, b in enumerate(bins))
+    return f'<h4>התפלגות הציונים</h4><div class="hist" role="img" aria-label="התפלגות ציונים">{bars}</div><div class="hist-l">{labels}</div>'
+
+
+def _cover(m: dict) -> str:
+    c, g = m["counts"], m["grade"]
+    tile = lambda label, value, sub="": f'<div class="tile"><span>{label}</span><b>{value}</b>{f"<small>{sub}</small>" if sub else ""}</div>'  # noqa: E731
+    waiting = c["pending"] + c["needs_review"]
+    basis = (f'הדוח מבוסס על <b>{c["graded"]}</b> עבודות שנבדקו מתוך <b>{c["submitted"]}</b> שהוגשו.'
+             + (f' עוד {c["pending"]} לא נבדקו ו-{c["needs_review"]} ממתינות לבדיקה ידנית, והמספרים עלולים להשתנות כשיסתיימו.' if waiting else ''))
+    return f"""<header class="cover">
+<p class="kicker">דוח לסגל ההוראה{f" · {esc(m['course'])}" if m["course"] else ""}</p>
+<h1>{esc(m["title"])}</h1>
+<dl class="meta">
+<div><dt>קורס</dt><dd>{esc(m["course"]) or "—"}</dd></div>
+<div><dt>מטלה</dt><dd>{esc(m["title"])}</dd></div>
+<div><dt>תאריך סיום ההגשה</dt><dd>{esc(m["due"]) or "—"}</dd></div>
+<div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
+</dl>
+<div class="tiles">
+{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("לא נבדקו עדיין", c["pending"])}{tile("ממתינות לבדיקה ידנית", c["needs_review"])}
+</div>
+<p class="basis">{basis}</p>
+<div class="tiles">
+{tile("ממוצע", _num(g.get("mean")), f'מתוך {_num(m["max_grade"])}')}{tile("חציון", _num(g.get("median")))}{tile("עוברים", _pct(g.get("pass_pct")), f'ציון {_num(0.6 * (m["max_grade"] or 100))} ומעלה')}{tile(f'קיבלו {_num(m["max_grade"])}', _num(g.get("full_marks")), "עבודות")}
+</div>
+{_histogram(g, m["max_grade"])}
+</header>"""
+
+
+def _toc(m: dict, pages: dict | None) -> str:
+    rows = []
+    for qi, q in enumerate(m["questions"], 1):
+        rows.append(f'<tr class="qrow"><td>{esc(q["name"])}</td><td class="n">{_num(q["points"])}</td><td>{_bar(q["success_pct"])}</td><td class="n">{_page(pages, f"Q{qi}")}</td></tr>')
+        for ui, u in enumerate(q["units"], 1):
+            rows.append(f'<tr class="urow"><td>{esc(u["title"])}</td><td class="n">{_num(u["points"])}</td><td>{_bar(u["success_pct"])}</td><td class="n">{_page(pages, f"U{qi}_{ui}")}</td></tr>')
+    return ('<section class="toc"><h2>תוכן עניינים</h2><table><thead><tr><th>שאלה / סעיף</th><th class="n">ניקוד</th>'
+            f'<th>אחוז הצלחה</th><th class="n">עמוד</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+            + ('<p class="small">בסוף הדוח: המלצות לסגל.</p>' if m["options"]["recommendations"] else "") + "</section>")
+
+
+def _deducted(r: dict) -> str:
+    """"1 לעבודה" (מה שהמחוון מנכה על הטעות בכל עבודה שיש בה) ומתחתיו "126 בסך הכול" (כמה נקודות אבדו בכל העבודות יחד)."""
+    if not r["deduction"]:
+        return "—"
+    return f'{_num(r["deduction"])} לעבודה' + (f'<br><span class="small">{_num(r["lost"])} בסך הכול</span>' if r["lost"] else "")
+
+
+def _in_sections(r: dict) -> str:
+    return " · ".join(f'{esc(s["letter"])} {_pct(s["pct"])}' for s in r.get("in_sections") or []) or "—"
+
+
+def _mistakes(mk: dict, u: dict | None = None) -> str:
+    """טבלת הטעויות של יחידה. ביחידה של כמה סעיפים הכותרת אומרת על אילו סעיפים הטבלה (כולם יחד),
+    ועמודה נוספת אומרת באילו סעיפים כל טעות קרתה. כשאין טעות נפוצה כתוב במפורש שאין."""
+    many = bool(u) and len(u["letters"]) > 1
+    sections = f' ב{u["title"]}' if many else ""
+    title = f"<h4>טעויות נפוצות{esc(sections)}</h4>"
+    scope = ('<p class="small">הטבלה מאחדת את כל הסעיפים האלה: האחוז הוא מכלל העבודות בכל הסעיפים יחד, '
+             'והעמודה "באילו סעיפים" אומרת היכן הטעות קרתה ובכמה אחוז מהעבודות של אותו סעיף.</p>' if many and mk["shown"] else "")
+    if not mk["shown"]:
+        what = "לא נמצאו טעויות בסעיפים האלה." if many else "לא נמצאו טעויות בסעיף הזה."
+        if mk["has_other"]:
+            what = f'אין טעות נפוצה: אף טעות לא חוזרת ביותר מ-{MISTAKE_MIN_PCT}% מהעבודות.'
+        return f'<div class="mk-block">{title}<p class="muted">{what}</p></div>'
+    head = ('<th>טעות</th><th class="n">אחוז העבודות</th>' + ('<th>באילו סעיפים</th>' if many else "")
+            + ('<th class="n">נקודות שנוכו</th>' if mk["show_deduction"] else "")
+            + ("<th>סוג</th>" if mk["show_type"] else ""))
+    rows = "".join(
+        f'<tr><td>{esc(r["text"])}</td><td class="n">{_pct(r["pct"])}</td>' + (f'<td class="n">{_in_sections(r)}</td>' if many else "")
+        + (f'<td class="n">{_deducted(r)}</td>' if mk["show_deduction"] else "")
+        + (f'<td>{esc(r["type"]) or "—"}</td>' if mk["show_type"] else "") + "</tr>" for r in mk["shown"])
+    other = (f'<p class="small">טעויות נוספות, כל אחת ב-{MISTAKE_MIN_PCT}% מהעבודות או פחות, לא מוצגות.</p>' if mk["has_other"] else "")
+    return f'<div class="mk-block">{title}{scope}<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{other}</div>'
+
+
+def _final(answers: list[str]) -> str:
+    """"תשובה סופית בלבד": מה שהמרצה הקיפה במסגרת בפתרון, בלי הדרך אליו."""
+    lines = "".join("<p>" + tex.to_html("$" + a + "$") + "</p>" for a in answers)
+    return f'<div class="box sol"><h4>תשובת המרצה</h4>{lines}</div>'
+
+
+def _unit(u: dict, qi: int, ui: int, opts: dict) -> str:
+    stats = f'ניקוד {_num(u["points_each"])}{" לכל סעיף" if len(u["letters"]) > 1 else ""} · ממוצע {_num(u["mean"])} מתוך {_num(u["points"])} · הצלחה {_pct(u["success_pct"])}'
+    parts = [f'<section class="unit"><span class="mk">@@U{qi}_{ui}@@</span><h3>{esc(u["title"] if u["title"].startswith(u["qname"]) else f'{u["qname"]} · {u["title"]}')}</h3><p class="muted">{stats}</p>']
+    many = len(u["letters"]) > 1
+    for p in u["parts"]:   # מגיליון התרגילים של המרצה: נוסח ופתרון לכל סעיף
+        body = []
+        if opts["question_text"] and p["text"]:
+            body.append(f'<p class="qtext">{tex.to_html(p["text"])}</p>')
+        if opts["solution"] and p.get("final"):
+            body.append(_final(p["final"]))
+        elif opts["solution"] and p["solutions"]:
+            body.append(f'<div class="box sol"><h4>פתרון המרצה</h4>{"<hr>".join(tex.to_html(x) for x in p["solutions"])}</div>')
+        letter = f'<h4>סעיף {esc(p["letter"])}</h4>' if many else ""
+        parts.append(f'<div class="part">{letter}{"".join(body)}</div>')
+    if opts["solution"] and u.get("final"):
+        parts.append(_final(u["final"]))
+    elif opts["solution"] and u["solutions"]:
+        parts.append(f'<div class="box sol"><h4>פתרון המרצה</h4>{"<hr>".join(tex.to_html(x) for x in u["solutions"])}</div>')
+    if opts["question_text"] and u["text"]:   # בלי גיליון: הכותרת מהמחוון
+        parts.append(f'<div class="box"><h4>השאלה</h4><p>{tex.to_html(u["text"])}</p></div>')
+    if opts["solution"] and (u["answer"] or u["solution"]):
+        sol = f'<p>$${u["solution"]}$$</p>' if u["solution"] else ""
+        parts.append(f'<div class="box"><h4>פתרון המרצה</h4><p>{tex.to_html(u["answer"])}</p>{sol}</div>')
+    if opts["mistakes"]:
+        parts.append(_mistakes(u["mistakes"], u))
+    for r in u["recommend"]:
+        parts.append(f'<p class="rec"><b>המלצה:</b> כדאי לחזור בתרגול על «{esc(r["text"])}» ({_pct(r["pct"])} מהעבודות).</p>')
+    parts.append("</section>")
+    return "".join(parts)
+
+
+def _question(q: dict, qi: int, opts: dict) -> str:
+    sections = ""
+    if len(q["sections"]) > 1:   # אחוזי ההצלחה לכל סעיף בשורה אחת (הניקוד והממוצע של כל סעיף בשורת הסעיף עצמו)
+        sections = ('<p class="q-succ"><b>אחוזי הצלחה לפי סעיף:</b> '
+                    + " · ".join(f'{esc(s["name"])} {_pct(s["success_pct"])}' for s in q["sections"]) + "</p>")
+    stem = f'<div class="box"><h4>השאלה</h4><p>{tex.to_html(q["stem"])}</p></div>' if q.get("stem") else ""
+    head = (f'<div class="q-head"><span class="mk">@@Q{qi}@@</span><h2>{esc(q["name"])}</h2>'
+            f'<p class="muted">{_num(q["points"])} נקודות · ממוצע {_num(q["mean"])} · הצלחה כוללת {_pct(q["success_pct"])}</p>{sections}{stem}</div>')
+    return f'<section class="question">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
+
+
+def _recommendations(m: dict) -> str:
+    if not m["options"]["recommendations"]:
+        return ""
+    def items(rows: list[dict]) -> str:
+        return "".join(f'<li><b>{esc(r["text"])}</b><br><span class="muted">{_pct(r["pct"])} מהעבודות · {esc("; ".join(r["where"]))}</span></li>' for r in rows)
+
+    if m["recommendations"]:
+        costly = (f'<p class="muted">טעויות שמורידות נקודות וחוזרות ב-{RECOMMEND_PCT}% מהעבודות או יותר בסעיף אחד לפחות. '
+                  f'כדאי לחזור עליהן בהרצאה או בתרגול.</p><ol>{items(m["recommendations"])}</ol>')
+    else:
+        costly = (f'<p class="muted">לא נמצאה טעות שמורידה נקודות וחוזרת ב-{RECOMMEND_PCT}% מהעבודות או יותר בסעיף אחד, '
+                  f'ולכן אין המלצות מיוחדות על טעויות בתוכן.</p>')
+    notation = (f'<h3>הערות סימון חוזרות</h3><p class="muted">לא מורידות נקודות לפי המחוון (הערה בלבד), אבל חוזרות ב-{NOTATION_PCT}% '
+                f'מהעבודות או יותר בסעיף אחד לפחות.</p><ol>{items(m["notation"])}</ol>' if m.get("notation") else "")
+    return f'<section class="recs"><span class="mk">@@R@@</span><h2>המלצות לסגל ההוראה</h2>{costly}{notation}</section>'
+
+
+def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
+    """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
+    opts = model["options"]
+    body = []
+    if opts["cover"]:
+        body.append(_cover(model))
+    if opts["toc"]:
+        body.append(_toc(model, pages))
+    body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
+    body.append(_recommendations(model))
+    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}'
+    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'

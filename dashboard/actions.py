@@ -41,6 +41,7 @@ from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
+import report
 
 from . import folder_view, onedrive_check, usage as grading_usage
 
@@ -945,6 +946,58 @@ def stats_view(root: Path, course: str | None = None) -> list[dict]:
             out.append({"key": stats.compute.assignment_key(a.parent.name, a.name), "course": a.parent.name,
                         "folder": a.name, "slot": stats.compute.slot(a.name), "error": str(e)})
     return out
+
+
+def report_view(root: Path, course: str, assignment: str) -> dict:
+    """מה שחלון "הפקת דוח" מציג: השאלות והסעיפים לבחירה, והדוח השמור של המטלה (מתי, מי וכמה עבודות)."""
+    return report.view(find_assignment(root, course, assignment).dir)
+
+
+def report_generate(root: Path, course: str, assignment: str, options: dict | None) -> tuple[bytes, str, bool]:
+    """הדוח המקצועי כ-PDF: (הבתים, שם הקובץ, האם נשמר כדוח האחרון של המטלה). שגיאות המשתמש כ-UserError, בעברית."""
+    a = find_assignment(root, course, assignment).dir
+    try:
+        out = report.generate(a, options if isinstance(options, dict) else None)
+    except report.NothingToReport as e:
+        raise UserError(str(e)) from e
+    except (report.NoBrowser, report.PdfFailed) as e:
+        raise UserError(f"הדוח לא הופק: {e}") from e
+    return out["pdf"], report.filename(a), out["saved"]
+
+
+def report_saved(root: Path, course: str, assignment: str) -> tuple[bytes, str] | None:
+    """הדוח השמור של המטלה להורדה, או None."""
+    a = find_assignment(root, course, assignment).dir
+    data = report.saved_pdf(a)
+    return (data, report.filename(a)) if data else None
+
+
+_report_running: set[str] = set()
+_report_lock = threading.Lock()
+
+
+def report_in_background(assignment_dir: Path, st: dict, by: str | None = None) -> bool:
+    """אחרי בדיקה, אישור או עריכה: כשכל העבודות של המטלה נבדקו, שומר את הדוח המלא ברקע (Chrome לוקח כמה שניות).
+    דוח אחד בכל פעם לכל מטלה. מחזיר אם התחיל."""
+    key = str(assignment_dir)
+    if not report.is_complete(st):
+        return False
+    with _report_lock:
+        if key in _report_running:
+            return False
+        _report_running.add(key)
+
+    def run() -> None:
+        try:
+            report.save_if_complete(Path(assignment_dir), st, by)
+        except Exception:  # noqa: BLE001  # הדוח נגזר: לא מפילים בדיקה בגללו, ומי שרוצה לוחץ על הכפתור
+            pass
+        finally:
+            with _report_lock:
+                _report_running.discard(key)
+
+    threading.Thread(target=run, name="report-save", daemon=True).start()
+    return True
 
 
 def claims_view(root: Path, course: str, assignment: str) -> dict:

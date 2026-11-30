@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 # The parts, bottom first. A part may use only parts that come before it, never one after it: so there is no cycle,
 # and a part can be taken out (to a skill) with only what is before it.
-LAYERS = ["moodle", "activity_log", "copying", "grading", "stats", "datastore", "dashboard"]
+LAYERS = ["moodle", "activity_log", "copying", "grading", "stats", "report", "datastore", "dashboard"]
 
 # The core: the shared folder's names and rules, which every part may use and which a part taken out to a skill takes
 # with it. It lives in moodle/ next to paths.py, and it uses nothing outside itself (not even the rest of moodle/).
