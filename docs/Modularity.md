@@ -7,7 +7,7 @@
 ## הכללים
 
 1. **אין תלות מעגלית.** החלקים מסודרים בשכבות, מלמטה למעלה (`LAYERS` ב-`tools/modules.py`):
-   `moodle` ← `activity_log` ← `copying` ← `grading` ← `stats` ← `datastore` ← `dashboard`.
+   `moodle` ← `activity_log` ← `copying` ← `grading` ← `stats` ← `report` ← `datastore` ← `dashboard`.
    חלק משתמש רק בחלקים שמתחתיו, אף פעם לא באחד שמעליו. `website/` ו-`onedrive/` מדברים עם הדשבורד רק דרך HTTP.
 2. **הליבה לא תלויה בכלום.** הליבה היא השמות והכללים של התיקייה המשותפת, שכל חלק צריך:
    `moodle/paths.py` (כל שמות התיקיות והקבצים), `settings.py` (מה שבקובץ `.env` של כל מחשב, כולל המודלים),

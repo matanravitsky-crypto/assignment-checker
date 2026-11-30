@@ -109,6 +109,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _pdf(self, data: bytes, name: str):
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def _root(self):
         root, err = actions.root_info()
         if not root:
@@ -195,6 +204,23 @@ class Handler(SimpleHTTPRequestHandler):
             if not root:
                 return
             return self._json(actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]))
+        if url.path in ("/api/report", "/api/report/file"):
+            # הדוח המקצועי לסגל: מה לבחור בחלון (ועל הדוח השמור), או הדוח השמור עצמו להורדה
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not q.get("course") or not q.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                if url.path == "/api/report":
+                    return self._json(actions.report_view(root, q["course"], q["assignment"]))
+                found = actions.report_saved(root, q["course"], q["assignment"])
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            if not found:
+                return self._json({"error": "אין דוח שמור למטלה הזו"}, HTTPStatus.NOT_FOUND)
+            return self._pdf(*found)
         if url.path == "/api/grade":
             return self._json(actions.grade_status())
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
@@ -471,6 +497,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון, קובץ פתוח
                 return self._json({"error": f"המכוון לא נשמר: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/report":
+            # הפקת הדוח לפי הבחירה בחלון. הדוח המלא נשמר גם בתיקייה המשותפת כדוח האחרון של המטלה
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                data, name, _ = actions.report_generate(root, course, assignment, body.get("options"))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._pdf(data, name)
         if url.path == "/api/integrity/fix":
             # תיקון של מה ש-datastore doctor יודע לתקן לבד. dryRun (ברירת מחדל) רק אומר מה היה נעשה
             course, assignment = body.get("course"), body.get("assignment")
@@ -561,12 +599,18 @@ def connect_stores() -> None:
     """מרכיב את המערכת: מחבר ל-grading את מה שנגזר מהציונים, כי grading לא מייבא אותם בעצמו.
     - יומן האירועים (datastore/ledger.py) לעריכת ציונים: "עריכה התחילה" נרשמת לפני שאר היעדים, כך שקריסה באמצע עריכה
       נראית ב-doctor (incomplete_edit). connect_database(None) מנתק.
-    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה. connect_stats(None) מנתק.
+    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה, וכשכל עבודות המטלה נבדקו נשמר גם
+      הדוח המלא לסגל (report/, ברקע). connect_stats(None) מנתק.
     - טבלת הציונים למודל (moodle/moodle_table.py, Grades for Moodle.csv): נבנית מחדש אחרי כל ריצת בדיקה ואחרי כל
       עריכה, ועריכה שלא הגיעה אליה נכשלת (טבלה ישנה = ציון ישן למודל). connect_moodle_table(None) מנתק.
     נקרא בהפעלת הדשבורד."""
     grade_edit.connect_database(ledger.LedgerStore())
-    grade_edit.connect_stats(lambda assignment_dir, by=None: stats.build(assignment_dir, by=by))
+    def build_stats(assignment_dir, by=None):
+        st = stats.build(assignment_dir, by=by)
+        actions.report_in_background(assignment_dir, st, by)  # כשכל העבודות נבדקו: הדוח המלא נשמר ברקע
+        return st
+
+    grade_edit.connect_stats(build_stats)
     grade_edit.connect_moodle_table(moodle_table.build)
 
 
