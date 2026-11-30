@@ -208,7 +208,8 @@ def test_full_report_is_saved_for_everyone_but_a_partial_one_is_not(assignment):
     info = report.saved(assignment)
     assert out["saved"] and info["graded"] == 100 and info["submitted"] == 100 and info["by"] == "נועה" and info["complete"]
     assert report.saved_pdf(assignment).startswith(b"%PDF")
-    assert (assignment.parent.parent / "Reports" / "Linear Algebra" / "Assignment 1.pdf").is_file()  # לפי מספר המקום
+    assert (assignment / "Reports" / "Lecturers report.pdf").is_file()                       # בתיקיית המטלה עצמה
+    assert not (assignment.parent.parent / "Reports").exists()                             # ולא בתיקייה משותפת לקורס
 
 
 def test_report_is_saved_by_itself_when_all_works_are_checked_and_refreshed_only_when_something_changed(assignment):
@@ -239,11 +240,12 @@ def test_blocks_read_from_rubric_json(tmp_path):
 
 
 def test_store_ignores_a_saved_report_whose_pdf_was_deleted(tmp_path):
-    store.save(tmp_path, "Course", "Assignment 2 - X", b"%PDF" + b"0" * 10, {"graded": 1})
-    assert store.latest(tmp_path, "Course", "Assignment 2") == {"graded": 1}        # אותה מטלה גם בשם תיקייה אחר
-    pdf_file, _ = store.files_for(tmp_path, "Course", "Assignment 2")
+    store.save(tmp_path, b"%PDF" + b"0" * 10, {"graded": 1})
+    assert store.latest(tmp_path) == {"graded": 1} and store.read_pdf(tmp_path).startswith(b"%PDF")
+    pdf_file, _ = store.files_for(tmp_path)
+    assert pdf_file == tmp_path / "Reports" / "Lecturers report.pdf"
     pdf_file.unlink()
-    assert store.latest(tmp_path, "Course", "Assignment 2") is None
+    assert store.latest(tmp_path) is None and store.read_pdf(tmp_path) is None
 
 
 def have_browser() -> bool:

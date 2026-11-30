@@ -33,10 +33,6 @@ NoBrowser = _pdf.NoBrowser
 PdfFailed = _pdf.PdfFailed
 
 
-def _root(a: Path) -> Path:
-    return a.parent.parent
-
-
 def _inputs(assignment_dir: Path, st: dict | None = None) -> tuple[dict, list[dict], dict]:
     a = Path(assignment_dir)
     return st or stats.read(a), _sources.blocks(a), paths.read_info(a)
@@ -63,12 +59,12 @@ def _info(st: dict, by: str | None) -> dict:
 def saved(assignment_dir: Path) -> dict | None:
     """הפרטים של הדוח השמור (מתי, מי, וכמה עבודות), או None."""
     a = Path(assignment_dir)
-    return _store.latest(_root(a), a.parent.name, a.name)
+    return _store.latest(a)
 
 
 def saved_pdf(assignment_dir: Path) -> bytes | None:
     a = Path(assignment_dir)
-    return _store.read_pdf(_root(a), a.parent.name, a.name)
+    return _store.read_pdf(a)
 
 
 def view(assignment_dir: Path) -> dict:
@@ -102,7 +98,7 @@ def generate(assignment_dir: Path, options: dict | None = None, by: str | None =
     info = _info(st, by)
     keep = _is_full(options)
     if keep:
-        _store.save(_root(a), a.parent.name, a.name, data, info)
+        _store.save(a, data, info)
     return {"pdf": data, "saved": keep, "info": info}
 
 
