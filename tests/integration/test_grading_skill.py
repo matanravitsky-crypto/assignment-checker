@@ -108,8 +108,8 @@ def test_the_skill_runs_alone_and_grades_like_the_system(tmp_path, submission):
 
     assert summary["grade"] == float(row["grade"]) == 85
     assert [q["points"] for q in summary["questions"]] == note["points"] == [20, 15, 20, 20, 10]
-    assert summary["review"] == note["review"] == row["review"] and "נחתך למחוון" in summary["review"]
-    assert summary["review_kind"] == note["review_kind"] == "uncertain"
+    assert summary["review"] == note["review"] == row["review"] == ""  # above the rubric: cut, no person
+    assert summary["review_kind"] == note["review_kind"] == ""
     assert summary["marks"] == note["marks"] and len(summary["marks"]) == 2
     assert summary["notes_moved_to_summary"] == ["עמוד 2: אין כאן כתב"]
     assert summary["output"] == str(out_pdf.resolve()) and out_pdf.with_suffix(".json").is_file()
@@ -183,3 +183,23 @@ def test_the_skill_carries_the_rules_for_every_rubric_and_the_summary_page(tmp_p
                          capture_output=True, text=True, encoding="utf-8", timeout=120,
                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert "כללים לכל מחוון" in out.stdout, out.stderr
+
+
+def test_the_skills_grade_command_sends_the_systems_one_request_and_marks_the_same(tmp_path, submission):
+    """`run.py grade` (the fast way of SKILL.md): one request, the system's own, instead of the skill's Claude grading
+    step by step at about 3x the cost (2026-11-28)."""
+    from grading import one_submission as one
+    a = submission
+    reply = answer(points=(20, 15, 22, 20, 10), marks=MARKS)
+    system_req, skill_req = [], []
+    grading.grade_assignment(a.dir, ["0004"], ask=lambda req: system_req.append(req) or reply, parallel=1)
+    marked = (a.dir / paths.MARKED / "0004.pdf").read_bytes()
+    work, out_pdf = tmp_path / "work", tmp_path / "out" / "0004 - graded.pdf"
+    one.prepare(work, grading.submission_files(a.dir)["0004"])
+    summary = one.auto(work, a.dir, out_pdf, ask=lambda req: skill_req.append(req) or reply, zoom=None)
+    assert len(skill_req) == 1
+    assert skill_req[0]["system"] == system_req[0]["system"]  # the cached part: rules + the assignment's text
+    assert skill_req[0]["messages"] == system_req[0]["messages"]  # the same pages, the same files
+    assert (work / "answer.json").read_text(encoding="utf-8") == reply
+    assert summary["grade"] == 85 and summary["zoom"] == "off"
+    assert pixels(out_pdf.read_bytes()) == pixels(marked)

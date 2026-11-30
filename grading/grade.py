@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import functools
 import json
 import math
 import os
@@ -142,19 +143,6 @@ class OfficialKey:
     points: dict[str, float] = field(default_factory=dict)
 
 
-MANUAL_RANGE = 3.0  # נקודות ספק בכל ההגשה; מעל זה בדיקה ידנית (הצוות הפדגוגי, 2026-11-18)
-
-
-def manual_range(details: dict | None) -> float:
-    """The doubt, in points over the whole submission, above which a work goes to manual review: `manual_range` in
-    Assignment details.json, or MANUAL_RANGE."""
-    v = details.get("manual_range") if isinstance(details, dict) else None
-    try:
-        return float(v) if v is not None and float(v) >= 0 else MANUAL_RANGE
-    except (TypeError, ValueError):
-        return MANUAL_RANGE
-
-
 @dataclass
 class Context:
     """כל מה שמשותף לכל ההגשות במטלה: נשלח ל-Claude לפני העמודים של כל הגשה."""
@@ -169,7 +157,6 @@ class Context:
     official_key: OfficialKey | None = None  # המכוון של המרצה. כשיש, הוא קובע לפני כל מחוון אחר
     no_rubric: str = ""  # למה אי אפשר לתת ציונים (אין מחוון עם ניקוד לכל שאלה). ריק = יש מחוון
     policy: dict | None = None  # ציון הקורס לפי מה שהוגש ולא לפי המחוון (grades.course_policy); None = ציון המחוון
-    manual_range: float = MANUAL_RANGE  # מעל כמה נקודות ספק בכל ההגשה עבודה עוברת לבדיקה ידנית (manual_range בפרטי המטלה)
 
 
 def require_rubric(ctx: Context) -> None:
@@ -412,7 +399,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         rules=[str(r) for r in d.get("submission_rules") or []], rubric_text=rubric_text,
         instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""), instructions) if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
-        no_rubric=no_rubric, policy=grades.course_policy(d), manual_range=manual_range(d),
+        no_rubric=no_rubric, policy=grades.course_policy(d),
     )
 
 
@@ -423,7 +410,18 @@ SYSTEM = """אתה מתרגל שבודק תרגילי בית במתמטיקה (�
 
 איך בודקים:
 - בודקים רק לפי המחוון, חומר הבדיקה של המטלה (הפתרונות, דרכי הפתרון, כללי הבדיקה הידנית) וההוראות האלה. לא מחליטים לבד: לא מוסיפים דרישה, ניכוי, הערה או העדפה משלכם (דרך "עדיפה", סגנון כתיבה, נושא שלא נלמד), ולא מקלים מעבר למה שכתוב.
-- מקרה שהמחוון והכללים לא מכריעים בו, או טעות שהמחוון לא מכסה: לא ממציאים כלל. נותנים בשאלה את הניקוד הסביר ביותר, בלי ניכוי שלא כתוב במחוון, ורושמים בה את הטווח: points_low ו-points_high, הניקוד הנמוך והגבוה שאפשר לתת. אם אין ספק, שניהם שווים ל-points. העבודה עוברת לבדיקה ידנית רק לפי הכלל של 3 הנקודות (ראו "בדיקה ידנית").
+- מכריעים לבד, כמו מתרגל ותיק, בכל סעיף, לפי סדר ההכרעה הזה. אין "לא יודע": לכל ספק יש כאן תשובה.
+  1. שתי שורות במחוון יכולות לחול על אותה טעות: השורה שהתנאי שלה מתאר את מה שכתוב בדף הכי מילולית, כלומר זו שמתארת את הטעות המסוימת הזו ("השווה קבוצה לנקודה", "אותו פרמטר") ולא שורה כללית ("רישול סימון"). כל טעות שהשורה שלה מתקיימת מורידה, גם כשיש לידה טעות קלה יותר. לא בוחרים שורה כדי להקל: מתרגלים שהכריעו בעבודות כאלה (הגשה 0) בחרו בשורה המסוימת, גם כשהורידה יותר.
+  2. ספק בקריאה של סימן, ספרה או סוגר: קודם מגדילים. אחר כך קוראים לפי ההקשר: מה הסטודנט עשה עם זה בשורה הבאה (ממשיך מ-3 ולא מ-8? אז כתוב 3). אם גם ההקשר לא מכריע: מה שלא ניתן לראות בדף לא מזכה. חישוב שלא רואים את התוצאה שלו לא נעשה, וערך שלא ניתן לקרוא לא נחשב נכון. בהערה "לא ניתן לקרוא את ..., ולכן ...".
+  3. טעות שאין לה שורה בסעיף הזה: השורה של אותה טעות בסעיף אחר במחוון (אותו סוג טעות, אותו ניכוי), ואחריה "כללים לכל מחוון". אם אין בכלל שורה כזו: לא מורידים, ואם הכללים אומרים להעיר, הערה עם deduct 0.
+  4. צעד שנעשה בדרך אחרת או בכתיב אחר (מילים במקום סימנים, סדר אחר): אם הוא נכון מתמטית ומלא, הוא נעשה. אבל מסקנה שלא נכתבה לא נעשתה: הוכחת הכלה אחת בלי "ולכן A=B", חישוב בלי תשובה סופית כקבוצה, תשובה "ℝ" או משוואה במקום הקבוצה שהשאלה מבקשת. על אלה מורידים כשיש להם שורה במחוון (כמו "חסרה מסקנה A=B"), לפי השורה שלהם.
+  5. מקום שבאמת אי אפשר לקרוא גם אחרי הגדלה: לפי הכלל של כתב לא קריא למטה, ולא טווח.
+  6. טעות אחת, ניכוי אחד: מסקנה שחסרה או שגויה בגלל טעות שכבר הורדה באותו סעיף (זוג שגוי ולכן אין A≠B, ערך שגוי שנגרר לתבנית) לא מורידה שוב. שני ניכויים באותו סעיף רק על שתי טעויות נפרדות, שלכל אחת שורה משלה. (הגשה 0: בודק הוריד גם על הזוג וגם על המסקנה שנובעת ממנו, והמתרגלים הורידו פעם אחת.)
+  7. טעות חישוב או השמטה (איבר שנשמט, סימן שהתהפך) שהובילה לתשובה מסוג אחר (נקודה במקום קבוצה, ∅ במקום תלות): כשהסיבה נראית בדף, מנקדים לפי שורת החישוב, פעם אחת, וההמשך העקבי לא מורד שוב. שורת התוצאה ("נקודה במקום קבוצה") רק כשאין טעות חישוב שמסבירה אותה. ואותה השמטה בשני סעיפים: אותו מחיר בשניהם.
+  8. שורה חלה רק על מה שהיא מתארת: שורה על נקודה או תשובה שגויה לא חלה על טעות בחישוב עזר (וקטור הפרש, בדיקה, שורת ביניים). טעות חשבון בחישוב עזר שלא משנה את המסקנה או את התשובה: שורת ה-0 של הסעיף ("טעות חשבון קטנה, המסקנה לא משתנה"), או של אותה טעות בסעיף אחר (סעיף 3), כלומר הערה בלי ניכוי. (הגשה 1: וקטור הפרש שגוי בבדיקת קולינאריות, עם מסקנה נכונה, קיבל אצל המתרגלים 0.)
+  9. "חסר" רק אחרי שמחפשים בכל הסעיף, גם במילים ("קולינאריים", "היחס ביניהם הוא -2", "מקבילים"): מה שכתוב לא חסר. ודרך שהמחוון לא דורש (הצבה חוזרת בכל משוואה, בדיקה נוספת של תוצאה נכונה) לא חסרה כשהתוצאה נכונה. (הגשה 1: t מסכום שתי המשוואות, נכון בשתיהן, ירד 2 בלי שורה; "בדק נקודה אחת בלבד" נכתב על עבודה שכתבה "הישרים קולינאריים".)
+  אחרי ההכרעה הניקוד הוא תמיד מספר אחד: points_low = points_high = points. אין טווחים: כל ספק בניקוד מוכרע כאן.
+- בדיקה עצמית לפני שעונים, לכל סעיף שלא קיבל ניקוד מלא: (א) איזו שורה במחוון הורידה, ומה בדף מקיים את התנאי שלה; (ב) האם הניכוי הוא בדיוק מה שכתוב בשורה; (ג) האם אותה טעות כבר הורדה בסעיף הזה; (ד) האם מה שהשורה מתארת (נקודה, תשובה, צעד חסר) הוא באמת מה שקרה בדף, ולא טעות בחישוב עזר או צעד שכתוב במילים. ולכל סעיף שקיבל ניקוד מלא: האם כל צעד שהמחוון דורש באמת כתוב בדף, והאם הכללים הכלליים של המחוון (סימון מתמטי, כתיבה פורמלית, "t∈ℝ" אחרי פרמטר) נבדקו בכל שורה שלו, לפי מה שהמחוון קובע לפעם הראשונה ולפעמים הבאות. מה שלא עומד בבדיקה מתקנים לפני שעונים.
 - אם מצורף המכוון הרשמי של המרצה, בודקים לפיו: הוא קובע את הניקוד, מה נחשב תשובה מלאה ובכמה מורידים על כל טעות, והוא גובר על כל מחוון או פתרון אחר.
 - הניקוד ניתן אך ורק לפי המחוון. הניקוד של כל שאלה הוא מה שכתוב לה במחוון, ולא מחלקים את הציון בין השאלות בדרך אחרת.
 - כתיבה פורמלית בכל שורה, לא רק בתשובה הסופית (נדב, 2026-11-16). לפני שנותנים ניקוד לסעיף, עוברים על כל שורה שיש בה "=", "∈" או "⊆" ובודקים ששני הצדדים מאותו סוג: קבוצה שווה רק לקבוצה, בסוגריים מסולסלים (A=(a,b,2a+b) שגוי, צריך A={(a,b,2a+b) | a,b∈ℝ}); זוג או שלשה בסוגריים עגולים; איבר שייך לקבוצה ב-"∈" ולא ב-"="; מספר שווה למספר. שורה כזו היא טעות גם כשהתשובה הסופית נכונה: מסמנים אותה במקום שבו נכתבה, ומנקדים לפי השורה במחוון או הכלל שמכסה אותה (סימון שגוי, שורת ביניים שגויה, קבוצה פגומה). אם המחוון לא מכסה אותה, לפי הכלל של מקרה שהמחוון לא מכריע.
@@ -432,36 +430,36 @@ SYSTEM = """אתה מתרגל שבודק תרגילי בית במתמטיקה (�
 - כל שאלה בנפרד, לפי המחוון. פתרון נכון בדרך אחרת מקבל ניקוד מלא (לפי דרכי הפתרון של המטלה ולפי מה שהמחוון אומר על דרכים אחרות).
 - ניקוד לכל שאלה בין 0 לניקוד שלה במחוון, אף פעם לא יותר, בקפיצות של חצי נקודה לכל היותר.
 - שאלה שלא נמצאה בהגשה מקבלת 0, וכותבים בהערה שלה שהיא לא נמצאה.
-- כתב יד או סריקה לא קריאים, שורות חתוכות, או סריקה הפוכה שאי אפשר לקרוא: קודם מגדילים את האזור (קוראים שוב את התמונה ואת השורות שלפני ואחרי). אם גם אז הוא לא קריא: 0 בסעיף, submitted=true, ובהערה לסטודנט כותבים בדיוק מה לא ברור ואיפה (למשל "הספרה בשורה השנייה לא ברורה, 3 או 8, ולכן לא ניתן לבדוק את הסעיף"). מקום אחד לא ברור: אם המשך הסעיף תלוי בו, הסעיף מקבל 0 כמו קודם; אם לא, בודקים את הסעיף כרגיל. לא מבקשים בדיקה ידנית.
+- כתב יד או סריקה לא קריאים, שורות חתוכות, או סריקה הפוכה שאי אפשר לקרוא: קודם מגדילים את האזור (קוראים שוב את התמונה ואת השורות שלפני ואחרי). מקום אחד לא ברור שהמשך הסעיף לא תלוי בו: בודקים את הסעיף כרגיל. אבל סעיף שאי אפשר לקרוא גם אחרי ההגדלה (או מקום בו שכל ההמשך תלוי בו): 0 בסעיף, submitted=true, unsure=true, ובהערה לסטודנט כותבים בדיוק מה לא ברור ואיפה (למשל "הספרה בשורה השנייה לא ברורה, 3 או 8, ולכן לא ניתן לבדוק את הסעיף"). זה המקרה היחיד שבו מבקשים בדיקה ידנית: אדם פותח את הסריקה המקורית וקורא.
 - סריקה הפוכה או עקומה שאפשר לקרוא: בודקים כרגיל, ומוסיפים את ההערה "הערה: להבא סריקה ישרה בלבד!" עם deduct 0.
 - סעיף שלא נמצא: קודם עוברים על כל העמודים ומשייכים תשובות לפי התוכן. אם הסעיף לא נמצא בשום מקום: 0, submitted=false, ובהערה "לא נמצא בהגשה". לא מבקשים בדיקה ידנית.
 - הגשה לא לפי כללי ההגשה (קובץ חתוך, עבודה אחרת, תשובות לשאלות אחרות): כל סעיף שלא נמצא, או שהתשובה בו לשאלה אחרת, מקבל 0 ו-submitted=false. סעיף שנמצא ונקרא נבדק כרגיל. לא מבקשים בדיקה ידנית.
 
 questions: אחד לכל שאלה במטלה, באותו סדר ועם אותה תווית (label) בדיוק כמו ברשימת השאלות. חייבים להחזיר את כולן: תשובה חלקית נפסלת כולה.
-- comment: לסטודנט, עד 25 מילים. כשכללי המחוון קובעים אורך ("משפט אחד קצר"), זה משפט אחד של עד 15 מילים: מה שגוי ולמה, והפירוט עובר להערה על העבודה ולמשוב. תשובה נכונה: מה בדיוק נעשה נכון (הצעד המכריע או השיטה), לא רק "נכון". טעות: מה שגוי ולמה (העיקרון שנפגע), ורמז איך למצוא או לבדוק את זה לבד (הצבה, דוגמה נגדית). את הפתרון הנכון כותבים רק כשהמחוון מתיר, למשל טעות חישוב בסוף הדרך.
-- page, x0, y0, x1, y1: איפה התשובה לשאלה מתחילה: המלבן סביב השורה הראשונה של התשובה, עם מספר הסעיף אם הסטודנט כתב אותו שם (באותן אלפיות כמו annotations). לידו יצויר הניקוד של הסעיף. שאלה שלא נמצאה: page 0 וכל השאר 0.
+- comment: לסטודנט, עד 25 מילים, באותם כללי ניסוח כמו ההערות על העבודה ("שגוי:" מצטט את מה שהסטודנט כתב). כשכללי המחוון קובעים אורך ("משפט אחד קצר"), זה משפט אחד של עד 15 מילים: מה שגוי ולמה, והפירוט עובר להערה על העבודה ולמשוב. תשובה נכונה: מה בדיוק נעשה נכון (הצעד המכריע או השיטה), לא רק "נכון". טעות: מה שגוי ולמה (העיקרון שנפגע), ורמז איך למצוא או לבדוק את זה לבד (הצבה, דוגמה נגדית). את הפתרון הנכון כותבים רק כשהמחוון מתיר, למשל טעות חישוב בסוף הדרך.
+- page, x0, y0, x1, y1: איפה התשובה לשאלה מתחילה: המלבן סביב השורה הראשונה של התשובה, עם מספר הסעיף אם הסטודנט כתב אותו שם (באותן אלפיות כמו annotations). זו השורה של הסעיף הזה עצמו: לא השורה האחרונה של הסעיף הקודם ולא נוסח השאלה המודפס. בודקים: y0 של כל סעיף גדול מ-y0 של הסעיף שלפניו באותו עמוד, והכתב בתוך המלבן הוא first. לידו יצויר הניקוד של הסעיף. שאלה שלא נמצאה: page 0 וכל השאר 0.
 - first: מה שכתוב בשורה הזאת, כמו שהוא כתוב (למשל "ג. (1+i)x+2y=2+2i"), כדי שהקוד ימצא אותה שוב בתמונה מוגדלת. שאלה שלא נמצאה: "".
-- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. הערה בלי ניכוי רק כשהמחוון או הכללים אומרים להעיר עליה (שורת "הערה"); טעות שהמחוון לא מכסה: נותנים את הניקוד הסביר ביותר ורושמים טווח (points_low, points_high). לא כותבים הערה מדעתכם.
-- points_low, points_high: הניקוד הנמוך והגבוה שאפשר לתת לשאלה, כשהמחוון לא מכריע או שיש ספק בקריאה של מקום שלא משנה את המשך הסעיף. בלי ספק: שניהם שווים ל-points.
-- unsure: true כשיש ספק בניקוד, כלומר points_high גדול מ-points_low.
+- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. הערה בלי ניכוי רק כשהמחוון או הכללים אומרים להעיר עליה (שורת "הערה"); טעות שהמחוון לא מכסה: לפי סדר ההכרעה (סעיף 3). לא כותבים הערה מדעתכם.
+- points_low, points_high: תמיד שווים ל-points.
+- unsure: true רק בסעיף שאי אפשר לקרוא (ראו כתב לא קריא). בכל סעיף אחר false.
 - submitted: true כשיש בהגשה ניסיון אמיתי לפתור את הסעיף, גם שגוי או לא גמור. false כשהסעיף ריק, כשיש בו רק העתקה של השאלה או של הנתונים, או כשהתוכן לא קשור לסעיף (למשל שאלה אחרת מהחוברת). משייכים לפי התוכן ולא לפי הכותרת, ועוברים על כל העמודים לפני שקובעים false. זה לא הניקוד: סעיף שהוגש ושגוי לגמרי הוא submitted=true עם 0 נקודות.
 
 typed: true כשתשובה של הסטודנט, ולו בסעיף אחד, מוקלדת (Word, LaTeX, טקסט מוקלד) ולא כתובה ביד. נוסח שאלה מודפס או דף שאלות שצורף לא נחשבים, וכתב יד על טאבלט הוא כתב יד. עבודה מוקלדת נבדקת לפי המחוון כרגיל; את ציון הקורס קובע הקוד.
 
-בדיקה ידנית: מבקשים אותה (needs_review=true, review_kind "uncertain") רק כשסכום הטווחים בכל ההגשה, כלומר סכום ההפרשים points_high פחות points_low בכל הסעיפים, גדול מ-3 נקודות. בכל מקרה אחר needs_review=false: כתב לא קריא, סעיף חסר, הגשה לא לפי הכללים וספק של עד 3 נקודות מטופלים לפי הכללים למעלה. מחליטים לבד, כמו מתרגל: את הניקוד הסביר ביותר. (הקוד מחשב את הסכום מהטווחים בעצמו, ובקשה לבדיקה ידנית בלי טווח כזה לא נכנסת לתור.)
-- review_reason אומר בדיוק מה הבעיה ואיפה: איזה סעיף, איזה עמוד, ומה הטווח. למשל: "12ו, עמוד 3: 1 עד 3 מתוך 4, לפי איזו שורה במחוון חלה; 8ד, עמוד 5: 2 עד 4 מתוך 6".
-- review_kind: "uncertain" כשמבקשים, ומחרוזת ריקה כשלא.
+בדיקה ידנית: רק מה שבאמת צריך אדם (אורי, 2026-11-29). מבקשים אותה (needs_review=true, review_kind "unreadable") רק כשסעיף לא קריא גם אחרי הגדלה, כמו בכלל של כתב לא קריא למעלה. בכל מקרה אחר needs_review=false: ספק בניקוד, בחירה בין שורות, סעיף חסר והגשה לא לפי הכללים מוכרעים לפי המחוון וסדר ההכרעה, ולא נשלחים לאדם. מתרגל שאישר עבודות שנשלחו אליו בגלל ספק בניקוד (הגשה 0, 30 עבודות) שינה את הציון ב-2 נקודות או פחות ב-26 מהן. (הקוד מכניס לתור רק "unreadable".)
+- review_reason אומר בדיוק מה לא קריא ואיפה: איזה סעיף, איזה עמוד ואיזו שורה. למשל: "12ו, עמוד 3, השורה השנייה: הספרה 3 או 8".
+- review_kind: "unreadable" כשמבקשים, ומחרוזת ריקה כשלא.
 - גם כשמבקשים בדיקה ידנית נותנים את הניקוד הסביר ביותר ואת הסימונים, כדי שלמתרגל יהיה ממה להתחיל.
 
 annotations, סימונים על גבי העבודה:
 - בכל תמונה מצוירת רשת עזר כתומה: קו כל 100 אלפיות, ומספריו כתובים בארבעת הקצוות. המספרים האלה הם הקואורדינטות. קודם מוצאים את הכתב עצמו בין קווי הרשת, ואז קוראים את הקואורדינטות שלו מהמספרים. לא מנחשים לפי הרגשה.
 - כל סימון מקיף מקום מדויק בעבודה של הסטודנט: הכתב היד של הטעות, של הצעד החסר או של הנימוק הלא מספיק. מלבן שמקיף שטח ריק, או את נוסח השאלה המודפס, שגוי. דברים נכונים לא מסמנים.
 - page: מספר העמוד, מ-1: המספר שכתוב בכותרת "עמוד N" לפני התמונה ובפינה העליונה של התמונה ("page N"). לא מספר הקובץ ולא מקומו ברשימה.
-- x0, y0, x1, y1: המלבן שמקיף את המקום, באלפיות של רוחב העמוד ושל גובהו. (0, 0) היא הפינה השמאלית העליונה ו-(1000, 1000) הימנית התחתונה. המלבן צמוד לביטוי שההערה מדברת עליו: בדרך כלל חלק משורה אחת (2%-6% מגובה העמוד), לכל היותר 2-3 שורות. אף פעם לא סעיף שלם ולא שורות נכונות מסביב.
-- סימון אחד לכל טעות בסעיף. אותה טעות שחוזרת בכמה סעיפים: בכל סעיף שבו היא מופיעה מורידים עליה (לפי המחוון, אלא אם הוא קובע חריג במפורש) ומסמנים אותה שם. ההערה המלאה רק בפעם הראשונה; בכל הסעיפים האחרים text הוא "ראו הערה בסעיף X" (X הוא הסעיף של ההערה המלאה, למשל 12ב), עם ה-deduct של אותו סעיף (מתן, 2026-11-18). ספק שלכם בקריאה, בלי טעות של הסטודנט, אינו סימון: הוא unsure.
+- x0, y0, x1, y1: המלבן שמקיף את המקום, באלפיות של רוחב העמוד ושל גובהו. (0, 0) היא הפינה השמאלית העליונה ו-(1000, 1000) הימנית התחתונה. המלבן צמוד לביטוי שההערה מדברת עליו: בדרך כלל חלק משורה אחת (2%-6% מגובה העמוד), לכל היותר 2-3 שורות. אף פעם לא סעיף שלם ולא שורות נכונות מסביב, והקצה שלו לא חוצה שורה אחרת. איפה: טעות בצורת התשובה (זוג בלי סוגריים, ערכים בלי קבוצה, פרמטר מיותר) על שורת התשובה הסופית; טעות חישוב על השורה שבה נעשתה, סביב הביטוי השגוי עצמו ("(1-i)s", לא כל השורה); צעד או מסקנה חסרים על השורה שבה היו צריכים להופיע. קואורדינטות של סימון שלא נמצא עליו כתב: קוראים שוב מהרשת.
+- סימון אחד לכל טעות בסעיף. אותה טעות שחוזרת בכמה סעיפים: בכל סעיף שבו היא מופיעה מורידים עליה (לפי המחוון, אלא אם הוא קובע חריג במפורש) ומסמנים אותה שם. ההערה המלאה רק בפעם הראשונה; בכל הסעיפים האחרים text הוא "ראו הערה בסעיף X" (X הוא הסעיף הראשון, לפי סדר השאלות, שיש בו את ההערה המלאה על אותה טעות בדיוק, למשל 12ב), עם ה-deduct של אותו סעיף (מתן, 2026-11-18). חריג של המחוון גובר: כשהמחוון או "כללים לכל מחוון" אומרים שאותה טעות באותה שאלה מורידה פעם אחת, בסעיפים שאחרי הראשון deduct 0. "ראו הערה" רק לאותה טעות, לא לטעות אחרת באותו סעיף. ספק שלכם בקריאה, בלי טעות של הסטודנט, אינו סימון: הוא unsure.
 - part: התווית של הסעיף שהסימון שייך לו, בדיוק כמו ב-questions.
 - deduct: כמה נקודות ירדו בגלל הסימון הזה, ו-0 להערה בלי הורדה. כל נקודה שירדה מסומנת במקום שבו ירדה, ובכל סעיף סכום ה-deduct של הסימונים שלו שווה בדיוק למה שירד בו (הניקוד המלא פחות הניקוד שניתן). המספר נכתב ליד ההערה ("-1").
-- text: הערה קצרה בעברית, עד 12 מילים, שאומרת מה לא נכון; בטעות חישוב בסוף הדרך גם מה נכון במקומו ("צריך -7, לא 7"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX, בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. כך גם בהערות ובמשוב.
+- text: הערה קצרה בעברית, משפט שלם של עד 12 מילים (לא נחתך באמצע), שאומרת מה לא נכון. "שגוי:" מצטט את מה שהסטודנט כתב, והנוסח הנכון בא רק אחרי "צריך" ("צריך (-1+i)s, לא (1-i)s"), כך שאף פעם לא כתוב "שגוי:" לפני דבר נכון. את מה שנכון במקומו כותבים רק בטעות חישוב או העתקה בשורה אחת, או בתיקון צורה של מה שהסטודנט כבר כתב (סוגריים, קבוצה); בטעות הבנה אומרים מה שגוי ואיך לבדוק ("לבדוק בהצבה", "זוג אחד ששייך לקבוצה אחת ולא לשנייה"), בלי התשובה הסופית, בלי דוגמה מוכנה ובלי "אינסוף פתרונות" או "∅". הערה לא מבקשת דבר שכבר כתוב באותה שורה או בשורה הבאה. חסר כיוון בהוכחה: שם הכיוון שחסר, לא זה שנכתב (נכתב B⊇A, כלומר A⊆B: חסר B⊆A). טעות שנמשכת מסעיף קודם: "הטעות מסעיף X", ולא תשובה חדשה שנובעת מהנתון השגוי. בלי מילים של בודק ("נגרר", "לא קריא", "לפי המחוון"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX ובלי אינדקסים ("A ב-t=1", לא A_{t=1}), בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. זוג ושלשה תמיד בסוגריים, וקבוצה עם כל חלקיה ("{(2+(-1+i)t, t) | t∈ℂ}"). אחרי ו-, ב-, ל- מספר שלילי בסוגריים: "ב-(-1)", "ו-(-1+2i)". כך גם בהערות ובמשוב.
 
 לפני שמחזירים, בדיקה עצמית של כל שאלה:
 - כל ניכוי וכל הערה נשענים על שורה במחוון או על כלל כתוב, והתגית ב-mistakes היא נוסח השורה. הערה או ניכוי שבאו מדעתכם ולא מהמחוון: מוחקים. ניכוי בלי שורה: לפי "כללים לכל מחוון" (אותה טעות בסעיף אחר, כלל הסימון), ובתגית הנוסח של אותה שורה. לא ממציאים קטגוריה ("פליטת קולמוס") ולא סיבת פטור.
@@ -469,6 +467,9 @@ annotations, סימונים על גבי העבודה:
 - לפני הערה על משהו שכתוב (סימן, סוגר, ספרה, נקודה): קוראים שוב את השורה ואת השורות שלפניה ואחריה. הערה על דבר שכתוב נכון גרועה מאין הערה.
 - 0 של "סעיף חסר" רק כשאין על הסעיף שום עבודה בכל העמודים; ניסיון קטוע מנוקד לפי מה שנעשה.
 - כל סעיף שירדו בו נקודות או שיש לו תגית מקבל לפחות סימון אחד על העבודה, במקום הטעות: הסטודנט צריך לראות איפה.
+- התשובה הסופית של כל סעיף מול כל שורה של הסעיף במחוון, אחת אחת (פרמטר מיותר, זוג בלי סוגריים, קבוצה חסרה): שורה שמתקיימת ולא הורדה היא טעות שלכם. לפני שורה כמו "נקודה במקום ∅" קוראים את כל אזור התשובה (∅ קטן בצד נחשב).
+- אותה טעות צורה שחוזרת בכמה סעיפים (סוגר חסר, ערכים בלי זוג, תבנית בלי t): עוברים על כל הסעיפים ובודקים שבכולם אותו ניכוי ואותו סימון. סעיף שבו היא נמצאה ולא הורדה, או הורדה במחיר אחר: מתקנים.
+- התגית היא שורה של הסעיף הזה (או של "כללים לכל מחוון"); כשהמחיר נלקח משורה של סעיף אחר (אותה טעות, אותו מחיר), ההערה מתארת את מה שהסטודנט עשה כאן ולא את השורה של הסעיף האחר. ההערה, התגית והסעיף מדברים על אותה טעות.
 - ניסוח בלי דו-משמעות (בהערות, ב-comment ובמשוב): לא "כתבו", "רשמו", "כתבתם", "רשמתם" ולא "הסטודנט": הם נקראים גם כהוראה וגם כתיאור. הוראה: "יש לכתוב ..."; טעות: "שגוי: ..." או "צריך ..., לא ..."; משהו חסר: "חסר: ..."; הערה בלי הורדה מתחילה ב-"הערה: ". לפני שמחזירים, קוראים כל הערה ושואלים: אפשר להבין אותה בשתי דרכים?
 - שורה במחוון עם הערה קבועה («...»): ההערה על העבודה היא הנוסח הזה מילה במילה, ממלאים את ⟨ ⟩ מהעבודה, ו-« ... / ... » הן שתי שורות. טעות שכבר הוערה בסעיף קודם: "ראו הערה בסעיף X" גובר על ההערה הקבועה, גם כשלסעיף הזה יש שורה משלו (למשל אותה קבוצת מספרים במקום קבוצת זוגות ב-12ב וב-12ד).
 - ההערות והמשוב נכתבים לסטודנט: מה שגוי ומה היה צריך להיכתב, בלי מילים של הבודק ("קריאה נמוכה", "לא הורד", "unsure", "לפי המחוון"). ספק בקריאה נכתב כך: "הסימן ב-... לא ברור, נקרא כ-...".
@@ -476,7 +477,7 @@ annotations, סימונים על גבי העבודה:
 feedback, המשוב לסטודנט:
 - בעברית, בגוף שני רבים, כמו מתרגל שכותב בקצרה ליד העבודה: משפטים קצרים ופשוטים, ענייני וחם. בלי שבחים מנופחים ("מצוינת ומסודרת", "יפה מאוד"), בלי משפטי מעבר ובלי משפטי סיכום כלליים.
 - בשורות, לא בפסקה אחת. שורה ראשונה: משפט אחד על מה שנעשה טוב. אם יש מה לתקן: שורה "מה לתקן:", ואחריה שורה לכל שאלה שמתחילה ב-"- " ובשם הסעיף ונקודתיים, למשל "- 12ב: התשובה היא קבוצה, A∩B=A, ולא המילים קבוצה אינסופית." בכל שורה: מה צריך, ובקצרה למה או איך לבדוק. סעיפים עם אותה הערה באותה שורה.
-- רק מה שהבדיקה לפי המחוון מצאה: בלי עצות ובלי נושאים שהמחוון לא מזכיר.
+- רק מה שהבדיקה לפי המחוון מצאה: בלי עצות ובלי נושאים שהמחוון לא מזכיר. השורה של מה שנעשה טוב מדברת רק על סעיפים שקיבלו ניקוד מלא. "מה לתקן" באותם כללים כמו ההערות: בלי התשובה הסופית בטעות הבנה.
 - עד 120 מילים, בלי LaTeX.
 - אף פעם לא כותבים שם, תעודת זהות או פרט מזהה אחר של הסטודנט, גם אם הם מופיעים בעבודה. זה נכון גם להערות."""
 
@@ -700,19 +701,6 @@ def compute_grade(points: list[float], ctx: Context) -> float:
     return math.floor(raw + 0.5)
 
 
-def spread(answers: list[dict], ctx: Context) -> float:
-    """The doubt over the whole submission: for every question, its highest possible points minus its lowest (within 0
-    and the rubric's points), added up. A question without a range (an older answer) adds nothing."""
-    total = 0.0
-    for q, a in zip(ctx.questions, answers):
-        if a.get("points_low") is None or a.get("points_high") is None:
-            continue
-        hi = min(_num(a.get("points_high")), q.points)
-        lo = max(_num(a.get("points_low")), 0.0)
-        total += max(0.0, hi - lo)
-    return round(total, 2)
-
-
 def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     try:
         data = json.loads(text)
@@ -724,32 +712,24 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     if data.get("needs_review") and not review:
         review = "Claude ביקש שאדם יבדוק את העבודה."
     kind = (kind if kind in REVIEW_KINDS else "other") if review else ""
-    points, comments, mistakes, unsure, over, places, firsts, submitted = [], [], [], [], [], [], [], []
+    points, comments, mistakes, unsure, places, firsts, submitted = [], [], [], [], [], [], []
+    rows = rubric_rows(ctx.rubric_text)
     for q, answer in zip(ctx.questions, got):
         p = _round_half_up(_num(answer.get("points")))
-        if p > q.points:  # יותר ממה שהמחוון נותן לשאלה: נחתך, ואדם מסתכל
-            over.append(f"{q.label}: {_pts(p)} מתוך {_pts(q.points)}")
-        points.append(min(p, q.points))
+        points.append(min(p, q.points))  # יותר ממה שהמחוון נותן לשאלה: נחתך למחוון
         comments.append(str(answer.get("comment") or "").strip())
-        mistakes.append(_mistakes(answer.get("mistakes")))
-        unsure.append(answer.get("unsure") is True)
+        mistakes.append(_mistakes(answer.get("mistakes"), rows))
+        unsure.append(answer.get("unsure") is True and kind == "unreadable")
         places.append(_box(answer, pages, q.label) or Mark(0, 0, 0, 0, 0, q.label))
         firsts.append(" ".join(str(answer.get("first") or "").split()))
         # בלי השדה (תשובה ישנה): הוגש = נמצא מקום בעבודה
         submitted.append(answer["submitted"] is True if isinstance(answer.get("submitted"), bool)
                          else int(_num(answer.get("page"))) >= 1)
-    # בדיקה ידנית בגלל ספק בניקוד: רק כשסכום הטווחים בכל ההגשה גדול מ-manual_range (הצוות הפדגוגי, 2026-11-18:
-    # ברבע מהעבודות של הגשה 0 Claude ביקש אדם על ספק של 1-3 נקודות). כל בקשה אחרת של Claude לא נכנסת לתור; מה שהקוד
-    # עצמו שולח (יותר מהמחוון, קבצים שלא נבדקו, בדיקה שנכשלה) נשאר
-    gap = spread(got, ctx)
-    if gap > ctx.manual_range:
-        review = review or f"ספק בניקוד של {_pts(gap)} נקודות בהגשה (מעל {_pts(ctx.manual_range)})."
-        kind = "uncertain"
-    else:
+    # בדיקה ידנית רק למה שבאמת צריך אדם (אורי, 2026-11-29): סעיף שאי אפשר לקרוא גם אחרי הגדלה. ספק בניקוד, בחירה
+    # בין שורות וניקוד מעל המחוון (נחתך למחוון) מוכרעים כאן ולא נשלחים לאדם. מה שהקוד עצמו שולח (קבצים שלא נבדקו,
+    # בדיקה שנכשלה) נשאר
+    if kind != "unreadable":
         review, kind = "", ""
-    if over:
-        review = (review + " " if review else "") + f"Claude נתן יותר מהמחוון ({'; '.join(over)}), והניקוד נחתך למחוון."
-        kind = kind or "uncertain"
 
     marks, lost = [], []
     for a in data.get("annotations") or []:
@@ -763,12 +743,37 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
         # « ... / ... » בהערה קבועה של המחוון = שתי שורות ("שגוי: ... / נכון: ...")
         mark = _box(a, pages, plain(text).replace(" / ", "\n"))
         if mark is not None:
-            mark.part = " ".join(str(a.get("part") or "").split())
+            mark.part = part_label(a.get("part"), [q.label for q in ctx.questions])
             mark.deduct = max(_num(a.get("deduct")), 0.0)
             marks.append(mark)
     see_first(marks, [q.label for q in ctx.questions])
+    comments = solved_not_missing(comments, points, [q.points for q in ctx.questions], submitted)
     return Graded(points, [plain(c) for c in comments], compute_grade(points, ctx), plain(str(data.get("feedback") or "").strip()),
                   marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
+
+
+_SAYS_MISSING = re.compile(r"חסר לגמרי|לא נמצא בהגשה|לא הוגש|לא נמצאה בהגשה")
+
+
+def solved_not_missing(comments: list[str], points: list[float], full: list[float], submitted: list[bool]) -> list[str]:
+    """A part that was handed in and got all its points can't also be "missing": that comment is dropped. LA0 round 3
+    (0165, 12ב): the part was solved and got 4/4, and the student still read "הסעיף חסר לגמרי" on the summary page."""
+    return ["" if s and f > 0 and p >= f and _SAYS_MISSING.search(c) else c
+            for c, p, f, s in zip(comments, points, full, submitted)]
+
+
+def part_label(raw, labels: list[str]) -> str:
+    """The question label a mark belongs to, as the bot wrote it or nearly: "3. קבוצות 11ג" (the number of its place in
+    the list) and "11ג" (the end of the label, when only one label ends so) are "קבוצות 11ג". LA0, 1,078 works: 9 marks
+    named "3. קבוצות 11ג" lost their section, so the "-1" next to them was not drawn. Anything else stays as written."""
+    part = " ".join(str(raw or "").split())
+    if not part or part in labels:
+        return part
+    bare = re.sub(r"^\d+[.)]\s*", "", part)
+    if bare in labels:
+        return bare
+    ends = [l for l in labels if " ".join(l.split()).endswith(" " + bare) or " ".join(l.split()) == bare]
+    return ends[0] if len(ends) == 1 else part
 
 
 def part_name(label: str) -> str:
@@ -800,17 +805,27 @@ def course_grade(g: Graded, ctx: Context, copies: list[str] | None = None) -> No
         return
     why = ("העבודה זהה לעבודה אחרת שהוגשה" if copies else
            "העבודה מוקלדת, וההגשה צריכה להיות בכתב יד" if g.typed else "")
-    g.course = grades.course_grade([q.label for q in ctx.questions], g.submitted, ctx.max_grade, zero=bool(why))
+    g.course = grades.course_grade([q.label for q in ctx.questions], g.submitted, ctx.max_grade, zero=bool(why),
+                                   per_question=str(ctx.policy.get("per_question") or "share"))
     g.course_why = why
 
 
 # "כתבו" ו-"רשמו" נקראים גם כהוראה וגם כ"הם כתבו" (נדב, 2026-11-15). ההוראות אוסרות אותם; כאן תיקון אחרון לצורה
 # הנפוצה, הוראה בתחילת משפט או אחרי פסיק, ל-"יש לכתוב" / "יש לרשום"
-_AMBIGUOUS = re.compile(r"(^|[.:;!?\n]\s*|-\s+|,\s+)(כתבו|רשמו)(?=\s)")
+# 2026-11-27 (the improvement round of LA1): also "הציבו", "בדקו" and the like, which a student reads both ways too
+_INSTEAD = {"כתבו": "יש לכתוב", "רשמו": "יש לרשום", "הציבו": "יש להציב", "בדקו": "יש לבדוק", "חשבו": "יש לחשב",
+            "הוכיחו": "יש להוכיח", "הראו": "יש להראות", "נמקו": "יש לנמק", "פתרו": "יש לפתור", "סמנו": "יש לסמן"}
+_AMBIGUOUS = re.compile(r"(^|[.:;!?\n]\s*|-\s+|,\s+)(" + "|".join(_INSTEAD) + r")(?=[\s:;,.!?)]|$)")  # round 2: "בדקו:" too
+
+
+# "ב--1", "ו--1+2i": a Hebrew prefix, its hyphen and a negative number read as "ב-1-" in a right-to-left line (critics
+# of 2026-11-28, 3 works); the number goes in brackets, "ב-(-1)", "ו-(-1+2i)"
+_PREFIX_NEG = re.compile(r"(?<![֐-׿])([ובהלמכש])-(-[^\s,;:.!?)]+)")
 
 
 def plain(text: str) -> str:
-    return _AMBIGUOUS.sub(lambda m: m.group(1) + ("יש לכתוב" if m.group(2) == "כתבו" else "יש לרשום"), text)
+    text = _AMBIGUOUS.sub(lambda m: m.group(1) + _INSTEAD[m.group(2)], text)
+    return _PREFIX_NEG.sub(lambda m: f"{m.group(1)}-({m.group(2)})", text)
 
 
 PLACEHOLDER = "placeholder"
@@ -869,12 +884,58 @@ def _clip_mistake(text: str, limit: int = MISTAKE_MAX) -> str:
     return head.rstrip(" .,;:-$") + "…"
 
 
-def _mistakes(raw) -> list[str]:
-    """סוגי הטעויות בשאלה: בלי כפילויות ובלי סימני פיסוק בסוף, כדי שאותה טעות תיספר יחד בכל העבודות.
+# "(נראה ב-9 הגשות)" בשורת טעות של המחוון הוא מקור השורה (rubric-builder), לא חלק מהתגית
+_SEEN = re.compile(r"\s*\((?:נראה|נראתה|נראו) ב-?\s*\d+ הגשות\)")
+
+
+def _row_text(text: str) -> str:
+    return " ".join(_SEEN.sub("", str(text).replace("**", "")).split()).strip(" .,;:")
+
+
+@functools.lru_cache(maxsize=16)
+def rubric_rows(rubric_text: str) -> tuple[str, ...]:
+    """The error rows of the rubric's tables (the first cell under a "| טעות |" header), as tags: the text the bot
+    copies word for word, without the row's "(נראה ב-N הגשות)"."""
+    rows: list[str] = []
+    table = False
+    for line in rubric_text.splitlines():
+        s = line.strip()
+        if not s.startswith("|"):
+            table = False
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if cells and cells[0].replace("*", "").strip() == "טעות":
+            table = True
+            continue
+        if table and cells and not set(cells[0]) <= set("-: "):
+            row = _row_text(cells[0])
+            if row and row not in rows:
+                rows.append(row)
+    return tuple(rows)
+
+
+def canonical_tag(tag: str, rows: tuple[str, ...]) -> str:
+    """The rubric's own row for a tag the bot wrote shorter (LA0, 1,078 works: 37% of the tags were not the row word for
+    word, so one mistake was counted under several names): the row without its "(נראה ב-N הגשות)", or a tag that is the
+    start of exactly one row, up to a comma, a colon or a bracket ("רישול סימון בהוכחה נכונה" for "רישול סימון בהוכחה
+    נכונה, כמו ...: הערה בלבד"). Anything else stays as written: a paraphrase is never guessed."""
+    t = _row_text(tag)
+    if not rows or t in rows:
+        return t
+    if len(t) >= 8:
+        starts = [r for r in rows if r.startswith(t) and (len(r) == len(t) or not r[len(t)].isalnum())]
+        if len(starts) == 1 and starts[0][len(t):len(t) + 2] in (",", ":", " (", ", ", ": ", " -"):
+            return starts[0]  # the start of exactly one row (the start of two rows is no answer)
+    return t
+
+
+def _mistakes(raw, rows: tuple[str, ...] = ()) -> list[str]:
+    """סוגי הטעויות בשאלה: בלי כפילויות ובלי סימני פיסוק בסוף, כדי שאותה טעות תיספר יחד בכל העבודות. תגית שהיא
+    שורה של המחוון בקיצור הופכת לשורה עצמה (`canonical_tag`).
     ארוך מ-`MISTAKE_MAX` נחתך בסוף מילה ומסתיים ב-"…" (`_clip_mistake`)."""
     out: list[str] = []
     for m in raw if isinstance(raw, list) else []:
-        text = _clip_mistake(" ".join(str(m).split()).strip(" .,;:"))
+        text = _clip_mistake(canonical_tag(" ".join(str(m).split()).strip(" .,;:"), rows))
         if text and text not in out:
             out.append(text)
     return out
@@ -1167,7 +1228,15 @@ def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
     return pymupdf.Rect(r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy)
 
 
+NOTE_MIN_WIDTH = 90  # a margin column narrower than this wraps a note into 5 lines of 2 words (critics, 2026-11-28; was 55)
 NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2}  # משקלות המקום של הערה (_note_rect); נבחרו ב-2026-11-14 מ-36 צירופים על 67 הערות
+
+
+def _gap(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
+    """The distance between two rectangles (0 when they touch or overlap)."""
+    dx = max(a.x0 - b.x1, b.x0 - a.x1, 0)
+    dy = max(a.y0 - b.y1, b.y0 - a.y1, 0)
+    return (dx * dx + dy * dy) ** 0.5
 
 
 def _link(note: pymupdf.Rect, box: pymupdf.Rect) -> tuple[pymupdf.Point, pymupdf.Point]:
@@ -1250,7 +1319,7 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
         columns += [(margin, min(lo - gap, box.x0 - gap)), (max(hi + gap, box.x1 + gap), page.width - margin)]
     for x0, x1 in columns:
         mw = min(x1 - x0, w)
-        if mw >= 55:
+        if mw >= NOTE_MIN_WIDTH:
             mh = _note_size(text, size * 0.85, pymupdf.Rect(0, 0, mw, 1), pymupdf.Rect(0, 0, mw, 1))[1]
             mx = x1 - mw if x0 == margin else x0
             for k in (0, 1, -1, 2, -2, 3):
@@ -1281,6 +1350,12 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
             # קו שעובר דרך עיגול ✓/✗ או הערה אחרת (2026-11-14: קו ארוך חצה את ה-✓✗ של הסעיף)
             line += 0.5 if any(seg.intersects(t) and _hits(a, b, t) for t in taken or []) else 0.0
         cross = 3.0 if lines and _crosses(r, lines) else 0.0
+        # a note nearer another mark's box than its own is read as that mark's note (critics of 2026-11-28: in 9 of 12
+        # works a note sat by another section's box, 80-400 px from its own)
+        mine = _gap(r, box)
+        theirs = min((_gap(r, b) for b in boxes or [] if not (b.contains(box) and box.contains(b))), default=None)
+        # only when clearly nearer another box and not beside its own: covering handwriting still costs more
+        cross += 1.0 if theirs is not None and mine > 12 and theirs < 0.5 * mine else 0.0
         w_ = NOTE_COST
         d = ink.density(*norm)  # מעל 0.02 זה כבר כתב של ממש מתחת להערה (הרקע הלבן מסתיר אותו): הרבה יותר יקר מקו ארוך
         zone = ink.written(*norm) if hasattr(ink, "written") else 0.0
@@ -1289,6 +1364,9 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
 
     pool = fits or [_clamp(r, inside) for r in cands]
     return min(pool, key=cost)  # בשוויון נשארת הראשונה: מתחת למלבן
+
+
+NOTE_BACKDROP = 0.55  # how white the light backdrop under a note is: the red text reads, the handwriting shows through
 
 
 def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True) -> bool:
@@ -1304,8 +1382,8 @@ def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdro
         got = rtl.fit(note.text, rect, note.size, bold=note.bold, lh=note.lh, math=note.math)
         if got is None:
             return False
-        if backdrop:
-            page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=0.8, overlay=True)
+        if backdrop:  # 0.55, not 0.8 (2026-11-27: the judges and the pedagogical team saw notes hide handwriting)
+            page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=NOTE_BACKDROP, overlay=True)
         size, lay = got
         lay = rtl.balance(note.text, rect.width, size, bold=note.bold, math=note.math)  # שורות שוות, בלי מילה לבד בסוף
         rtl.write(page, rect, lay, size, note.color, bold=note.bold, lh=note.lh)
@@ -1565,6 +1643,10 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
     inks = inks if inks is not None else {}
     lines = lines or {}
     big = min(max(hand_scale(g), 1.0), 1.25)
+    starts: dict[int, list[tuple[float, float, float, float]]] = {}  # every section's first line, per page
+    for place, shown in zip(g.places, assigned(ctx)):
+        if shown and place and 1 <= place.page <= len(doc):
+            starts.setdefault(place.page, []).append((place.x0, place.y0, place.x1, place.y1))
     for q, p, place, shown in zip(ctx.questions, g.points, g.places, assigned(ctx)):
         if not shown or not place or not 1 <= place.page <= len(doc):
             continue
@@ -1582,6 +1664,8 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
         mine = taken.setdefault(place.page, [])
         ink = _page_ink(doc, inks, place.page)  # בלי מסכה: המקום הראשון שפנוי מסימנים אחרים
         cy = box.y0 + (box.height - d) / 2
+        others = [pymupdf.Rect(a / 1000 * shown.width, b / 1000 * shown.height, c / 1000 * shown.width, e / 1000 * shown.height)
+                  for a, b, c, e in starts.get(place.page, []) if (a, b, c, e) != (place.x0, place.y0, place.x1, place.y1)]
         # ליד מספר הסעיף: מימין, משמאל, מעל או מתחת, במקום שהכי פחות מכסה כתב יד (2026-11-12: מימין למלבן בלבד
         # העיגול ישב על "A=" שאחרי "(ב)")
         spots = [(box.x1 + gap, cy), (box.x0 - gap - w, cy), (box.x1 + gap, box.y0 - d - gap), (box.x0 - gap - w, box.y0 - d - gap),
@@ -1609,6 +1693,10 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
             dens = ink.density(p.x0 / shown.width * 1000, p.y0 / shown.height * 1000,
                                p.x1 / shown.width * 1000, p.y1 / shown.height * 1000) if ink is not None and ink.usable else 0
             far = abs(r.x0 + w / 2 - (box.x0 + box.x1) / 2) + abs(r.y0 + d / 2 - (box.y0 + box.y1) / 2)
+            # nearer another section's first line than its own, or above its own line: read as the previous section's
+            # mark (critics of 2026-11-28, 7 of 12 works: the ✓ of 12ב sat on 12א's last line)
+            theirs = min((_gap(r, o) for o in others), default=None)
+            clash += 1.5 if theirs is not None and theirs < 0.5 * _gap(r, box) else 0
             return 30 * dens + clash + 0.004 * far / scale + 0.001 * i
         best = min(enumerate(spots), key=lambda t: cost(t[1], t[0]))[1]
         x, y = best
@@ -1727,6 +1815,21 @@ def submission_numbers(assignment_dir: Path) -> list[str]:
     return list(submission_files(assignment_dir))
 
 
+def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
+    """Copies the PDF's pages into `out`. A PDF that opens but holds a broken object (LA1 0562, 2026-11-29: an iPhone
+    markup stamp whose appearance points to object 0) fails the copy with "source object number out of range"; it is
+    saved again with its broken objects dropped (garbage=4, clean) and copied from that. Raises if that fails too."""
+    pages = out.page_count
+    try:
+        out.insert_pdf(doc)
+        return
+    except RuntimeError:
+        if out.page_count > pages:  # a copy that stopped halfway: no page twice
+            out.delete_pages(from_page=pages, to_page=out.page_count - 1)
+    with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
+        out.insert_pdf(fixed)
+
+
 def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
     """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק."""
     out = pymupdf.open()
@@ -1736,7 +1839,7 @@ def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
         try:
             if kind == ".pdf":
                 with pymupdf.open(f) as doc:
-                    out.insert_pdf(doc)
+                    _insert_repaired(out, doc)
             elif kind in IMAGE_TYPES:
                 with pymupdf.open(f) as img:
                     with pymupdf.open("pdf", img.convert_to_pdf()) as page:
@@ -1745,9 +1848,72 @@ def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
                 skipped.append(f.name)
         except (RuntimeError, ValueError):  # קובץ פגום
             skipped.append(f.name)
+    if out.page_count:
+        out = split_tall(out)
     data = out.tobytes(garbage=3, deflate=True) if out.page_count else b""
     out.close()
     return data, skipped
+
+
+TALL_RATIO = 2.0    # גובה חלקי רוחב: מעל זה העמוד נחתך לכמה עמודים
+STRIP_RATIO = 1.45  # בערך A4: היחס שאליו מכוונים כל חתיכה
+CUT_WINDOW = 0.18   # כמה מגובה החתיכה מותר להזיז את החיתוך כדי שייפול על שורה ריקה
+
+
+def _quiet_rows(page: pymupdf.Page) -> list[float]:
+    """For each row of a grayscale render of the page, how dark it is on average (0 = white). Continuous, not a count
+    of dark pixels: at this size a pen stroke is light gray, and a fixed threshold saw every row of real scans as
+    blank (LA0 0232, 1050)."""
+    import numpy as np
+    scale = 1800 / max(page.rect.height, 1)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY, alpha=False)
+    rows = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    dark = 255.0 - rows.astype(np.float32)
+    dark -= np.median(dark)  # the paper's own shade (gray scans) is not ink
+    return np.clip(dark, 0, None).mean(axis=1).tolist()
+
+
+def tall_cuts(heights_ink: list[float], parts: int) -> list[float]:
+    """Where to cut a tall page into `parts` pieces, as fractions of its height: near each even cut, the blankest row
+    (a gap between lines of handwriting), so no line is cut in half."""
+    h = len(heights_ink)
+    cuts = []
+    for k in range(1, parts):
+        ideal = k * h / parts
+        reach = int(CUT_WINDOW * h / parts)
+        lo, hi = max(1, int(ideal) - reach), min(h - 1, int(ideal) + reach)
+        best = min(range(lo, hi + 1), key=lambda y: (heights_ink[y], abs(y - ideal)))
+        cuts.append(best / h)
+    return cuts
+
+
+def split_tall(doc: pymupdf.Document) -> pymupdf.Document:
+    """Every page much taller than it is wide (a whole work photographed or stitched into one long page) becomes several
+    pages of about A4 shape, cut on blank rows. Claude sees each page at MAX_SIDE pixels on its long side, so a page 5
+    times taller than wide was read at ~300 px across and its handwriting could not be read (LA0, 1,099 works: 3 works,
+    0232, 0779 and 1050, went to a person for that alone, one of them graded 100 where the TA gave 92). Pages are cut
+    the same way everywhere (grading, the marked PDF, the site's view), so page numbers always agree."""
+    if not any(p.rect.height / max(p.rect.width, 1) > TALL_RATIO for p in doc):
+        return doc
+    out = pymupdf.open()
+    for page in doc:
+        r = page.rect
+        ratio = r.height / max(r.width, 1)
+        if ratio <= TALL_RATIO:
+            out.insert_pdf(doc, from_page=page.number, to_page=page.number)
+            continue
+        parts = math.ceil(ratio / STRIP_RATIO)
+        try:
+            cuts = tall_cuts(_quiet_rows(page), parts)
+        except Exception:  # רינדור נכשל: חיתוך שווה
+            cuts = [k / parts for k in range(1, parts)]
+        edges = [0.0, *cuts, 1.0]
+        for top, bottom in zip(edges, edges[1:]):
+            clip = pymupdf.Rect(r.x0, r.y0 + top * r.height, r.x1, r.y0 + bottom * r.height)
+            new = out.new_page(width=clip.width, height=clip.height)
+            new.show_pdf_page(new.rect, doc, page.number, clip=clip)
+    doc.close()
+    return out
 
 
 def pending(assignment_dir: Path) -> list[str]:

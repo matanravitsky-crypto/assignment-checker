@@ -104,16 +104,16 @@ def test_grading_writes_notes_and_a_failure_reaches_the_review_queue(root):
         calls.append(1)
         if len(calls) == 2:
             raise grading.GradingError("Claude עמוס כרגע")
-        return detailed(review="שאלה 8 לא נמצאה", kind="missing", unsure=(4,))
+        return detailed(review="שאלה 8, עמוד 1: לא קריאה", kind="unreadable", unsure=(4,))
     rep = grading.grade_assignment(a.dir, ask=ask, parallel=1)
     (bad,) = rep.failed
     good = rep.graded[0]
     note = grading.read_notes(a.dir, good)
-    assert note["mistakes"][1] == ["חסר נימוק"] and note["unsure"][4] and note["review_kind"] == "uncertain"
+    assert note["mistakes"][1] == ["חסר נימוק"] and note["unsure"][4] and note["review_kind"] == "unreadable"
     assert note["marks"][0]["text"] == "חסר נימוק" and note["points"] == [20, 15, 20, 20, 10]
     assert grading.read_notes(a.dir, bad)["error"] == "Claude עמוס כרגע"
     subs = {s["id"]: s for s in actions.state(root)["assignments"][0]["subs"]}
-    assert subs[good]["reviewKind"] == "uncertain" and subs[good]["unsure"][4] and subs[good]["mistakes"][4] == ["תחום לא נכון"]
+    assert subs[good]["reviewKind"] == "unreadable" and subs[good]["unsure"][4] and subs[good]["mistakes"][4] == ["תחום לא נכון"]
     assert subs[bad]["reviewKind"] == "failed" and subs[bad]["failed"] == "Claude עמוס כרגע" and subs[bad]["status"] == "pulled"
     # בדיקה חוזרת שהצליחה מוחקת את הכישלון
     grading.grade_assignment(a.dir, [bad], ask=lambda req: detailed())
@@ -122,13 +122,13 @@ def test_grading_writes_notes_and_a_failure_reaches_the_review_queue(root):
 
 def test_save_review_approves_with_who_and_rewrites_the_summary_page(root):
     a = asg(root)
-    grading.grade_assignment(a.dir, ["0001"], ask=lambda req: detailed(review="לא בטוח", kind="uncertain"))
+    grading.grade_assignment(a.dir, ["0001"], ask=lambda req: detailed(review="לא קריא", kind="unreadable"))
     out = grading.save_review(a.dir, "1", [20, 14.7, 20, 20, 0], ["", "חסר נימוק.", "", "", "השאלה לא נמצאה"],
                               "עבודה טובה.", by="dana (PC)", mistakes=[[], ["חסר נימוק"], [], [], []])
     assert (out["number"], out["grade"], out["from"]) == ("0001", 75, "85")  # 14.7 → 14.5
     row = grading.read_grades(a.dir)["0001"]
     assert row["points"] == "20;14.5;20;20;0" and row["grade"] == "75" and row["feedback"] == "עבודה טובה."
-    assert row["approved"].startswith("dana (PC) ") and row["review"] == "לא בטוח" and grading.is_approved(row)
+    assert row["approved"].startswith("dana (PC) ") and row["review"] == "לא קריא" and grading.is_approved(row)
     note = grading.read_notes(a.dir, "0001")
     assert note["reviewed"]["by"] == "dana (PC)" and note["mistakes"][4] == [] and note["marks"]  # הסימונים של Claude נשארים
     with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc, pymupdf.open(a.submissions / "0001.pdf") as src:
