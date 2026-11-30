@@ -45,7 +45,8 @@ def test_generating_returns_a_pdf_and_a_full_report_is_saved_for_the_team(root, 
     grade_two(root)
     status, data = call(server, "POST", "/api/report", {**BODY, "options": None}, headers=HDR)
     assert status == 200 and data.startswith(b"%PDF")
-    assert (root / paths.REPORTS / COURSE / "Assignment 0.pdf").is_file()
+    saved = next((root / COURSE).glob("Assignment 0*")) / paths.REPORTS / paths.REPORT_PDF   # בתיקיית המטלה
+    assert saved.is_file() and not (root / paths.REPORTS).exists()
     status, v = call(server, "GET", URL, headers=HDR)
     assert v["saved"]["graded"] == 2 and v["saved"]["complete"] is False
     status, again = call(server, "GET", URL_FILE, headers=HDR)
@@ -57,7 +58,7 @@ def test_a_partial_report_is_returned_but_not_saved(root, server):
     status, v = call(server, "GET", URL, headers=HDR)
     status, data = call(server, "POST", "/api/report", {**BODY, "options": {"mistakes": False}}, headers=HDR)
     assert status == 200 and data.startswith(b"%PDF")
-    assert not (root / paths.REPORTS).exists()
+    assert not (next((root / COURSE).glob("Assignment 0*")) / paths.REPORTS).exists()
     status, err = call(server, "GET", URL_FILE, headers=HDR)
     assert status == 404
 
