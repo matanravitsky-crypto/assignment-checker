@@ -130,3 +130,18 @@ its part. Never a student's name; works by number only.
 - Not built: turning a page that lies on its side before reading (it needs a way to know which way is up).
   Until then such a work is graded as it is and gets the technical note. Not measured yet on real works: how
   many works the range rule sends to a person. Measure it on the first sample of a new skill and say the number.
+
+## 2026-12-01, round 2: what the first rounds of grade-linear-4 showed
+
+- Points deducted with no mark for them (0664: 3 lost, the marks explained 1) were hidden, not fixed:
+  `deduct_tags` only dropped the "-N". The rule in `SYSTEM` ("the marks of a section add up to what was lost")
+  was never enforced. A rule Claude must keep and the code can check is checked by the code: the code asks Claude
+  once to fix exactly those sections, and sends what is still wrong to a person (`sync_marks`). It costs one more
+  request, only for a work that needs it. How often that is on real works is not measured yet: count it in the
+  first sample of every new skill and say it with the cost.
+- A remark on drawing ("the notes are centred") is checked against the code before anything is changed: here the
+  notes were already right-aligned, and a test now holds every line to the same right edge. When the person still
+  sees it, ask for the work and the page: on a rotated page the note's backdrop and its text can part.
+- Adding something to the grade page takes room from everything under it, and the lower part shrinks silently
+  until it cannot be read (the technical note cut the list of deductions to 4 points of height in a work of 22
+  sections). After any change to the grade page, look at page 1 of a work with many sections and many deductions.

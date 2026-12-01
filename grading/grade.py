@@ -812,6 +812,63 @@ def doubt_review(review: str, kind: str, ranges: list[tuple[float, float]], plac
     return "", ""
 
 
+def unexplained(g: Graded, ctx: Context) -> list[tuple[str, float, float]]:
+    """The parts where the marks do not add up to what was deducted: (label, points lost, sum of the marks' deduct).
+    The student then can't see on the work where the points went, and `deduct_tags` hides the "-N" of that part.
+    Measured on the 1,026 saved gradings of LA3 (2026-12-01): 41 works (4%), 57 parts, always the marks explaining less
+    (LA4, 0664: 3 points lost in 2ד and 4ג, the marks explained 1). A part that was not found has nowhere to carry
+    a mark, so it is not counted."""
+    sums: dict[str, float] = {}
+    for m in g.marks:
+        sums[" ".join(m.part.split())] = sums.get(" ".join(m.part.split()), 0.0) + m.deduct
+    out = []
+    for i, (q, p) in enumerate(zip(ctx.questions, g.points)):
+        found = (g.submitted[i] if i < len(g.submitted) else True) and (g.places[i].page >= 1 if i < len(g.places) else True)
+        lost, marked = q.points - p, sums.get(" ".join(q.label.split()), 0.0)
+        if abs(lost - marked) > 0.01 and (found or marked > 0):
+            out.append((q.label, lost, marked))
+    return out
+
+
+def _unexplained_text(bad: list[tuple[str, float, float]]) -> str:
+    return "; ".join(f"{part_name(label)}: ירדו {_pts(lost)}, הסימונים מסבירים {_pts(marked)}" for label, lost, marked in bad)
+
+
+def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
+    """Under `sync_marks`: when the answer deducts points its marks do not explain, Claude is asked once to fix exactly
+    those parts (add the missing mark, or bring the points in line with the marks), and the fixed answer is taken
+    when it leaves fewer such parts. One more request, only for a work that needs it. The answer as it was
+    otherwise (also when the second request fails: the first grading is not lost for it)."""
+    if not ctx.options["sync_marks"]:
+        return raw
+    g = parse_answer(raw, ctx, len(images))
+    bad = [] if g.not_graded else unexplained(g, ctx)
+    if not bad:
+        return raw
+    req = build_request(ctx, images, model)
+    parts = "\n".join(f"- {label}: ירדו {_pts(lost)} נקודות, סכום ה-deduct של הסימונים {_pts(marked)}" for label, lost, marked in bad)
+    req["messages"][0]["content"].append({"type": "text", "text": _options.SYNC_ASK.format(parts=parts, answer=raw)})
+    try:
+        again = ask(req)
+        g2 = parse_answer(again, ctx, len(images))
+    except GradingError as e:
+        if is_limit(str(e)):
+            raise
+        return raw
+    return again if len(unexplained(g2, ctx)) < len(bad) else raw
+
+
+def flag_unexplained(g: Graded, ctx: Context) -> None:
+    """Under `sync_marks`: a work that still has points deducted with no mark for them goes to a person, with the
+    parts and the numbers. No points are ever taken off without the student seeing where."""
+    if not ctx.options["sync_marks"] or g.not_graded:
+        return
+    bad = unexplained(g, ctx)
+    if bad:
+        g.review = " ".join(filter(None, [g.review, _options.SYNC_REVIEW.format(parts=_unexplained_text(bad))]))
+        g.review_kind = g.review_kind or "other"
+
+
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     """The work is not graded (one long page, or a scan too poor all through): 0 by the rubric, nothing drawn on the
     pages, and `why` on the grade page. What was handed in (`submitted`, `typed`) stays as read: the course grade
@@ -2087,7 +2144,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
-    g = parse_answer(ask(build_request(ctx, images, model)), ctx, len(images))
+    raw = synced_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
     g.marks = marks_to_page(g.marks, images)
@@ -2100,7 +2158,9 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
-    return g, mark_pdf(pdf, g, ctx)
+    marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
+    return g, marked
 
 
 class Stopped(Exception):

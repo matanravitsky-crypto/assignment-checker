@@ -46,7 +46,7 @@ means every assignment from now on; (5) tests in `tests/grading/test_options.py`
 | 2 | Each page → an image with the orange grid, nothing skipped | engine | `render.render_page`, `one_submission.prepare` (`pages.json`) |
 | 3 | What Claude reads: rules, then course rules + rubric + material, then the pages | rules + 1-3 | `grade.SYSTEM`, `context_text`, `with_universal_rules` |
 | 4 | Claude grades: per section points, tags, comment, place; marks; feedback | rules | the answer JSON (`SCHEMA`) |
-| 5 | The code checks the answer: points cut to the rubric, tags snapped to rows, ranges summed, every page read | engine | `parse_answer`, `canonical_tag`, `spread`, `PagesNotRead` |
+| 5 | The code checks the answer: points cut to the rubric, tags snapped to rows, ranges summed, every page read; by option, marks that do not add up to the points lost are sent back to Claude once | engine | `parse_answer`, `canonical_tag`, `spread`, `PagesNotRead`, `synced_answer` |
 | 6 | The zoom pass puts each box on its handwriting | engine | `locate.py` (`--no-zoom` skips it) |
 | 7 | Marks drawn: box, "−N", note with backdrop, ✓ / ✗ / "5/7" by each section, "ראו הערה בסעיף X" | engine | `mark_pdf`, `see_first`, `plain`, `NOTE_BACKDROP` |
 | 8 | Summary page: grade by the rubric, course grade, section map, deductions | engine (+ material for the policy) | `summary.py`, `moodle/grades.py` (`moodle_grade` in the details) |
@@ -89,6 +89,10 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "the technical note on the grade page, bold" (1.12) | option `technical_note` | `options._TECHNICAL`, `summary._notice` | visual check of page 1 |
 | "one long page is not graded" (1.12) | option `long_page` | `grade.one_long_page`, `set_not_graded` | unit test + work |
 | "dark mode is fine, invert before reading" | option `invert_dark` | `render.is_dark` | unit test + work |
+| "3 points went down and the marks explain 1" (LA4 0664) | option `sync_marks` | `grade.unexplained`, `synced_answer`, `flag_unexplained` | the section's marks add up; review yes/no |
+| "the −3 sits on the 0/3 and reads −30/3" (LA4 0001) | engine | `summary._cell`, `CELL_GAP` | unit test |
+| "the notes should be right-aligned" (the lecturer, 1.12) | engine | `grade._write`, `rtl.write` (`align="right"`) | unit test: every line ends at one right edge |
+| "the list under the map is too small to read" | engine | `summary.summary_page` (the map's budget), `BODY_READABLE` | unit test: smallest text on page 1 |
 | "a page was not read" | engine | `PagesNotRead`, `unseen_pages` | exit code 3 |
 | "the skill saved to the Desktop, I wanted the folder" | procedure | `SKILL.md` step 5 | dry run |
 

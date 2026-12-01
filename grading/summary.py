@@ -262,6 +262,9 @@ def _tile(page: pymupdf.Page, pen: _Pen, r: pymupdf.Rect, it: dict) -> None:
     pen.text(x0 + w_got, base, f"/{full}", size * .7, INK2)
 
 
+CELL_GAP = 5.0  # בין "-3" לבין "0/3" במשבצת: ברווח של 2 הם נקראו כמספר אחד
+
+
 def _cell(page: pymupdf.Page, pen: _Pen, r: pymupdf.Rect, it: dict) -> None:
     """משבצת בשורה אחת, מימין לשמאל: אות הסעיף, הניקוד, ✓/✗."""
     color, soft = _COLORS[it["kind"]]
@@ -274,8 +277,7 @@ def _cell(page: pymupdf.Page, pen: _Pen, r: pymupdf.Rect, it: dict) -> None:
     lost = _lost(it)
     if it["kind"] == "full":
         _icon(page, r.x0 + pad, (r.y0 + r.y1) / 2 - s / 2, s, "full", color)
-    elif lost:  # כמה ירד בסעיף, לא ✗ (נדב, 2026-11-15: "VX זה כתיב מוזר")
-        pen.text(r.x0 + pad, base, lost, size * .9, color, bold=True)
+    elif lost:  # כמה ירד בסעיף, לא ✗ (נדב, 2026-11-15: "VX זה כתיב מוזר"); נכתב למטה, אחרי שיודעים שיש לו מקום
         s = pen.width(lost, size * .9, bold=True)
     sec = it["sec"]
     sec_w = 0.0
@@ -289,10 +291,17 @@ def _cell(page: pymupdf.Page, pen: _Pen, r: pymupdf.Rect, it: dict) -> None:
     w_got = pen.width(got, size, bold=True)
     w_full = pen.width(f"/{full}", size * .8)
     # הניקוד באמצע הרווח שבין הסימן לאות
-    left, right = r.x0 + pad + s + 2, r.x1 - pad - 1.5 - sec_w - 3
+    lost_size = size * .9
+    left, right = r.x0 + pad + s + CELL_GAP, r.x1 - pad - 1.5 - sec_w - 3
     if w_got + w_full > right - left:   # "0.5/3": קטן יותר, כדי שלא יעלה על האות
         k = max(0.6, (right - left) / (w_got + w_full))
+        if lost and (w_got + w_full) * k > right - left + 0.5:
+            # גם מוקטן אין מקום לשניהם: "-3" נגע ב-"0/3" ונקרא "-30/3" (הגשה 4, 0001). הניקוד לבד, בצבע שלו
+            lost, left = "", r.x0 + pad
+            k = min(1.0, max(0.6, (right - left) / (w_got + w_full)))
         size, w_got, w_full = size * k, w_got * k, w_full * k
+    if lost and it["kind"] != "full":
+        pen.text(r.x0 + pad, base, lost, lost_size, color, bold=True)
     x0 = (left + right) / 2 - (w_got + w_full) / 2
     pen.text(x0, base, got, size, color, bold=True)
     pen.text(x0 + w_got, base, f"/{full}", size * .8, INK2)
@@ -419,14 +428,28 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
     pen.para(pymupdf.Rect(W / 2, y - 12, W - M, y + 4), "הניקוד בכל שאלה", 12, INK, bold=True)
     y += 7
     page.draw_line((M, y), (W - M, y), color=_rgb(RULE), width=0.6)
-    y = _grid(page, pen, groups, y, budget=0.36 * H)
+    footer = H - M - 4
+    blocks = _blocks(g, lost, notes, extra)
+    # המפה מקבלת עד 36% מהעמוד, ופחות כשהחלק שמתחתיה צריך את המקום: עם ההערה הטכנית מעליה, 22 סעיפים ומשוב, הטקסט
+    # למטה הוקטן עד שלא נקרא (הגשה 3, 0343, 2026-12-01). המפה מצטמצמת עד המשבצות הקטנות ביותר שלה, לא מתחת
+    room = (footer - 14) - (y + 14)
+    need = _body_run(page, pymupdf.Rect(M, 0, W - M, 1), blocks, BODY_READABLE, False) if blocks else 0.0
+    y = _grid(page, pen, groups, y, budget=min(0.36 * H, max(room - need, 0.0)))
 
     # ---------- איפה ירדו נקודות, הערות בלי הורדה, משוב ----------
-    footer = H - M - 4
     page.draw_line((M, footer - 8), (W - M, footer - 8), color=_rgb(RULE), width=0.5)
     pen.para(pymupdf.Rect(M, footer - 4, W - M, footer + 12),
              "הסימונים וההערות המלאות כתובים על העבודה עצמה, בעמודים הבאים.", 8.5, INK3)
 
+    if blocks:
+        _body(page, pymupdf.Rect(M, y + 14, W - M, footer - 14), blocks)
+
+
+BODY_READABLE = 0.85  # החלק התחתון בגודל הזה (8.5 נקודות) עוד נקרא בנוחות: המפה מפנה לו מקום עד לשם
+
+
+def _blocks(g: Graded, lost: list[dict], notes: list[tuple], extra: list[str] | None) -> list[tuple]:
+    """What the lower part of the grade page holds: where points were lost, notes with no deduction, the feedback."""
     blocks: list[tuple] = []
     if lost:
         blocks.append(("title", "איפה איבדתם נקודות", BAD, 0, 5))
@@ -440,8 +463,7 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
     if extra:
         blocks.append(("title", "הערות נוספות", INK, 12, 3))
         blocks += [("p", t, 3) for t in extra]
-    if blocks:
-        _body(page, pymupdf.Rect(M, y + 14, W - M, footer - 14), blocks)
+    return blocks
 
 
 LH = 1.35   # גובה שורה בחלק התחתון
@@ -502,9 +524,9 @@ def _table(page, rect: pymupdf.Rect, y: float, rows: list[tuple], s: float, draw
     return y - top
 
 
-def _body(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple]) -> None:
-    """החלק התחתון: כותרות, טבלאות ופסקאות זו מתחת לזו. הכול מוקטן יחד עד שנכנס לעמוד אחד."""
-    def run(s: float, draw: bool) -> float:
+def _body_run(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple], s: float, draw: bool) -> float:
+    """The lower part at scale s, from rect.y0 down: its height, and drawn when `draw`."""
+    if True:
         y = rect.y0
         for k, b in enumerate(blocks):
             if b[0] == "title":
@@ -524,7 +546,10 @@ def _body(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple]) -> None:
                 y += _table(page, rect, y, b[1], s, draw)
         return y - rect.y0
 
+
+def _body(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple]) -> None:
+    """החלק התחתון: כותרות, טבלאות ופסקאות זו מתחת לזו. הכול מוקטן יחד עד שנכנס לעמוד אחד."""
     s = 1.0
-    while s > 0.3 and run(s, False) > rect.height:
+    while s > 0.3 and _body_run(page, rect, blocks, s, False) > rect.height:
         s *= 0.95
-    run(s, True)
+    _body_run(page, rect, blocks, s, True)

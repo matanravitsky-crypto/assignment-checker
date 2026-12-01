@@ -15,7 +15,8 @@
       "long_page": "not_graded",     ברירת מחדל "split": דף אחד ארוך נחתך לעמודים ונבדק
       "long_page_ratio": 4,          גובה חלקי רוחב שמעליו קובץ של עמוד אחד הוא "דף אחד ארוך"
       "exam_word": false,            ברירת מחדל true: בעמוד הציון "כדי שתראו איך הייתם נבדקים במבחן"
-      "invert_dark": true            כתב בהיר על רקע כהה (מצב כהה בטאבלט) נשלח ל-Claude בצבעים הפוכים
+      "invert_dark": true,           כתב בהיר על רקע כהה (מצב כהה בטאבלט) נשלח ל-Claude בצבעים הפוכים
+      "sync_marks": true             סעיף שירדו בו נקודות שהסימונים לא מסבירים: Claude מתקן פעם אחת, ואם לא הסתדר, לאדם
     }
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ DEFAULTS: dict = {
     "long_page_ratio": 4.0,
     "exam_word": True,
     "invert_dark": False,
+    "sync_marks": False,
 }
 # מה שכל סקיל בדיקה חדש מקבל (הצוות הפדגוגי, הכרעות 29.11-1.12.2026; אורי, 2026-12-01: "מובנים ותמיד"). הסקיל שבונה
 # סקילי בדיקה כותב את אלה ל-Assignment details.json של כל מחוון חדש שהוא מלביש על השלד (tools/assignment_skill.build).
@@ -46,6 +48,7 @@ STANDARD: dict = {
     "long_page_ratio": 4,
     "exam_word": False,
     "invert_dark": True,
+    "sync_marks": True,
 }
 CHOICES = {"repeat_notes": ("pointer", "full"), "manual_review": ("unreadable", "doubt"),
            "long_page": ("split", "not_graded")}
@@ -189,6 +192,15 @@ def schema(base: dict, opts: dict | None = None) -> dict:
     return {**base,
             "properties": {**base["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"}},
             "required": [*base["required"], "technical_note", "not_graded"]}
+
+
+# ---------- נקודות שירדו בלי סימון (sync_marks): הבקשה לתיקון ----------
+SYNC_ASK = ("בדיקה חוזרת של אותה עבודה. בתשובה הקודמת שלך (למטה) יש סעיפים שבהם סכום ה-deduct של הסימונים שונה ממה "
+            "שירד בסעיף (הניקוד המלא פחות points), כך שהסטודנט לא רואה על העבודה איפה ירדו הנקודות:\n{parts}\n"
+            "החזר את התשובה המלאה מחדש, באותו מבנה. בכל סעיף ברשימה: אם יש בו טעות שלא סומנה, מוסיפים לה סימון במקום "
+            "שלה, עם ה-deduct שלה לפי המחוון; אם אין טעות נוספת, מיישרים את points של הסעיף לסימונים. בסוף, בכל סעיף, "
+            "סכום ה-deduct שווה בדיוק למה שירד. סעיפים שלא ברשימה נשארים בדיוק כמו שהם.\n\nהתשובה הקודמת:\n{answer}")
+SYNC_REVIEW = "נקודות שירדו בלי סימון על העבודה, גם אחרי בדיקה חוזרת: {parts}."
 
 
 # ---------- מה שהקוד כותב לסטודנט כשעבודה לא נבדקת ----------

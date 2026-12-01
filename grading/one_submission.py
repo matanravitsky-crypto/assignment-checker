@@ -217,6 +217,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
     asked = Counter((m.page, m.text) for m in g.marks if m.text)
     pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    grade.flag_unexplained(g, ctx)  # נקודות שירדו בלי סימון על העבודה, גם אחרי התיקון של auto: לאדם
     moved = asked - Counter((m.page, m.text) for m in g.marks if m.text)
     out = _free(Path(output))
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -249,6 +250,7 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
     images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT,
                                invert_dark=bool(ctx.options["invert_dark"]))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
+    raw = grade.synced_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
     answer = work / "answer.json"
     answer.write_text(raw, encoding="utf-8")
     return mark(work, source, answer, output, ask=zoom, all_read=all_read)

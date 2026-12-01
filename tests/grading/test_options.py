@@ -302,3 +302,147 @@ def test_moodle_grade_by_questions_of_assignment_4():
     assert course({l for l in LABELS if not l.startswith("6")}) == 67   # question 6 missing
     assert course({"2א", "2ב", "2ג", "2ד"}) == 33     # only question 2
     assert course(set(LABELS), typed=True) == 0 and course(set()) == 0
+
+
+# ---------- נקודות שירדו בלי סימון (sync_marks; הצוות הפדגוגי 1.12.2026, סעיף 3ג) ----------
+SYNC = {"sync_marks": True}
+TWO_OF_THREE = [{"page": 1, "x0": 100, "y0": 200, "x1": 300, "y1": 230, "text": "שגוי: det", "part": "2ד", "deduct": 1}]
+ALL_THREE = TWO_OF_THREE + [{"page": 1, "x0": 100, "y0": 240, "x1": 300, "y1": 270, "text": "חסר: בדיקה", "part": "2ד", "deduct": 2}]
+LOST_3_IN_2D = [8, 9, 10, 7, *POINTS[4:]]
+
+
+def _images(n: int = 1):
+    from grading.render import PageImage
+    return [PageImage(i + 1, b"\x89PNG\r\n\x1a\n", 10, 10) for i in range(n)]
+
+
+def test_points_lost_with_no_mark_are_found():
+    g = grading.parse_answer(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), ctx(), 1)
+    assert grading.unexplained(g, ctx()) == [("2ד", 3.0, 1.0)]
+    assert grading.unexplained(grading.parse_answer(answer(LOST_3_IN_2D, marks=ALL_THREE), ctx(), 1), ctx()) == []
+    # a part that was not found has nowhere to carry a mark
+    missing = grading.parse_answer(answer(), ctx(), 1)
+    missing.points[3], missing.submitted[3] = 0.0, False
+    assert grading.unexplained(missing, ctx()) == []
+    # a mark that deducts in a part with full points is a mismatch too
+    extra = grading.parse_answer(answer(marks=TWO_OF_THREE), ctx(), 1)
+    assert grading.unexplained(extra, ctx()) == [("2ד", 0.0, 1.0)]
+
+
+def test_claude_is_asked_once_to_fix_and_the_fixed_answer_is_taken():
+    c, asked = ctx(SYNC), []
+
+    def ask(req):
+        asked.append(req)
+        return answer(LOST_3_IN_2D, marks=ALL_THREE)
+
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+    fixed = grading.synced_answer(first, c, _images(), ask, "claude-opus-5-5")
+    assert len(asked) == 1 and fixed != first
+    said = asked[0]["messages"][0]["content"][-1]["text"]
+    assert "2ד: ירדו 3 נקודות, סכום ה-deduct של הסימונים 1" in said and first in said
+    g = grading.parse_answer(fixed, c, 1)
+    grading.flag_unexplained(g, c)
+    assert g.review == "" and len(g.marks) == 2
+
+
+def test_a_work_that_is_still_not_explained_goes_to_a_person():
+    c, asked = ctx(SYNC), []
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    def ask(req):
+        asked.append(req)
+        return first if len(asked) == 1 else answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    g, _ = grading.grade_one(_blank_pdf(), c, ask)
+    assert len(asked) == 2
+    assert g.review_kind == "other" and "2ד: ירדו 3, הסימונים מסבירים 1" in g.review
+
+
+def test_no_second_request_when_the_marks_add_up_or_the_assignment_did_not_ask():
+    asked = []
+
+    def ask(req):
+        asked.append(req)
+        return answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    g, _ = grading.grade_one(_blank_pdf(), ctx(), ask)     # an assignment with the old rules: as always
+    assert len(asked) == 1 and g.review == ""
+    asked.clear()
+    grading.synced_answer(answer(LOST_3_IN_2D, marks=ALL_THREE), ctx(SYNC), _images(), ask, "m")
+    assert asked == []
+
+
+def test_a_failed_second_request_keeps_the_first_grading():
+    def ask(req):
+        raise grading.GradingError("Claude החזיר שגיאה 500")
+
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+    assert grading.synced_answer(first, ctx(SYNC), _images(), ask, "m") == first
+
+
+def _blank_pdf() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 100), "A^-1 = ...", fontsize=20)
+    return doc.tobytes()
+
+
+# ---------- עמוד הציון: "-3" שנגע ב-"0/3", והחלק התחתון שהוקטן עד שלא נקרא ----------
+def _cell_text(width: float, it: dict) -> str:
+    from grading import summary
+    doc = pymupdf.open()
+    page = doc.new_page(width=summary.W, height=summary.H)
+    summary._cell(page, summary._Pen(page, grading._archive()), pymupdf.Rect(100, 100, 100 + width, 122), it)
+    return " ".join(page.get_text().replace("\xad", "-").split())   # the minus comes back as a soft hyphen
+
+
+def test_the_points_lost_never_run_into_the_points_given():
+    from grading import summary
+    zero = {"kind": "zero", "sec": "א", "p": 0.0, "full": 3.0}
+    assert "-3" in _cell_text(70, zero) and "0" in _cell_text(70, zero)
+    narrow = _cell_text(34, zero)            # no room for both: the points alone, never "-30/3"
+    assert "-3" not in narrow and "0" in narrow and "/3" in narrow
+    doc = pymupdf.open()
+    page = doc.new_page(width=summary.W, height=summary.H)
+    pen = summary._Pen(page, grading._archive())
+    summary._cell(page, pen, pymupdf.Rect(100, 100, 156, 122), zero)   # the narrowest cell of the map (9 parts in a row)
+    spans = sorted((s["bbox"][0], s["bbox"][2], s["text"].replace("\xad", "-")) for b in page.get_text("dict")["blocks"]
+                   for l in b.get("lines", []) for s in l["spans"] if s["text"].strip())
+    lost = next(s for s in spans if s[2].strip().startswith("-"))
+    after = min(s[0] for s in spans if s[0] > lost[0] and not s[2].strip().startswith("-"))
+    assert after - lost[1] >= summary.CELL_GAP - 1
+
+
+def test_the_lower_part_of_the_grade_page_stays_readable_under_the_note():
+    labels = [f"{q}{s}" for q in (9, 10, 13, 14, 16, 19, 21) for s in "אבג"] + ["21ד"]   # 22 parts in 7 questions, as LA3
+    c = grading.Context("הגשה 3", "אלגברה לינארית", [grading.Question(l, 5) for l in labels],
+                        policy={"basis": "submission", "per_question": "any"}, options=options.read({options.KEY: LA4}))
+    n = len(labels)
+    g = grading.Graded([5.0 if i % 3 else 4.0 for i in range(n)], ["ההכרעה נכונה, אבל חסרה דוגמה מפורשת של מערכת"] * n, 90,
+                       "הדירוגים נעשו בצורה נכונה.\nמה לתקן:\n" + "\n".join(f"- {l}: חסרה דוגמה מפורשת." for l in labels[:6]),
+                       [], places=[grading.Mark(0, 0, 0, 0, 0, l) for l in labels], submitted=[True] * n,
+                       mistakes=[[] for _ in labels])
+    g.technical_note = NOTE * 2
+    grading.course_grade(g, c)
+    doc = pymupdf.open()
+    doc.new_page()
+    with pymupdf.open(stream=grading.mark_pdf(doc.tobytes(), g, c), filetype="pdf") as marked:
+        sizes = [s["size"] for b in marked[0].get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+    assert min(sizes) >= 5.0   # before: the table under the map was drawn at 4.3 points
+
+
+# ---------- ההערות על העבודה מיושרות לימין (הערת המרצה, 1.12.2026, סעיף 3ב) ----------
+def test_every_line_of_a_note_on_the_work_ends_at_the_same_right_edge():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(150, 200, 420, 300)
+    assert grading._write(page, rect, grading._html("שגוי: H1 = x-y+3z=1 בשורה הראשונה של הסעיף\nנכון: H1: x-y+3z=1", 12), None)
+    rows: dict[int, float] = {}
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l["spans"]:
+                if s["text"].strip():
+                    key = round(s["origin"][1])
+                    rows[key] = max(rows.get(key, 0.0), s["bbox"][2])
+    assert len(rows) >= 2 and max(rows.values()) - min(rows.values()) < 1.5 and abs(max(rows.values()) - rect.x1) < 1.5

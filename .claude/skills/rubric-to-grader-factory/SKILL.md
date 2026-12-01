@@ -49,6 +49,11 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | One long page is not graded | The whole work in one long page (every page more than 4× taller than wide), or a scan too poor all through: 0 by the rubric, nothing drawn, the reason on the grade page; what was handed in still counts for the Moodle grade | `long_page: "not_graded"`, `long_page_ratio: 4` |
 | No "מבחן" | The grade page says "הציון לפי המחוון. לא נרשם במודל." | `exam_word: false` |
 | Dark mode | Light writing on a dark page reaches Claude inverted; no note for it | `invert_dark: true` |
+| No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
+
+In every skill, old and new (the engine, no option): the notes on the work are right-aligned, every line ending at
+the same right edge (a test holds it); on the grade page "-3" never runs into "0/3"; and the map of the sections
+gives room to the list under it, so the list is not shrunk past reading when the technical note is above it.
 
 - **Skills built before this** (הגשות 0, 1, 3) keep the rules they are graded by. An assignment that already has a
   published skill is never switched by a rebuild; it is switched only on the team's word, by writing
@@ -149,8 +154,8 @@ with an Opus operator $1.20, with a Sonnet operator $0.64-0.67; the same grades,
 ## Manual review
 A new skill (the standard rules above) sends a work to a person when the doubt in its points adds up to more than 3
 over the whole work (the code sums the ranges itself and names every section, its page and its range), when the
-copying check found it identical to another work, when the scan is borderline, when files were not graded, and when
-grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
+copying check found it identical to another work, when the scan is borderline, when points were deducted that no mark
+on the work explains even after Claude was asked to fix it, when files were not graded, and when grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
 section that cannot be read even after zooming, files that were not graded, and a failed grading (Ori, 2026-11-29).
 Either way a judge's finding "should go to a person" is a rules finding, not a reason to queue the work by hand.
 In the report to the user say how many of the sample's works went to a person and why: with ranges a loose grader
