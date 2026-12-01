@@ -111,3 +111,22 @@ its part. Never a student's name; works by number only.
 - The reference can be wrong or one of two valid readings: G.6 "the first time in the assignment" was taken at 11ב by
   the pilot and at 13ג by the team, the same total. Judge by the rubric, not by the reference.
 - Still open: 0250 15א (the solution not checked in the unused equation): -2 in r0/r1, 0 in r2/r3 (grader noise).
+
+## 2026-12-01: decisions the rubric cannot carry (the package of LA assignment 4)
+
+- The pedagogical team's README for the technical team listed 11 items "the rubric does not solve: the code
+  overrides what it says, or does not read it". Six were skeleton defaults the team had decided against
+  (pointer notes, manual review only for an unreadable part, a long page cut and graded, the scan note as a
+  small mark, the word "מבחן", dark pages as they are). They are now grading options, standard in every new
+  skill (`SKILL.md`, "The standard rules"). Lesson: when a package says "the code overrides the rubric", look
+  for the sentence in `SYSTEM` or the function that does it, and make the decision an option; a note in the
+  rubric loses to a sentence in the rules that says the opposite, and to code that rewrites the answer.
+- The same sentence can live in three places: the rules (`SYSTEM`), the course rules sent with every rubric
+  (`universal-rules.json`: "ראו הערה בסעיף X") and the code (`see_first`). An option that changes one and not
+  the others leaves Claude with two instructions. Change all three (`options.fill`, `options.course_rules`, the
+  code path) and test each.
+- Two items were already done and only needed their numbers checked (`per_question = "any"`: 100 / 100 / 67 /
+  33 / 0 for assignment 4; pages are rendered with PyMuPDF, never `pdftoppm`). Check before building.
+- Not built: turning a page that lies on its side before reading (it needs a way to know which way is up).
+  Until then such a work is graded as it is and gets the technical note. Not measured yet on real works: how
+  many works the range rule sends to a person. Measure it on the first sample of a new skill and say the number.

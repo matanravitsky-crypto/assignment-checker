@@ -1,0 +1,304 @@
+"""אפשרויות בדיקה של מטלה (grading/options.py, `grading_options` ב-Assignment details.json): הכרעות של הצוות הפדגוגי
+שסותרות את ברירת המחדל של השלד (הגשה 4, 2026-12-01). מטלה בלי אפשרויות נבדקת בדיוק כמו קודם."""
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pymupdf
+import pytest
+
+from grading import claude_cli, options
+from grading import grade as grading
+from moodle import grades
+from tests.grading.test_claude_cli import FakeRun, output, request
+
+# הגשה 4 (מטריצות הפיכות): 17 סעיפים בשלוש שאלות, 100 נקודות (2: 8/9/10/10; 4: 9×4; 6: 3×9)
+LABELS = ["2א", "2ב", "2ג", "2ד", "4א", "4ב", "4ג", "4ד", *[f"6{c}" for c in "אבגדהוזחט"]]
+POINTS = [8, 9, 10, 10, 9, 9, 9, 9, *[3] * 9]
+LA4 = {"repeat_notes": "full", "manual_review": "doubt", "doubt_points": 3, "technical_note": True,
+       "long_page": "not_graded", "exam_word": False, "invert_dark": True}
+# SYSTEM as it was on main before its sentences became options (3d7a409)
+SYSTEM_SHA256 = "cb77f9a61e22cd6b90012c35d4b6fedaba58200086573de025ceaf96cfa5b7d3"
+
+
+def ctx(opts: dict | None = None, policy: dict | None = None) -> grading.Context:
+    return grading.Context("הגשה 4 - מטריצות הפיכות", "אלגברה לינארית", [grading.Question(l, p) for l, p in zip(LABELS, POINTS)],
+                           policy=policy, options=options.read({options.KEY: opts} if opts is not None else {}))
+
+
+def answer(points=None, low=None, high=None, marks=None, submitted=None, **top) -> str:
+    points = list(points or POINTS)
+    low, high = list(low or points), list(high or points)
+    return json.dumps({
+        "questions": [{"label": l, "points": p, "comment": "", "mistakes": [], "unsure": False, "page": 1, "x0": 100,
+                       "y0": 100 + 40 * i, "x1": 400, "y1": 130 + 40 * i, "first": l, "points_low": lo, "points_high": hi,
+                       "submitted": True if submitted is None else submitted[i]}
+                      for i, (l, p, lo, hi) in enumerate(zip(LABELS, points, low, high))],
+        "feedback": "עבודה טובה.", "annotations": marks or [], "typed": False,
+        "needs_review": False, "review_reason": "", "review_kind": "", **top}, ensure_ascii=False)
+
+
+# ---------- מטלה בלי אפשרויות: שום דבר לא זז ----------
+def test_the_rules_without_options_are_what_they_always_were():
+    assert hashlib.sha256(grading.SYSTEM.encode("utf-8")).hexdigest() == SYSTEM_SHA256
+    assert grading.system_for(ctx()) == grading.SYSTEM == grading.system_for(None)
+    assert grading.schema_for(ctx()) is grading.SCHEMA
+    assert "<<" not in grading.SYSTEM and ">>" not in grading.SYSTEM
+    assert options.is_default(options.read({})) and options.is_default(options.read({options.KEY: {}}))
+
+
+def test_a_wrong_option_stops_the_grading(tmp_path):
+    for bad in ({"repeat_notes": "ful"}, {"no_such": 1}, {"technical_note": "yes"}, {"doubt_points": 0}, {"doubt_points": True}):
+        with pytest.raises(options.BadOptions):
+            options.read({options.KEY: bad})
+    with pytest.raises(options.BadOptions):
+        options.read({options.KEY: ["full"]})
+    (tmp_path / "Assignment details.json").write_text(json.dumps({
+        "rubric": {"questions": [{"label": "1", "points": 100}]}, options.KEY: {"manual_review": "doubts"}}), encoding="utf-8")
+    with pytest.raises(grading.GradingError, match="אפשרות בדיקה שגויה"):
+        grading.load_context(tmp_path)
+
+
+def test_load_context_reads_the_options(tmp_path):
+    (tmp_path / "Assignment details.json").write_text(json.dumps({
+        "rubric": {"questions": [{"label": "1", "points": 100}]}, options.KEY: LA4}), encoding="utf-8")
+    c = grading.load_context(tmp_path)
+    assert c.options["repeat_notes"] == "full" and c.options["doubt_points"] == 3.0 and c.options["long_page_ratio"] == 4.0
+    req = grading.build_request(c, [], "claude-opus-5-5")
+    assert req["system"][0]["text"] == grading.system_for(c) != grading.SYSTEM
+    assert "technical_note" in req["output_config"]["format"]["schema"]["required"]
+
+
+# ---------- מה ש-Claude קורא ----------
+def test_full_notes_replace_the_pointer_rule():
+    s = grading.system_for(ctx({"repeat_notes": "full"}))
+    assert "<<" not in s
+    assert "text הוא \"ראו הערה בסעיף X\"" not in s and "גובר על ההערה הקבועה" not in s
+    assert "בכל סעיף ההערה המלאה במקומה" in s and "חומר המטלה קובע" in s
+    # everything else is as it was
+    assert "points_low = points_high = points" in s and "review_kind \"unreadable\"" in s
+
+
+def test_doubt_rules_ask_for_ranges_and_send_nothing_unreadable():
+    s = grading.system_for(ctx({"manual_review": "doubt", "doubt_points": 3}))
+    assert "<<" not in s and "{doubt}" not in s
+    assert "points_low = points_high = points. אין טווחים" not in s and "זה המקרה היחיד שבו מבקשים בדיקה ידנית" not in s
+    assert "גדול מ-3 נקודות" in s and "אי-קריאות אינה ספק בניקוד" in s and "\"uncertain\"" in s
+    assert "ראו הערה בסעיף X" in s  # the other option was not asked for
+
+
+def test_technical_note_rules_and_schema():
+    c = ctx({"technical_note": True})
+    s = grading.system_for(c)
+    assert "להבא סריקה ישרה בלבד" not in s and "technical_note" in s and "not_graded" in s
+    assert "review_kind \"format\"" not in s  # nobody reads it without the manual-review option
+    assert "review_kind \"format\"" in grading.system_for(ctx(LA4))
+    schema = grading.schema_for(c)
+    assert schema["properties"]["technical_note"] == {"type": "string"} and schema["properties"]["not_graded"] == {"type": "boolean"}
+    assert {"technical_note", "not_graded"} <= set(schema["required"]) and "technical_note" not in grading.SCHEMA["properties"]
+
+
+def test_claude_code_gets_the_schema_of_the_request():
+    run = FakeRun(output())
+    ask = claude_cli.cli_ask("claude", grading.SCHEMA, "high", run=run, error=grading.GradingError, not_logged_in=grading.NoApiKey)
+    schema = grading.schema_for(ctx(LA4))
+    ask({**request(), "output_config": {"format": {"type": "json_schema", "schema": schema}}})
+    ask(request())
+    sent = [json.loads(cmd[cmd.index("--json-schema") + 1]) for cmd, _ in run.calls]
+    assert sent == [schema, grading.SCHEMA]
+
+
+# ---------- הערה שחוזרת ----------
+def test_repeated_notes_stay_whole():
+    marks = [{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: det(A)=0", "part": "4א", "deduct": 1},
+             {"page": 1, "x0": 100, "y0": 200, "x1": 300, "y1": 230, "text": "שגוי: det(A)=0", "part": "4ב", "deduct": 1},
+             {"page": 1, "x0": 100, "y0": 300, "x1": 300, "y1": 330, "text": "ראו הערה בסעיף 4א", "part": "4ג", "deduct": 1}]
+    by_default = grading.parse_answer(answer(marks=marks), ctx(), 1)
+    assert [m.text for m in by_default.marks] == ["שגוי: det(A)=0", "ראו הערה בסעיף 4א", "ראו הערה בסעיף 4א"]
+    full = grading.parse_answer(answer(marks=marks), ctx({"repeat_notes": "full"}), 1)
+    assert [m.text for m in full.marks] == ["שגוי: det(A)=0"] * 3
+
+
+def test_a_pointer_to_a_part_with_two_notes_stays():
+    marks = [{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: א", "part": "4א", "deduct": 1},
+             {"page": 1, "x0": 100, "y0": 150, "x1": 300, "y1": 180, "text": "חסר: ב", "part": "4א", "deduct": 1},
+             {"page": 1, "x0": 100, "y0": 300, "x1": 300, "y1": 330, "text": "ראו הערה בסעיף 4א", "part": "4ג", "deduct": 1}]
+    g = grading.parse_answer(answer(marks=marks), ctx({"repeat_notes": "full"}), 1)
+    assert g.marks[2].text == "ראו הערה בסעיף 4א"
+
+
+# ---------- בדיקה ידנית לפי ספק ----------
+def test_a_doubt_over_three_points_goes_to_a_person():
+    c = ctx({"manual_review": "doubt"})
+    points = [8, 7, 10, 10, 6, 9, 9, 9, *[3] * 9]
+    low = [8, 5, 10, 10, 5, 9, 9, 9, *[3] * 9]
+    high = [8, 9, 10, 10, 9, 9, 9, 9, *[3] * 9]   # 4 + 4 = 8 points of doubt
+    g = grading.parse_answer(answer(points, low, high), c, 2)
+    assert g.review_kind == "uncertain" and "8 נקודות" in g.review
+    assert "2ב (עמוד 1, 5 עד 9)" in g.review and "4א (עמוד 1, 5 עד 9)" in g.review
+    assert g.unsure == [False, True, False, False, True] + [False] * 12
+    assert g.points == [float(p) for p in points]
+
+
+def test_a_small_doubt_is_decided_and_not_sent():
+    c = ctx({"manual_review": "doubt"})
+    low = [8, 6, 10, 10, 9, 9, 9, 9, *[3] * 9]      # exactly 3 points of doubt: not more than 3
+    g = grading.parse_answer(answer(low=low, needs_review=True, review_reason="ספק ב-2ב", review_kind="uncertain"), c, 1)
+    assert g.review == "" and g.review_kind == "" and not any(g.unsure)
+    c5 = ctx({"manual_review": "doubt", "doubt_points": 2})
+    assert grading.parse_answer(answer(low=low), c5, 1).review_kind == "uncertain"
+
+
+def test_what_the_grader_wrote_follows_the_parts():
+    c = ctx({"manual_review": "doubt"})
+    low = [0, 9, 10, 10, 9, 9, 9, 9, *[3] * 9]
+    g = grading.parse_answer(answer(low=low, needs_review=True, review_kind="uncertain",
+                                    review_reason="2א: לא ברור אם ההופכית חושבה או הועתקה"), c, 1)
+    assert g.review.startswith("ספק בניקוד של 8 נקודות בסך הכול: 2א (עמוד 1, 0 עד 8).") and g.review.endswith("הועתקה")
+
+
+def test_unreadable_is_not_a_reason_under_doubt_and_format_is():
+    c = ctx({"manual_review": "doubt"})
+    g = grading.parse_answer(answer(needs_review=True, review_reason="6ג לא קריא", review_kind="unreadable"), c, 1)
+    assert g.review == "" and g.review_kind == ""
+    g = grading.parse_answer(answer(needs_review=True, review_reason="איכות הגשה גבולית", review_kind="format"), c, 1)
+    assert (g.review, g.review_kind) == ("איכות הגשה גבולית", "format")
+    # by default: only "unreadable", as before
+    g = grading.parse_answer(answer(needs_review=True, review_reason="איכות הגשה גבולית", review_kind="format"), ctx(), 1)
+    assert g.review == ""
+    g = grading.parse_answer(answer(low=[0] * 17), ctx(), 1)
+    assert g.review == "" and not any(g.unsure)
+
+
+def test_a_range_stays_inside_the_part():
+    assert grading._range({"points_low": -4, "points_high": 99}, 5, 8) == (0.0, 8.0)
+    assert grading._range({"points_low": 7, "points_high": 2}, 5, 8) == (5, 5)   # the points given are inside their range
+    assert grading._range({}, 5, 8) == (5, 5) and grading._range({"points_low": True, "points_high": "x"}, 5, 8) == (5, 5)
+
+
+# ---------- ההערה הטכנית ועבודה שלא נבדקת ----------
+NOTE = "הערה טכנית: איכות הסריקה וצורת ההגשה אינן תקניות (יש להקפיד על סריקה ישרה, בהירה ונקייה)."
+
+
+def test_the_technical_note_is_kept_apart_from_the_marks():
+    g = grading.parse_answer(answer(technical_note=NOTE, not_graded=False), ctx(LA4), 1)
+    assert g.technical_note == NOTE and g.not_graded == "" and g.grade == 100
+    assert grading.graded_notes(g, "m")["technical_note"] == NOTE and "not_graded" not in grading.graded_notes(g, "m")
+    # an assignment that did not ask for it ignores the field
+    g = grading.parse_answer(answer(technical_note=NOTE, not_graded=True), ctx(), 1)
+    assert g.technical_note == "" and g.not_graded == "" and "technical_note" not in grading.graded_notes(g, "m")
+
+
+def test_a_work_too_poor_to_grade_gets_zero_and_keeps_what_was_handed_in():
+    marks = [{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי", "part": "2א", "deduct": 1}]
+    submitted = [True] * 8 + [False] * 9          # question 6 not handed in
+    c = ctx(LA4, policy={"basis": "submission", "per_question": "any"})
+    g = grading.parse_answer(answer(marks=marks, submitted=submitted, technical_note=NOTE, not_graded=True), c, 1)
+    assert g.not_graded == options.NOT_GRADED_QUALITY and g.grade == 0 and g.points == [0.0] * 17
+    assert g.marks == [] and all(p.page == 0 for p in g.places) and g.feedback == ""
+    assert g.submitted == submitted and g.technical_note == NOTE
+    grading.course_grade(g, c)
+    assert g.course == 67
+    assert grading.graded_notes(g, "m")["not_graded"] == options.NOT_GRADED_QUALITY
+
+
+def _pdf(tmp_path, name: str, sizes: list[tuple[float, float]]):
+    doc = pymupdf.open()
+    for w, h in sizes:
+        page = doc.new_page(width=w, height=h)
+        page.insert_text((40, 60), "x = 1")
+    path = tmp_path / name
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_one_long_page_is_found_from_the_file_as_handed_in(tmp_path):
+    long = _pdf(tmp_path, "long.pdf", [(600, 7850)])       # 0020: about 15,700 px tall at 1,200 wide
+    pages = _pdf(tmp_path, "pages.pdf", [(595, 842)] * 3)
+    mixed = _pdf(tmp_path, "mixed.pdf", [(600, 7850), (595, 842)])
+    tall = _pdf(tmp_path, "tall.pdf", [(600, 1500)])        # a tall phone photo (2.5): cut as always, and graded
+    assert grading.one_long_page([long], 4.0) and not grading.one_long_page([pages], 4.0)
+    assert not grading.one_long_page([mixed], 4.0) and not grading.one_long_page([tall], 4.0)
+    assert not grading.one_long_page([], 4.0) and not grading.one_long_page([tmp_path / "missing.pdf"], 4.0)
+    assert round(grading.flattest_page([long]), 2) == 13.08
+
+
+def test_a_long_page_is_read_but_not_graded(tmp_path):
+    long = _pdf(tmp_path, "long.pdf", [(600, 7850)])
+    pdf, _ = grading.submission_pdf([long])
+    c = ctx(LA4, policy={"basis": "submission", "per_question": "any"})
+    seen = []
+
+    def ask(req):
+        seen.append(req)
+        pages = sum(b.get("type") == "image" for b in req["messages"][0]["content"])
+        return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                      marks=[{"page": pages, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי", "part": "2ב", "deduct": 4}])
+
+    g, out = grading.grade_one(pdf, c, ask, long_page=True)
+    assert len(seen) == 1  # still read: what was handed in decides the course grade
+    assert g.not_graded == options.NOT_GRADED_LONG_PAGE and g.grade == 0 and g.marks == [] and g.course == 100
+    with pymupdf.open(stream=out, filetype="pdf") as doc:
+        assert doc.page_count == 1 + sum(b.get("type") == "image" for b in seen[0]["messages"][0]["content"])
+    # the same file under an assignment that did not decide so is graded as always
+    g, _ = grading.grade_one(pdf, ctx(), ask, long_page=True)
+    assert g.not_graded == "" and g.grade == 96 and len(g.marks) == 1
+
+
+def test_the_grade_page_is_drawn_with_the_note_and_without_the_exam():
+    from grading import summary
+    c = ctx(LA4, policy={"basis": "submission", "per_question": "any"})
+    for kwargs in ({"technical_note": NOTE, "not_graded": False}, {"technical_note": NOTE, "not_graded": True}, {}):
+        g = grading.parse_answer(answer(technical_note="", not_graded=False) if not kwargs else answer(**kwargs), c, 1)
+        grading.course_grade(g, c)
+        doc = pymupdf.open()
+        doc.new_page()
+        out = grading.mark_pdf(doc.tobytes(), g, c)
+        with pymupdf.open(stream=out, filetype="pdf") as marked:
+            assert marked.page_count == 2
+    assert "מבחן" not in summary.course_text(g, c) and "לא נרשם במודל" in summary.course_text(g, c)
+    assert "מבחן" in summary.course_text(g, ctx(policy={"basis": "submission", "per_question": "any"}))
+
+
+def test_the_notice_takes_room_only_when_there_is_one():
+    from grading import summary
+    g = grading.parse_answer(answer(technical_note=NOTE, not_graded=False), ctx(LA4), 1)
+    doc = pymupdf.open()
+    page = doc.new_page(width=summary.W, height=summary.H)
+    pen = summary._Pen(page, grading._archive())
+    assert summary._notice(page, pen, 150.0, g) > 180
+    g.technical_note = ""
+    assert summary._notice(page, pen, 150.0, g) == 150.0
+
+
+# ---------- כתב בהיר על רקע כהה ----------
+def test_a_dark_page_is_sent_inverted_only_when_asked():
+    from grading import render
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=400)
+    page.draw_rect(page.rect, color=None, fill=(0, 0, 0))
+    page.insert_text((40, 80), "A^-1", fontsize=30, color=(1, 1, 1))
+    light = doc.new_page(width=300, height=400)
+    light.insert_text((40, 80), "A^-1", fontsize=30)
+    data = doc.tobytes()
+
+    def corner(img):
+        return pymupdf.Pixmap(img.data).pixel(3, 3)[0]
+
+    as_is = render.render_pdf(data)
+    asked = render.render_pdf(data, invert_dark=True)
+    assert corner(as_is[0]) < 30 and corner(asked[0]) > 225          # black background -> white
+    assert corner(as_is[1]) > 225 and corner(asked[1]) > 225          # a light page is never touched
+
+
+# ---------- ציון המודל לפי שאלות (per_question = "any"), הערכים של הצוות הפדגוגי להגשה 4 ----------
+def test_moodle_grade_by_questions_of_assignment_4():
+    def course(done: set[str], typed: bool = False) -> float:
+        return grades.course_grade(LABELS, [l in done for l in LABELS], 100, zero=typed, per_question="any")
+    assert course(set(LABELS)) == 100
+    assert course({"2א", "4ג", "6ט"}) == 100          # one part in every question
+    assert course({l for l in LABELS if not l.startswith("6")}) == 67   # question 6 missing
+    assert course({"2א", "2ב", "2ג", "2ד"}) == 33     # only question 2
+    assert course(set(LABELS), typed=True) == 0 and course(set()) == 0

@@ -302,6 +302,8 @@ def course_text(g: Graded, ctx: Context) -> str:
     """The line under the grade that says what goes into the course grade and why."""
     got, course = _pts(g.grade), _pts(g.course)
     exam = f"הציון בעיגול ({got}) הוא לפי המחוון, כדי שתראו איך הייתם נבדקים במבחן."
+    if not ctx.options.get("exam_word", True):  # הצוות הפדגוגי, 30.11.2026: בלי המילה "מבחן"
+        exam = f"הציון בעיגול ({got}) הוא לפי המחוון. לא נרשם במודל."
     if g.course_why:
         return f"{exam} בציון הקורס נספר 0: {g.course_why}."
     labels = [q.label for q in ctx.questions]
@@ -320,6 +322,30 @@ def course_text(g: Graded, ctx: Context) -> str:
         return f"{exam} בציון הקורס נספר {course}: הוגשו כל {len(labels)} הסעיפים."
     shown = ", ".join(missing[:8]) + (" ועוד" if len(missing) > 8 else "")
     return f"{exam} בציון הקורס נספר {course}: הוגשו {len(labels) - len(missing)} מתוך {len(labels)} סעיפים (חסרים: {shown})."
+
+
+NOTICE_SIZE = 13.0  # ההערה הטכנית: מודגשת וגדולה מכל טקסט אחר בעמוד חוץ מהכותרת (הצוות הפדגוגי, 1.12.2026)
+
+
+def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded) -> float:
+    """Right under the two grades, bold and large: why the work was not graded, and the technical note on a
+    submission that is not in order. Once, here, and not as a small note on the work. Returns where it ends (`top`
+    when there is nothing to say)."""
+    lines = [t for t in (g.not_graded, g.technical_note) if t]
+    if not lines:
+        return top
+    pad, gap, lh = 10.0, 6.0, 1.3
+    width = W - 2 * M - 2 * pad - 6
+    heights = [rtl.measure(t, width, NOTICE_SIZE, True, lh) for t in lines]
+    band = pymupdf.Rect(M, top + 10, W - M, top + 10 + sum(heights) + gap * (len(lines) - 1) + 2 * pad)
+    page.draw_rect(band, color=_rgb(BAD), fill=_rgb(BAD_SOFT), width=0.9, radius=0.06)
+    page.draw_rect(pymupdf.Rect(band.x1 - 5, band.y0 + 6, band.x1 - 1.5, band.y1 - 6), color=None, fill=_rgb(BAD), radius=0.5)
+    y = band.y0 + pad
+    for text, h in zip(lines, heights):
+        pen.para(pymupdf.Rect(band.x0 + pad, y, band.x1 - pad - 6, y + h + 2), text, NOTICE_SIZE, BAD, bold=True,
+                 lh=lh, shrink=False)
+        y += h + gap
+    return band.y1
 
 
 def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra: list[str] | None = None) -> None:
@@ -354,7 +380,9 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
     graded = [it for it in items if it["kind"] != "none"]
     n_full = sum(it["kind"] == "full" for it in graded)
     unit = "סעיפים" if any(it["sec"] for it in items) and not all(len(gr["items"]) == 1 for gr in groups) else "שאלות"
-    if not graded:
+    if g.not_graded:
+        line = "העבודה לא נבדקה."
+    elif not graded:
         line = ""
     elif not lost:
         line = f"ניקוד מלא בכל {len(graded)} ה{unit}."
@@ -374,14 +402,18 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
         {"text": line, "size": 10.5, "color": INK2, "mt": 3 if g.course is not None else 8}], lh=1.3)
 
     # ---------- מה נכנס לציון הקורס (מתן, 2026-11-18: לפי הסעיפים שהוגשו; 0 למוקלדת או לזהה לעבודה אחרת) ----------
-    y = head.y1 + 22
+    top = _notice(page, pen, head.y1, g)
+    y = top + 22
     if g.course is not None:
         text = course_text(g, ctx)
-        band = pymupdf.Rect(M, head.y1 + 10, W - M, head.y1 + 36)
+        band = pymupdf.Rect(M, top + 10, W - M, top + 36)
         page.draw_rect(band, color=None, fill=_rgb(OK_SOFT), radius=0.3)
         page.draw_rect(pymupdf.Rect(band.x1 - 4, band.y0 + 5, band.x1 - 1.5, band.y1 - 5), color=None, fill=_rgb(OK), radius=0.5)
         pen.para(pymupdf.Rect(band.x0 + 10, band.y0 + 7, band.x1 - 12, band.y1), text, 10.5, INK, bold=True)
         y = band.y1 + 24
+
+    if g.not_graded:  # אין ניקוד להראות: רק שני הציונים, ההסבר, ומה נכנס לציון הקורס
+        return
 
     # ---------- המפה ----------
     pen.para(pymupdf.Rect(W / 2, y - 12, W - M, y + 4), "הניקוד בכל שאלה", 12, INK, bold=True)

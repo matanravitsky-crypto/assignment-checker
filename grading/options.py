@@ -1,0 +1,196 @@
+"""אפשרויות בדיקה של מטלה אחת: הכרעות של הצוות הפדגוגי שסותרות את ברירת המחדל של השלד.
+
+המחוון קובע מה נכון וכמה מורידים. אבל כמה דברים השלד מחליט בעצמו, בהוראות (grade.SYSTEM) ובקוד, בלי לשאול את
+המחוון: הערה שחוזרת הופכת ל"ראו הערה בסעיף X", רק סעיף לא קריא נשלח לאדם, דף אחד ארוך נחתך ונבדק. כשמטלה מכריעה
+אחרת, היא כותבת את זה ב-`grading_options` שב-Assignment details.json, והשלד מתנהג לפי זה: גם מה ש-Claude קורא
+(`fill`, המשפטים המתאימים ב-SYSTEM מוחלפים) וגם מה שהקוד עושה אחרי התשובה (grade.parse_answer, grade_one, עמוד הציון).
+
+מטלה בלי `grading_options` נבדקת בדיוק כמו קודם: אותו SYSTEM בייט בבייט, אותה סכמה, אותו קוד.
+
+    "grading_options": {
+      "repeat_notes": "full",        ברירת מחדל "pointer": הערה שחוזרת בסעיף אחר = "ראו הערה בסעיף X"
+      "manual_review": "doubt",      ברירת מחדל "unreadable": רק סעיף לא קריא נשלח לאדם
+      "doubt_points": 3,             ב-"doubt": סכום טווחי הספק שמעליו העבודה נשלחת לאדם
+      "technical_note": true,        ההערה הטכנית על הגשה לא תקינה: בעמוד הציון, מודגשת, ולא כהערה על העבודה
+      "long_page": "not_graded",     ברירת מחדל "split": דף אחד ארוך נחתך לעמודים ונבדק
+      "long_page_ratio": 4,          גובה חלקי רוחב שמעליו קובץ של עמוד אחד הוא "דף אחד ארוך"
+      "exam_word": false,            ברירת מחדל true: בעמוד הציון "כדי שתראו איך הייתם נבדקים במבחן"
+      "invert_dark": true            כתב בהיר על רקע כהה (מצב כהה בטאבלט) נשלח ל-Claude בצבעים הפוכים
+    }
+"""
+from __future__ import annotations
+
+from ._system_text import DEFAULT
+
+KEY = "grading_options"
+
+DEFAULTS: dict = {
+    "repeat_notes": "pointer",
+    "manual_review": "unreadable",
+    "doubt_points": 3.0,
+    "technical_note": False,
+    "long_page": "split",
+    "long_page_ratio": 4.0,
+    "exam_word": True,
+    "invert_dark": False,
+}
+# מה שכל סקיל בדיקה חדש מקבל (הצוות הפדגוגי, הכרעות 29.11-1.12.2026; אורי, 2026-12-01: "מובנים ותמיד"). הסקיל שבונה
+# סקילי בדיקה כותב את אלה ל-Assignment details.json של כל מחוון חדש שהוא מלביש על השלד (tools/assignment_skill.build).
+# מטלות שנבנו לפני כן (הגשות 0, 1, 3) נשארות על DEFAULTS עד שמישהו כותב להן grading_options
+STANDARD: dict = {
+    "repeat_notes": "full",
+    "manual_review": "doubt",
+    "doubt_points": 3,
+    "technical_note": True,
+    "long_page": "not_graded",
+    "long_page_ratio": 4,
+    "exam_word": False,
+    "invert_dark": True,
+}
+CHOICES = {"repeat_notes": ("pointer", "full"), "manual_review": ("unreadable", "doubt"),
+           "long_page": ("split", "not_graded")}
+
+
+class BadOptions(ValueError):
+    """`grading_options` holds a name or a value this code does not know. Grading stops: a typo must not silently
+    grade a whole assignment by the default rules."""
+
+
+def read(details: dict | None) -> dict:
+    """The assignment's options, each one set (DEFAULTS for what the assignment does not say)."""
+    raw = (details or {}).get(KEY) if isinstance(details, dict) else None
+    if raw is None:
+        return dict(DEFAULTS)
+    if not isinstance(raw, dict):
+        raise BadOptions(f"{KEY} צריך להיות אובייקט (שם: ערך)")
+    out = dict(DEFAULTS)
+    for name, value in raw.items():
+        if name not in DEFAULTS:
+            raise BadOptions(f"{KEY}: אין אפשרות בשם \"{name}\". האפשרויות: {', '.join(DEFAULTS)}")
+        default = DEFAULTS[name]
+        if name in CHOICES:
+            if value not in CHOICES[name]:
+                raise BadOptions(f"{KEY}.{name}: \"{value}\" אינו אחד מ-{', '.join(CHOICES[name])}")
+        elif isinstance(default, bool):
+            if not isinstance(value, bool):
+                raise BadOptions(f"{KEY}.{name}: true או false")
+        elif isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise BadOptions(f"{KEY}.{name}: מספר חיובי")
+        out[name] = float(value) if isinstance(default, float) else value
+    return out
+
+
+def with_standard(details: dict) -> dict:
+    """The details of a rubric dressed on the skeleton for the first time: STANDARD, and over it whatever the
+    assignment already says for itself (one value changed, or `{}`... which stays `{}`: an explicit "the skeleton's
+    defaults"). Checked like any options (BadOptions)."""
+    own = details.get(KEY)
+    if own == {}:
+        return details
+    merged = {**STANDARD, **(own if isinstance(own, dict) else {})}
+    read({KEY: merged if own is None or isinstance(own, dict) else own})
+    return {**details, KEY: merged}
+
+
+# "כללים לכל מחוון" (rubric-builder/assets/universal-rules.json) נשלחים עם כל מחוון, ואומרים את ברירת המחדל
+_COURSE_POINTER = "ההערה המלאה בפעם הראשונה, ובכל סעיף אחר \"ראו הערה בסעיף X\"."
+_COURSE_FULL = "בכל סעיף ההערה המלאה במקומה, בלי הפניה לסעיף אחר."
+
+
+def course_rules(text: str, opts: dict | None) -> str:
+    """The rubric text Claude reads, with the course rules' own sentence on repeated notes brought in line with the
+    assignment's option: under "full" the pointer sentence must not be read at all."""
+    if (opts or {}).get("repeat_notes") == "full":
+        return text.replace(_COURSE_POINTER, _COURSE_FULL)
+    return text
+
+
+def is_default(opts: dict | None) -> bool:
+    return not opts or all(opts.get(k, v) == v for k, v in DEFAULTS.items())
+
+
+# ---------- מה ש-Claude קורא: המשפטים שמחליפים את ברירת המחדל ----------
+_MATERIAL_WINS = (" כשחומר הבדיקה של המטלה (המחוון והדגשים) קובע משהו אחרת מההוראות האלה או מ\"כללים לכל מחוון\" "
+                  "(מה נחשב typed או submitted, נוסח ההערות, ניכוי, מה עושים בספק), חומר המטלה קובע.")
+
+_FULL_NOTES = {
+    "repeat": "בכל סעיף ההערה המלאה במקומה, עם ה-deduct של אותו סעיף, גם כשאותה טעות כבר הוערה בסעיף קודם. לא כותבים "
+              "\"ראו הערה בסעיף X\", \"כמו בסעיף הקודם\" או כל הפניה אחרת לסעיף אחר או לעמוד הציון.",
+    "repeat_only": "",
+    "repeat_fixed": " טעות שכבר הוערה בסעיף קודם: גם כאן ההערה הקבועה של השורה, מלאה, בלי הפניה לסעיף הקודם.",
+}
+
+_DOUBT = {
+    "one_number": "אחרי ההכרעה points הוא הניקוד הסביר ביותר. כשנשאר ספק אמיתי בניקוד שהמחוון וחומר הבדיקה לא מכריעים "
+                  "(שתי קריאות סבירות של אותה שורה, דילמה שאין לה שורה), points_low ו-points_high הם הניקוד הנמוך והגבוה "
+                  "ביותר שמתרגל סביר היה נותן; בלי ספק כזה שלושתם שווים. לא מנפחים: טווח רק לספק שאפשר לנמק במשפט אחד.",
+    "unreadable": "0 בסעיף, submitted=true, unsure=false, ובהערה לסטודנט \"חסר: פתרון קריא\" ומה בדיוק לא ברור ואיפה "
+                  "(למשל \"חסר: פתרון קריא, הספרה בשורה השנייה לא ברורה, 3 או 8\"). אי-קריאות אינה ספק בניקוד ואינה נשלחת "
+                  "לבדיקה ידנית: points_low = points_high = 0.",
+    "range_fields": "- points_low, points_high: שווים ל-points, חוץ מסעיף שיש בו ספק אמיתי בניקוד (ראו סדר ההכרעה), ואז "
+                    "הנמוך והגבוה האפשריים, ו-points ביניהם.\n"
+                    "- unsure: true רק בסעיף שיש בו טווח (points_low קטן מ-points_high). בכל סעיף אחר false.",
+    "manual_review": "בדיקה ידנית (הכרעת הצוות הפדגוגי של המטלה). הקוד מחבר את הטווחים (points_high פחות points_low) של כל "
+                     "הסעיפים, ושולח את העבודה לאדם כשהסכום גדול מ-{doubt} נקודות. לכן needs_review=true רק באחד משני "
+                     "המקרים: review_kind \"uncertain\" כשסכום הטווחים שלכם גדול מ-{doubt}, ו-review_kind \"format\" כשלא "
+                     "ברור אם איכות ההגשה מאפשרת בדיקה (מקרה גבולי בין \"בודקים כרגיל\" לבין \"לא נבדקת\"). בכל מקרה אחר "
+                     "needs_review=false: סעיף לא קריא (0 לסעיף, עם הערה), סעיף או שאלה שלא נמצאו אחרי מעבר על כל העמודים, "
+                     "הגשה לא לפי הכללים, קובץ של מטלה אחרת, וחשד להעתקה (העתקה ודאית מזהה הקוד, לא אתם).\n"
+                     "- review_reason: לכל סעיף שבספק: הסעיף, העמוד, הטווח והשאלה שאדם צריך להכריע בה. למשל: "
+                     "\"4ב, עמוד 3, 5 עד 9: לא ברור אם החישוב השני הוא בדיקה או התשובה\".\n"
+                     "- review_kind: \"uncertain\" או \"format\" כשמבקשים, ומחרוזת ריקה כשלא.",
+}
+
+_TECHNICAL = {
+    "scan_note": "- הגשה שאינה תקינה מבחינה טכנית (סריקה עקומה, מסובבת, הפוכה או שוכבת; חשוכה או עם צללים כבדים; "
+                 "מטושטשת; דפים חתוכים; רקע מלוכלך; כתב שנראה מהצד השני של הדף; כל העבודה בעמוד אחד) שאפשר לקרוא: "
+                 "בודקים כרגיל, ולא כותבים על זה שום סימון ושום הערה על העבודה עצמה. את ההערה הטכנית כותבים פעם אחת, "
+                 "בשדה technical_note, בנוסח שחומר הבדיקה של המטלה קובע לה, מילה במילה. הקוד מדפיס אותה בעמוד הציון.",
+    "extra_fields": "technical_note: ההערה הטכנית על הגשה לא תקינה (ראו למעלה), פעם אחת לכל ההגשה ובלי ניכוי. מחרוזת ריקה "
+                    "כשההגשה תקינה. כתב יד על טאבלט, גם כתב בהיר על רקע כהה, הוא הגשה תקינה.\n"
+                    "not_graded: true רק כשהליקוי הטכני שיטתי, ברוב העמודים, עד שהעבודה לא ניתנת לבדיקה הוגנת (לפי מה "
+                    "שחומר הבדיקה של המטלה קובע). אז עדיין עוברים על כל העמודים וקובעים submitted לכל סעיף ו-typed, אבל "
+                    "לא מנקדים ולא מסמנים: points 0 בכל הסעיפים ו-annotations ריק. עמוד אחד גרוע בעבודה שהושקעה: "
+                    "not_graded=false, בודקים כרגיל, עם technical_note. מקרה גבולי: not_graded=false, בודקים כרגיל, "
+                    "ו-needs_review=true עם review_kind \"format\".\n\n",
+}
+# without the manual-review option nobody reads "format": a borderline case is graded as usual, with the note
+_TECHNICAL_NO_REVIEW = ("ו-needs_review=true עם review_kind \"format\".", "עם technical_note.")
+
+
+def fill(template: str, opts: dict | None = None) -> str:
+    """The grading rules Claude reads for an assignment with these options: `template` (grade._SYSTEM_TEMPLATE) with
+    every marker filled, by default with the sentence that was always there."""
+    o = {**DEFAULTS, **(opts or {})}
+    text = dict(DEFAULT)
+    if not is_default(o):
+        text["material_wins"] = _MATERIAL_WINS
+    if o["repeat_notes"] == "full":
+        text.update(_FULL_NOTES)
+    if o["manual_review"] == "doubt":
+        text.update({k: v.replace("{doubt}", f"{o['doubt_points']:g}") for k, v in _DOUBT.items()})
+    if o["technical_note"]:
+        text.update(_TECHNICAL)
+        if o["manual_review"] != "doubt":
+            text["extra_fields"] = text["extra_fields"].replace(*_TECHNICAL_NO_REVIEW)
+    out = template
+    for name, value in text.items():
+        if f"<<{name}>>" not in out:
+            raise ValueError(f"the grading rules have no place for <<{name}>>")
+        out = out.replace(f"<<{name}>>", value)
+    return out
+
+
+def schema(base: dict, opts: dict | None = None) -> dict:
+    """The answer's JSON schema for these options: with technical_note, two more fields."""
+    o = {**DEFAULTS, **(opts or {})}
+    if not o["technical_note"]:
+        return base
+    return {**base,
+            "properties": {**base["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"}},
+            "required": [*base["required"], "technical_note", "not_graded"]}
+
+
+# ---------- מה שהקוד כותב לסטודנט כשעבודה לא נבדקת ----------
+NOT_GRADED_LONG_PAGE = "העבודה לא נבדקה כי הוגשה כדף אחד ארוך ולא לפי כללי ההגשה (כל שאלה בעמוד נפרד)."
+NOT_GRADED_QUALITY = "העבודה לא נבדקה כי איכות הסריקה וצורת ההגשה אינן מאפשרות בדיקה."

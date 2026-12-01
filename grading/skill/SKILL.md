@@ -135,7 +135,10 @@ mark; read that page, and only if it really holds nothing of them add `--all-pag
 
 ## 4. Grade
 
-`rules` prints the system's grading instructions and the answer's JSON schema, word for word. Grade by them; where
+`rules` prints the system's grading instructions and the answer's JSON schema, word for word; `rules <rubric>` prints
+them for this rubric, with the sentences its `grading_options` replace (every note whole instead of "ראו הערה בסעיף
+X", a range for a real doubt and a person only above 3 points of it, the technical note in `technical_note`, a work
+not graded). Where the paragraphs below say otherwise, what `rules <rubric>` prints decides. Grade by them; where
 they speak of "the site's manual review queue", that is the user here. **Only the rubric, the assignment's grading
 material and these rules decide.** Add no deduction, note or preference of your own. Every doubt is decided by the
 rules' decision order (סדר ההכרעה): the row that names this very mistake, never a general row chosen to be lenient;

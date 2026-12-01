@@ -42,7 +42,7 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script: python tools/assignment_skill.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from grading import grade, one_submission  # noqa: E402
+from grading import grade, one_submission, options  # noqa: E402
 from moodle import paths  # noqa: E402
 from tools import extract_skill  # noqa: E402
 
@@ -173,6 +173,8 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
     name = name or default_name(home)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", name):
         raise SystemExit(f"{name}: a skill name is lowercase letters, digits and '-'")
+    # an assignment the team already has a published skill for keeps the rules it is being graded by
+    standard = False if published_for(home) else standard_options(folder)
     try:
         rubric = one_submission.rubric(folder)
     except SystemExit:
@@ -225,8 +227,42 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         _rmtree(dest)
     tmp.rename(dest)
     return {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
+            "grading_options": d.get(options.KEY), "standard_options_written": standard,
             "questions": rubric["questions"], "total_points": rubric["total_points"],
             "approved": manifest["approved"], "draft": draft, "installed": install_one(dest, install_to)}
+
+
+def published_for(home: Path) -> list[str]:
+    """The published packages (in the course's Grading skills folder) of this assignment, by its Moodle id."""
+    mid = str(paths.read_info(home).get("id"))
+    root = packages_dir_of(home)
+    found = [(p, _manifest(p)) for p in (sorted(root.iterdir()) if root.is_dir() else []) if p.is_dir()]
+    return [p.name for p, m in found if m and str(m.get("assignment_id")) == mid]
+
+
+def standard_options(folder: Path) -> bool:
+    """A rubric dressed on the skeleton for the first time gets the standard grading options (grading/options.py
+    STANDARD: every note whole in its place, manual review by the doubt in the points, the technical note on the
+    grade page, one long page not graded, no "מבחן", dark pages inverted), written into its Assignment details.json,
+    so the system and the skill grade it the same way. What the rubric's own `grading_options` says stays and wins;
+    `{}` keeps the skeleton's old defaults. An assignment that already has a published skill (`published_for`:
+    built before 2026-12-01, or published since with its options in place) is never switched by a rebuild: that
+    would change the rules of an assignment in the middle of its grading. True when the file was written."""
+    path = Path(folder) / paths.INFO
+    try:
+        d = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"{path} can't be read: {e}") from e
+    try:
+        new = options.with_standard(d)
+    except options.BadOptions as e:
+        raise SystemExit(f"{paths.INFO}: {e}") from e
+    if new == d:
+        return False
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(new, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return True
 
 
 SUPPORT = ("Solutions", "Solution methods")  # files of פדגוגי that are not the rubric: the solutions and accepted methods

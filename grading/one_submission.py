@@ -43,7 +43,7 @@ import pymupdf
 
 from moodle import paths
 
-from . import grade, render
+from . import grade, options, render
 
 COMMANDS = ("prepare", "rules", "rubric", "grade", "mark", "preview", "zoom")
 SUBMISSION = "submission.pdf"
@@ -65,7 +65,8 @@ def _details(data: dict) -> dict:
             "max_grade": data.get("max_grade"),
             "rubric": {"questions": data.get("questions") or [], "notes": data.get("notes") or ""},
             **({"official_key_points": data["official_key_points"]} if "official_key_points" in data else {}),
-            **({"moodle_grade": data["moodle_grade"]} if "moodle_grade" in data else {})}
+            **({"moodle_grade": data["moodle_grade"]} if "moodle_grade" in data else {}),
+            **({options.KEY: data[options.KEY]} if options.KEY in data else {})}
 
 
 def context(source: Path) -> grade.Context:
@@ -141,7 +142,8 @@ def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT) -> 
         image.write_bytes(base64.b64decode(block["source"]["data"]))
         pages.append({"page": img.page, "image": str(image.resolve()), "width": img.width, "height": img.height,
                       "clip": list(img.clip) if img.clip else None})
-    info = {"pages": pages, "skipped": skipped}
+    # גובה חלקי רוחב של העמוד הכי פחות גבוה, כמו שהוגש (לפני החיתוך): mark יודע מזה אם כל העבודה היא דף אחד ארוך
+    info = {"pages": pages, "skipped": skipped, "flattest_page": round(grade.flattest_page([Path(f) for f in files]), 3)}
     (work / PAGES).write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     return info
 
@@ -197,12 +199,15 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     images = [render.PageImage(p["page"], b"", p.get("width") or 0, p.get("height") or 0,
                                tuple(p["clip"]) if p.get("clip") else None) for p in info["pages"]]
     g = grade.parse_answer(Path(answer_file).read_text(encoding="utf-8-sig"), ctx, len(images))
-    unseen_pages(g, len(images), all_read)
+    if ctx.options["long_page"] == "not_graded" and float(info.get("flattest_page") or 0) > ctx.options["long_page_ratio"]:
+        grade.set_not_graded(g, ctx, options.NOT_GRADED_LONG_PAGE)  # דף אחד ארוך: לא נבדקת, כמו במערכת (grade_one)
+    if not g.not_graded:
+        unseen_pages(g, len(images), all_read)
     g.marks = grade.marks_to_page(g.marks, images)
     g.places = grade.marks_to_page(g.places, images)
     submission = (work / SUBMISSION).read_bytes()
     zoom = "off"
-    asker = ask() if ask else None
+    asker = ask() if ask and not g.not_graded else None
     if asker is not None:
         from . import locate
         before = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
@@ -221,6 +226,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
                              for q, p, c, m, u in zip(ctx.questions, g.points, g.comments, g.mistakes, g.unsure)],
                "feedback": g.feedback, "review": g.review, "review_kind": g.review_kind,
                "course_grade": g.course, "course_why": g.course_why, "typed": g.typed,
+               "technical_note": g.technical_note, "not_graded": g.not_graded,
                "not_submitted": [q.label for q, d in zip(ctx.questions, g.submitted) if not d],
                "marks": [m.__dict__ for m in g.marks],
                "notes_moved_to_summary": [f"עמוד {page}: {text}" for (page, text), k in moved.items() for _ in range(k)],
@@ -240,7 +246,8 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
     source = Path(source)
     ctx = grade.load_context(source) if source.is_dir() else context(source)  # a folder: the solution PDF as the system decides
     grade.require_rubric(ctx)
-    images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT)
+    images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT,
+                               invert_dark=bool(ctx.options["invert_dark"]))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
     answer = work / "answer.json"
     answer.write_text(raw, encoding="utf-8")
@@ -301,10 +308,12 @@ def main(argv: list[str]) -> int:
     try:
         if cmd == "prepare" and len(args) >= 2:
             out = prepare(Path(args[0]), [Path(a) for a in args[1:]])
-        elif cmd == "rules" and not args:
-            print(grade.SYSTEM)
+        elif cmd == "rules" and len(args) <= 1:
+            # עם מחוון (תיקיית מטלה או rubric.json): ההוראות והסכמה של המטלה הזו, עם ה-grading_options שלה
+            ctx = context(Path(args[0])) if args else None
+            print(grade.system_for(ctx))
             print("\nמבנה התשובה (JSON schema):")
-            out = grade.SCHEMA
+            out = grade.schema_for(ctx)
         elif cmd == "rubric" and len(args) == 1:
             out = rubric(Path(args[0]))
         elif cmd == "mark" and len(args) >= 4 and set(args[4:]) <= {"--no-zoom", "--all-pages-read"}:

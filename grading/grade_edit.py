@@ -312,6 +312,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         # ציון הקורס לא תלוי בניקוד (מה שהוגש, מוקלדת, העתקה): העמוד הראשון שמצויר מחדש אומר את אותו ציון קורס
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")
+        graded.technical_note = str(note.get("technical_note") or "")  # the note on the grade page stays through an edit
         g_.scrub_graded(graded, names)
         # graded_at עד המיקרו-שנייה: שתי עריכות באותה שנייה (שני אנשים, או אחד שתיקן מיד) - האחרונה גוברת במיזוג
         at = datetime.now().isoformat(timespec="microseconds")

@@ -125,7 +125,18 @@ def _with_grid(pix: pymupdf.Pixmap, label: str = "") -> pymupdf.Pixmap:
         return page.get_pixmap(alpha=False)
 
 
-def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> PageImage:
+DARK_PAGE = 90  # חציון האפור של העמוד מתחת לזה = רקע כהה (כמו ב-ink_bbox)
+
+
+def is_dark(page: pymupdf.Page) -> bool:
+    """A page whose background is dark: light writing on black (a tablet's dark mode), or a night photo."""
+    import numpy as np
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(CROP_SCALE, CROP_SCALE), colorspace=pymupdf.csGRAY, alpha=False)
+    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    return int(np.median(gray)) < DARK_PAGE
+
+
+def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False, invert_dark: bool = False) -> PageImage:
     """מקבלת עמוד אחד מתוך PDF ומחזירה תמונה שלו. grid=True: עם רשת עזר למיקום הסימונים.
     crop=True: רק המלבן שיש בו כתב, באותה רזולוציה (התמונה יוצאת קטנה יותר, לא מוגדלת)."""
     # כמה להגדיל את העמוד, כדי שהצד הארוך שלו יהיה בדיוק MAX_SIDE
@@ -138,6 +149,14 @@ def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> P
             clip = None
     # alpha=False: רקע לבן מלא, בלי שקיפות
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+    if invert_dark:
+        # כתב בהיר על רקע כהה: Claude מקבל אותו בצבעים הפוכים (כהה על בהיר), באותן קואורדינטות. הקובץ של הסטודנט
+        # לא משתנה (הגשה 4, 0029: מצב כהה באייפד)
+        try:
+            if is_dark(page):
+                pix.invert_irect()
+        except Exception:  # בלי היפוך: העמוד נשלח כמו שהוא
+            pass
     if grid:
         pix = _with_grid(pix, f"page {page.number + 1}")
     frac = None
@@ -147,10 +166,10 @@ def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> P
     return PageImage(page.number + 1, pix.tobytes(IMAGE_FORMAT), pix.width, pix.height, frac)
 
 
-def render_pdf(data: bytes, grid: bool = False, crop: bool = False) -> list[PageImage]:
+def render_pdf(data: bytes, grid: bool = False, crop: bool = False, invert_dark: bool = False) -> list[PageImage]:
     """מקבלת את התוכן של קובץ PDF ומחזירה רשימה של תמונות, אחת לכל עמוד, לפי הסדר."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        return [render_page(page, grid, crop) for page in doc]
+        return [render_page(page, grid, crop, invert_dark) for page in doc]
 
 
 def render_submission(sub: Submission, crop: bool = False) -> list[PageImage]:

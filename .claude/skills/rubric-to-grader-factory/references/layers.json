@@ -26,6 +26,9 @@
    "belongs": "the order of steps, what to ask the user, where the PDF is saved, what the reply says, install and update",
    "test": "a dry run of the skill on one work"}
  ],
+ "options": {"he": "אפשרויות בדיקה: הכרעה של הצוות הפדגוגי שסותרת ברירת מחדל של השלד",
+   "files": ["grading/options.py (DEFAULTS, STANDARD, the sentences that replace the default ones)", "grading/_system_text.py", "<assignment>/Assignment details.json: grading_options"],
+   "note": "Every new skill is built with STANDARD (tools/assignment_skill.py build writes it into the rubric's details). A skill built before 2026-12-01 keeps DEFAULTS. A remark that contradicts a skeleton default becomes an option, with layer rules (what Claude writes) or engine (what the code does)."},
  "built": {"he": "חבילת הסקיל (נבנית, לא עורכים ביד)",
    "files": ["<course>/Grading skills/<name>/ (assignment snapshot + MANIFEST.json)", "~/.claude/skills/<name>/"],
    "note": "Assembled by tools/assignment_skill.py from the layers above. A fix goes to its layer, then `build` again."}

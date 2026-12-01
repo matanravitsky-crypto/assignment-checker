@@ -15,11 +15,34 @@ The skeleton has four layers, the rubric two. `layers.json` is the short form; `
 1-2 = the rubric. 3-6 = the skeleton. The skill package (`Grading skills/<name>/`, `~/.claude/skills/<name>/`) is
 **built** from them and never edited by hand: a fix goes to its layer, then `build` again.
 
+## A decision against a skeleton default: an option, built into every new skill
+
+Some things the skeleton decides by itself, in the rules and in the code, without asking the rubric: what a repeated
+note says, when a person is asked, what happens to one long page, where the note on a bad scan goes. When the
+pedagogical team decides otherwise, the rubric cannot change it (the code overrides the rubric, or never reads it).
+Such a decision is a **grading option** (`grading/options.py`):
+
+- `DEFAULTS`: how the skeleton behaved until 2026-12-01. An assignment with no `grading_options` in its details
+  (הגשות 0, 1, 3) is graded exactly so: the same `SYSTEM` byte for byte, the same schema, the same code.
+- `STANDARD`: what every new skill gets. `tools/assignment_skill.py build` writes it into the details of a rubric
+  dressed for the first time (an assignment with no published skill yet); the rubric's own values win over it.
+- An option changes both halves together: the sentences Claude reads (`options.fill` replaces named pieces of
+  `grade._SYSTEM_TEMPLATE`; `options.course_rules` does the same for "כללים לכל מחוון") and what the code does
+  with the answer (`parse_answer`, `doubt_review`, `full_notes`, `set_not_graded`, `grade_one`, `summary._notice`).
+
+To add one (a new decision of the team): (1) a name and its default in `DEFAULTS`, the default being today's
+behaviour; (2) the sentence(s) in the rules that say the opposite, cut into a named piece of `_SYSTEM_TEMPLATE` with
+the old words kept in `_system_text.DEFAULT` (the test `test_the_rules_without_options_are_what_they_always_were`
+holds the hash of the unchanged rules); (3) the code path, behind the option; (4) into `STANDARD` when the team
+means every assignment from now on; (5) tests in `tests/grading/test_options.py`; (6) a line in the table of
+`SKILL.md`. Layer for `regress.py`: `rules` when it is about what Claude writes, `engine` when about what the code does.
+
 ## What happens before what (one work)
 
 | Step | What | Layer | Where |
 |---|---|---|---|
-| 1 | Files → one PDF; a long one-page scan cut into about-A4 pages | engine | `grade.submission_pdf`, `split_tall` |
+| 0 | Which rules this assignment is graded by: its `grading_options` over the skeleton's defaults | material → rules + engine | `options.read`, `grade.system_for`, `schema_for` |
+| 1 | Files → one PDF; a long one-page scan cut into about-A4 pages (and, by option, read but not graded: `one_long_page`) | engine | `grade.submission_pdf`, `split_tall` |
 | 2 | Each page → an image with the orange grid, nothing skipped | engine | `render.render_page`, `one_submission.prepare` (`pages.json`) |
 | 3 | What Claude reads: rules, then course rules + rubric + material, then the pages | rules + 1-3 | `grade.SYSTEM`, `context_text`, `with_universal_rules` |
 | 4 | Claude grades: per section points, tags, comment, place; marks; feedback | rules | the answer JSON (`SCHEMA`) |
@@ -61,6 +84,11 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "the note hides the student's writing" | engine | `NOTE_BACKDROP`, note placement in `mark_pdf` | visual check |
 | "the −1 is missing next to a box" | engine | `part_label` (section name of the mark) | unit test + work |
 | "one long photo, unreadable" | engine | `split_tall` | unit test + work |
+| "every note whole, no 'ראו הערה בסעיף X'" (the team, ד47) | option `repeat_notes` | `options._FULL_NOTES`, `grade.full_notes` | note must not contain "ראו הערה" |
+| "more than 3 points of doubt goes to a person; unreadable is 0, not a person" (§G.15) | option `manual_review` | `options._DOUBT`, `grade.doubt_review` | review yes/no + the reason |
+| "the technical note on the grade page, bold" (1.12) | option `technical_note` | `options._TECHNICAL`, `summary._notice` | visual check of page 1 |
+| "one long page is not graded" (1.12) | option `long_page` | `grade.one_long_page`, `set_not_graded` | unit test + work |
+| "dark mode is fine, invert before reading" | option `invert_dark` | `render.is_dark` | unit test + work |
 | "a page was not read" | engine | `PagesNotRead`, `unseen_pages` | exit code 3 |
 | "the skill saved to the Desktop, I wanted the folder" | procedure | `SKILL.md` step 5 | dry run |
 
