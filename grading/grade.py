@@ -1986,12 +1986,52 @@ def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
     pages = out.page_count
     try:
         out.insert_pdf(doc)
-        return
     except RuntimeError:
         if out.page_count > pages:  # a copy that stopped halfway: no page twice
             out.delete_pages(from_page=pages, to_page=out.page_count - 1)
-    with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
-        out.insert_pdf(fixed)
+        with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
+            out.insert_pdf(fixed)
+    _keep_what_is_written(out, doc, pages)
+
+
+COPY_LOOK_ZOOM = 0.4   # the copy is compared with its source at this zoom, in gray
+COPY_LOOK_DARK = 110   # a pixel darker than this is ink
+COPY_LOOK_MIN = 40     # fewer dark pixels than this in the source: nothing written to lose
+COPY_LOOK_KEPT = 0.7   # the copy must keep this share of the source's ink
+COPY_IMAGE_DPI = 170   # a page that lost ink goes in as a picture of the source page, at this resolution
+
+
+def _ink(page: pymupdf.Page) -> int:
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(COPY_LOOK_ZOOM, COPY_LOOK_ZOOM), colorspace=pymupdf.csGRAY, alpha=False)
+    return sum(1 for b in pix.samples if b < COPY_LOOK_DARK)
+
+
+def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: int) -> int:
+    """A copied page must look like its source. LA3 0595 (2026-12-02): a tablet app (PDFium) saved the whole
+    handwriting as ink annotations written inside the page's /Annots array, the copy dropped every one of them, the
+    grader saw squared paper with nothing on it and the work got 0 for "an empty file". Only pages that carry
+    annotations are looked at; one that lost ink in the copy is replaced by a picture of the source page. Returns how
+    many pages were replaced."""
+    replaced = 0
+    if out.page_count - first != doc.page_count:
+        return replaced
+    for src in doc:
+        try:
+            if "/Annots" not in doc.xref_object(src.xref):
+                continue
+            before = _ink(src)
+            if before < COPY_LOOK_MIN or _ink(out[first + src.number]) >= COPY_LOOK_KEPT * before:
+                continue
+            zoom = COPY_IMAGE_DPI / 72
+            jpg = src.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=85)
+        except (RuntimeError, ValueError):
+            continue
+        at = first + src.number
+        out.delete_page(at)
+        page = out.new_page(pno=at, width=src.rect.width, height=src.rect.height)
+        page.insert_image(page.rect, stream=jpg)
+        replaced += 1
+    return replaced
 
 
 def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
