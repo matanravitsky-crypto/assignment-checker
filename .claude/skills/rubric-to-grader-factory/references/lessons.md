@@ -145,3 +145,21 @@ its part. Never a student's name; works by number only.
 - Adding something to the grade page takes room from everything under it, and the lower part shrinks silently
   until it cannot be read (the technical note cut the list of deductions to 4 points of height in a work of 22
   sections). After any change to the grade page, look at page 1 of a work with many sections and many deductions.
+
+## 2026-12-01, round 3: the lecturer read five works of grade-linear-4
+
+- Six remarks, none on arithmetic: a point deducted for the "direction" of a statement that is an equivalence
+  (twice); a note of "the full explanation" on a right answer; a recommendation of another method on a right
+  answer; a correction that proposed a notation the course does not use ("R2-R1=R2"; the course writes an arrow to
+  the row that changes); a note the lecturer could not follow (a chain of arrows). The judges had passed all of
+  them: they compared the notes with the rubric, not with the mathematics. Now `brief-notes.md` goes into every
+  judge's brief, and the rules of a new skill say the same to the grader (`sound_notes`).
+- Where the rubric's own row says what the wrong note said (a row on the direction of an implication), the
+  grader was obeying it: report the row to the pedagogical team as a question, with the lecturer's sentence.
+  Never change the row yourself, and never leave it for the rules to override quietly.
+- "The notes are not right-aligned": in the works as they are now every line of a note ends at the same right
+  edge (measured on the ink, under 1 point), and a test draws the lecturer's own examples and measures it on
+  Windows, Linux and macOS. The screenshot that showed lines 14 points apart was of an earlier round. When a
+  remark on drawing cannot be reproduced, say so and ask which file it was seen in; do not "fix" what is right.
+- Four of the five marked PDFs were pictures (a file over the size limit is flattened, `mark_pdf`): their notes
+  cannot be searched or measured. Judges read such pages as images.

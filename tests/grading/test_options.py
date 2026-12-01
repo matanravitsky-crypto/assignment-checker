@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import json
 
 import pymupdf
@@ -446,3 +447,61 @@ def test_every_line_of_a_note_on_the_work_ends_at_the_same_right_edge():
                     key = round(s["origin"][1])
                     rows[key] = max(rows.get(key, 0.0), s["bbox"][2])
     assert len(rows) >= 2 and max(rows.values()) - min(rows.values()) < 1.5 and abs(max(rows.values()) - rect.x1) < 1.5
+
+
+# ---------- כללי ההערות של המרצה (sound_notes; חמש עבודות של הגשה 4, 1.12.2026) ----------
+def test_the_lecturers_note_rules_reach_only_an_assignment_that_asks():
+    s = grading.system_for(ctx({"sound_notes": True}))
+    for phrase in ("כיוון הגרירה", "תשובה נכונה ומנומקת לא מקבלת הערה", "R2-R1→R2", "משפט במילים", "באמת שגויה מתמטית"):
+        assert phrase in s
+    assert "<<" not in s and "כיוון הגרירה" not in grading.SYSTEM
+    assert "כיוון הגרירה" in grading.system_for(ctx(dict(options.STANDARD)))
+    assert "כיוון הגרירה" not in grading.system_for(ctx({"repeat_notes": "full"}))
+
+
+def test_the_judges_brief_on_notes_is_in_the_skill():
+    skill = Path(grading.__file__).resolve().parents[1] / ".claude" / "skills" / "rubric-to-grader-factory"
+    brief = (skill / "references" / "brief-notes.md").read_text(encoding="utf-8")
+    assert "Is it mathematically true?" in brief and "R2-R1→R2" in brief
+    assert "references/brief-notes.md" in (skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+# ---------- יישור לימין, נמדד על הדיו עצמו, בכל מערכת הפעלה (ההערות שהמרצה צילם) ----------
+LECTURER_NOTES = ["שגוי: הפיכה ⇒ רק x=0\nנכון: רק x=0 ⇒ הפיכה",
+                  "שגוי: אינסוף פתרונות ⇒ A לא הפיכה\nנכון: A לא הפיכה ⇒ אינסוף פתרונות",
+                  "שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה",
+                  "הערה: ההסבר המלא: פתרון יחיד ⇒ אין משתנים חופשיים ⇒ A הפיכה."]
+
+
+def _ink_right_edges(text: str, size: float, bold: bool, width: float) -> list[float]:
+    import numpy as np
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(330 - width, 100, 330, 260)
+    if not grading._write(page, rect, grading._html(text, size, bold=bold), None, backdrop=False):
+        return []
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(4, 4), colorspace=pymupdf.csGRAY)
+    ink = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width] < 200
+    rows = np.flatnonzero(ink.any(1))
+    lines, start, prev = [], rows[0], rows[0]
+    for r in rows[1:]:
+        if r - prev > 3:
+            lines.append((start, prev))
+            start = r
+        prev = r
+    lines.append((start, prev))
+    return [float(np.flatnonzero(ink[a:b + 1].any(0))[-1]) / 4 for a, b in lines]
+
+
+@pytest.mark.parametrize("text", LECTURER_NOTES)
+def test_the_lines_of_a_note_start_at_the_same_right_edge_on_the_page_itself(text):
+    if grading._FONT is None:
+        pytest.skip("no Hebrew font on this computer")
+    for bold in (False, True):
+        for size in (9.6, 12.0, 14.3):
+            for width in (120, 180, 260):
+                edges = _ink_right_edges(text, size, bold, width)
+                assert len(edges) >= 2 or width == 260
+                # the first letters differ in shape (ש, נ, ה), so the ink itself differs by a point at most
+                assert max(edges) - min(edges) <= 2.0, (bold, size, width, edges)
+                assert 330 - max(edges) <= 2.5      # and the block sits on the right edge of its place
