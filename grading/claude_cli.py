@@ -191,7 +191,10 @@ def cli_ask(claude: str, schema: dict, effort: str | None = None, run=run_bounde
             system_file = folder / "system.txt"
             # אותם בייטים בכל מערכת (בלי CRLF): הקובץ הזה הוא מפתח המטמון
             system_file.write_text(system_text(req), encoding="utf-8", newline="\n")
-            cmd = build_command(claude, folder, system_file, schema, req["model"], effort)
+            # הסכמה של הבקשה עצמה כשיש (מטלה עם grading_options מוסיפה שדות: grade.schema_for), אחרת זו שנקבעה כאן
+            asked = ((req.get("output_config") or {}).get("format") or {}).get("schema")
+            cmd = build_command(claude, folder, system_file, asked if isinstance(asked, dict) else schema,
+                                req["model"], effort)
             try:
                 proc = run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
                            timeout=TIMEOUT_S, cwd=folder)

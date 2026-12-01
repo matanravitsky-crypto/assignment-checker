@@ -170,3 +170,64 @@ def test_a_brought_rubric_gets_the_assignments_solutions_not_its_rubric(data, tm
     added = S.supplement(src, assignment(data))
     assert sorted(added) == [S.grade.SOLUTION, "פדגוגי/Solution methods.md", "פדגוגי/Solutions.md"]
     assert "מה-PDF" in (src / "פדגוגי" / "Rubric.md").read_text(encoding="utf-8")   # the brought rubric stays
+
+
+# ---------- the standard grading options of every new skill (grading/options.py STANDARD, 2026-12-01) ----------
+def test_a_new_skill_is_built_with_the_standard_options(data, tmp_path):
+    from grading import grade, options
+    out = S.build("3438638", install_to=tmp_path / "skills")
+    assert out["standard_options_written"] is True and out["grading_options"] == options.STANDARD
+    here = json.loads((assignment(data) / paths.INFO).read_text(encoding="utf-8"))
+    there = json.loads((Path(out["package"]) / S.SNAPSHOT / paths.INFO).read_text(encoding="utf-8"))
+    assert here[options.KEY] == there[options.KEY] == options.STANDARD
+    # the system (the assignment folder) and the skill (the package) grade by the same rules, and not the old ones
+    a, b = grade.load_context(assignment(data)), grade.load_context(Path(out["package"]) / S.SNAPSHOT)
+    assert grade.system_for(a) == grade.system_for(b) != grade.SYSTEM
+    assert "technical_note" in grade.schema_for(b)["required"]
+    assert S.stale(Path(out["package"])) == []          # writing the options is part of the build, not a change after it
+    again = S.build("3438638", install_to=tmp_path / "skills")
+    assert again["standard_options_written"] is False and again["grading_options"] == options.STANDARD
+
+
+def test_a_skill_built_before_the_standard_is_not_switched_by_a_rebuild(data, tmp_path, monkeypatch):
+    from grading import grade, options
+    monkeypatch.setattr(S, "standard_options", lambda folder: False)   # how build was before 2026-12-01
+    S.build("3438638", install_to=tmp_path / "skills")
+    monkeypatch.undo()
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(data))
+    monkeypatch.setattr(extract_skill, "_commit", lambda: "abc1234")
+    out = S.build("3438638", install_to=tmp_path / "skills")
+    assert out["version"] == 2 and out["standard_options_written"] is False and out["grading_options"] is None
+    assert options.KEY not in json.loads((assignment(data) / paths.INFO).read_text(encoding="utf-8"))
+    assert grade.system_for(grade.load_context(assignment(data))) == grade.SYSTEM
+
+
+def test_what_the_rubric_says_for_itself_wins_over_the_standard(data, tmp_path):
+    from grading import options
+    info = assignment(data) / paths.INFO
+    d = json.loads(info.read_text(encoding="utf-8"))
+    info.write_text(json.dumps({**d, options.KEY: {"doubt_points": 5, "exam_word": True}}, ensure_ascii=False), encoding="utf-8")
+    out = S.build("3438638", install_to=tmp_path / "skills")
+    assert out["grading_options"] == {**options.STANDARD, "doubt_points": 5, "exam_word": True}
+
+
+def test_empty_options_keep_the_old_defaults_and_a_typo_stops_the_build(data, tmp_path):
+    from grading import grade, options
+    info = assignment(data) / paths.INFO
+    d = json.loads(info.read_text(encoding="utf-8"))
+    info.write_text(json.dumps({**d, options.KEY: {}}, ensure_ascii=False), encoding="utf-8")
+    out = S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts")
+    assert out["standard_options_written"] is False and out["grading_options"] == {}
+    assert grade.system_for(grade.load_context(assignment(data))) == grade.SYSTEM
+    info.write_text(json.dumps({**d, options.KEY: {"repeat_notes": "ful"}}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit, match="repeat_notes"):
+        S.build("3438638", name="grade-linear-1-b", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts")
+
+
+def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
+    from grading import grade, options
+    course = grade.universal_rules_text("")
+    assert options._COURSE_POINTER in course, "universal-rules.json changed its sentence on repeated notes: update options._COURSE_POINTER"
+    whole = options.course_rules(course, options.STANDARD)
+    assert "ראו הערה בסעיף" not in whole and options._COURSE_FULL in whole
+    assert options.course_rules(course, options.DEFAULTS) == course
