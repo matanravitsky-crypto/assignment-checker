@@ -1994,16 +1994,19 @@ def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
     _keep_what_is_written(out, doc, pages)
 
 
-COPY_LOOK_ZOOM = 0.4   # the copy is compared with its source at this zoom, in gray
+COPY_LOOK_SIDE = 320   # the copy is compared with its source in gray, the page's longer side this many pixels
 COPY_LOOK_DARK = 110   # a pixel darker than this is ink
 COPY_LOOK_MIN = 40     # fewer dark pixels than this in the source: nothing written to lose
 COPY_LOOK_KEPT = 0.7   # the copy must keep this share of the source's ink
 COPY_IMAGE_DPI = 170   # a page that lost ink goes in as a picture of the source page, at this resolution
+COPY_IMAGE_SIDE = 2400  # and never more pixels than this on its longer side (a page saved huge)
+_IS_INK = bytes(1 if b < COPY_LOOK_DARK else 0 for b in range(256))
 
 
 def _ink(page: pymupdf.Page) -> int:
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(COPY_LOOK_ZOOM, COPY_LOOK_ZOOM), colorspace=pymupdf.csGRAY, alpha=False)
-    return sum(1 for b in pix.samples if b < COPY_LOOK_DARK)
+    zoom = COPY_LOOK_SIDE / max(page.rect.width, page.rect.height, 1)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+    return pix.samples.translate(_IS_INK).count(1)
 
 
 def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: int) -> int:
@@ -2022,7 +2025,7 @@ def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: i
             before = _ink(src)
             if before < COPY_LOOK_MIN or _ink(out[first + src.number]) >= COPY_LOOK_KEPT * before:
                 continue
-            zoom = COPY_IMAGE_DPI / 72
+            zoom = min(COPY_IMAGE_DPI / 72, COPY_IMAGE_SIDE / max(src.rect.width, src.rect.height, 1))
             jpg = src.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=85)
         except (RuntimeError, ValueError):
             continue
