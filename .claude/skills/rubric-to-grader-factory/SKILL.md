@@ -53,7 +53,9 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
 
 In every skill, old and new (the engine, no option): the notes on the work are right-aligned, every line ending at
-the same right edge (a test holds it); on the grade page "-3" never runs into "0/3"; and the map of the sections
+the same right edge (a test holds it); an arrow between Hebrew words points the way the sentence is read ("הפיכה ⟸
+רק x=0": drawn as written it pointed back, and the claim read reversed), while an arrow inside an expression
+(R2-R1→R2) stays; on the grade page "-3" never runs into "0/3"; and the map of the sections
 gives room to the list under it, so the list is not shrunk past reading when the technical note is above it.
 
 - **Skills built before this** (הגשות 0, 1, 3) keep the rules they are graded by. An assignment that already has a

@@ -163,3 +163,9 @@ its part. Never a student's name; works by number only.
   remark on drawing cannot be reproduced, say so and ask which file it was seen in; do not "fix" what is right.
 - Four of the five marked PDFs were pictures (a file over the size limit is flattened, `mark_pdf`): their notes
   cannot be searched or measured. Judges read such pages as images.
+- "Fix the alignment to the right" turned out to be the arrow. Every note with "⇒" between Hebrew words was
+  drawn with the arrow pointing right, back at the words before it, so "invertible ⇒ only x=0" read as its
+  converse: the very "direction" the same notes deducted for. Brackets were mirrored in right-to-left text,
+  arrows were not. Now an arrow standing between words is mirrored and drawn long (`rtl._flow_arrow`); an arrow
+  inside a left-to-right expression is left alone. A remark on how something looks may name the wrong cause:
+  draw the person's own example before and after, and show it to them.

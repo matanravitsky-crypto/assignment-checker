@@ -29,6 +29,23 @@ MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅][^\u059
 _HEB = re.compile(r"[\u0590-\u05FF]")
 _MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
 _OPEN, _CLOSE = "([{", ")]}"
+# חץ שעומד בין מילים בעברית מצביע לכיוון הקריאה, כמו סוגריים: "הפיכה ⇒ רק x=0" נקרא מימין לשמאל, ולכן החץ מצויר ⇐.
+# עד 2026-12-01 הוא צויר כמו שנכתב, והצביע חזרה אל מה שלפניו: הטענה נקראה הפוך (המרצה, על הערות של הגשה 4).
+# חץ בתוך ביטוי מתמטי ("R2-R1→R2", "x=0 ⇒ y=1") נשאר כמו שהוא: הביטוי נקרא משמאל לימין
+ARROWS = "⇒⇐→←⟹⟸⟶⟵↦↤⇔↔⟺⟷"
+_ARROW_MIRROR = str.maketrans("⇒⇐→←⟹⟸⟶⟵↦↤", "⇐⇒←→⟸⟹⟵⟶↤↦")
+_ARROWS_ONLY = re.compile(f"[{ARROWS}]+")
+# בין מילים החץ הקצר של הגופן קטן ודק ליד האותיות; החץ הארוך נקרא טוב יותר. רק כשיש לו גליף בגופנים של המחשב
+_ARROW_LONG = {"⇐": "⟸", "⇒": "⟹", "⇔": "⟺"}
+
+
+def _flow_arrow(island: str, bold: bool) -> str:
+    """An arrow standing between Hebrew words, as it is drawn: pointing the way the sentence is read, and long."""
+    F = _fonts()
+    out = island.translate(_ARROW_MIRROR)[::-1]
+    fonts = [F.bold if bold else F.regular, F.regular, *F.fallbacks]
+    return "".join(_ARROW_LONG[c] if c in _ARROW_LONG and any(f.has_glyph(ord(_ARROW_LONG[c])) for f in fonts) else c
+                   for c in out)
 # בתוך עברית: רצף של תווים שאינם עברית, רווח או פיסוק נשאר משמאל לימין (ℝ², λ, ≠, ✓)
 _ISLAND = re.compile(r"[^\u0590-\u05FF\s.,;:!?()\[\]{}<>\"'\-–־/]+")
 _ALNUM = re.compile(r"[A-Za-z0-9∅]")
@@ -77,6 +94,8 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
             if run.startswith("-") and start > 0 and _heb(text[start - 1]):
                 start, run = start + 1, run[1:]
             core = re.sub(r"\s+[-–]\s*$", "", run).rstrip(" ,;:.([{")
+            # a trailing arrow leads to the Hebrew after it ("רק x=0 ⇒ הפיכה"): it belongs to the sentence, not to x=0
+            core = core.rstrip(ARROWS + " ").rstrip(" ,;:.([{") if core.rstrip()[-1:] in ARROWS else core
             lead = 0
             while core and core[0] in _OPEN and _depth(core) > 0:
                 core, lead = core[1:], lead + 1
@@ -181,7 +200,8 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
             for m in _ISLAND.finditer(tok):
                 if m.start() > pos:
                     piece(tok[pos:m.start()], False)
-                piece(m.group(0), True)
+                island = m.group(0)
+                piece(_flow_arrow(island, bold) if _ARROWS_ONLY.fullmatch(island) else island, True)
                 pos = m.end()
             if pos < len(tok):
                 piece(tok[pos:], False)

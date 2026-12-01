@@ -505,3 +505,31 @@ def test_the_lines_of_a_note_start_at_the_same_right_edge_on_the_page_itself(tex
                 # the first letters differ in shape (ש, נ, ה), so the ink itself differs by a point at most
                 assert max(edges) - min(edges) <= 2.0, (bold, size, width, edges)
                 assert 330 - max(edges) <= 2.5      # and the block sits on the right edge of its place
+
+
+# ---------- חץ בין מילים בעברית מצביע לכיוון הקריאה (המרצה, 1.12.2026: "חץ הפוך") ----------
+def _pieces(text: str) -> list[tuple[str, bool]]:
+    from grading import rtl
+    return [(p.text, p.ltr) for word in rtl.layout(text, 999).lines[0] for p in word]
+
+
+def test_an_arrow_between_hebrew_words_points_the_way_the_sentence_is_read():
+    from grading import rtl
+    left = {"⇐", "⟸"}        # the long arrow when this computer's fonts have it
+    got = _pieces("שגוי: הפיכה ⇒ רק x=0")
+    assert [t for t, _ in got][:2] == ["שגוי:", "הפיכה"] and got[2][0] in left and got[-1] == ("x=0", True)
+    # an arrow after an expression leads to the Hebrew after it: it is the sentence's, not the expression's
+    got = _pieces("נכון: רק x=0 ⇒ הפיכה")
+    assert ("x=0", True) in got and got[3][0] in left and got[-1] == ("הפיכה", False)
+    assert sum(t in left for t, _ in _pieces("פתרון יחיד ⇒ אין משתנים חופשיים ⇒ A הפיכה.")) == 2
+    assert all(t not in ("⇒", "⟹") for t, _ in _pieces("אינסוף פתרונות ⇒ A לא הפיכה"))
+    # an arrow written to the left already points back when read: mirrored the same way
+    assert any(t in ("⇒", "⟹") for t, _ in _pieces("הפיכה ⇐ רק הפתרון הטריוויאלי"))
+    assert rtl.ARROWS
+
+
+def test_an_arrow_inside_an_expression_stays_as_written():
+    assert ("R2-R1→R2", True) in _pieces("יש לכתוב R2-R1→R2, עם חץ")
+    assert ("x=0 ⇒ y=1", True) in _pieces("אם x=0 ⇒ y=1 אז סיימנו")
+    both = _pieces("A הפיכה ⇔ אין שורת אפסים")
+    assert any(t in ("⇔", "⟺") for t, _ in both)   # an equivalence reads the same both ways
