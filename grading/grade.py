@@ -1369,7 +1369,7 @@ def _note_size(text: str, size: float, page: pymupdf.Rect, box: pymupdf.Rect) ->
     """רוחב וגובה להערה: רחבה כמו המלבן (לפחות 190 ועד חצי עמוד), ובגובה של השורות כפי שייכתבו (rtl.measure)."""
     from . import rtl
     width = min(max(box.width, 190), page.width * 0.5, page.width - 8)
-    return width, rtl.measure(str(text), width, size, lh=1.25) + 4
+    return width, rtl.measure(str(text), width - NOTE_EDGE, size, lh=1.25, labels=True) + 4
 
 
 def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
@@ -1429,7 +1429,7 @@ def _crosses(r: pymupdf.Rect, lines: list[pymupdf.Rect]) -> bool:
 def rtl_measure(text: str, width: float, size: float) -> float:
     """גובה ההערה ברוחב width (כמו ב-_note_size)."""
     from . import rtl
-    return rtl.measure(str(text), width, size, lh=1.25) + 4
+    return rtl.measure(str(text), width - NOTE_EDGE, size, lh=1.25, labels=True) + 4
 
 
 def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: float = 10, ink: Ink | None = None,
@@ -1517,9 +1517,15 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
 
 
 NOTE_BACKDROP = 0.55  # how white the light backdrop under a note is: the red text reads, the handwriting shows through
+NOTE_BAR, NOTE_BAR_GAP = 1.4, 2.6  # הפס שבקצה הימני של הערה, והרווח בינו לבין הטקסט (נקודות)
+NOTE_EDGE = NOTE_BAR + NOTE_BAR_GAP  # כמה מרוחב ההערה שמור לפס: הטקסט נמדד ונכתב ברוחב שנשאר
 
 
-def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True) -> bool:
+def _rgb01(color: str) -> tuple[float, float, float]:
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True, bar: bool = True) -> bool:
     """כותב הערה (_html) במקום שמחושב לפי העמוד כפי שהוא מוצג (גם אם העמוד מסובב). מחזיר False כשהכתיבה נכשלה.
     הרקע הלבן שקוף ברובו ונמצא רק במקום שנבחר כי הוא פנוי מכתב יד: הטקסט נקרא על נייר משבצות, והעבודה לא מוסתרת.
     הטקסט מוקטן עד שהוא נכנס; אם גם 4 נקודות לא נכנסות, או שהכתיבה נכשלה, ההערה עוברת לעמוד הסיכום ולא נעלמת
@@ -1529,14 +1535,20 @@ def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdro
     if box.is_empty or box.width <= 0 or box.height <= 0 or rect.is_empty:
         return False
     try:
-        got = rtl.fit(note.text, rect, note.size, bold=note.bold, lh=note.lh, math=note.math)
+        text_rect = pymupdf.Rect(rect.x0, rect.y0, rect.x1 - NOTE_EDGE, rect.y1)  # הפס בתוך המקום של ההערה, לא מחוצה לו
+        got = rtl.fit(note.text, text_rect, note.size, bold=note.bold, lh=note.lh, math=note.math, labels=True)
         if got is None:
             return False
         if backdrop:  # 0.55, not 0.8 (2026-11-27: the judges and the pedagogical team saw notes hide handwriting)
             page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=NOTE_BACKDROP, overlay=True)
         size, lay = got
-        lay = rtl.balance(note.text, rect.width, size, bold=note.bold, math=note.math)  # שורות שוות, בלי מילה לבד בסוף
-        rtl.write(page, rect, lay, size, note.color, bold=note.bold, lh=note.lh)
+        # שורות שוות, בלי מילה לבד בסוף. התווית ("שגוי:", "נכון:") מודגשת, והטקסט שאחריה בטור אחד (rtl.layout, labels)
+        lay = rtl.balance(note.text, text_rect.width, size, bold=note.bold, math=note.math, labels=True)
+        rtl.write(page, text_rect, lay, size, note.color, bold=note.bold, lh=note.lh)
+        # פס דק בקצה הימני של ההערה: כל השורות מתחילות ממנו, וההערה נראית כגוש אחד גם על נייר משבצות
+        if bar:
+            edge = pymupdf.Rect(rect.x1 - NOTE_BAR, rect.y0 + 1, rect.x1, rect.y0 + len(lay.lines) * size * note.lh - 1)
+            page.draw_rect(edge * page.derotation_matrix, color=None, fill=_rgb01(note.color), fill_opacity=0.9, overlay=True)
     except Exception:
         return False
     return True

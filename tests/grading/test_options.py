@@ -438,7 +438,8 @@ def test_every_line_of_a_note_on_the_work_ends_at_the_same_right_edge():
     doc = pymupdf.open()
     page = doc.new_page()
     rect = pymupdf.Rect(150, 200, 420, 300)
-    assert grading._write(page, rect, grading._html("שגוי: H1 = x-y+3z=1 בשורה הראשונה של הסעיף\nנכון: H1: x-y+3z=1", 12), None)
+    assert grading._write(page, rect, grading._html("שגוי: H1 = x-y+3z=1 בשורה הראשונה של הסעיף\nנכון: H1: x-y+3z=1", 12), None,
+                          backdrop=False, bar=False)
     rows: dict[int, float] = {}
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
@@ -446,7 +447,8 @@ def test_every_line_of_a_note_on_the_work_ends_at_the_same_right_edge():
                 if s["text"].strip():
                     key = round(s["origin"][1])
                     rows[key] = max(rows.get(key, 0.0), s["bbox"][2])
-    assert len(rows) >= 2 and max(rows.values()) - min(rows.values()) < 1.5 and abs(max(rows.values()) - rect.x1) < 1.5
+    assert len(rows) >= 2 and max(rows.values()) - min(rows.values()) < 1.5
+    assert abs(max(rows.values()) - (rect.x1 - grading.NOTE_EDGE)) < 1.5
 
 
 # ---------- כללי ההערות של המרצה (sound_notes; חמש עבודות של הגשה 4, 1.12.2026) ----------
@@ -478,7 +480,7 @@ def _ink_right_edges(text: str, size: float, bold: bool, width: float) -> list[f
     doc = pymupdf.open()
     page = doc.new_page()
     rect = pymupdf.Rect(330 - width, 100, 330, 260)
-    if not grading._write(page, rect, grading._html(text, size, bold=bold), None, backdrop=False):
+    if not grading._write(page, rect, grading._html(text, size, bold=bold), None, backdrop=False, bar=False):
         return []
     pix = page.get_pixmap(matrix=pymupdf.Matrix(4, 4), colorspace=pymupdf.csGRAY)
     ink = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width] < 200
@@ -502,9 +504,12 @@ def test_the_lines_of_a_note_start_at_the_same_right_edge_on_the_page_itself(tex
             for width in (120, 180, 260):
                 edges = _ink_right_edges(text, size, bold, width)
                 assert len(edges) >= 2 or width == 260
-                # the first letters differ in shape (ש, נ, ה), so the ink itself differs by a point at most
-                assert max(edges) - min(edges) <= 2.0, (bold, size, width, edges)
-                assert 330 - max(edges) <= 2.5      # and the block sits on the right edge of its place
+                # two columns at most: the labels ("שגוי:", "נכון:") at the right edge, and under them, indented, the
+                # lines that continue a label's text. Inside a column the ink differs by the letters' shape only
+                first = [e for e in edges if max(edges) - e <= 2.0]
+                under = [e for e in edges if max(edges) - e > 2.0]
+                assert first and (not under or max(under) - min(under) <= 2.0), (bold, size, width, edges)
+                assert 330 - grading.NOTE_EDGE - max(edges) <= 2.5      # and the block sits by the bar on its right
 
 
 # ---------- חץ בין מילים בעברית מצביע לכיוון הקריאה (המרצה, 1.12.2026: "חץ הפוך") ----------
@@ -533,3 +538,40 @@ def test_an_arrow_inside_an_expression_stays_as_written():
     assert ("x=0 ⇒ y=1", True) in _pieces("אם x=0 ⇒ y=1 אז סיימנו")
     both = _pieces("A הפיכה ⇔ אין שורת אפסים")
     assert any(t in ("⇔", "⟺") for t, _ in both)   # an equivalence reads the same both ways
+
+
+# ---------- הערה שנראית כמו כתב של מתרגל מסודר: תווית מודגשת, טור אחד לטקסט, קבוצה שלמה ----------
+def test_a_set_written_with_dots_is_seen_whole():
+    from grading import rtl
+    for text, whole in (("חסר: { … | t,s∈ℝ}", "{ … | t,s∈ℝ}"), ("הערה: יש לכתוב { … | t∈ℂ}", "{ … | t∈ℂ}"),
+                        ("חסר: {(2-3t, t, 4) | t∈ℂ}", "{(2-3t, t, 4) | t∈ℂ}"), ("התשובה A={ … | t∈ℝ} חסרה", "A={ … | t∈ℝ}")):
+        pieces = [(p.text, p.ltr) for word in rtl.layout(text, 999).lines[0] for p in word]
+        assert (whole, True) in pieces, pieces
+    # 814 notes of LA3 were drawn "{| t∈ℝ … }": the opening brace stayed in the Hebrew and the dots moved
+
+
+def test_the_label_is_bold_and_the_text_stands_in_one_column():
+    from grading import rtl
+    lay = rtl.layout("שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה", 12, labels=True)
+    labels = [line[0][0] for line in lay.lines if line[0][0].text in rtl.LABELS]
+    assert [p.text for p in labels] == ["שגוי:", "נכון:"] and all(p.bold for p in labels)
+    assert labels[0].w == labels[1].w                      # one width, so the text after both starts at one place
+    assert max(lay.widths) <= 12 + 1e-6 and not any(lay.indents)
+    # the same number of lines as without the labels' look: a note never grows taller for it
+    plain = rtl.layout("שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה", 12)
+    assert len(plain.lines) == len(lay.lines)
+    # without labels (the grade page, anything that is not a note on the work) nothing changes
+    assert not any(p.bold for line in plain.lines for word in line for p in word)
+    # a label alone is not a label of anything
+    assert not any(p.bold for line in rtl.layout("הערה:", 12, labels=True).lines for word in line for p in word)
+
+
+def test_the_bar_on_the_right_stays_inside_the_notes_place():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(150, 200, 420, 260)
+    assert grading._write(page, rect, grading._html("חסר: מי המשתנים החופשיים ומי התלויים.", 12), None, backdrop=False)
+    drawn = [d["rect"] for d in page.get_drawings()]
+    assert len(drawn) == 1 and abs(drawn[0].x1 - rect.x1) < 0.1 and drawn[0].width <= grading.NOTE_BAR + 0.1
+    xs = [s["bbox"][2] for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    assert max(xs) <= drawn[0].x0 + 0.5 and min(s for s in xs) > rect.x0

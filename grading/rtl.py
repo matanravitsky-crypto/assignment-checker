@@ -35,6 +35,11 @@ _OPEN, _CLOSE = "([{", ")]}"
 ARROWS = "⇒⇐→←⟹⟸⟶⟵↦↤⇔↔⟺⟷"
 _ARROW_MIRROR = str.maketrans("⇒⇐→←⟹⟸⟶⟵↦↤", "⇐⇒←→⟸⟹⟵⟶↤↦")
 _ARROWS_ONLY = re.compile(f"[{ARROWS}]+")
+# קבוצה בסוגריים מסולסלים שאין בה עברית היא ביטוי אחד, משמאל לימין, גם כשהיא מתחילה בשלוש נקודות: "{ … | t∈ℝ}"
+# צוירה "{| t∈ℝ … }" (814 הערות בהגשה 3: הביטוי התחיל רק מהאות הראשונה, והסוגר הפותח נשאר בעברית)
+_SET = re.compile(r"\{[^{}\u0590-\u05FF]*\}")
+# התווית שפותחת הערה: מודגשת, וכל מה שאחריה מתחיל באותו טור
+LABELS = ("שגוי:", "נכון:", "חסר:", "הערה:", "צריך:")
 # בין מילים החץ הקצר של הגופן קטן ודק ליד האותיות; החץ הארוך נקרא טוב יותר. רק כשיש לו גליף בגופנים של המחשב
 _ARROW_LONG = {"⇐": "⟸", "⇒": "⟹", "⇔": "⟺"}
 
@@ -82,15 +87,25 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
     def add(s: str, m: bool) -> None:
         if not s:
             return
-        if out and not m and not out[-1][1]:
-            out[-1] = (out[-1][0] + s, False)
+        if out and m == out[-1][1]:   # צמודים ומאותו סוג: קטע אחד ("A=" ואחריו "{ … }" הם ביטוי אחד)
+            out[-1] = (out[-1][0] + s, m)
         else:
             out.append((s, m))
 
     pos = 0
     if math:
-        for mt in MATH.finditer(text):
+        sets = [(m.start(), m.end()) for m in _SET.finditer(text) if not _ALNUM.search(m.group(0)) or "…" in m.group(0)
+                or "..." in m.group(0)]
+        for mt in sorted(list(MATH.finditer(text)) + list(_SET.finditer(text)), key=lambda m: (m.start(), -m.end())):
             start, run = mt.start(), mt.group(0)
+            if start < pos:
+                continue  # בתוך קטע שכבר נלקח
+            whole = next(((a, b) for a, b in sets if a <= start < b), None)
+            if whole:     # כל הקבוצה, מהסוגר הפותח עד הסוגר הסוגר
+                add(text[pos:whole[0]], False)
+                add(text[whole[0]:whole[1]], True)
+                pos = whole[1]
+                continue
             if run.startswith("-") and start > 0 and _heb(text[start - 1]):
                 start, run = start + 1, run[1:]
             core = re.sub(r"\s+[-–]\s*$", "", run).rstrip(" ,;:.([{")
@@ -167,11 +182,13 @@ class Piece:
     ltr: bool
     w: float          # רוחב בגודל גופן 1
     run: int = -1     # מספר הביטוי המתמטי (כדי לחבר מחדש חלקים של ביטוי שנשבר ושנפלו באותה שורה)
+    bold: bool = False  # התווית שפותחת הערה ("שגוי:"): מודגשת גם כשההערה לא
 
 
 @dataclass
 class Layout:
     lines: list[list[list[Piece]]] = field(default_factory=list)   # שורה = מילים (בסדר הלוגי), מילה = חלקים
+    indents: list[float] = field(default_factory=list)             # כמה כל שורה מוזחת מהקצה הימני (שורת המשך של הערה עם תווית)
     widths: list[float] = field(default_factory=list)              # רוחב כל שורה, בגודל 1
     space: float = 0.0
 
@@ -238,23 +255,43 @@ def _join(line: list[list[Piece]], space: float) -> list[list[Piece]]:
     return out
 
 
-def layout(text: str, width: float, bold: bool = False, math: bool = True) -> Layout:
-    """שבירת שורות חמדנית לפי רוחב (ביחידות של גודל גופן 1: width = רוחב בנקודות / גודל הגופן)."""
+def _label_width(text: str, labels: bool) -> float:
+    """The width of the widest label that opens a line of this text (in bold), so every line's text starts in one
+    column: "שגוי:" is wider than "נכון:". 0 when no line opens with a label."""
+    if not labels:
+        return 0.0
+    F = _fonts()
+    found = [w for par in str(text).split("\n") for w in [par.split(" ", 1)[0]] if w in LABELS and par.strip() != w]
+    return max((F.width(w, True) for w in found), default=0.0)
+
+
+def layout(text: str, width: float, bold: bool = False, math: bool = True, labels: bool = False) -> Layout:
+    """שבירת שורות חמדנית לפי רוחב (ביחידות של גודל גופן 1: width = רוחב בנקודות / גודל הגופן).
+    labels: הערה על עבודה. התווית שפותחת שורה ("שגוי:", "נכון:", "חסר:", "הערה:") מודגשת, והתוויות באותו רוחב, כך
+    שהטקסט שאחרי "שגוי:" והטקסט שאחרי "נכון:" מתחילים באותו מקום."""
     F = _fonts()
     space = F.glyph(" ", bold)[1]
     out = Layout(space=space)
+    label_w = _label_width(text, labels)
     for par in str(text).split("\n"):
         queue = _words(par, bold, math)
+        hang = 0.0
+        if label_w and queue and len(queue) > 1 and len(queue[0]) == 1 and queue[0][0].text in LABELS:
+            queue[0] = [Piece(queue[0][0].text, False, label_w, bold=True)]
+            # שורת המשך לא מוזחת מתחת לטקסט: ההזחה גזלה רוחב, הערות של שלוש שורות נעשו ארבע וכיסו יותר מהעבודה
+            # (נבדק על גלריה של הערות אמיתיות, 2026-12-01). התוויות ברוחב אחד, וזה מה שמיישר את הטקסט שאחריהן
         lines: list[list[list[Piece]]] = []
         cur: list[list[Piece]] = []
         cw = 0.0
         while queue:
             word = queue.pop(0)
             ww = sum(p.w for p in word)
-            if cur and cw + space + ww > width + 1e-6:
+            room = width - (hang if lines else 0.0)   # שורת המשך צרה יותר: היא מוזחת מתחת לטקסט
+            if cur and cw + space + ww > room + 1e-6:
                 lines.append(cur)
                 cur, cw = [], 0.0
-            if not cur and ww > width + 1e-6:
+                room = width - hang
+            if not cur and ww > room + 1e-6:
                 parts = _split(word, bold)
                 if len(parts) > 1:
                     queue[:0] = parts
@@ -262,10 +299,12 @@ def layout(text: str, width: float, bold: bool = False, math: bool = True) -> La
             cw += ww + (space if cur else 0)
             cur.append(word)
         lines.append(cur)   # פסקה ריקה היא שורה ריקה
-        for line in lines:
+        for k, line in enumerate(lines):
             line = _join(line, space)
             out.lines.append(line)
-            out.widths.append(sum(p.w for w in line for p in w) + space * max(len(line) - 1, 0))
+            indent = hang if k else 0.0
+            out.indents.append(indent)
+            out.widths.append(indent + sum(p.w for w in line for p in w) + space * max(len(line) - 1, 0))
     return out
 
 
@@ -275,38 +314,39 @@ def width(text: str, size: float, bold: bool = False, math: bool = True) -> floa
     return max(lay.widths, default=0.0) * size
 
 
-def measure(text: str, width: float, size: float, bold: bool = False, lh: float = 1.25, math: bool = True) -> float:
+def measure(text: str, width: float, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
+            labels: bool = False) -> float:
     """הגובה (נקודות) שהטקסט צריך ברוחב width ובגודל size."""
-    return len(layout(text, width / size, bold, math).lines) * size * lh
+    return len(layout(text, width / size, bold, math, labels).lines) * size * lh
 
 
 def fit(text: str, rect: pymupdf.Rect, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
-        min_size: float = 4.0) -> tuple[float, Layout] | None:
+        min_size: float = 4.0, labels: bool = False) -> tuple[float, Layout] | None:
     """הגודל הגדול ביותר (עד size) שבו הטקסט נכנס למלבן, והפריסה שלו. None אם גם min_size לא נכנס."""
     s = size
     while s >= min_size:
-        lay = layout(text, rect.width / s, bold, math)
+        lay = layout(text, rect.width / s, bold, math, labels)
         if len(lay.lines) * s * lh <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
             return s, lay
         s *= 0.93
     return None
 
 
-def balance(text: str, width: float, size: float, bold: bool = False, math: bool = True) -> Layout:
+def balance(text: str, width: float, size: float, bold: bool = False, math: bool = True, labels: bool = False) -> Layout:
     """אותו מספר שורות כמו בשבירה החמדנית ברוחב width (נקודות), אבל ברוחב הקטן ביותר שמחזיק אותן: השורות יוצאות
     שוות בערך, בלי מילה אחת לבד בשורה האחרונה ("חסרה בדיקה שהנקודה (1,-1) נמצאת על" ואז "L2", 2026-11-14)."""
-    lay = layout(text, width / size, bold, math)
+    lay = layout(text, width / size, bold, math, labels)
     n = len(lay.lines)
     if n < 2:
         return lay
     lo, hi = 0.3 * width, width
     for _ in range(14):
         mid = (lo + hi) / 2
-        if len(layout(text, mid / size, bold, math).lines) <= n:
+        if len(layout(text, mid / size, bold, math, labels).lines) <= n:
             hi = mid
         else:
             lo = mid
-    return layout(text, hi / size, bold, math)
+    return layout(text, hi / size, bold, math, labels)
 
 
 def _rgb(color) -> tuple[float, float, float]:
@@ -351,8 +391,8 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
         def at(x: float, y: float) -> pymupdf.Point:
             return pymupdf.Point(x, y)
 
-    def put(x: float, y: float, c: str) -> float:
-        font, w = F.glyph(c, bold)
+    def put(x: float, y: float, c: str, heavy: bool = False) -> float:
+        font, w = F.glyph(c, bold or heavy)
         tw.append(at(x, y), c, font=font, fontsize=size)
         return w * size
 
@@ -362,6 +402,7 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
         base = base0 + k * line_h
         w = w1 * size
         x = rect.x1 if align == "right" else rect.x0 + w if align == "left" else (rect.x0 + rect.x1 + w) / 2
+        x -= (lay.indents[k] if k < len(lay.indents) else 0.0) * size
         for j, word in enumerate(line):
             if j:
                 x -= put(x - lay.space * size, base, " ")
@@ -371,13 +412,13 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
                 if p.ltr:
                     xx = x
                     for c in p.text:
-                        xx += put(xx, base, c)
+                        xx += put(xx, base, c, p.bold)
                 else:
                     xx = x + pw
                     for c in p.text:
                         c = c.translate(_MIRROR)
-                        xx -= F.glyph(c, bold)[1] * size
-                        put(xx, base, c)
+                        xx -= F.glyph(c, bold or p.bold)[1] * size
+                        put(xx, base, c, p.bold)
     if rot:
         m = page.derotation_matrix
         tw.write_text(page, color=_rgb(color), morph=(fix_u, pymupdf.Matrix(m.a, -m.b, -m.c, m.d, 0, 0)))

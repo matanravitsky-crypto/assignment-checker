@@ -169,3 +169,15 @@ its part. Never a student's name; works by number only.
   arrows were not. Now an arrow standing between words is mirrored and drawn long (`rtl._flow_arrow`); an arrow
   inside a left-to-right expression is left alone. A remark on how something looks may name the wrong cause:
   draw the person's own example before and after, and show it to them.
+- Many trials cost nothing when they need no Claude: the 7,329 distinct notes the grader really wrote in LA3
+  (16,143 in all) were laid out at four widths each, 29,316 trials, and checked by rule (a set seen whole, a
+  bracket never closing before it opens, a minus before its number). One real fault came out, in 814 notes:
+  "{ … | t∈ℝ}" was drawn "{| t∈ℝ … }". A handful of invented examples had not shown it. Before changing how
+  text is drawn, run the real notes through the rule checker, and look at a gallery and at one dense real page
+  before and after (a saved grading drawn again, never a new grading).
+- A look that costs room is paid for on the student's page: indenting the lines under a label made notes of
+  three lines into four, and they covered more handwriting. It was dropped; the labels' equal width gives the
+  column without it. Count the lines before and after any change to a note's look.
+- Reading a rendered Hebrew image back as text is unreliable for mixed directions (a vector "(0 1 -1|2)" was
+  read back reversed although it was drawn right). Check direction on the layout's pieces, or on a large
+  crop of one note, not on a transcription of a whole page.

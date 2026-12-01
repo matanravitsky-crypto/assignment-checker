@@ -91,6 +91,8 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "dark mode is fine, invert before reading" | option `invert_dark` | `render.is_dark` | unit test + work |
 | "3 points went down and the marks explain 1" (LA4 0664) | option `sync_marks` | `grade.unexplained`, `synced_answer`, `flag_unexplained` | the section's marks add up; review yes/no |
 | "the −3 sits on the 0/3 and reads −30/3" (LA4 0001) | engine | `summary._cell`, `CELL_GAP` | unit test |
+| "the notes should look written by a careful hand" (Ori, 1.12) | engine | `rtl.layout(labels=True)`, `LABELS`, `grade._write` (`NOTE_BAR`) | unit tests + the gallery |
+| "the set is drawn broken: {| t∈ℝ … }" | engine | `rtl._SET`, `segments` | unit test |
 | "the arrow is backwards" (the lecturer, 1.12) | engine | `rtl._flow_arrow`, `ARROWS` | unit test: the pieces of the line |
 | "the notes should be right-aligned" (the lecturer, 1.12) | engine | `grade._write`, `rtl.write` (`align="right"`) | unit test: every line ends at one right edge |
 | "the list under the map is too small to read" | engine | `summary.summary_page` (the map's budget), `BODY_READABLE` | unit test: smallest text on page 1 |

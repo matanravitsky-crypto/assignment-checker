@@ -52,7 +52,10 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | Notes that are true and clear (the lecturer, 1.12.2026) | An equivalence of the course holds in both directions: no deduction and no note on "the direction of the implication". A right, justified answer gets no note (no "the full explanation", no "better solve it by ..."). A note on notation uses the course's notation as the rubric writes it (a row operation with an arrow to the row that changes: R2-R1→R2). A note is a sentence in words, not a chain of arrows. Before deducting on a claim, check that it is mathematically wrong | `sound_notes: true` |
 | No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
 
-In every skill, old and new (the engine, no option): the notes on the work are right-aligned, every line ending at
+In every skill, old and new (the engine, no option): a note on the work opens with its label in bold ("שגוי:",
+"נכון:", "חסר:", "הערה:"), the labels of one note have one width so the text after them starts in one column, and
+a thin bar on the note's right marks the edge every line starts from; a set written with dots ("{ … | t∈ℝ}") is
+drawn whole. The notes on the work are right-aligned, every line ending at
 the same right edge (a test holds it); an arrow between Hebrew words points the way the sentence is read ("הפיכה ⟸
 רק x=0": drawn as written it pointed back, and the claim read reversed), while an arrow inside an expression
 (R2-R1→R2) stays; on the grade page "-3" never runs into "0/3"; and the map of the sections
