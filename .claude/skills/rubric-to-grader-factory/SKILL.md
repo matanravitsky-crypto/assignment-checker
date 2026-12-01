@@ -49,6 +49,17 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | One long page is not graded | The whole work in one long page (every page more than 4× taller than wide), or a scan too poor all through: 0 by the rubric, nothing drawn, the reason on the grade page; what was handed in still counts for the Moodle grade | `long_page: "not_graded"`, `long_page_ratio: 4` |
 | No "מבחן" | The grade page says "הציון לפי המחוון. לא נרשם במודל." | `exam_word: false` |
 | Dark mode | Light writing on a dark page reaches Claude inverted; no note for it | `invert_dark: true` |
+| Notes that are true and clear (the lecturer, 1.12.2026) | An equivalence of the course holds in both directions: no deduction and no note on "the direction of the implication". A right, justified answer gets no note (no "the full explanation", no "better solve it by ..."). A note on notation uses the course's notation as the rubric writes it (a row operation with an arrow to the row that changes: R2-R1→R2). A note is a sentence in words, not a chain of arrows. Before deducting on a claim, check that it is mathematically wrong | `sound_notes: true` |
+| No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
+
+In every skill, old and new (the engine, no option): a note on the work opens with its label in bold ("שגוי:",
+"נכון:", "חסר:", "הערה:"), the labels of one note have one width so the text after them starts in one column, and
+a thin bar on the note's right marks the edge every line starts from; a set written with dots ("{ … | t∈ℝ}") is
+drawn whole. The notes on the work are right-aligned, every line ending at
+the same right edge (a test holds it); an arrow between Hebrew words points the way the sentence is read ("הפיכה ⟸
+רק x=0": drawn as written it pointed back, and the claim read reversed), while an arrow inside an expression
+(R2-R1→R2) stays; on the grade page "-3" never runs into "0/3"; and the map of the sections
+gives room to the list under it, so the list is not shrunk past reading when the technical note is above it.
 
 - **Skills built before this** (הגשות 0, 1, 3) keep the rules they are graded by. An assignment that already has a
   published skill is never switched by a rebuild; it is switched only on the team's word, by writing
@@ -67,6 +78,9 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 Every agent you start reads `references/lessons.md` first and follows its brief. Brief them with the fill-ins only
 (paths, numbers), never with your own conclusions. Launch independent agents in one message.
 - **transcriber** (`references/brief-rubric-from-pdf.md`): the rubric PDF to a package, word for word.
+- **every judge also checks the notes for truth** (`references/brief-notes.md`, added to its brief): each note that
+  deducts, and each note on a part with full points, against the mathematics itself. One wrong note the lecturer
+  finds costs more trust than ten missing ones.
 - **judge** (`references/brief-compare.md` against the team's grades, the system or another skill;
   `references/brief-audit.md` against the rubric alone): reads every page, decides section by section by the rubric,
   zooms where unclear, scores marking and feedback, names each finding's layer (`references/layers.json`) with
@@ -115,7 +129,12 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
 1. **Show**, in Hebrew: one table (work, grade, the team's grade, what was deducted where, Moodle grade, manual review
    yes/no), the judges' verdict in two lines, the open rubric items as concrete questions, and the marked PDFs (send
    them; the folder on the Desktop in one line).
-2. **Their remarks**: each goes to exactly one layer of `references/layers.md`, by its five questions in order (a
+2. **Remarks that arrive as screenshots** (a WhatsApp thread of the lecturer on marked pages): read every image,
+   write each remark as one line (the work and section when they can be seen, what the note said, what the person
+   said), show the user the list, and treat each line as a remark below. A remark that a note is mathematically
+   wrong is first a `rubric` question (does a row of the rubric say so? then the pedagogical team changes the row)
+   and, when it would be wrong in any assignment, a `rules` finding too.
+3. **Their remarks**: each goes to exactly one layer of `references/layers.md`, by its five questions in order (a
    remark that fits two is split). Log it first, `scripts/regress.py add <skill> --layer <id> --work <n> --section <s>
    --why "<...>"` with `--points`, `--note-has`, `--note-not`, `--has-mark` or `--no-review`, then fix only in that
    layer:
@@ -126,8 +145,8 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
      A remark that contradicts one of the standard rules, or a skeleton default, is a decision for the pedagogical
      team: it becomes an option (see "The standard rules"), never a quiet edit of the rules for one assignment.
    Tell them in one line per remark where it went ("מחוון, 11ג" / "כללי הבדיקה, סדר ההכרעה" / "מנוע, ציור ההערות").
-3. **Re-grade** only the works the remarks touch; `regress.py check`; show again.
-4. Keep `~\.grading-skill-drafts\<name>-loop.md`: per round, what the user said, what changed where, and the numbers
+4. **Re-grade** only the works the remarks touch; `regress.py check`; show again.
+5. Keep `~\.grading-skill-drafts\<name>-loop.md`: per round, what the user said, what changed where, and the numbers
    before and after (grades, $ a work, regression cases passed).
 
 ## 4. Publish (their step 6)
@@ -149,8 +168,8 @@ with an Opus operator $1.20, with a Sonnet operator $0.64-0.67; the same grades,
 ## Manual review
 A new skill (the standard rules above) sends a work to a person when the doubt in its points adds up to more than 3
 over the whole work (the code sums the ranges itself and names every section, its page and its range), when the
-copying check found it identical to another work, when the scan is borderline, when files were not graded, and when
-grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
+copying check found it identical to another work, when the scan is borderline, when points were deducted that no mark
+on the work explains even after Claude was asked to fix it, when files were not graded, and when grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
 section that cannot be read even after zooming, files that were not graded, and a failed grading (Ori, 2026-11-29).
 Either way a judge's finding "should go to a person" is a rules finding, not a reason to queue the work by hand.
 In the report to the user say how many of the sample's works went to a person and why: with ranges a loose grader

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import json
 
 import pymupdf
@@ -302,3 +303,275 @@ def test_moodle_grade_by_questions_of_assignment_4():
     assert course({l for l in LABELS if not l.startswith("6")}) == 67   # question 6 missing
     assert course({"2א", "2ב", "2ג", "2ד"}) == 33     # only question 2
     assert course(set(LABELS), typed=True) == 0 and course(set()) == 0
+
+
+# ---------- נקודות שירדו בלי סימון (sync_marks; הצוות הפדגוגי 1.12.2026, סעיף 3ג) ----------
+SYNC = {"sync_marks": True}
+TWO_OF_THREE = [{"page": 1, "x0": 100, "y0": 200, "x1": 300, "y1": 230, "text": "שגוי: det", "part": "2ד", "deduct": 1}]
+ALL_THREE = TWO_OF_THREE + [{"page": 1, "x0": 100, "y0": 240, "x1": 300, "y1": 270, "text": "חסר: בדיקה", "part": "2ד", "deduct": 2}]
+LOST_3_IN_2D = [8, 9, 10, 7, *POINTS[4:]]
+
+
+def _images(n: int = 1):
+    from grading.render import PageImage
+    return [PageImage(i + 1, b"\x89PNG\r\n\x1a\n", 10, 10) for i in range(n)]
+
+
+def test_points_lost_with_no_mark_are_found():
+    g = grading.parse_answer(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), ctx(), 1)
+    assert grading.unexplained(g, ctx()) == [("2ד", 3.0, 1.0)]
+    assert grading.unexplained(grading.parse_answer(answer(LOST_3_IN_2D, marks=ALL_THREE), ctx(), 1), ctx()) == []
+    # a part that was not found has nowhere to carry a mark
+    missing = grading.parse_answer(answer(), ctx(), 1)
+    missing.points[3], missing.submitted[3] = 0.0, False
+    assert grading.unexplained(missing, ctx()) == []
+    # a mark that deducts in a part with full points is a mismatch too
+    extra = grading.parse_answer(answer(marks=TWO_OF_THREE), ctx(), 1)
+    assert grading.unexplained(extra, ctx()) == [("2ד", 0.0, 1.0)]
+
+
+def test_claude_is_asked_once_to_fix_and_the_fixed_answer_is_taken():
+    c, asked = ctx(SYNC), []
+
+    def ask(req):
+        asked.append(req)
+        return answer(LOST_3_IN_2D, marks=ALL_THREE)
+
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+    fixed = grading.synced_answer(first, c, _images(), ask, "claude-opus-5-5")
+    assert len(asked) == 1 and fixed != first
+    said = asked[0]["messages"][0]["content"][-1]["text"]
+    assert "2ד: ירדו 3 נקודות, סכום ה-deduct של הסימונים 1" in said and first in said
+    g = grading.parse_answer(fixed, c, 1)
+    grading.flag_unexplained(g, c)
+    assert g.review == "" and len(g.marks) == 2
+
+
+def test_a_work_that_is_still_not_explained_goes_to_a_person():
+    c, asked = ctx(SYNC), []
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    def ask(req):
+        asked.append(req)
+        return first if len(asked) == 1 else answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    g, _ = grading.grade_one(_blank_pdf(), c, ask)
+    assert len(asked) == 2
+    assert g.review_kind == "other" and "2ד: ירדו 3, הסימונים מסבירים 1" in g.review
+
+
+def test_no_second_request_when_the_marks_add_up_or_the_assignment_did_not_ask():
+    asked = []
+
+    def ask(req):
+        asked.append(req)
+        return answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+
+    g, _ = grading.grade_one(_blank_pdf(), ctx(), ask)     # an assignment with the old rules: as always
+    assert len(asked) == 1 and g.review == ""
+    asked.clear()
+    grading.synced_answer(answer(LOST_3_IN_2D, marks=ALL_THREE), ctx(SYNC), _images(), ask, "m")
+    assert asked == []
+
+
+def test_a_failed_second_request_keeps_the_first_grading():
+    def ask(req):
+        raise grading.GradingError("Claude החזיר שגיאה 500")
+
+    first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)
+    assert grading.synced_answer(first, ctx(SYNC), _images(), ask, "m") == first
+
+
+def _blank_pdf() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 100), "A^-1 = ...", fontsize=20)
+    return doc.tobytes()
+
+
+# ---------- עמוד הציון: "-3" שנגע ב-"0/3", והחלק התחתון שהוקטן עד שלא נקרא ----------
+def _cell_text(width: float, it: dict) -> str:
+    from grading import summary
+    doc = pymupdf.open()
+    page = doc.new_page(width=summary.W, height=summary.H)
+    summary._cell(page, summary._Pen(page, grading._archive()), pymupdf.Rect(100, 100, 100 + width, 122), it)
+    return " ".join(page.get_text().replace("\xad", "-").split())   # the minus comes back as a soft hyphen
+
+
+def test_the_points_lost_never_run_into_the_points_given():
+    from grading import summary
+    zero = {"kind": "zero", "sec": "א", "p": 0.0, "full": 3.0}
+    assert "-3" in _cell_text(70, zero) and "0" in _cell_text(70, zero)
+    narrow = _cell_text(34, zero)            # no room for both: the points alone, never "-30/3"
+    assert "-3" not in narrow and "0" in narrow and "/3" in narrow
+    doc = pymupdf.open()
+    page = doc.new_page(width=summary.W, height=summary.H)
+    pen = summary._Pen(page, grading._archive())
+    summary._cell(page, pen, pymupdf.Rect(100, 100, 156, 122), zero)   # the narrowest cell of the map (9 parts in a row)
+    spans = sorted((s["bbox"][0], s["bbox"][2], s["text"].replace("\xad", "-")) for b in page.get_text("dict")["blocks"]
+                   for l in b.get("lines", []) for s in l["spans"] if s["text"].strip())
+    lost = next(s for s in spans if s[2].strip().startswith("-"))
+    after = min(s[0] for s in spans if s[0] > lost[0] and not s[2].strip().startswith("-"))
+    assert after - lost[1] >= summary.CELL_GAP - 1
+
+
+def test_the_lower_part_of_the_grade_page_stays_readable_under_the_note():
+    labels = [f"{q}{s}" for q in (9, 10, 13, 14, 16, 19, 21) for s in "אבג"] + ["21ד"]   # 22 parts in 7 questions, as LA3
+    c = grading.Context("הגשה 3", "אלגברה לינארית", [grading.Question(l, 5) for l in labels],
+                        policy={"basis": "submission", "per_question": "any"}, options=options.read({options.KEY: LA4}))
+    n = len(labels)
+    g = grading.Graded([5.0 if i % 3 else 4.0 for i in range(n)], ["ההכרעה נכונה, אבל חסרה דוגמה מפורשת של מערכת"] * n, 90,
+                       "הדירוגים נעשו בצורה נכונה.\nמה לתקן:\n" + "\n".join(f"- {l}: חסרה דוגמה מפורשת." for l in labels[:6]),
+                       [], places=[grading.Mark(0, 0, 0, 0, 0, l) for l in labels], submitted=[True] * n,
+                       mistakes=[[] for _ in labels])
+    g.technical_note = NOTE * 2
+    grading.course_grade(g, c)
+    doc = pymupdf.open()
+    doc.new_page()
+    with pymupdf.open(stream=grading.mark_pdf(doc.tobytes(), g, c), filetype="pdf") as marked:
+        sizes = [s["size"] for b in marked[0].get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+    assert min(sizes) >= 5.0   # before: the table under the map was drawn at 4.3 points
+
+
+# ---------- ההערות על העבודה מיושרות לימין (הערת המרצה, 1.12.2026, סעיף 3ב) ----------
+def test_every_line_of_a_note_on_the_work_ends_at_the_same_right_edge():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(150, 200, 420, 300)
+    assert grading._write(page, rect, grading._html("שגוי: H1 = x-y+3z=1 בשורה הראשונה של הסעיף\nנכון: H1: x-y+3z=1", 12), None,
+                          backdrop=False, bar=False)
+    rows: dict[int, float] = {}
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l["spans"]:
+                if s["text"].strip():
+                    key = round(s["origin"][1])
+                    rows[key] = max(rows.get(key, 0.0), s["bbox"][2])
+    assert len(rows) >= 2 and max(rows.values()) - min(rows.values()) < 1.5
+    assert abs(max(rows.values()) - (rect.x1 - grading.NOTE_EDGE)) < 1.5
+
+
+# ---------- כללי ההערות של המרצה (sound_notes; חמש עבודות של הגשה 4, 1.12.2026) ----------
+def test_the_lecturers_note_rules_reach_only_an_assignment_that_asks():
+    s = grading.system_for(ctx({"sound_notes": True}))
+    for phrase in ("כיוון הגרירה", "תשובה נכונה ומנומקת לא מקבלת הערה", "R2-R1→R2", "משפט במילים", "באמת שגויה מתמטית"):
+        assert phrase in s
+    assert "<<" not in s and "כיוון הגרירה" not in grading.SYSTEM
+    assert "כיוון הגרירה" in grading.system_for(ctx(dict(options.STANDARD)))
+    assert "כיוון הגרירה" not in grading.system_for(ctx({"repeat_notes": "full"}))
+
+
+def test_the_judges_brief_on_notes_is_in_the_skill():
+    skill = Path(grading.__file__).resolve().parents[1] / ".claude" / "skills" / "rubric-to-grader-factory"
+    brief = (skill / "references" / "brief-notes.md").read_text(encoding="utf-8")
+    assert "Is it mathematically true?" in brief and "R2-R1→R2" in brief
+    assert "references/brief-notes.md" in (skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+# ---------- יישור לימין, נמדד על הדיו עצמו, בכל מערכת הפעלה (ההערות שהמרצה צילם) ----------
+LECTURER_NOTES = ["שגוי: הפיכה ⇒ רק x=0\nנכון: רק x=0 ⇒ הפיכה",
+                  "שגוי: אינסוף פתרונות ⇒ A לא הפיכה\nנכון: A לא הפיכה ⇒ אינסוף פתרונות",
+                  "שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה",
+                  "הערה: ההסבר המלא: פתרון יחיד ⇒ אין משתנים חופשיים ⇒ A הפיכה."]
+
+
+def _ink_right_edges(text: str, size: float, bold: bool, width: float) -> list[float]:
+    import numpy as np
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(330 - width, 100, 330, 260)
+    if not grading._write(page, rect, grading._html(text, size, bold=bold), None, backdrop=False, bar=False):
+        return []
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(4, 4), colorspace=pymupdf.csGRAY)
+    ink = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width] < 200
+    rows = np.flatnonzero(ink.any(1))
+    lines, start, prev = [], rows[0], rows[0]
+    for r in rows[1:]:
+        if r - prev > 3:
+            lines.append((start, prev))
+            start = r
+        prev = r
+    lines.append((start, prev))
+    return [float(np.flatnonzero(ink[a:b + 1].any(0))[-1]) / 4 for a, b in lines]
+
+
+@pytest.mark.parametrize("text", LECTURER_NOTES)
+def test_the_lines_of_a_note_start_at_the_same_right_edge_on_the_page_itself(text):
+    if grading._FONT is None:
+        pytest.skip("no Hebrew font on this computer")
+    for bold in (False, True):
+        for size in (9.6, 12.0, 14.3):
+            for width in (120, 180, 260):
+                edges = _ink_right_edges(text, size, bold, width)
+                assert len(edges) >= 2 or width == 260
+                # two columns at most: the labels ("שגוי:", "נכון:") at the right edge, and under them, indented, the
+                # lines that continue a label's text. Inside a column the ink differs by the letters' shape only
+                first = [e for e in edges if max(edges) - e <= 2.0]
+                under = [e for e in edges if max(edges) - e > 2.0]
+                assert first and (not under or max(under) - min(under) <= 2.0), (bold, size, width, edges)
+                assert 330 - grading.NOTE_EDGE - max(edges) <= 2.5      # and the block sits by the bar on its right
+
+
+# ---------- חץ בין מילים בעברית מצביע לכיוון הקריאה (המרצה, 1.12.2026: "חץ הפוך") ----------
+def _pieces(text: str) -> list[tuple[str, bool]]:
+    from grading import rtl
+    return [(p.text, p.ltr) for word in rtl.layout(text, 999).lines[0] for p in word]
+
+
+def test_an_arrow_between_hebrew_words_points_the_way_the_sentence_is_read():
+    from grading import rtl
+    left = {"⇐", "⟸"}        # the long arrow when this computer's fonts have it
+    got = _pieces("שגוי: הפיכה ⇒ רק x=0")
+    assert [t for t, _ in got][:2] == ["שגוי:", "הפיכה"] and got[2][0] in left and got[-1] == ("x=0", True)
+    # an arrow after an expression leads to the Hebrew after it: it is the sentence's, not the expression's
+    got = _pieces("נכון: רק x=0 ⇒ הפיכה")
+    assert ("x=0", True) in got and got[3][0] in left and got[-1] == ("הפיכה", False)
+    assert sum(t in left for t, _ in _pieces("פתרון יחיד ⇒ אין משתנים חופשיים ⇒ A הפיכה.")) == 2
+    assert all(t not in ("⇒", "⟹") for t, _ in _pieces("אינסוף פתרונות ⇒ A לא הפיכה"))
+    # an arrow written to the left already points back when read: mirrored the same way
+    assert any(t in ("⇒", "⟹") for t, _ in _pieces("הפיכה ⇐ רק הפתרון הטריוויאלי"))
+    assert rtl.ARROWS
+
+
+def test_an_arrow_inside_an_expression_stays_as_written():
+    assert ("R2-R1→R2", True) in _pieces("יש לכתוב R2-R1→R2, עם חץ")
+    assert ("x=0 ⇒ y=1", True) in _pieces("אם x=0 ⇒ y=1 אז סיימנו")
+    both = _pieces("A הפיכה ⇔ אין שורת אפסים")
+    assert any(t in ("⇔", "⟺") for t, _ in both)   # an equivalence reads the same both ways
+
+
+# ---------- הערה שנראית כמו כתב של מתרגל מסודר: תווית מודגשת, טור אחד לטקסט, קבוצה שלמה ----------
+def test_a_set_written_with_dots_is_seen_whole():
+    from grading import rtl
+    for text, whole in (("חסר: { … | t,s∈ℝ}", "{ … | t,s∈ℝ}"), ("הערה: יש לכתוב { … | t∈ℂ}", "{ … | t∈ℂ}"),
+                        ("חסר: {(2-3t, t, 4) | t∈ℂ}", "{(2-3t, t, 4) | t∈ℂ}"), ("התשובה A={ … | t∈ℝ} חסרה", "A={ … | t∈ℝ}")):
+        pieces = [(p.text, p.ltr) for word in rtl.layout(text, 999).lines[0] for p in word]
+        assert (whole, True) in pieces, pieces
+    # 814 notes of LA3 were drawn "{| t∈ℝ … }": the opening brace stayed in the Hebrew and the dots moved
+
+
+def test_the_label_is_bold_and_the_text_stands_in_one_column():
+    from grading import rtl
+    lay = rtl.layout("שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה", 12, labels=True)
+    labels = [line[0][0] for line in lay.lines if line[0][0].text in rtl.LABELS]
+    assert [p.text for p in labels] == ["שגוי:", "נכון:"] and all(p.bold for p in labels)
+    assert labels[0].w == labels[1].w                      # one width, so the text after both starts at one place
+    assert max(lay.widths) <= 12 + 1e-6 and not any(lay.indents)
+    # the same number of lines as without the labels' look: a note never grows taller for it
+    plain = rtl.layout("שגוי: הפיכה ⇒ קנונית I3\nנכון: אין שורת אפסים בקנונית ⇒ הפיכה", 12)
+    assert len(plain.lines) == len(lay.lines)
+    # without labels (the grade page, anything that is not a note on the work) nothing changes
+    assert not any(p.bold for line in plain.lines for word in line for p in word)
+    # a label alone is not a label of anything
+    assert not any(p.bold for line in rtl.layout("הערה:", 12, labels=True).lines for word in line for p in word)
+
+
+def test_the_bar_on_the_right_stays_inside_the_notes_place():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rect = pymupdf.Rect(150, 200, 420, 260)
+    assert grading._write(page, rect, grading._html("חסר: מי המשתנים החופשיים ומי התלויים.", 12), None, backdrop=False)
+    drawn = [d["rect"] for d in page.get_drawings()]
+    assert len(drawn) == 1 and abs(drawn[0].x1 - rect.x1) < 0.1 and drawn[0].width <= grading.NOTE_BAR + 0.1
+    xs = [s["bbox"][2] for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    assert max(xs) <= drawn[0].x0 + 0.5 and min(s for s in xs) > rect.x0

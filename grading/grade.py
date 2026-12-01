@@ -812,6 +812,63 @@ def doubt_review(review: str, kind: str, ranges: list[tuple[float, float]], plac
     return "", ""
 
 
+def unexplained(g: Graded, ctx: Context) -> list[tuple[str, float, float]]:
+    """The parts where the marks do not add up to what was deducted: (label, points lost, sum of the marks' deduct).
+    The student then can't see on the work where the points went, and `deduct_tags` hides the "-N" of that part.
+    Measured on the 1,026 saved gradings of LA3 (2026-12-01): 41 works (4%), 57 parts, always the marks explaining less
+    (LA4, 0664: 3 points lost in 2ד and 4ג, the marks explained 1). A part that was not found has nowhere to carry
+    a mark, so it is not counted."""
+    sums: dict[str, float] = {}
+    for m in g.marks:
+        sums[" ".join(m.part.split())] = sums.get(" ".join(m.part.split()), 0.0) + m.deduct
+    out = []
+    for i, (q, p) in enumerate(zip(ctx.questions, g.points)):
+        found = (g.submitted[i] if i < len(g.submitted) else True) and (g.places[i].page >= 1 if i < len(g.places) else True)
+        lost, marked = q.points - p, sums.get(" ".join(q.label.split()), 0.0)
+        if abs(lost - marked) > 0.01 and (found or marked > 0):
+            out.append((q.label, lost, marked))
+    return out
+
+
+def _unexplained_text(bad: list[tuple[str, float, float]]) -> str:
+    return "; ".join(f"{part_name(label)}: ירדו {_pts(lost)}, הסימונים מסבירים {_pts(marked)}" for label, lost, marked in bad)
+
+
+def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
+    """Under `sync_marks`: when the answer deducts points its marks do not explain, Claude is asked once to fix exactly
+    those parts (add the missing mark, or bring the points in line with the marks), and the fixed answer is taken
+    when it leaves fewer such parts. One more request, only for a work that needs it. The answer as it was
+    otherwise (also when the second request fails: the first grading is not lost for it)."""
+    if not ctx.options["sync_marks"]:
+        return raw
+    g = parse_answer(raw, ctx, len(images))
+    bad = [] if g.not_graded else unexplained(g, ctx)
+    if not bad:
+        return raw
+    req = build_request(ctx, images, model)
+    parts = "\n".join(f"- {label}: ירדו {_pts(lost)} נקודות, סכום ה-deduct של הסימונים {_pts(marked)}" for label, lost, marked in bad)
+    req["messages"][0]["content"].append({"type": "text", "text": _options.SYNC_ASK.format(parts=parts, answer=raw)})
+    try:
+        again = ask(req)
+        g2 = parse_answer(again, ctx, len(images))
+    except GradingError as e:
+        if is_limit(str(e)):
+            raise
+        return raw
+    return again if len(unexplained(g2, ctx)) < len(bad) else raw
+
+
+def flag_unexplained(g: Graded, ctx: Context) -> None:
+    """Under `sync_marks`: a work that still has points deducted with no mark for them goes to a person, with the
+    parts and the numbers. No points are ever taken off without the student seeing where."""
+    if not ctx.options["sync_marks"] or g.not_graded:
+        return
+    bad = unexplained(g, ctx)
+    if bad:
+        g.review = " ".join(filter(None, [g.review, _options.SYNC_REVIEW.format(parts=_unexplained_text(bad))]))
+        g.review_kind = g.review_kind or "other"
+
+
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     """The work is not graded (one long page, or a scan too poor all through): 0 by the rubric, nothing drawn on the
     pages, and `why` on the grade page. What was handed in (`submitted`, `typed`) stays as read: the course grade
@@ -1312,7 +1369,7 @@ def _note_size(text: str, size: float, page: pymupdf.Rect, box: pymupdf.Rect) ->
     """רוחב וגובה להערה: רחבה כמו המלבן (לפחות 190 ועד חצי עמוד), ובגובה של השורות כפי שייכתבו (rtl.measure)."""
     from . import rtl
     width = min(max(box.width, 190), page.width * 0.5, page.width - 8)
-    return width, rtl.measure(str(text), width, size, lh=1.25) + 4
+    return width, rtl.measure(str(text), width - NOTE_EDGE, size, lh=1.25, labels=True) + 4
 
 
 def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
@@ -1372,7 +1429,7 @@ def _crosses(r: pymupdf.Rect, lines: list[pymupdf.Rect]) -> bool:
 def rtl_measure(text: str, width: float, size: float) -> float:
     """גובה ההערה ברוחב width (כמו ב-_note_size)."""
     from . import rtl
-    return rtl.measure(str(text), width, size, lh=1.25) + 4
+    return rtl.measure(str(text), width - NOTE_EDGE, size, lh=1.25, labels=True) + 4
 
 
 def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: float = 10, ink: Ink | None = None,
@@ -1460,9 +1517,15 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
 
 
 NOTE_BACKDROP = 0.55  # how white the light backdrop under a note is: the red text reads, the handwriting shows through
+NOTE_BAR, NOTE_BAR_GAP = 1.4, 2.6  # הפס שבקצה הימני של הערה, והרווח בינו לבין הטקסט (נקודות)
+NOTE_EDGE = NOTE_BAR + NOTE_BAR_GAP  # כמה מרוחב ההערה שמור לפס: הטקסט נמדד ונכתב ברוחב שנשאר
 
 
-def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True) -> bool:
+def _rgb01(color: str) -> tuple[float, float, float]:
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True, bar: bool = True) -> bool:
     """כותב הערה (_html) במקום שמחושב לפי העמוד כפי שהוא מוצג (גם אם העמוד מסובב). מחזיר False כשהכתיבה נכשלה.
     הרקע הלבן שקוף ברובו ונמצא רק במקום שנבחר כי הוא פנוי מכתב יד: הטקסט נקרא על נייר משבצות, והעבודה לא מוסתרת.
     הטקסט מוקטן עד שהוא נכנס; אם גם 4 נקודות לא נכנסות, או שהכתיבה נכשלה, ההערה עוברת לעמוד הסיכום ולא נעלמת
@@ -1472,14 +1535,20 @@ def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdro
     if box.is_empty or box.width <= 0 or box.height <= 0 or rect.is_empty:
         return False
     try:
-        got = rtl.fit(note.text, rect, note.size, bold=note.bold, lh=note.lh, math=note.math)
+        text_rect = pymupdf.Rect(rect.x0, rect.y0, rect.x1 - NOTE_EDGE, rect.y1)  # הפס בתוך המקום של ההערה, לא מחוצה לו
+        got = rtl.fit(note.text, text_rect, note.size, bold=note.bold, lh=note.lh, math=note.math, labels=True)
         if got is None:
             return False
         if backdrop:  # 0.55, not 0.8 (2026-11-27: the judges and the pedagogical team saw notes hide handwriting)
             page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=NOTE_BACKDROP, overlay=True)
         size, lay = got
-        lay = rtl.balance(note.text, rect.width, size, bold=note.bold, math=note.math)  # שורות שוות, בלי מילה לבד בסוף
-        rtl.write(page, rect, lay, size, note.color, bold=note.bold, lh=note.lh)
+        # שורות שוות, בלי מילה לבד בסוף. התווית ("שגוי:", "נכון:") מודגשת, והטקסט שאחריה בטור אחד (rtl.layout, labels)
+        lay = rtl.balance(note.text, text_rect.width, size, bold=note.bold, math=note.math, labels=True)
+        rtl.write(page, text_rect, lay, size, note.color, bold=note.bold, lh=note.lh)
+        # פס דק בקצה הימני של ההערה: כל השורות מתחילות ממנו, וההערה נראית כגוש אחד גם על נייר משבצות
+        if bar:
+            edge = pymupdf.Rect(rect.x1 - NOTE_BAR, rect.y0 + 1, rect.x1, rect.y0 + len(lay.lines) * size * note.lh - 1)
+            page.draw_rect(edge * page.derotation_matrix, color=None, fill=_rgb01(note.color), fill_opacity=0.9, overlay=True)
     except Exception:
         return False
     return True
@@ -2087,7 +2156,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
-    g = parse_answer(ask(build_request(ctx, images, model)), ctx, len(images))
+    raw = synced_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
     g.marks = marks_to_page(g.marks, images)
@@ -2100,7 +2170,9 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
-    return g, mark_pdf(pdf, g, ctx)
+    marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
+    return g, marked
 
 
 class Stopped(Exception):
