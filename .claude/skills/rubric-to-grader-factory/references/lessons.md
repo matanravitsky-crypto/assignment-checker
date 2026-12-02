@@ -200,8 +200,29 @@ its part. Never a student's name; works by number only.
   written inline in the page's `/Annots`; the copy is now compared with its source and a page that lost its ink goes
   in as a picture. A grade of 0, or "not found" in every section, on a file that is not empty is a fault of the
   pipeline until shown otherwise: look at the page the grader was sent, not at the student's file.
-- Cost depends on the work, not only on the skill: LA3 (22 sections, up to 26 pages) cost $0.9-1.8 a work, mean
-  $1.44, against $0.64 measured on LA1. Say the measured cost of this assignment's own works, not the pilot's.
-- "Every mistake marked" fills a dense page: 9 to 19 marks a work in LA3, half of them notes with no deduction. On a
-  page of four matrices a note covered part of the next matrix. Look at the densest page of the sample after any
-  rule that adds notes.
+- Round r4a, measured (LA3 5 works, LA1 5 works, 3 judges): 109 of 110 sections by the rubric in LA3; 88 of 90 boxes
+  on the very thing their note is about, none on the wrong one of several matrices; the first-time deductions in the
+  first section by order in all works; no work sent to a person; grades within 2 points of the earlier grading.
+  The two wrong boxes had a right anchor and were moved by the close-up onto other writing (0552 13ב, 0512 9א): a box
+  whose close-up reads something else than its anchor now goes back where the grader put it (checked on 0552).
+- What a work costs, and what does not make it cheaper (LA3, Opus, the system's path with no operator): about
+  $0.02 a page to read it, $0.40-0.70 for 20-35K output tokens (mostly thinking), $0.10-0.45 for the zoom pass
+  (about a cent a mark), and $0.3 more when the marks do not add up and Claude is asked again. A work of 9 pages
+  cost about $0.75, one of 23-26 pages $1.0-1.4; LA1 (14 sections, 6-8 pages) $0.5-0.65. Tried on the same works:
+  medium effort instead of high: 10-28% fewer output tokens, the same grades, about 8% of a work's cost; Sonnet as
+  the grader: 55-60% of the cost, but 14 of 110 sections differed (13 of them more lenient) and 71 marks where
+  Opus wrote 90: not good enough; Haiku for the zoom pass: 65K output tokens and $1.95 where Sonnet takes $0.11;
+  Sonnet at medium effort for the zoom: 15% cheaper and 5 of 11 boxes elsewhere. So the model and the zoom stay;
+  the next things worth measuring are a smaller page image for pages written on a tablet (41% of the page tokens;
+  it failed on phone scans) and a shorter answer for a part with full points.
+- The factory's own rounds wasted money the grading does not: five works started together each wrote the rules and
+  the rubric to the cache ($0.32-0.39 a work), and every work paid $0.16 for an operator that only runs three
+  commands. `bench.py run` now runs the first work alone; when asked what a work costs, say the cost of the system's
+  path, not the round's.
+- "Every mistake marked" is mostly already there in a rubric with note rows: LA3 had 9-25 marks a work before and
+  after, half of them notes with no deduction. On the densest page (four matrices, six marks) a note covered part of
+  the next matrix, and the judges found three notes drawn over writing or over the printed question. Look at the
+  densest page of the sample after any rule that adds notes.
+- A rule with several kinds under one id cannot be checked by its id (LA1 G.6: a point without brackets is a note
+  only, a missing t∈ℝ deducts the first time, both marked "G.6"): the gate skips it and the marks judge checks it.
+  A rubric that gives each kind its own row (LA3 21.8, H.1, H.3) can be checked by the gate.
