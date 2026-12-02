@@ -1,4 +1,4 @@
-﻿"""The pedagogical team's five gaps in the skeleton (2026-12-02), as grading options of every new skill
+"""The pedagogical team's five gaps in the skeleton (2026-12-02), as grading options of every new skill
 (grading/options.py): a mistake recorded by its rubric row's id, every mistake marked with a note, "the first time" in
 a fixed order, and an anchor on every mark so the box does not sit on a similar expression next to the right one.
 Manual review (the third gap) is tested in test_options.py."""
