@@ -215,6 +215,16 @@ its part. Never a student's name; works by number only.
   Sonnet at medium effort for the zoom: 15% cheaper and 5 of 11 boxes elsewhere. So the model and the zoom stay;
   the next things worth measuring are a smaller page image for pages written on a tablet (41% of the page tokens;
   it failed on phone scans) and a shorter answer for a part with full points.
+- The smaller page image, measured properly (12 tablet works of LA3, each graded twice with the same rules: side
+  1568 and high effort against side 1200 and medium effort; an Opus judge settled what differed): the grade request
+  cost $0.60 instead of $0.83 a work (28%; about 21% of the whole work with the zoom). 247 of 264 sections the same;
+  of the 17 that differed the page backed the full-size grading in 7 and the cheap one in 7, and 3 hung on rubric
+  wording. But the cheap grading wrote 179 marks where the full one wrote 197, and of 12 marks it lacked in three
+  works 10 were real mistakes; and once it read "3x₁+5x₂=30" as "3x₁+3x₂=30", which cost that student 3 points in
+  two sections. So 1200 is not good enough on tablet pages either: the grade holds, the notes and one reading in
+  twelve works do not. Not measured apart: medium effort alone at full size (3 works earlier: same grades, as many
+  marks, about 8% cheaper). A paired run (the same works, both ways, a judge only on what differs) cost $17 for the
+  gradings and answered what three unpaired works could not.
 - The factory's own rounds wasted money the grading does not: five works started together each wrote the rules and
   the rubric to the cache ($0.32-0.39 a work), and every work paid $0.16 for an operator that only runs three
   commands. `bench.py run` now runs the first work alone; when asked what a work costs, say the cost of the system's
