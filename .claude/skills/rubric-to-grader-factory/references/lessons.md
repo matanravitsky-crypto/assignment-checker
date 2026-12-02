@@ -225,6 +225,12 @@ its part. Never a student's name; works by number only.
   twelve works do not. Not measured apart: medium effort alone at full size (3 works earlier: same grades, as many
   marks, about 8% cheaper). A paired run (the same works, both ways, a judge only on what differs) cost $17 for the
   gradings and answered what three unpaired works could not.
+- Round r4b (the three LA3 works and the one LA1 work the fixes touched, graded again): the gate clean in all four,
+  70 of 70 boxes on the very thing their note is about (88 of 90 before), the two boxes the close-up had moved are
+  where they belong. Still there, all in the engine's placing of notes on a dense page: 4 notes over handwriting,
+  one over the printed question, three notes nearer another box than their own with no line to theirs. And the
+  grader used G.15 (the rubric's paragraph on what to do with no row) as the row of a deduction in two works: an id
+  is not a mistake row only because it has an id.
 - The factory's own rounds wasted money the grading does not: five works started together each wrote the rules and
   the rubric to the cache ($0.32-0.39 a work), and every work paid $0.16 for an operator that only runs three
   commands. `bench.py run` now runs the first work alone; when asked what a work costs, say the cost of the system's
