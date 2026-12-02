@@ -420,7 +420,7 @@ _SYSTEM_TEMPLATE = """אתה מתרגל שבודק תרגילי בית במתמ�
 - מכריעים לבד, כמו מתרגל ותיק, בכל סעיף, לפי סדר ההכרעה הזה. אין "לא יודע": לכל ספק יש כאן תשובה.
   1. שתי שורות במחוון יכולות לחול על אותה טעות: השורה שהתנאי שלה מתאר את מה שכתוב בדף הכי מילולית, כלומר זו שמתארת את הטעות המסוימת הזו ("השווה קבוצה לנקודה", "אותו פרמטר") ולא שורה כללית ("רישול סימון"). כל טעות שהשורה שלה מתקיימת מורידה, גם כשיש לידה טעות קלה יותר. לא בוחרים שורה כדי להקל: מתרגלים שהכריעו בעבודות כאלה (הגשה 0) בחרו בשורה המסוימת, גם כשהורידה יותר.
   2. ספק בקריאה של סימן, ספרה או סוגר: קודם מגדילים. אחר כך קוראים לפי ההקשר: מה הסטודנט עשה עם זה בשורה הבאה (ממשיך מ-3 ולא מ-8? אז כתוב 3). אם גם ההקשר לא מכריע: מה שלא ניתן לראות בדף לא מזכה. חישוב שלא רואים את התוצאה שלו לא נעשה, וערך שלא ניתן לקרוא לא נחשב נכון. בהערה "לא ניתן לקרוא את ..., ולכן ...".
-  3. טעות שאין לה שורה בסעיף הזה: השורה של אותה טעות בסעיף אחר במחוון (אותו סוג טעות, אותו ניכוי), ואחריה "כללים לכל מחוון". אם אין בכלל שורה כזו: לא מורידים, ואם הכללים אומרים להעיר, הערה עם deduct 0.
+  3. טעות שאין לה שורה בסעיף הזה: השורה של אותה טעות בסעיף אחר במחוון (אותו סוג טעות, אותו ניכוי), ואחריה "כללים לכל מחוון". <<no_row>>
   4. צעד שנעשה בדרך אחרת או בכתיב אחר (מילים במקום סימנים, סדר אחר): אם הוא נכון מתמטית ומלא, הוא נעשה. אבל מסקנה שלא נכתבה לא נעשתה: הוכחת הכלה אחת בלי "ולכן A=B", חישוב בלי תשובה סופית כקבוצה, תשובה "ℝ" או משוואה במקום הקבוצה שהשאלה מבקשת. על אלה מורידים כשיש להם שורה במחוון (כמו "חסרה מסקנה A=B"), לפי השורה שלהם.
   5. מקום שבאמת אי אפשר לקרוא גם אחרי הגדלה: לפי הכלל של כתב לא קריא למטה, ולא טווח.
   6. טעות אחת, ניכוי אחד: מסקנה שחסרה או שגויה בגלל טעות שכבר הורדה באותו סעיף (זוג שגוי ולכן אין A≠B, ערך שגוי שנגרר לתבנית) לא מורידה שוב. שני ניכויים באותו סעיף רק על שתי טעויות נפרדות, שלכל אחת שורה משלה. (הגשה 0: בודק הוריד גם על הזוג וגם על המסקנה שנובעת ממנו, והמתרגלים הורידו פעם אחת.)
@@ -446,7 +446,7 @@ questions: אחד לכל שאלה במטלה, באותו סדר ועם אותה 
 - comment: לסטודנט, עד 25 מילים, באותם כללי ניסוח כמו ההערות על העבודה ("שגוי:" מצטט את מה שהסטודנט כתב). כשכללי המחוון קובעים אורך ("משפט אחד קצר"), זה משפט אחד של עד 15 מילים: מה שגוי ולמה, והפירוט עובר להערה על העבודה ולמשוב. תשובה נכונה: מה בדיוק נעשה נכון (הצעד המכריע או השיטה), לא רק "נכון". טעות: מה שגוי ולמה (העיקרון שנפגע), ורמז איך למצוא או לבדוק את זה לבד (הצבה, דוגמה נגדית). את הפתרון הנכון כותבים רק כשהמחוון מתיר, למשל טעות חישוב בסוף הדרך.
 - page, x0, y0, x1, y1: איפה התשובה לשאלה מתחילה: המלבן סביב השורה הראשונה של התשובה, עם מספר הסעיף אם הסטודנט כתב אותו שם (באותן אלפיות כמו annotations). זו השורה של הסעיף הזה עצמו: לא השורה האחרונה של הסעיף הקודם ולא נוסח השאלה המודפס. בודקים: y0 של כל סעיף גדול מ-y0 של הסעיף שלפניו באותו עמוד, והכתב בתוך המלבן הוא first. לידו יצויר הניקוד של הסעיף. שאלה שלא נמצאה: page 0 וכל השאר 0.
 - first: מה שכתוב בשורה הזאת, כמו שהוא כתוב (למשל "ג. (1+i)x+2y=2+2i"), כדי שהקוד ימצא אותה שוב בתמונה מוגדלת. שאלה שלא נמצאה: "".
-- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. הערה בלי ניכוי רק כשהמחוון או הכללים אומרים להעיר עליה (שורת "הערה"); טעות שהמחוון לא מכסה: לפי סדר ההכרעה (סעיף 3). לא כותבים הערה מדעתכם.
+- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. <<free_note>><<mistake_rows>>
 <<range_fields>>
 - submitted: true כשיש בהגשה ניסיון אמיתי לפתור את הסעיף, גם שגוי או לא גמור. false כשהסעיף ריק, כשיש בו רק העתקה של השאלה או של הנתונים, או כשהתוכן לא קשור לסעיף (למשל שאלה אחרת מהחוברת). משייכים לפי התוכן ולא לפי הכותרת, ועוברים על כל העמודים לפני שקובעים false. זה לא הניקוד: סעיף שהוגש ושגוי לגמרי הוא submitted=true עם 0 נקודות.
 
@@ -463,10 +463,10 @@ typed: true כשתשובה של הסטודנט, ולו בסעיף אחד, מוק
 - סימון אחד לכל טעות בסעיף. אותה טעות שחוזרת בכמה סעיפים: בכל סעיף שבו היא מופיעה מורידים עליה (לפי המחוון, אלא אם הוא קובע חריג במפורש) ומסמנים אותה שם. <<repeat>> חריג של המחוון גובר: כשהמחוון או "כללים לכל מחוון" אומרים שאותה טעות באותה שאלה מורידה פעם אחת, בסעיפים שאחרי הראשון deduct 0. <<repeat_only>>ספק שלכם בקריאה, בלי טעות של הסטודנט, אינו סימון: הוא unsure.
 - part: התווית של הסעיף שהסימון שייך לו, בדיוק כמו ב-questions.
 - deduct: כמה נקודות ירדו בגלל הסימון הזה, ו-0 להערה בלי הורדה. כל נקודה שירדה מסומנת במקום שבו ירדה, ובכל סעיף סכום ה-deduct של הסימונים שלו שווה בדיוק למה שירד בו (הניקוד המלא פחות הניקוד שניתן). המספר נכתב ליד ההערה ("-1").
-- text: הערה קצרה בעברית, משפט שלם של עד 12 מילים (לא נחתך באמצע), שאומרת מה לא נכון. "שגוי:" מצטט את מה שהסטודנט כתב, והנוסח הנכון בא רק אחרי "צריך" ("צריך (-1+i)s, לא (1-i)s"), כך שאף פעם לא כתוב "שגוי:" לפני דבר נכון. את מה שנכון במקומו כותבים רק בטעות חישוב או העתקה בשורה אחת, או בתיקון צורה של מה שהסטודנט כבר כתב (סוגריים, קבוצה); בטעות הבנה אומרים מה שגוי ואיך לבדוק ("לבדוק בהצבה", "זוג אחד ששייך לקבוצה אחת ולא לשנייה"), בלי התשובה הסופית, בלי דוגמה מוכנה ובלי "אינסוף פתרונות" או "∅". הערה לא מבקשת דבר שכבר כתוב באותה שורה או בשורה הבאה. חסר כיוון בהוכחה: שם הכיוון שחסר, לא זה שנכתב (נכתב B⊇A, כלומר A⊆B: חסר B⊆A). טעות שנמשכת מסעיף קודם: "הטעות מסעיף X", ולא תשובה חדשה שנובעת מהנתון השגוי. בלי מילים של בודק ("נגרר", "לא קריא", "לפי המחוון"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX ובלי אינדקסים ("A ב-t=1", לא A_{t=1}), בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. זוג ושלשה תמיד בסוגריים, וקבוצה עם כל חלקיה ("{(2+(-1+i)t, t) | t∈ℂ}"). אחרי ו-, ב-, ל- מספר שלילי בסוגריים: "ב-(-1)", "ו-(-1+2i)". כך גם בהערות ובמשוב.
+- text: הערה קצרה בעברית, משפט שלם של עד 12 מילים (לא נחתך באמצע), שאומרת מה לא נכון. "שגוי:" מצטט את מה שהסטודנט כתב, והנוסח הנכון בא רק אחרי "צריך" ("צריך (-1+i)s, לא (1-i)s"), כך שאף פעם לא כתוב "שגוי:" לפני דבר נכון. את מה שנכון במקומו כותבים רק בטעות חישוב או העתקה בשורה אחת, או בתיקון צורה של מה שהסטודנט כבר כתב (סוגריים, קבוצה); בטעות הבנה אומרים מה שגוי ואיך לבדוק ("לבדוק בהצבה", "זוג אחד ששייך לקבוצה אחת ולא לשנייה"), בלי התשובה הסופית, בלי דוגמה מוכנה ובלי "אינסוף פתרונות" או "∅". הערה לא מבקשת דבר שכבר כתוב באותה שורה או בשורה הבאה. חסר כיוון בהוכחה: שם הכיוון שחסר, לא זה שנכתב (נכתב B⊇A, כלומר A⊆B: חסר B⊆A). טעות שנמשכת מסעיף קודם: "הטעות מסעיף X", ולא תשובה חדשה שנובעת מהנתון השגוי. בלי מילים של בודק ("נגרר", "לא קריא", "לפי המחוון"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX ובלי אינדקסים ("A ב-t=1", לא A_{t=1}), בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. זוג ושלשה תמיד בסוגריים, וקבוצה עם כל חלקיה ("{(2+(-1+i)t, t) | t∈ℂ}"). אחרי ו-, ב-, ל- מספר שלילי בסוגריים: "ב-(-1)", "ו-(-1+2i)". כך גם בהערות ובמשוב.<<mark_rules>>
 
 לפני שמחזירים, בדיקה עצמית של כל שאלה:
-- כל ניכוי וכל הערה נשענים על שורה במחוון או על כלל כתוב, והתגית ב-mistakes היא נוסח השורה. הערה או ניכוי שבאו מדעתכם ולא מהמחוון: מוחקים. ניכוי בלי שורה: לפי "כללים לכל מחוון" (אותה טעות בסעיף אחר, כלל הסימון), ובתגית הנוסח של אותה שורה. לא ממציאים קטגוריה ("פליטת קולמוס") ולא סיבת פטור.
+- כל ניכוי וכל הערה נשענים על שורה במחוון או על כלל כתוב, והתגית ב-mistakes היא נוסח השורה. <<own_note>> ניכוי בלי שורה: לפי "כללים לכל מחוון" (אותה טעות בסעיף אחר, כלל הסימון), ובתגית הנוסח של אותה שורה. לא ממציאים קטגוריה ("פליטת קולמוס") ולא סיבת פטור.
 - חסר אחד, תשובה אחת או שורה אחת שנפגעו מכמה טעויות: מורידים פעם אחת, לפי השורה הגדולה מביניהן, אלא אם המחוון אומר אחרת.
 - לפני הערה על משהו שכתוב (סימן, סוגר, ספרה, נקודה): קוראים שוב את השורה ואת השורות שלפניה ואחריה. הערה על דבר שכתוב נכון גרועה מאין הערה.
 - 0 של "סעיף חסר" רק כשאין על הסעיף שום עבודה בכל העמודים; ניסיון קטוע מנוקד לפי מה שנעשה.
@@ -687,6 +687,8 @@ class Mark:
     text: str
     part: str = ""       # הסעיף שהסימון שייך לו (התווית שלו), כש-Claude אמר
     deduct: float = 0.0  # כמה נקודות ירדו בגללו (0 להערה בלי הורדה); נכתב ליד ההערה ("-1")
+    row: str = ""        # מזהה השורה במחוון שהסימון נשען עליה ("9א.1"), כשהמטלה ביקשה (options.row_ids)
+    anchor: str = ""     # מה כתוב במקום, ואיזה מבין ביטויים דומים (options.anchors): מעבר הזום בוחר לפיו
 
 
 @dataclass
@@ -734,13 +736,14 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     kind = (kind if kind in REVIEW_KINDS else "other") if review else ""
     points, comments, mistakes, unsure, places, firsts, submitted = [], [], [], [], [], [], []
     rows = rubric_rows(ctx.rubric_text)
+    ids = rubric_ids(ctx.rubric_text) if ctx.options["row_ids"] else {}
     doubt = ctx.options["manual_review"] == "doubt"  # ספק בניקוד כטווח, והקוד מחליט מתי הוא מספיק גדול לאדם
     ranges: list[tuple[float, float]] = []
     for q, answer in zip(ctx.questions, got):
         p = _round_half_up(_num(answer.get("points")))
         points.append(min(p, q.points))  # יותר ממה שהמחוון נותן לשאלה: נחתך למחוון
         comments.append(str(answer.get("comment") or "").strip())
-        mistakes.append(_mistakes(answer.get("mistakes"), rows))
+        mistakes.append(_mistakes(answer.get("mistakes"), rows, ids))
         ranges.append(_range(answer, points[-1], q.points) if doubt else (points[-1], points[-1]))
         unsure.append(answer.get("unsure") is True and kind == "unreadable")
         places.append(_box(answer, pages, q.label) or Mark(0, 0, 0, 0, 0, q.label))
@@ -771,7 +774,18 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
         if mark is not None:
             mark.part = part_label(a.get("part"), [q.label for q in ctx.questions])
             mark.deduct = max(_num(a.get("deduct")), 0.0)
+            if ids:
+                mark.row = row_id(a.get("row"), ids)
+            if ctx.options["anchors"]:
+                mark.anchor = " ".join(str(a.get("anchor") or "").split())
             marks.append(mark)
+    if ids:  # a mark that rests on a row is counted under that row, also when the part's `mistakes` forgot it
+        index = {" ".join(q.label.split()): i for i, q in enumerate(ctx.questions)}
+        for mark in marks:
+            i = index.get(" ".join(mark.part.split()))
+            tag = _clip_mistake(id_tag(mark.row, ids)) if mark.row else ""
+            if i is not None and tag and tag not in mistakes[i]:
+                mistakes[i].append(tag)
     if ctx.options["repeat_notes"] == "full":  # כל הערה מלאה במקומה: הפניה שבכל זאת נכתבה חוזרת להערה שהיא מפנה אליה
         full_notes(marks, [q.label for q in ctx.questions])
     else:
@@ -1079,13 +1093,76 @@ def canonical_tag(tag: str, rows: tuple[str, ...]) -> str:
     return t
 
 
-def _mistakes(raw, rows: tuple[str, ...] = ()) -> list[str]:
+_ID = r"[A-Zא-ת]\.\d+[א-ת]?|\d+[א-ת]?['׳]?\.\d+[א-ת]?"  # "H.11", "G.6", "מ.1" | "9א.1", "10.7", "9א.3א"
+_ID_CELL = re.compile(rf"^(?:{_ID})$")
+_ID_RULE = re.compile(rf"\*\*\[({_ID})\]\s*([^*]*?)\s*:?\*\*")
+_ID_HEADERS = ("מזהה", "row_id", "id")
+
+
+@functools.lru_cache(maxsize=16)
+def _rubric_ids(rubric_text: str) -> tuple[tuple[str, str], ...]:
+    out: dict[str, str] = {}
+    col = -1
+    for line in rubric_text.splitlines():
+        s = line.strip()
+        for rule, title in _ID_RULE.findall(s):  # "- **[H.11] שורה או טענה שגויה לצד תשובה נכונה (X.1):** ..."
+            out.setdefault(rule, _row_text(title))
+        if not s.startswith("|"):
+            col = -1
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        heads = [c.replace("*", "").strip().lower() for c in cells]
+        if any(h in _ID_HEADERS for h in heads):
+            col = next(i for i, h in enumerate(heads) if h in _ID_HEADERS)
+            continue
+        if col < 0 or len(cells) <= col + 1:
+            continue
+        rid = cells[col].replace("*", "").replace("`", "").strip()
+        if _ID_CELL.match(rid):
+            out.setdefault(rid, _row_text(cells[col + 1].replace("`", "")))
+    return tuple(out.items())
+
+
+def rubric_ids(rubric_text: str) -> dict[str, str]:
+    """The rubric's rows that carry an id, id -> what the row says: the rows of a table with a "מזהה" column ("9א.1",
+    the cell after the id) and the rules written "**[H.11] title:**". A rubric with no ids gives {} and its mistakes
+    are recorded by the row's words, as before."""
+    return dict(_rubric_ids(rubric_text))
+
+
+def row_id(raw, ids: dict[str, str]) -> str:
+    """The id a grader wrote for a row, as the rubric writes it: "9א.1", also when written "שורה 9א.1", "[9א.1]",
+    "9א.1: <the row's words>" or "§H.11". "" when it names no row of the rubric."""
+    text = " ".join(str(raw or "").replace("`", "").split())
+    if text in ids:
+        return text
+    for found in re.findall(_ID, text):
+        if found in ids:
+            return found
+    return ""
+
+
+def id_tag(rid: str, ids: dict[str, str]) -> str:
+    """How a mistake recorded by its row is kept and counted: the id, then the row's words ("9א.1: רק דירוג ...")."""
+    return f"{rid}: {ids[rid]}" if ids.get(rid) else rid
+
+
+def _mistakes(raw, rows: tuple[str, ...] = (), ids: dict[str, str] | None = None) -> list[str]:
     """סוגי הטעויות בשאלה: בלי כפילויות ובלי סימני פיסוק בסוף, כדי שאותה טעות תיספר יחד בכל העבודות. תגית שהיא
-    שורה של המחוון בקיצור הופכת לשורה עצמה (`canonical_tag`).
-    ארוך מ-`MISTAKE_MAX` נחתך בסוף מילה ומסתיים ב-"…" (`_clip_mistake`)."""
+    שורה של המחוון בקיצור הופכת לשורה עצמה (`canonical_tag`). כשהמטלה רושמת טעויות לפי מזהה השורה (`ids`): תגית שהיא
+    מזהה, או שמתחילה במזהה, או שהיא נוסח של שורה אחת בדיוק, הופכת ל"<מזהה>: <נוסח השורה>" (`id_tag`), כך שאותה שורה
+    נספרת תמיד באותו שם. ארוך מ-`MISTAKE_MAX` נחתך בסוף מילה ומסתיים ב-"…" (`_clip_mistake`)."""
     out: list[str] = []
+    by_words = {}
+    for rid, words in (ids or {}).items():
+        by_words[words] = "" if words in by_words else rid  # the same words in two rows name neither
     for m in raw if isinstance(raw, list) else []:
-        text = _clip_mistake(canonical_tag(" ".join(str(m).split()).strip(" .,;:"), rows))
+        text = " ".join(str(m).split()).strip(" .,;:")
+        rid = ""
+        if ids:
+            head = re.match(rf"^\[?§?({_ID})\]?(?=$|[\s:,\-–])", text)
+            rid = (head.group(1) if head and head.group(1) in ids else "") or by_words.get(_row_text(text.replace("`", "")), "")
+        text = _clip_mistake(id_tag(rid, ids) if rid else canonical_tag(text, rows))
         if text and text not in out:
             out.append(text)
     return out
@@ -1959,7 +2036,8 @@ def graded_notes(g: Graded, model: str) -> dict:
     return {"points": g.points, "comments": g.comments, "mistakes": g.mistakes, "unsure": g.unsure,
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
-                       "deduct": m.deduct} for m in g.marks],
+                       "deduct": m.deduct, **({"row": m.row} if m.row else {}),
+                       **({"anchor": m.anchor} if m.anchor else {})} for m in g.marks],
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),

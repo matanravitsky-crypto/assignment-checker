@@ -138,7 +138,9 @@ mark; read that page, and only if it really holds nothing of them add `--all-pag
 `rules` prints the system's grading instructions and the answer's JSON schema, word for word; `rules <rubric>` prints
 them for this rubric, with the sentences its `grading_options` replace (every note whole instead of "ראו הערה בסעיף
 X", a range for a real doubt and a person only above 3 points of it, the technical note in `technical_note`, a work
-not graded). Where the paragraphs below say otherwise, what `rules <rubric>` prints decides. Grade by them; where
+not graded, a mistake recorded by its rubric row's id with `row` on every mark, every mistake marked with a note even
+when nothing is deducted, "the first time" of a repeated mistake by the order of the questions, and `anchor` on every
+mark: what is written at the place and which of several similar expressions it is). Where the paragraphs below say otherwise, what `rules <rubric>` prints decides. Grade by them; where
 they speak of "the site's manual review queue", that is the user here. **Only the rubric, the assignment's grading
 material and these rules decide.** Add no deduction, note or preference of your own. Every doubt is decided by the
 rules' decision order (סדר ההכרעה): the row that names this very mistake, never a general row chosen to be lenient;
@@ -194,6 +196,10 @@ Write the answer to `<work folder>\answer.json`, exactly the schema `rules` prin
 The coordinates are thousandths of the page image you read (the cropped one, with the grid); the code maps them back
 to the full page. `page`...`y1` of a question are where its answer starts (its score is drawn there), and `first` is
 what is written on that line: the next step finds every quoted mistake, and a start that looks off, on a close-up.
+When the schema `rules <rubric>` printed has `row` and `anchor` in an annotation, every annotation carries them:
+`row` is the id of the rubric row it rests on ("9א.1", "" when no row), `anchor` is what is written inside the box,
+and on a page with several similar expressions (the matrices of one row reduction) which of them it is, counted from
+the start of the section ("המטריצה השלישית בסעיף, שורה 2: 0 1 -3 | 5"). The close-up chooses the place by it.
 
 ## 5. The marked PDF
 

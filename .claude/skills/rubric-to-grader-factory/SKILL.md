@@ -51,6 +51,10 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | Dark mode | Light writing on a dark page reaches Claude inverted; no note for it | `invert_dark: true` |
 | Notes that are true and clear (the lecturer, 1.12.2026) | An equivalence of the course holds in both directions: no deduction and no note on "the direction of the implication". A right, justified answer gets no note (no "the full explanation", no "better solve it by ..."). A note on notation uses the course's notation as the rubric writes it (a row operation with an arrow to the row that changes: R2-R1→R2). A note is a sentence in words, not a chain of arrows. Before deducting on a claim, check that it is mathematically wrong | `sound_notes: true` |
 | No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
+| A mistake by its row (the team, 2.12.2026) | In a rubric whose rows carry an id ("מזהה": 9א.1, H.11), `mistakes` holds the id and every mark carries `row`; the code completes the row's words ("9א.1: ...") and counts a mark's row in its section even when `mistakes` forgot it. LA3 before this: 968 wordings for 153 rows, 417 of them used once | `row_ids: true` |
+| Every mistake marked | Every wrong thing the student wrote gets a mark with a note where it is, also when no points go down for it ("הערה: ...", deduct 0). A note is only ever about a mistake: never style, another right method, or a right answer | `note_every_mistake: true` |
+| The first time, in a fixed order | Where the rubric deducts only the first time a mistake appears, "first" is the first section in the list of questions where it appears, top to bottom inside a section, whatever order the student solved in. The rubric's own order wins when it states one | `first_by_order: true` |
+| The box on the right one of several | Every mark carries `anchor`: what is written inside the box, and on a page with several similar expressions (the matrices of one row reduction) which of them, counted from the start of the section. The zoom pass gets it and chooses by the content, not by what is nearest to the rough box | `anchors: true` |
 
 In every skill, old and new (the engine, no option): a note on the work opens with its label in bold ("שגוי:",
 "נכון:", "חסר:", "הערה:"), the labels of one note have one width so the text after them starts in one column, and
@@ -81,6 +85,9 @@ Every agent you start reads `references/lessons.md` first and follows its brief.
 - **every judge also checks the notes for truth** (`references/brief-notes.md`, added to its brief): each note that
   deducts, and each note on a part with full points, against the mathematics itself. One wrong note the lecturer
   finds costs more trust than ten missing ones.
+- **one judge each round also checks the marks** (`references/brief-marks.md`, added to its brief): every box on
+  the very thing its note speaks about (the right one of several similar matrices), every mistake marked, by its
+  row, the first time in order. It returns five counts, the round's score for marking.
 - **judge** (`references/brief-compare.md` against the team's grades, the system or another skill;
   `references/brief-audit.md` against the rubric alone): reads every page, decides section by section by the rubric,
   zooms where unclear, scores marking and feedback, names each finding's layer (`references/layers.json`) with
@@ -105,6 +112,16 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
   same `grading_options` in its brief: a judge that does not know them reports a whole note in a second section, or a
   work sent to a person for a 4-point doubt, as a finding.
 
+## Your own work, not the user's (Ori, 2026-12-02)
+The user is tired of rejecting what this skill makes. The inner loop below is yours to finish: build, grade, gate,
+judge, fix, again, without asking and without showing a half-done round. Tell the user what is happening in a line
+or two as you go (what you found, what you changed, what was measured); ask only on what is theirs to decide: points
+and rows of a rubric, a decision of the pedagogical team, what reaches students, the team or Moodle, publishing.
+A fault a person finds in a work you showed them is a fault of the loop: after fixing it, add the check that would
+have caught it (a rule in `scripts/gate.py`, a question in a judge's brief, a regression case), so the same kind of
+fault cannot reach a person again. Show the user works only when the gate is clean and the judges have no finding
+of severity 3 left in the skeleton.
+
 ## 2. The inner loop (the user's step 3: automatic, short, strict)
 1. **Claude Code signed in?** `claude auth status`. If not, run `claude auth login` for the user and open its link in
    Chrome; they click "Authorize" themselves.
@@ -115,14 +132,19 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
 3. **Grade:** `python scripts/bench.py run <id> --skill <name> --round <R> --numbers ... --parallel 5`. Each work is
    one headless Claude Code run with the skill, a Sonnet operator and the system's one Opus request, zoom on, $ and
    time measured per work. A run of 5 takes about 5 minutes.
-4. **Judge:** 2 judges × the works (`brief-compare.md` against the reference, else `brief-audit.md`), and
-   `python scripts/regress.py check <name> <R>` (every remark so far must still hold).
-5. **Fix:**
+4. **Gate (no Claude, no cost):** `python scripts/gate.py <id> --round <R> --skill <name>` reads every graded work
+   of the round and checks by rule what a rule can check: every point lost has a mark, every deducting mark has a
+   row of the rubric and the section is counted under it, no free wording where the rubric has ids, every mark has
+   an anchor, a counter row deducts once and in the first section by order, no pointer notes, no note without its
+   label. Fix what it finds before spending a judge on it.
+5. **Judge:** 2 judges × the works (`brief-compare.md` against the reference, else `brief-audit.md`; one of them
+   with `brief-marks.md`), and `python scripts/regress.py check <name> <R>` (every remark so far must still hold).
+6. **Fix:**
    - rules / engine / procedure (the skeleton) → in its file (`layers.md`), with a test, `python -m pytest`, commit
      on a branch; rebuild the skill (`build --draft` again: the rubric stays, the skeleton is replaced).
    - rubric / material → a proposed sentence for the rubric, for the user (step 3 below); never change points yourself.
    - course → a question for the team, in the report.
-6. **Again** only on the works a fix touched. **Stop** when the judges say no finding of severity ≥ 2 is left in the
+7. **Again** only on the works a fix touched. **Stop** when the judges say no finding of severity ≥ 2 is left in the
    skeleton, or after 3 rounds.
 
 ## 3. The loop with the user (their steps 4-5, as many times as they want)
@@ -141,7 +163,7 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
    - **rubric / material** (this assignment): `<source>\פדגוגי\הערות לבדיקה.md` (grading sends every `.md` there,
      after the rubric), in their words and with the section; points only on their word.
    - **course** (every assignment of the course): a question for the team; not implemented on one assignment.
-   - **rules / engine / procedure** (the skeleton, every skill): as in 2.5, and checked on a second assignment.
+   - **rules / engine / procedure** (the skeleton, every skill): as in 2.6, and checked on a second assignment.
      A remark that contradicts one of the standard rules, or a skeleton default, is a decision for the pedagogical
      team: it becomes an option (see "The standard rules"), never a quiet edit of the rules for one assignment.
    Tell them in one line per remark where it went ("מחוון, 11ג" / "כללי הבדיקה, סדר ההכרעה" / "מנוע, ציור ההערות").

@@ -17,7 +17,11 @@
       "exam_word": false,            ברירת מחדל true: בעמוד הציון "כדי שתראו איך הייתם נבדקים במבחן"
       "invert_dark": true,           כתב בהיר על רקע כהה (מצב כהה בטאבלט) נשלח ל-Claude בצבעים הפוכים
       "sync_marks": true,            סעיף שירדו בו נקודות שהסימונים לא מסבירים: Claude מתקן פעם אחת, ואם לא הסתדר, לאדם
-      "sound_notes": true            כללי ההערות של המרצה: שקילות בשני הכיוונים, בלי הערה על תשובה נכונה, סימון הקורס, הערה במילים
+      "sound_notes": true,           כללי ההערות של המרצה: שקילות בשני הכיוונים, בלי הערה על תשובה נכונה, סימון הקורס, הערה במילים
+      "row_ids": true,               טעות נרשמת לפי מזהה השורה שלה במחוון ("9א.1"), ולכל סימון row; הקוד משלים את נוסח השורה
+      "note_every_mistake": true,    כל טעות מסומנת במקומה עם הערה, גם כשלא יורדות עליה נקודות
+      "first_by_order": true,        "הפעם הראשונה" של טעות שחוזרת: לפי סדר השאלות, ובתוך סעיף מלמעלה למטה
+      "anchors": true                לכל סימון anchor (מה כתוב במקום, ואיזה מבין ביטויים דומים), ומעבר הזום בוחר לפיו
     }
 """
 from __future__ import annotations
@@ -37,6 +41,10 @@ DEFAULTS: dict = {
     "invert_dark": False,
     "sync_marks": False,
     "sound_notes": False,
+    "row_ids": False,
+    "note_every_mistake": False,
+    "first_by_order": False,
+    "anchors": False,
 }
 # מה שכל סקיל בדיקה חדש מקבל (הצוות הפדגוגי, הכרעות 29.11-1.12.2026; אורי, 2026-12-01: "מובנים ותמיד"). הסקיל שבונה
 # סקילי בדיקה כותב את אלה ל-Assignment details.json של כל מחוון חדש שהוא מלביש על השלד (tools/assignment_skill.build).
@@ -52,6 +60,12 @@ STANDARD: dict = {
     "invert_dark": True,
     "sync_marks": True,
     "sound_notes": True,
+    # הצוות הפדגוגי, 2.12.2026 (חמישה פערים בשלד): טעות נרשמת לפי מזהה השורה שלה במחוון; כל טעות מסומנת עם הערה, גם
+    # בלי ניכוי; "הפעם הראשונה" נקבעת בסדר קבוע; ולכל סימון עוגן, כדי שהמלבן לא ייצמד לביטוי דומה לידו
+    "row_ids": True,
+    "note_every_mistake": True,
+    "first_by_order": True,
+    "anchors": True,
 }
 CHOICES = {"repeat_notes": ("pointer", "full"), "manual_review": ("unreadable", "doubt"),
            "long_page": ("split", "not_graded")}
@@ -175,6 +189,53 @@ _TECHNICAL = {
 _TECHNICAL_NO_REVIEW = ("ו-needs_review=true עם review_kind \"format\".", "עם technical_note.")
 
 
+# הצוות הפדגוגי, 2.12.2026: חמישה פערים בשלד. (2) אותה טעות נרשמה בניסוחים שונים: נרשמת לפי מזהה השורה במחוון
+_ROW_IDS = {
+    "mistake_rows": " כשלשורות הטעות במחוון יש מזהה (עמודת \"מזהה\", למשל 9א.1; וכללים עם מזהה בסוגריים מרובעים, למשל "
+                    "H.11, G.6): כל טעות נרשמת לפי מזהה השורה שלה. ב-mistakes כותבים את המזהה בלבד (\"9א.1\"), לא את "
+                    "נוסח השורה ולא ניסוח משלכם; הקוד משלים את הנוסח. טעות שנוקדה לפי שורה של סעיף אחר או לפי כלל: "
+                    "המזהה של אותה שורה או של אותו כלל (\"H.11\"). רק טעות שאין לה שום שורה ושום כלל נרשמת בניסוח קצר. בכל מקום שההוראות האלה אומרות שהתגית "
+                    "היא \"נוסח השורה\", במחוון עם מזהים התגית היא המזהה.",
+    "row_field": "\n- row: מזהה השורה במחוון שהסימון נשען עליה (\"9א.1\", \"H.11\"), אותו מזהה שב-mistakes של הסעיף. "
+                 "מחרוזת ריקה רק כשלטעות אין שורה ואין כלל, או כשלשורות המחוון אין מזהים. סימון עם deduct גדול מ-0 "
+                 "תמיד נושא row: בלי שורה או כלל אין ניכוי. לפני שמחזירים: לכל סימון שמוריד, איזו שורה, והאם הניכוי "
+                 "הוא מה שכתוב בה.",
+}
+
+# (4) כל טעות מסומנת עם הערה, גם כשלא מורידים עליה נקודות
+_EVERY_MISTAKE = {
+    "no_row": "אם אין בכלל שורה כזו: לא מורידים, והטעות מסומנת במקומה עם הערה שמתחילה ב-\"הערה: \" ו-deduct 0 (כל טעות "
+              "מסומנת, ראו annotations).",
+    "free_note": "כל טעות מקבלת סימון עם הערה, גם כשלא יורדות עליה נקודות (ראו annotations): טעות שיש לה שורה, לפי "
+                 "השורה; טעות שהמחוון לא מכסה: לפי סדר ההכרעה (סעיף 3), ואם אין עליה ניכוי, הערה עם deduct 0. הערה "
+                 "היא רק על טעות: לא על סגנון, לא על דרך אחרת שנכונה, ולא על תשובה נכונה.",
+    "own_note": "ניכוי שבא מדעתכם ולא מהמחוון: מוחקים. הערה נשארת רק כשהיא על טעות של ממש (דבר שגוי מתמטית, סימון "
+                "שגוי, צעד שהשאלה ביקשה וחסר); העדפה, סגנון או המלצה: מוחקים.",
+    "rule": "\n- כל טעות מסומנת (כלל קבוע, הצוות הפדגוגי, 2.12.2026): כל דבר שגוי שהסטודנט כתב (חישוב, סימון, טענה, "
+            "מסקנה, צעד שהשאלה ביקשה וחסר) מקבל סימון במקומו עם הערה, גם כשלא יורדות עליו נקודות: אז deduct 0 וההערה "
+            "מתחילה ב-\"הערה: \". זה כולל טעות שהמחוון מוריד עליה רק בפעם הראשונה, טעות חשבון שלא שינתה את התשובה, "
+            "וטעות שאין לה שורה. לפני שמחזירים עוברים על כל סעיף, שורה אחרי שורה: טעות שנראתה ולא סומנה היא חוסר "
+            "בבדיקה. לא מסמנים דבר נכון, ולא מעירים על סגנון.",
+}
+
+# (5) "הפעם הראשונה" של טעות שחוזרת: סדר קבוע
+_FIRST_BY_ORDER = ("\n- הפעם הראשונה (כלל קבוע): כשהמחוון או הכללים מבדילים בין הפעם הראשונה שטעות מופיעה לבין הפעמים "
+                   "הבאות (ניכוי רק בפעם הראשונה, אחר כך הערה בלבד), \"הראשונה\" נקבעת תמיד באותו סדר: הסעיף הראשון "
+                   "ברשימת השאלות שבו הטעות מופיעה, ובתוך סעיף מלמעלה למטה. כך גם כשהסטודנט פתר בסדר אחר או "
+                   "כשהעמודים מעורבבים. כשהמחוון קובע סדר אחר, המחוון קובע. בפעם הראשונה: הניכוי וההערה. בכל פעם "
+                   "אחרת: סימון במקום עם הערה ו-deduct 0. לפני שמחזירים: לכל טעות כזו עוברים על הסעיפים לפי הסדר "
+                   "ובודקים שהניכוי נמצא בסעיף הראשון שבו היא מופיעה, ורק בו.")
+
+# (1) המלבן נצמד לביטוי דומה (מטריצה אחרת של אותו דירוג): לכל סימון עוגן, ומעבר הזום בוחר לפיו
+_ANCHORS = ("\n- anchor: מה שכתוב בכתב היד בתוך המלבן, כמו שהוא כתוב (הביטוי, השורה במטריצה או המשוואה שההערה מדברת "
+            "עליה), כדי שהקוד ימצא אותו שוב בתמונה מוגדלת. כשבעמוד יש כמה ביטויים דומים (מטריצות של אותו דירוג, אותה "
+            "משוואה בכמה שורות, שתי תשובות): קודם קובעים באיזה מהם הטעות, לפי מה שכתוב בו ולא לפי המקום בערך, סופרים "
+            "אותו מתחילת הסעיף, וכותבים זאת ב-anchor לפני הציטוט: \"המטריצה השלישית בסעיף, שורה 2: 0 1 -3 | 5\". "
+            "טעות חישוב מסומנת במקום הראשון שבו הערך השגוי מופיע, לא במטריצות שאחריו (שם הוא נגרר). אחרי שכותבים את "
+            "הקואורדינטות בודקים שוב מול הרשת שהמלבן על הביטוי הזה עצמו ולא על שכן דומה. צעד או מסקנה שחסרים: "
+            "ב-anchor השורה שלידה הם היו צריכים להופיע.")
+
+
 def fill(template: str, opts: dict | None = None) -> str:
     """The grading rules Claude reads for an assignment with these options: `template` (grade._SYSTEM_TEMPLATE) with
     every marker filled, by default with the sentence that was always there."""
@@ -192,6 +253,16 @@ def fill(template: str, opts: dict | None = None) -> str:
         text.update(_TECHNICAL)
         if o["manual_review"] != "doubt":
             text["extra_fields"] = text["extra_fields"].replace(*_TECHNICAL_NO_REVIEW)
+    if o["note_every_mistake"]:
+        text.update({k: _EVERY_MISTAKE[k] for k in ("no_row", "free_note", "own_note")})
+        text["mark_rules"] += _EVERY_MISTAKE["rule"]
+    if o["first_by_order"]:
+        text["mark_rules"] += _FIRST_BY_ORDER
+    if o["row_ids"]:
+        text["mistake_rows"] = _ROW_IDS["mistake_rows"]
+        text["mark_rules"] += _ROW_IDS["row_field"]
+    if o["anchors"]:
+        text["mark_rules"] += _ANCHORS
     out = template
     for name, value in text.items():
         if f"<<{name}>>" not in out:
@@ -203,11 +274,19 @@ def fill(template: str, opts: dict | None = None) -> str:
 def schema(base: dict, opts: dict | None = None) -> dict:
     """The answer's JSON schema for these options: with technical_note, two more fields."""
     o = {**DEFAULTS, **(opts or {})}
-    if not o["technical_note"]:
-        return base
-    return {**base,
-            "properties": {**base["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"}},
-            "required": [*base["required"], "technical_note", "not_graded"]}
+    out = base
+    if o["technical_note"]:
+        out = {**out,
+               "properties": {**out["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"}},
+               "required": [*out["required"], "technical_note", "not_graded"]}
+    more = [name for name, on in (("row", o["row_ids"]), ("anchor", o["anchors"])) if on]
+    if more:  # what each mark carries besides its box and its note
+        marks = out["properties"]["annotations"]
+        item = marks["items"]
+        item = {**item, "properties": {**item["properties"], **{n: {"type": "string"} for n in more}},
+                "required": [*item["required"], *more]}
+        out = {**out, "properties": {**out["properties"], "annotations": {**marks, "items": item}}}
+    return out
 
 
 # ---------- נקודות שירדו בלי סימון (sync_marks): הבקשה לתיקון ----------

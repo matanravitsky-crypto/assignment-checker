@@ -96,6 +96,10 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "the arrow is backwards" (the lecturer, 1.12) | engine | `rtl._flow_arrow`, `ARROWS` | unit test: the pieces of the line |
 | "the notes should be right-aligned" (the lecturer, 1.12) | engine | `grade._write`, `rtl.write` (`align="right"`) | unit test: every line ends at one right edge |
 | "the list under the map is too small to read" | engine | `summary.summary_page` (the map's budget), `BODY_READABLE` | unit test: smallest text on page 1 |
+| "the red box sits on the wrong one of several similar matrices" (the team, 2.12) | option `anchors` | `options._ANCHORS` (what Claude writes), `locate.ANCHOR_INTRO`, `locate.fits` (how the close-up chooses) | `brief-marks.md` count "wrong_one_of_several"; unit test |
+| "the same mistake is recorded in different wordings" (2.12) | option `row_ids` | `grade.rubric_ids`, `_mistakes`, the mark's `row` | gate: `free_wording`, `deduction_without_row` |
+| "every mistake is marked with a note, also with no deduction" (2.12) | option `note_every_mistake` | `options._EVERY_MISTAKE` (replaces the three sentences that forbade a free note) | `brief-marks.md` count "mistakes_not_marked" |
+| "the note the first time a mistake appears, in a fixed order" (2.12) | option `first_by_order` | `options._FIRST_BY_ORDER` | gate: `counter_twice`, `counter_not_first` |
 | "a page was not read" | engine | `PagesNotRead`, `unseen_pages` | exit code 3 |
 | "the skill saved to the Desktop, I wanted the folder" | procedure | `SKILL.md` step 5 | dry run |
 
@@ -106,3 +110,6 @@ back before it goes anywhere: points only on the person's word, and the reason d
 - Fix only in the remark's layer. A rubric remark never edits `grade.py`; a skeleton fix is checked on a second
   assignment before it is kept (it changes every skill).
 - In the round's report, the table "what changed where" has the layer as its first column.
+- A rule the grader must keep and a program can check goes into `scripts/gate.py` the day it is written, so the
+  next round finds its breach for free. A rule only an eye can check goes into a judge's brief as a question with a
+  count (`brief-marks.md`).

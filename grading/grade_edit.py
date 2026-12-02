@@ -40,7 +40,7 @@ MAX_REASON = 1000
 
 
 _BOX_KEYS = {"page", "x0", "y0", "x1", "y1", "text"}
-_MARK_KEYS = _BOX_KEYS | {"part", "deduct"}  # since 2026-11-15 a mark also says its part and the points it took
+_MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor"}  # since 2026-11-15 a mark also says its part and the points it took
 
 
 class ReasonRequired(g_.GradingError):

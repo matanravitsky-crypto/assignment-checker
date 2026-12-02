@@ -163,10 +163,24 @@ WIDE_INTRO = ("סבב שני: אלה תמונות גבוהות של העמוד, 
               "הביטוי שההערה מצטטת, ומחזירים מלבן צמוד סביבו ואת מה שכתוב בו (read). לא מוצאים: found=false.")
 
 
+# the pedagogical team, 2026-12-02: on a page with several similar matrices the red box sat on the wrong one. The
+# close-up chose "the nearest to the blue box" among places that fit the note equally; with an anchor it has what is
+# written at the place and which of the similar ones it is, and chooses by that
+ANCHOR_INTRO = ("לחלק מהחיתוכים יש \"במקום כתוב: «...»\": מה שהבודק קרא בכתב היד במקום שההערה מדברת עליו, ולפעמים איזה "
+                "מבין כמה ביטויים דומים הוא (\"המטריצה השלישית בסעיף, שורה 2: ...\"). כשבחיתוך יש כמה ביטויים דומים "
+                "(מטריצות של אותו דירוג, אותה משוואה בכמה שורות), בוחרים את זה שכתוב בו מה שמצוטט, איבר אחרי איבר, "
+                "ולא את הקרוב למלבן הכחול. found=true רק כשהביטוי המצוטט עצמו נמצא בחיתוך; ביטוי דומה שאינו הוא: "
+                "found=false.")
+
+
 def build_request(items: list[Crop], marks: list, model_id: str, intro: str = "") -> dict:
+    if any(getattr(marks[c.mark], "anchor", "") for c in items):
+        intro = (intro + "\n" if intro else "") + ANCHOR_INTRO
     content: list[dict] = [{"type": "text", "text": (intro + "\n" if intro else "") + f"{len(items)} חיתוכים, לפי הסדר."}]
     for c in items:
-        content.append({"type": "text", "text": f"חיתוך {c.i} (מעמוד {c.page}). ההערה: \"{marks[c.mark].text}\""})
+        anchor = getattr(marks[c.mark], "anchor", "")
+        content.append({"type": "text", "text": f"חיתוך {c.i} (מעמוד {c.page}). ההערה: \"{marks[c.mark].text}\""
+                                                + (f" במקום כתוב: «{anchor}»" if anchor else "")})
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                     "data": base64.b64encode(c.png).decode("ascii")}})
     return {"model": model_id, "max_tokens": MAX_TOKENS, "system": SYSTEM, "file_prefix": "crop",
@@ -203,7 +217,7 @@ def apply(answer: str, items: list[Crop], marks: list, make) -> tuple[list, int]
         m = marks[c.mark]
         out[c.mark] = make(m.page, x0 + bx[0] / 1000 * (x1 - x0), y0 + by[0] / 1000 * (y1 - y0),
                            x0 + bx[1] / 1000 * (x1 - x0), y0 + by[1] / 1000 * (y1 - y0), m.text)
-        for extra in ("part", "deduct"):  # what the mark carries besides its box stays with it
+        for extra in ("part", "deduct", "row", "anchor"):  # what the mark carries besides its box stays with it
             if hasattr(m, extra):
                 setattr(out[c.mark], extra, getattr(m, extra))
         moved += 1
@@ -227,8 +241,8 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
     # not found, or found something that is not what the note quotes ("{(3-i),(-2i-2)}" read as "(2-y)/(1+i)=1+i+iy"):
     # the same request answered "found" on the wrong line once and "not found" another time (2026-11-16, 0093)
     # 0.35: a wrong line read 0.24-0.30 against the quote, a right box at least 0.40 (a quote over two lines, 0092)
-    missing = {c.mark for c in items if c.i not in ok or not matches(
-        marks[c.mark].text, reads.get(c.i, ""), PLACE_LINE if is_place(marks[c.mark].text) else WRONG_LINE)}
+    missing = {c.mark for c in items if c.i not in ok or not fits(
+        marks[c.mark], reads.get(c.i, ""), PLACE_LINE if is_place(marks[c.mark].text) else WRONG_LINE)}
     if not missing:
         return out
     # second chance, only for what the close-up did not show: a tall view of the page around the rough box
@@ -259,7 +273,7 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
         return not fy0 <= cy <= fy1
 
     keep = [b for b in boxes if int(b.get("i", 0)) in by_i and outside(b)
-            and matches(out[by_i[int(b["i"])].mark].text, str(b.get("read") or ""))]
+            and fits(out[by_i[int(b["i"])].mark], str(b.get("read") or ""), 0.5)]
     return apply(json.dumps({"boxes": keep}), wide, out, make)[0]
 
 
@@ -328,9 +342,23 @@ def quoted(note: str) -> str:
     return q if len(re.sub(r"\s", "", q)) >= 3 else ""
 
 
-def matches(note: str, read: str, least: float = 0.5) -> bool:
+def anchor_quote(anchor: str) -> str:
+    """What an anchor says is written at the place: the words after its last colon ("המטריצה השלישית בסעיף, שורה 2:
+    0 1 -3 | 5" -> "0 1 -3 | 5"), or all of it when it only quotes. "" when too short to tell a place by."""
+    q = str(anchor or "").rsplit(":", 1)[-1].strip(" ,;.«»\"")
+    return q if len(re.sub(r"\s", "", q)) >= 3 else ""
+
+
+def fits(mark, read: str, least: float) -> bool:
+    """Whether what the zoom pass read in its box is what the mark is about: its anchor's quote when it has one,
+    otherwise the expression its note quotes."""
+    q = anchor_quote(getattr(mark, "anchor", ""))
+    return matches(mark.text, read, least, quote=q) if q else matches(mark.text, read, least)
+
+
+def matches(note: str, read: str, least: float = 0.5, quote: str | None = None) -> bool:
     """Whether what the zoom pass read in its box is the expression the note quotes (no quote: nothing to check)."""
-    q = quoted(note)
+    q = quote if quote is not None else quoted(note)
     if not q:
         return True
     def norm(s: str) -> str:
