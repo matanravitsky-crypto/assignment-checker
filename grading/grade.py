@@ -1336,6 +1336,35 @@ TOOL_STYLE = {"marker": {"box": 1.4, "size": 1.08, "bold": True},
               "pencil": {"box": 0.85, "size": 1.0, "bold": False}}
 
 
+def _pasted(gray, ink) -> "object | None":
+    """Where a picture was pasted into the page (a mask in the ink mask's pixels, or None): on a tablet work, the photo
+    of the printed question or of a page written by hand. Its blank parts look like free paper to the ink mask, and
+    notes were written on them (2026-12-02, LA3 0084: three notes on the photo of the question). Found by the pixels,
+    not by the PDF's image list: a photo is cropped in the tablet app and the list gives the uncropped picture, and
+    graph paper is itself a tiled picture. A picture = cells (1.5% of the page) whose paper is clearly another shade
+    than the page's paper. Between 3% and 60% of the page; more is a scan with uneven light, not a pasted picture."""
+    import numpy as np
+    h, w = gray.shape
+    k = max(int(max(h, w) * 0.015), 4)
+    g = np.where(ink, np.nan, gray.astype(np.float64))
+    hh, ww = h // k, w // k
+    if hh < 8 or ww < 8:
+        return None
+    with np.errstate(all="ignore"):
+        cells = np.nanmean(g[:hh * k, :ww * k].reshape(hh, k, ww, k), axis=(1, 3))
+    paper = np.nanmedian(cells)
+    off = np.abs(np.nan_to_num(cells, nan=paper) - paper) > 14
+    # a lone cell is noise; a picture is at least 3x3 cells
+    pad = np.pad(off, 1)
+    near = sum(pad[1 + dy:1 + dy + hh, 1 + dx:1 + dx + ww] for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+    off &= near >= 6
+    if not 0.03 < off.mean() < 0.6:
+        return None
+    mask = np.zeros((h, w), dtype=bool)
+    mask[:hh * k, :ww * k] = np.repeat(np.repeat(off, k, axis=0), k, axis=1)
+    return mask
+
+
 class Ink:
     """איפה הסטודנט כתב על עמוד: מסכת "דיו" בגודל קטן, בקואורדינטות של אלפיות העמוד (כמו הסימונים).
     משמשת להצמיד מלבן שנפל על מקום ריק לכתב היד שלידו, ולמצוא מקום פנוי להערה."""
@@ -1377,6 +1406,11 @@ class Ink:
             self.tool = writing_tool(page, self)
         except Exception:  # noqa: BLE001 - רק עיצוב: בלי זיהוי, עט
             self.tool = "pen"
+        try:
+            pasted = _pasted(gray, self.ink)
+        except Exception:  # noqa: BLE001 - only an improvement
+            pasted = None
+        self.psums = None if pasted is None else np.pad(pasted.cumsum(0).cumsum(1), ((1, 0), (1, 0))).astype(np.int64)
         # מאיפה עד איפה כתוב לרוחב העמוד (אלפיות): צילום של דף על רקע לבן משאיר שוליים ריקים, מקום טוב להערות
         xs = np.flatnonzero(self.ink.sum(0) >= 3)
         self.xspan = ((xs[int(len(xs) * 0.01)] / self.w * 1000, (xs[int(len(xs) * 0.99) - 1] + 1) / self.w * 1000)
@@ -1404,6 +1438,16 @@ class Ink:
         if c <= a or d <= b:
             return 0.0
         z = self.zsums
+        return float(z[d, c] - z[b, c] - z[d, a] + z[b, a]) / ((c - a) * (d - b))
+
+    def pasted(self, x0, y0, x1, y1) -> float:
+        """How much of the rectangle (thousandths) lies on a picture pasted into the page (0 when there is none)."""
+        if getattr(self, "psums", None) is None:
+            return 0.0
+        a, b, c, d = self._px(x0, y0, x1, y1)
+        if c <= a or d <= b:
+            return 0.0
+        z = self.psums
         return float(z[d, c] - z[b, c] - z[d, a] + z[b, a]) / ((c - a) * (d - b))
 
     def bbox(self, x0, y0, x1, y1, least: int | None = None):
@@ -1462,7 +1506,11 @@ def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
 
 
 NOTE_MIN_WIDTH = 90  # a margin column narrower than this wraps a note into 5 lines of 2 words (critics, 2026-11-28; was 55)
-NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2}  # משקלות המקום של הערה (_note_rect); נבחרו ב-2026-11-14 מ-36 צירופים על 67 הערות
+NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2, "photo": 6, "small": 0.8}  # משקלות המקום של הערה (_note_rect); נבחרו ב-2026-11-14 מ-36 צירופים על 67 הערות
+
+
+NOTE_SMALLER = (0.85, 0.72)  # on a crowded page the note is also tried smaller (2026-12-02)
+NOTE_MIN_SIZE = 9  # points: never smaller than this by choice
 
 
 def _gap(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
@@ -1521,17 +1569,112 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     """איפה לכתוב את ההערה: ליד המלבן, במקום הכי פנוי מכתב יד (מתחת, מעל, או בצדדים), בלי לכסות הערה אחרת.
     מיושר לצד ימין, כמו עברית. בלי מסכה: מתחת למלבן, ואם אין מקום אז מעליו."""
     margin, gap = 4, 3
+    inside = pymupdf.Rect(margin, margin, page.width - margin, page.height - margin)
+    base = _note_shapes(box, page, text, size, ink)
+    if ink is None or not ink.usable:
+        fits = [r for r in base if r in inside]
+        return fits[0] if fits else _clamp(base[0], inside)
+    # (rect, how much smaller than asked): the note as asked beside its box; then, for a crowded page, the same note
+    # in any free spot near the box, and smaller (never under NOTE_MIN_SIZE). `_write` fits the text to the rect, so a
+    # rect measured for a smaller size gives a smaller note. Until 2026-12-02 only places touching the box and the
+    # margins were tried, at one size: on a dense page of large tablet writing every one of them was on handwriting
+    # (LA3 0084, 0512: 4 notes over writing in 3 works).
+    cands = [(r, 0.0) for r in base + _free_spots(box, page, text, size, ink, taken, boxes)]
+    for k in NOTE_SMALLER:
+        small = max(size * k, min(size, NOTE_MIN_SIZE))
+        if small < size - 0.1:
+            cands += [(r, 1 - small / size) for r in _note_shapes(box, page, text, small, ink)
+                      + _free_spots(box, page, text, small, ink, taken, boxes)]
+
+    def cost(r: pymupdf.Rect) -> float:
+        norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+        # r & t is a new rectangle. r.intersect(t) changes r itself in PyMuPDF: from the second note on a page the
+        # candidate shrank to the overlap (or turned inside out) and the note was never written
+        clash = sum(max((r & t).get_area(), 0) for t in taken or []) / max(r.get_area(), 1)
+        # נגיעה בעיגול ✓/✗ או בהערה אחרת אסורה כמעט לגמרי, גם כשהשטח המשותף קטן (2026-11-14: עיגול ✓✗ ישב על אמצע הערה)
+        clash += 1.0 if any(r.intersects(t) for t in taken or []) else 0.0
+        far = max(r.x0 - box.x1, box.x0 - r.x1, r.y0 - box.y1, box.y0 - r.y1, 0) / page.width
+        # כתב יד מתחת להערה הוא הגרוע מכול (גם כתב דהוי, שצפיפות הדיו בו כ-0.03); הערה רחוקה מהמלבן עדיפה, עם קו אליו.
+        # 2026-11-14 (27 עבודות, 67 הערות): הערה שישבה 80-130 נקודות מתחת למלבן קיבלה קו ארוך דרך כתב היד, והערה כיסתה
+        # מלבן אדום של טעות אחרת. אז: מרחק עולה יותר, קו שחוצה כתב עולה, מלבן אדום אחר וקו הפרדה בין שאלות אסורים כמעט
+        cover = sum(max((r & t).get_area(), 0) for t in boxes or []) / max(r.get_area(), 1)
+        photo = ink.pasted(*norm) if hasattr(ink, "pasted") else 0.0
+        line = 0.0
+        if far > 0.01:
+            a, b = _link(r, box)
+            line = _line_ink(ink, a, b, page)
+            seg = pymupdf.Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x) + 0.1, max(a.y, b.y) + 0.1)
+            # קו שעובר דרך עיגול ✓/✗ או הערה אחרת (2026-11-14: קו ארוך חצה את ה-✓✗ של הסעיף)
+            line += 0.5 if any(seg.intersects(t) and _hits(a, b, t) for t in taken or []) else 0.0
+            # a connector through another mark's box reads as that mark's note (0084: 16א's line crossed 16ב's boxes)
+            line += 0.5 if any(_hits(a, b, t) for t in boxes or [] if not t.intersects(box)) else 0.0
+        cross = 3.0 if lines and _crosses(r, lines) else 0.0
+        # a note nearer another mark's box than its own is read as that mark's note (critics of 2026-11-28: in 9 of 12
+        # works a note sat by another section's box, 80-400 px from its own)
+        mine = _gap(r, box)
+        others = [_gap(r, b) for b in boxes or [] if not b.intersects(box)]
+        theirs = min(others, default=None)
+        # only when clearly nearer another box and not beside its own: covering handwriting still costs more
+        cross += 1.0 if theirs is not None and mine > 12 and theirs < 0.5 * mine else 0.0
+        # and a note that touches another mark's box as closely as its own (2026-12-02, 0084: the note of 10ב stood
+        # against 16א's box)
+        cross += 0.6 if theirs is not None and theirs < 10 and theirs <= mine + 4 else 0.0
+        w_ = NOTE_COST
+        d = ink.density(*norm)  # מעל 0.02 זה כבר כתב של ממש מתחת להערה (הרקע הלבן מסתיר אותו): הרבה יותר יקר מקו ארוך
+        zone = ink.written(*norm) if hasattr(ink, "written") else 0.0
+        return (w_["ink"] * d + w_["over"] * max(d - 0.02, 0) + w_["zone"] * zone + 5 * clash + 3 * cover
+                + w_["photo"] * photo + (1.0 if photo > 0.02 else 0.0) + w_["far"] * far + 4 * max(far - 0.2, 0)
+                + w_["line"] * line + cross)  # רחוק מחמישית רוחב העמוד: קו ארוך לרוחב כל הדף, כמעט אסור
+
+    fits = [(r, s) for r, s in cands if r in inside]
+    pool = fits or [(_clamp(r, inside), s) for r, s in cands]
+    return min(pool, key=lambda c: cost(c[0]) + NOTE_COST["small"] * c[1])[0]  # בשוויון נשארת הראשונה: מתחת למלבן
+
+
+def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink",
+                taken: list[pymupdf.Rect] | None, boxes: list[pymupdf.Rect] | None, keep: int = 14) -> list[pymupdf.Rect]:
+    """Empty paper for the note anywhere near its box (up to 30% of the page's height above and below it, the whole
+    width): the `keep` free places nearest the box. Free = no handwriting zone, no pasted picture, no other note,
+    badge or box."""
+    margin = 4
+    w, h = _note_size(text, size, page, box)
+    if w > page.width - 2 * margin or h > page.height - 2 * margin:
+        return []
+    busy = list(taken or []) + list(boxes or [])
+    found = []
+    y = max(box.y0 - 0.3 * page.height, margin)
+    stop = min(box.y1 + 0.3 * page.height, page.height - margin - h)
+    step_y, step_x = max(h / 2, 8), max(w / 4, 20)
+    while y <= stop:
+        x = margin
+        while x <= page.width - margin - w:
+            r = pymupdf.Rect(x, y, x + w, y + h)
+            norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+            if ink.written(*norm) < 0.01 and ink.pasted(*norm) < 0.02 and not any(r.intersects(t) for t in busy):
+                found.append(r)
+            x += step_x
+        y += step_y
+    return sorted(found, key=lambda r: _gap(r, box))[:keep]
+
+
+def _note_shapes(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink | None") -> list[pymupdf.Rect]:
+    """The places a note of this size can take beside its box: under it, over it, at its sides, wide and narrow,
+    and in the page's margins at its height. The first is the default (under the box)."""
+    margin, gap = 4, 3
     w, h = _note_size(text, size, page, box)
 
     def right(edge: float) -> float:
         return max(min(edge, page.width - margin) - w, margin)
 
+    mid = (box.y0 + box.y1 - h) / 2  # beside a low box (one line), centred on it and not hanging under it
     cands = [
         pymupdf.Rect(right(box.x1), box.y1 + gap, right(box.x1) + w, box.y1 + gap + h),   # מתחת
         pymupdf.Rect(right(box.x1), box.y0 - gap - h, right(box.x1) + w, box.y0 - gap),   # מעל
         pymupdf.Rect(box.x0 - gap - w, box.y0, box.x0 - gap, box.y0 + h),                # משמאל
         pymupdf.Rect(box.x1 + gap, box.y0, box.x1 + gap + w, box.y0 + h),                # מימין
     ]
+    if box.height < h:
+        cands += [pymupdf.Rect(box.x0 - gap - w, mid, box.x0 - gap, mid + h), pymupdf.Rect(box.x1 + gap, mid, box.x1 + gap + w, mid + h)]
     # ועוד צורות: רחבה ונמוכה (נכנסת לרווח שבין שתי שורות כתב), וצרה וגבוהה, מיושרות לימין המלבן, לשמאלו או לאמצעו.
     # (2026-11-14: בלעדיהן הערה בגובה שתי שורות כיסתה כתב גם כשמעל המלבן היה רווח של שורה אחת)
     for k in (1.6, 0.7):
@@ -1558,45 +1701,7 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
             for k in (0, 1, -1, 2, -2, 3):
                 y = min(max(box.y0 + k * (mh + gap), margin), page.height - margin - mh)
                 cands.append(pymupdf.Rect(mx, y, mx + mw, y + mh))
-    inside = pymupdf.Rect(margin, margin, page.width - margin, page.height - margin)
-    fits = [r for r in cands if r in inside]
-    if ink is None or not ink.usable:
-        return fits[0] if fits else _clamp(cands[0], inside)
-
-    def cost(r: pymupdf.Rect) -> float:
-        norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
-        # r & t is a new rectangle. r.intersect(t) changes r itself in PyMuPDF: from the second note on a page the
-        # candidate shrank to the overlap (or turned inside out) and the note was never written
-        clash = sum(max((r & t).get_area(), 0) for t in taken or []) / max(r.get_area(), 1)
-        # נגיעה בעיגול ✓/✗ או בהערה אחרת אסורה כמעט לגמרי, גם כשהשטח המשותף קטן (2026-11-14: עיגול ✓✗ ישב על אמצע הערה)
-        clash += 1.0 if any(r.intersects(t) for t in taken or []) else 0.0
-        far = max(r.x0 - box.x1, box.x0 - r.x1, r.y0 - box.y1, box.y0 - r.y1, 0) / page.width
-        # כתב יד מתחת להערה הוא הגרוע מכול (גם כתב דהוי, שצפיפות הדיו בו כ-0.03); הערה רחוקה מהמלבן עדיפה, עם קו אליו.
-        # 2026-11-14 (27 עבודות, 67 הערות): הערה שישבה 80-130 נקודות מתחת למלבן קיבלה קו ארוך דרך כתב היד, והערה כיסתה
-        # מלבן אדום של טעות אחרת. אז: מרחק עולה יותר, קו שחוצה כתב עולה, מלבן אדום אחר וקו הפרדה בין שאלות אסורים כמעט
-        cover = sum(max((r & t).get_area(), 0) for t in boxes or []) / max(r.get_area(), 1)
-        line = 0.0
-        if far > 0.01:
-            a, b = _link(r, box)
-            line = _line_ink(ink, a, b, page)
-            seg = pymupdf.Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x) + 0.1, max(a.y, b.y) + 0.1)
-            # קו שעובר דרך עיגול ✓/✗ או הערה אחרת (2026-11-14: קו ארוך חצה את ה-✓✗ של הסעיף)
-            line += 0.5 if any(seg.intersects(t) and _hits(a, b, t) for t in taken or []) else 0.0
-        cross = 3.0 if lines and _crosses(r, lines) else 0.0
-        # a note nearer another mark's box than its own is read as that mark's note (critics of 2026-11-28: in 9 of 12
-        # works a note sat by another section's box, 80-400 px from its own)
-        mine = _gap(r, box)
-        theirs = min((_gap(r, b) for b in boxes or [] if not (b.contains(box) and box.contains(b))), default=None)
-        # only when clearly nearer another box and not beside its own: covering handwriting still costs more
-        cross += 1.0 if theirs is not None and mine > 12 and theirs < 0.5 * mine else 0.0
-        w_ = NOTE_COST
-        d = ink.density(*norm)  # מעל 0.02 זה כבר כתב של ממש מתחת להערה (הרקע הלבן מסתיר אותו): הרבה יותר יקר מקו ארוך
-        zone = ink.written(*norm) if hasattr(ink, "written") else 0.0
-        return (w_["ink"] * d + w_["over"] * max(d - 0.02, 0) + w_["zone"] * zone + 5 * clash + 3 * cover + w_["far"] * far + 4 * max(far - 0.2, 0)
-                + w_["line"] * line + cross)  # רחוק מחמישית רוחב העמוד: קו ארוך לרוחב כל הדף, כמעט אסור
-
-    pool = fits or [_clamp(r, inside) for r in cands]
-    return min(pool, key=cost)  # בשוויון נשארת הראשונה: מתחת למלבן
+    return cands
 
 
 NOTE_BACKDROP = 0.55  # how white the light backdrop under a note is: the red text reads, the handwriting shows through
