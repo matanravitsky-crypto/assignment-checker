@@ -242,3 +242,16 @@ its part. Never a student's name; works by number only.
 - A rule with several kinds under one id cannot be checked by its id (LA1 G.6: a point without brackets is a note
   only, a missing t∈ℝ deducts the first time, both marked "G.6"): the gate skips it and the marks judge checks it.
   A rubric that gives each kind its own row (LA3 21.8, H.1, H.3) can be checked by the gate.
+
+### r4c, the same day: where a note goes on a crowded page (engine)
+- **Why notes sat on handwriting:** the note was tried only where it touches its box and in the margins, at one
+  size. With large tablet writing (`hand_scale` 1.4) every such place was written on, and a divider or a badge made
+  the written place the cheapest. Now: free paper anywhere near the box, and the same note at 85% and 72%.
+- **A pasted photo is not free paper.** A tablet work carries the photo of the printed question; its blank parts
+  pass the ink mask. The PDF's image list does not help (the photo is cropped in the app, graph paper is a tiled
+  picture): `Ink.pasted` finds it by the shade of its paper. An ordinary scan has none.
+- **Redraw before re-grading.** A placement change is checked first by drawing the marks of an earlier round again
+  (`graded.json` holds them, no Claude), with the note size forced large; only then two real works.
+- **G.15-like rows:** a rubric paragraph that says what a mistake with no row costs is a legitimate row for a
+  deduction. A judge that counts it as "no row" is told so in its brief.
+- **Measured (0084, re-graded):** 0 notes on handwriting, 0 on the photo of the question (r4b: 2 and 3).
