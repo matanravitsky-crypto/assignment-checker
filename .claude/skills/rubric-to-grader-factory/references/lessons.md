@@ -181,3 +181,77 @@ its part. Never a student's name; works by number only.
 - Reading a rendered Hebrew image back as text is unreliable for mixed directions (a vector "(0 1 -1|2)" was
   read back reversed although it was drawn right). Check direction on the layout's pieces, or on a large
   crop of one note, not on a transcription of a whole page.
+
+## 2026-12-02, round 4: five gaps the pedagogical team found in the skeleton, and a work graded 0 for being "empty"
+
+- The five gaps (the box on the wrong one of several similar matrices; one mistake under many wordings; who goes to a
+  person; every mistake marked with a note; the note the first time, in a fixed order) had all passed the judges of
+  rounds 1-3. The judges compared points with the rubric; nobody was asked whether each box sits on the very thing
+  its note is about, or whether a mistake with no deduction was marked at all. A question no judge is asked is not
+  checked: `brief-marks.md` now asks it, with five counts that are compared between rounds.
+- "The same mistake in different wordings" had a cause in the code, not in the grader: `rubric_rows` knew only
+  tables whose first column is "טעות", and the pedagogical team's format starts with "מזהה". For LA1 and LA3 it read
+  0 rows, so no tag was ever snapped to its row: LA3 has 968 wordings for 153 rows (417 used once), LA1 558 for 126.
+  When a remark describes what the grader "does", first check what the code gave it to work with.
+- A rule a program can check is checked by a program before a judge or a person sees the work (`scripts/gate.py`).
+  On its first run it found, at no cost, a point deducted with no row (LA3 0084 10א) and two mistakes in free words.
+- A work whose handwriting was stored as ink annotations reached the grader as blank squared paper and got 0 "for an
+  empty file" (LA3 0595; 5 works of 1,063, and 7 and 5 more waiting in LA2 and LA4). `insert_pdf` drops annotations
+  written inline in the page's `/Annots`; the copy is now compared with its source and a page that lost its ink goes
+  in as a picture. A grade of 0, or "not found" in every section, on a file that is not empty is a fault of the
+  pipeline until shown otherwise: look at the page the grader was sent, not at the student's file.
+- Round r4a, measured (LA3 5 works, LA1 5 works, 3 judges): 109 of 110 sections by the rubric in LA3; 88 of 90 boxes
+  on the very thing their note is about, none on the wrong one of several matrices; the first-time deductions in the
+  first section by order in all works; no work sent to a person; grades within 2 points of the earlier grading.
+  The two wrong boxes had a right anchor and were moved by the close-up onto other writing (0552 13ב, 0512 9א): a box
+  whose close-up reads something else than its anchor now goes back where the grader put it (checked on 0552).
+- What a work costs, and what does not make it cheaper (LA3, Opus, the system's path with no operator): about
+  $0.02 a page to read it, $0.40-0.70 for 20-35K output tokens (mostly thinking), $0.10-0.45 for the zoom pass
+  (about a cent a mark), and $0.3 more when the marks do not add up and Claude is asked again. A work of 9 pages
+  cost about $0.75, one of 23-26 pages $1.0-1.4; LA1 (14 sections, 6-8 pages) $0.5-0.65. Tried on the same works:
+  medium effort instead of high: 10-28% fewer output tokens, the same grades, about 8% of a work's cost; Sonnet as
+  the grader: 55-60% of the cost, but 14 of 110 sections differed (13 of them more lenient) and 71 marks where
+  Opus wrote 90: not good enough; Haiku for the zoom pass: 65K output tokens and $1.95 where Sonnet takes $0.11;
+  Sonnet at medium effort for the zoom: 15% cheaper and 5 of 11 boxes elsewhere. So the model and the zoom stay;
+  the next things worth measuring are a smaller page image for pages written on a tablet (41% of the page tokens;
+  it failed on phone scans) and a shorter answer for a part with full points.
+- The smaller page image, measured properly (12 tablet works of LA3, each graded twice with the same rules: side
+  1568 and high effort against side 1200 and medium effort; an Opus judge settled what differed): the grade request
+  cost $0.60 instead of $0.83 a work (28%; about 21% of the whole work with the zoom). 247 of 264 sections the same;
+  of the 17 that differed the page backed the full-size grading in 7 and the cheap one in 7, and 3 hung on rubric
+  wording. But the cheap grading wrote 179 marks where the full one wrote 197, and of 12 marks it lacked in three
+  works 10 were real mistakes; and once it read "3x₁+5x₂=30" as "3x₁+3x₂=30", which cost that student 3 points in
+  two sections. So 1200 is not good enough on tablet pages either: the grade holds, the notes and one reading in
+  twelve works do not. Not measured apart: medium effort alone at full size (3 works earlier: same grades, as many
+  marks, about 8% cheaper). A paired run (the same works, both ways, a judge only on what differs) cost $17 for the
+  gradings and answered what three unpaired works could not.
+- Round r4b (the three LA3 works and the one LA1 work the fixes touched, graded again): the gate clean in all four,
+  70 of 70 boxes on the very thing their note is about (88 of 90 before), the two boxes the close-up had moved are
+  where they belong. Still there, all in the engine's placing of notes on a dense page: 4 notes over handwriting,
+  one over the printed question, three notes nearer another box than their own with no line to theirs. And the
+  grader used G.15 (the rubric's paragraph on what to do with no row) as the row of a deduction in two works: an id
+  is not a mistake row only because it has an id.
+- The factory's own rounds wasted money the grading does not: five works started together each wrote the rules and
+  the rubric to the cache ($0.32-0.39 a work), and every work paid $0.16 for an operator that only runs three
+  commands. `bench.py run` now runs the first work alone; when asked what a work costs, say the cost of the system's
+  path, not the round's.
+- "Every mistake marked" is mostly already there in a rubric with note rows: LA3 had 9-25 marks a work before and
+  after, half of them notes with no deduction. On the densest page (four matrices, six marks) a note covered part of
+  the next matrix, and the judges found three notes drawn over writing or over the printed question. Look at the
+  densest page of the sample after any rule that adds notes.
+- A rule with several kinds under one id cannot be checked by its id (LA1 G.6: a point without brackets is a note
+  only, a missing t∈ℝ deducts the first time, both marked "G.6"): the gate skips it and the marks judge checks it.
+  A rubric that gives each kind its own row (LA3 21.8, H.1, H.3) can be checked by the gate.
+
+### r4c, the same day: where a note goes on a crowded page (engine)
+- **Why notes sat on handwriting:** the note was tried only where it touches its box and in the margins, at one
+  size. With large tablet writing (`hand_scale` 1.4) every such place was written on, and a divider or a badge made
+  the written place the cheapest. Now: free paper anywhere near the box, and the same note at 85% and 72%.
+- **A pasted photo is not free paper.** A tablet work carries the photo of the printed question; its blank parts
+  pass the ink mask. The PDF's image list does not help (the photo is cropped in the app, graph paper is a tiled
+  picture): `Ink.pasted` finds it by the shade of its paper. An ordinary scan has none.
+- **Redraw before re-grading.** A placement change is checked first by drawing the marks of an earlier round again
+  (`graded.json` holds them, no Claude), with the note size forced large; only then two real works.
+- **G.15-like rows:** a rubric paragraph that says what a mistake with no row costs is a legitimate row for a
+  deduction. A judge that counts it as "no row" is told so in its brief.
+- **Measured (0084, re-graded):** 0 notes on handwriting, 0 on the photo of the question (r4b: 2 and 3).

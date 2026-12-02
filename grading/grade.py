@@ -420,7 +420,7 @@ _SYSTEM_TEMPLATE = """אתה מתרגל שבודק תרגילי בית במתמ�
 - מכריעים לבד, כמו מתרגל ותיק, בכל סעיף, לפי סדר ההכרעה הזה. אין "לא יודע": לכל ספק יש כאן תשובה.
   1. שתי שורות במחוון יכולות לחול על אותה טעות: השורה שהתנאי שלה מתאר את מה שכתוב בדף הכי מילולית, כלומר זו שמתארת את הטעות המסוימת הזו ("השווה קבוצה לנקודה", "אותו פרמטר") ולא שורה כללית ("רישול סימון"). כל טעות שהשורה שלה מתקיימת מורידה, גם כשיש לידה טעות קלה יותר. לא בוחרים שורה כדי להקל: מתרגלים שהכריעו בעבודות כאלה (הגשה 0) בחרו בשורה המסוימת, גם כשהורידה יותר.
   2. ספק בקריאה של סימן, ספרה או סוגר: קודם מגדילים. אחר כך קוראים לפי ההקשר: מה הסטודנט עשה עם זה בשורה הבאה (ממשיך מ-3 ולא מ-8? אז כתוב 3). אם גם ההקשר לא מכריע: מה שלא ניתן לראות בדף לא מזכה. חישוב שלא רואים את התוצאה שלו לא נעשה, וערך שלא ניתן לקרוא לא נחשב נכון. בהערה "לא ניתן לקרוא את ..., ולכן ...".
-  3. טעות שאין לה שורה בסעיף הזה: השורה של אותה טעות בסעיף אחר במחוון (אותו סוג טעות, אותו ניכוי), ואחריה "כללים לכל מחוון". אם אין בכלל שורה כזו: לא מורידים, ואם הכללים אומרים להעיר, הערה עם deduct 0.
+  3. טעות שאין לה שורה בסעיף הזה: השורה של אותה טעות בסעיף אחר במחוון (אותו סוג טעות, אותו ניכוי), ואחריה "כללים לכל מחוון". <<no_row>>
   4. צעד שנעשה בדרך אחרת או בכתיב אחר (מילים במקום סימנים, סדר אחר): אם הוא נכון מתמטית ומלא, הוא נעשה. אבל מסקנה שלא נכתבה לא נעשתה: הוכחת הכלה אחת בלי "ולכן A=B", חישוב בלי תשובה סופית כקבוצה, תשובה "ℝ" או משוואה במקום הקבוצה שהשאלה מבקשת. על אלה מורידים כשיש להם שורה במחוון (כמו "חסרה מסקנה A=B"), לפי השורה שלהם.
   5. מקום שבאמת אי אפשר לקרוא גם אחרי הגדלה: לפי הכלל של כתב לא קריא למטה, ולא טווח.
   6. טעות אחת, ניכוי אחד: מסקנה שחסרה או שגויה בגלל טעות שכבר הורדה באותו סעיף (זוג שגוי ולכן אין A≠B, ערך שגוי שנגרר לתבנית) לא מורידה שוב. שני ניכויים באותו סעיף רק על שתי טעויות נפרדות, שלכל אחת שורה משלה. (הגשה 0: בודק הוריד גם על הזוג וגם על המסקנה שנובעת ממנו, והמתרגלים הורידו פעם אחת.)
@@ -446,7 +446,7 @@ questions: אחד לכל שאלה במטלה, באותו סדר ועם אותה 
 - comment: לסטודנט, עד 25 מילים, באותם כללי ניסוח כמו ההערות על העבודה ("שגוי:" מצטט את מה שהסטודנט כתב). כשכללי המחוון קובעים אורך ("משפט אחד קצר"), זה משפט אחד של עד 15 מילים: מה שגוי ולמה, והפירוט עובר להערה על העבודה ולמשוב. תשובה נכונה: מה בדיוק נעשה נכון (הצעד המכריע או השיטה), לא רק "נכון". טעות: מה שגוי ולמה (העיקרון שנפגע), ורמז איך למצוא או לבדוק את זה לבד (הצבה, דוגמה נגדית). את הפתרון הנכון כותבים רק כשהמחוון מתיר, למשל טעות חישוב בסוף הדרך.
 - page, x0, y0, x1, y1: איפה התשובה לשאלה מתחילה: המלבן סביב השורה הראשונה של התשובה, עם מספר הסעיף אם הסטודנט כתב אותו שם (באותן אלפיות כמו annotations). זו השורה של הסעיף הזה עצמו: לא השורה האחרונה של הסעיף הקודם ולא נוסח השאלה המודפס. בודקים: y0 של כל סעיף גדול מ-y0 של הסעיף שלפניו באותו עמוד, והכתב בתוך המלבן הוא first. לידו יצויר הניקוד של הסעיף. שאלה שלא נמצאה: page 0 וכל השאר 0.
 - first: מה שכתוב בשורה הזאת, כמו שהוא כתוב (למשל "ג. (1+i)x+2y=2+2i"), כדי שהקוד ימצא אותה שוב בתמונה מוגדלת. שאלה שלא נמצאה: "".
-- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. הערה בלי ניכוי רק כשהמחוון או הכללים אומרים להעיר עליה (שורת "הערה"); טעות שהמחוון לא מכסה: לפי סדר ההכרעה (סעיף 3). לא כותבים הערה מדעתכם.
+- mistakes: סוגי הטעויות בתשובה, ריק אם היא נכונה. כל טעות בניסוח קצר וכללי, 2 עד 6 מילים, שלא תלוי בעבודה הזו, כך שאותה טעות אצל סטודנטים שונים תקבל בדיוק אותו ניסוח (למשל "חסר נימוק להכלה ההפוכה"). אם במחוון יש לשאלה טעויות מוכרות, משתמשים בניסוח שלהן מילה במילה ומורידים כמו שכתוב שם. תגית רק משורה של הסעיף הזה (או לפי "כללים לכל מחוון" כשיש ניכוי), ולא שורה שהתנאי שלה לא מתקיים. <<free_note>><<mistake_rows>>
 <<range_fields>>
 - submitted: true כשיש בהגשה ניסיון אמיתי לפתור את הסעיף, גם שגוי או לא גמור. false כשהסעיף ריק, כשיש בו רק העתקה של השאלה או של הנתונים, או כשהתוכן לא קשור לסעיף (למשל שאלה אחרת מהחוברת). משייכים לפי התוכן ולא לפי הכותרת, ועוברים על כל העמודים לפני שקובעים false. זה לא הניקוד: סעיף שהוגש ושגוי לגמרי הוא submitted=true עם 0 נקודות.
 
@@ -463,10 +463,10 @@ typed: true כשתשובה של הסטודנט, ולו בסעיף אחד, מוק
 - סימון אחד לכל טעות בסעיף. אותה טעות שחוזרת בכמה סעיפים: בכל סעיף שבו היא מופיעה מורידים עליה (לפי המחוון, אלא אם הוא קובע חריג במפורש) ומסמנים אותה שם. <<repeat>> חריג של המחוון גובר: כשהמחוון או "כללים לכל מחוון" אומרים שאותה טעות באותה שאלה מורידה פעם אחת, בסעיפים שאחרי הראשון deduct 0. <<repeat_only>>ספק שלכם בקריאה, בלי טעות של הסטודנט, אינו סימון: הוא unsure.
 - part: התווית של הסעיף שהסימון שייך לו, בדיוק כמו ב-questions.
 - deduct: כמה נקודות ירדו בגלל הסימון הזה, ו-0 להערה בלי הורדה. כל נקודה שירדה מסומנת במקום שבו ירדה, ובכל סעיף סכום ה-deduct של הסימונים שלו שווה בדיוק למה שירד בו (הניקוד המלא פחות הניקוד שניתן). המספר נכתב ליד ההערה ("-1").
-- text: הערה קצרה בעברית, משפט שלם של עד 12 מילים (לא נחתך באמצע), שאומרת מה לא נכון. "שגוי:" מצטט את מה שהסטודנט כתב, והנוסח הנכון בא רק אחרי "צריך" ("צריך (-1+i)s, לא (1-i)s"), כך שאף פעם לא כתוב "שגוי:" לפני דבר נכון. את מה שנכון במקומו כותבים רק בטעות חישוב או העתקה בשורה אחת, או בתיקון צורה של מה שהסטודנט כבר כתב (סוגריים, קבוצה); בטעות הבנה אומרים מה שגוי ואיך לבדוק ("לבדוק בהצבה", "זוג אחד ששייך לקבוצה אחת ולא לשנייה"), בלי התשובה הסופית, בלי דוגמה מוכנה ובלי "אינסוף פתרונות" או "∅". הערה לא מבקשת דבר שכבר כתוב באותה שורה או בשורה הבאה. חסר כיוון בהוכחה: שם הכיוון שחסר, לא זה שנכתב (נכתב B⊇A, כלומר A⊆B: חסר B⊆A). טעות שנמשכת מסעיף קודם: "הטעות מסעיף X", ולא תשובה חדשה שנובעת מהנתון השגוי. בלי מילים של בודק ("נגרר", "לא קריא", "לפי המחוון"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX ובלי אינדקסים ("A ב-t=1", לא A_{t=1}), בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. זוג ושלשה תמיד בסוגריים, וקבוצה עם כל חלקיה ("{(2+(-1+i)t, t) | t∈ℂ}"). אחרי ו-, ב-, ל- מספר שלילי בסוגריים: "ב-(-1)", "ו-(-1+2i)". כך גם בהערות ובמשוב.
+- text: הערה קצרה בעברית, משפט שלם של עד 12 מילים (לא נחתך באמצע), שאומרת מה לא נכון. "שגוי:" מצטט את מה שהסטודנט כתב, והנוסח הנכון בא רק אחרי "צריך" ("צריך (-1+i)s, לא (1-i)s"), כך שאף פעם לא כתוב "שגוי:" לפני דבר נכון. את מה שנכון במקומו כותבים רק בטעות חישוב או העתקה בשורה אחת, או בתיקון צורה של מה שהסטודנט כבר כתב (סוגריים, קבוצה); בטעות הבנה אומרים מה שגוי ואיך לבדוק ("לבדוק בהצבה", "זוג אחד ששייך לקבוצה אחת ולא לשנייה"), בלי התשובה הסופית, בלי דוגמה מוכנה ובלי "אינסוף פתרונות" או "∅". הערה לא מבקשת דבר שכבר כתוב באותה שורה או בשורה הבאה. חסר כיוון בהוכחה: שם הכיוון שחסר, לא זה שנכתב (נכתב B⊇A, כלומר A⊆B: חסר B⊆A). טעות שנמשכת מסעיף קודם: "הטעות מסעיף X", ולא תשובה חדשה שנובעת מהנתון השגוי. בלי מילים של בודק ("נגרר", "לא קריא", "לפי המחוון"). מתמטיקה בטקסט פשוט (A^-1, det(A)), בלי LaTeX ובלי אינדקסים ("A ב-t=1", לא A_{t=1}), בסדר הרגיל משמאל לימין: 1+8=-7, (3,7,-6), המינוס לפני המספר ולא 7-. זוג ושלשה תמיד בסוגריים, וקבוצה עם כל חלקיה ("{(2+(-1+i)t, t) | t∈ℂ}"). אחרי ו-, ב-, ל- מספר שלילי בסוגריים: "ב-(-1)", "ו-(-1+2i)". כך גם בהערות ובמשוב.<<mark_rules>>
 
 לפני שמחזירים, בדיקה עצמית של כל שאלה:
-- כל ניכוי וכל הערה נשענים על שורה במחוון או על כלל כתוב, והתגית ב-mistakes היא נוסח השורה. הערה או ניכוי שבאו מדעתכם ולא מהמחוון: מוחקים. ניכוי בלי שורה: לפי "כללים לכל מחוון" (אותה טעות בסעיף אחר, כלל הסימון), ובתגית הנוסח של אותה שורה. לא ממציאים קטגוריה ("פליטת קולמוס") ולא סיבת פטור.
+- כל ניכוי וכל הערה נשענים על שורה במחוון או על כלל כתוב, והתגית ב-mistakes היא נוסח השורה. <<own_note>> ניכוי בלי שורה: לפי "כללים לכל מחוון" (אותה טעות בסעיף אחר, כלל הסימון), ובתגית הנוסח של אותה שורה. לא ממציאים קטגוריה ("פליטת קולמוס") ולא סיבת פטור.
 - חסר אחד, תשובה אחת או שורה אחת שנפגעו מכמה טעויות: מורידים פעם אחת, לפי השורה הגדולה מביניהן, אלא אם המחוון אומר אחרת.
 - לפני הערה על משהו שכתוב (סימן, סוגר, ספרה, נקודה): קוראים שוב את השורה ואת השורות שלפניה ואחריה. הערה על דבר שכתוב נכון גרועה מאין הערה.
 - 0 של "סעיף חסר" רק כשאין על הסעיף שום עבודה בכל העמודים; ניסיון קטוע מנוקד לפי מה שנעשה.
@@ -687,6 +687,8 @@ class Mark:
     text: str
     part: str = ""       # הסעיף שהסימון שייך לו (התווית שלו), כש-Claude אמר
     deduct: float = 0.0  # כמה נקודות ירדו בגללו (0 להערה בלי הורדה); נכתב ליד ההערה ("-1")
+    row: str = ""        # מזהה השורה במחוון שהסימון נשען עליה ("9א.1"), כשהמטלה ביקשה (options.row_ids)
+    anchor: str = ""     # מה כתוב במקום, ואיזה מבין ביטויים דומים (options.anchors): מעבר הזום בוחר לפיו
 
 
 @dataclass
@@ -734,13 +736,14 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     kind = (kind if kind in REVIEW_KINDS else "other") if review else ""
     points, comments, mistakes, unsure, places, firsts, submitted = [], [], [], [], [], [], []
     rows = rubric_rows(ctx.rubric_text)
+    ids = rubric_ids(ctx.rubric_text) if ctx.options["row_ids"] else {}
     doubt = ctx.options["manual_review"] == "doubt"  # ספק בניקוד כטווח, והקוד מחליט מתי הוא מספיק גדול לאדם
     ranges: list[tuple[float, float]] = []
     for q, answer in zip(ctx.questions, got):
         p = _round_half_up(_num(answer.get("points")))
         points.append(min(p, q.points))  # יותר ממה שהמחוון נותן לשאלה: נחתך למחוון
         comments.append(str(answer.get("comment") or "").strip())
-        mistakes.append(_mistakes(answer.get("mistakes"), rows))
+        mistakes.append(_mistakes(answer.get("mistakes"), rows, ids))
         ranges.append(_range(answer, points[-1], q.points) if doubt else (points[-1], points[-1]))
         unsure.append(answer.get("unsure") is True and kind == "unreadable")
         places.append(_box(answer, pages, q.label) or Mark(0, 0, 0, 0, 0, q.label))
@@ -771,7 +774,18 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
         if mark is not None:
             mark.part = part_label(a.get("part"), [q.label for q in ctx.questions])
             mark.deduct = max(_num(a.get("deduct")), 0.0)
+            if ids:
+                mark.row = row_id(a.get("row"), ids)
+            if ctx.options["anchors"]:
+                mark.anchor = " ".join(str(a.get("anchor") or "").split())
             marks.append(mark)
+    if ids:  # a mark that rests on a row is counted under that row, also when the part's `mistakes` forgot it
+        index = {" ".join(q.label.split()): i for i, q in enumerate(ctx.questions)}
+        for mark in marks:
+            i = index.get(" ".join(mark.part.split()))
+            tag = _clip_mistake(id_tag(mark.row, ids)) if mark.row else ""
+            if i is not None and tag and tag not in mistakes[i]:
+                mistakes[i].append(tag)
     if ctx.options["repeat_notes"] == "full":  # כל הערה מלאה במקומה: הפניה שבכל זאת נכתבה חוזרת להערה שהיא מפנה אליה
         full_notes(marks, [q.label for q in ctx.questions])
     else:
@@ -1079,13 +1093,82 @@ def canonical_tag(tag: str, rows: tuple[str, ...]) -> str:
     return t
 
 
-def _mistakes(raw, rows: tuple[str, ...] = ()) -> list[str]:
+_ID = r"[A-Zא-ת]\.\d+[א-ת]?|\d+[א-ת]?['׳]?\.\d+[א-ת]?"  # "H.11", "G.6", "מ.1" | "9א.1", "10.7", "9א.3א"
+_ID_CELL = re.compile(rf"^(?:{_ID})$")
+_ID_RULE = re.compile(rf"\*\*\[({_ID})\]\s*([^*]*?)\s*:?\*\*")
+_ID_HEADERS = ("מזהה", "row_id", "id")
+# In a rubric whose rows carry ids, a mistake no row and no rule covers is counted under this one name, so the team sees
+# how many such there are in each part (a row to add) and no mistake gets a wording of its own
+NO_ROW = "טעות בלי שורה במחוון"
+
+
+@functools.lru_cache(maxsize=16)
+def _rubric_ids(rubric_text: str) -> tuple[tuple[str, str], ...]:
+    out: dict[str, str] = {}
+    col = -1
+    for line in rubric_text.splitlines():
+        s = line.strip()
+        for rule, title in _ID_RULE.findall(s):  # "- **[H.11] שורה או טענה שגויה לצד תשובה נכונה (X.1):** ..."
+            out.setdefault(rule, _row_text(title))
+        if not s.startswith("|"):
+            col = -1
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        heads = [c.replace("*", "").strip().lower() for c in cells]
+        if any(h in _ID_HEADERS for h in heads):
+            col = next(i for i, h in enumerate(heads) if h in _ID_HEADERS)
+            continue
+        if col < 0 or len(cells) <= col + 1:
+            continue
+        rid = cells[col].replace("*", "").replace("`", "").strip()
+        if _ID_CELL.match(rid):
+            out.setdefault(rid, _row_text(cells[col + 1].replace("`", "")))
+    return tuple(out.items())
+
+
+def rubric_ids(rubric_text: str) -> dict[str, str]:
+    """The rubric's rows that carry an id, id -> what the row says: the rows of a table with a "מזהה" column ("9א.1",
+    the cell after the id) and the rules written "**[H.11] title:**". A rubric with no ids gives {} and its mistakes
+    are recorded by the row's words, as before."""
+    return dict(_rubric_ids(rubric_text))
+
+
+def row_id(raw, ids: dict[str, str]) -> str:
+    """The id a grader wrote for a row, as the rubric writes it: "9א.1", also when written "שורה 9א.1", "[9א.1]",
+    "9א.1: <the row's words>" or "§H.11". "" when it names no row of the rubric."""
+    text = " ".join(str(raw or "").replace("`", "").split())
+    if text in ids:
+        return text
+    for found in re.findall(_ID, text):
+        if found in ids:
+            return found
+    return ""
+
+
+def id_tag(rid: str, ids: dict[str, str]) -> str:
+    """How a mistake recorded by its row is kept and counted: the id, then the row's words ("9א.1: רק דירוג ...")."""
+    return f"{rid}: {ids[rid]}" if ids.get(rid) else rid
+
+
+def _mistakes(raw, rows: tuple[str, ...] = (), ids: dict[str, str] | None = None) -> list[str]:
     """סוגי הטעויות בשאלה: בלי כפילויות ובלי סימני פיסוק בסוף, כדי שאותה טעות תיספר יחד בכל העבודות. תגית שהיא
-    שורה של המחוון בקיצור הופכת לשורה עצמה (`canonical_tag`).
-    ארוך מ-`MISTAKE_MAX` נחתך בסוף מילה ומסתיים ב-"…" (`_clip_mistake`)."""
+    שורה של המחוון בקיצור הופכת לשורה עצמה (`canonical_tag`). כשהמטלה רושמת טעויות לפי מזהה השורה (`ids`): תגית שהיא
+    מזהה, או שמתחילה במזהה, או שהיא נוסח של שורה אחת בדיוק, הופכת ל"<מזהה>: <נוסח השורה>" (`id_tag`), כך שאותה שורה
+    נספרת תמיד באותו שם. ארוך מ-`MISTAKE_MAX` נחתך בסוף מילה ומסתיים ב-"…" (`_clip_mistake`)."""
     out: list[str] = []
+    by_words = {}
+    for rid, words in (ids or {}).items():
+        by_words[words] = "" if words in by_words else rid  # the same words in two rows name neither
     for m in raw if isinstance(raw, list) else []:
-        text = _clip_mistake(canonical_tag(" ".join(str(m).split()).strip(" .,;:"), rows))
+        text = " ".join(str(m).split()).strip(" .,;:")
+        rid = ""
+        if ids:
+            head = re.match(rf"^\[?§?({_ID})\]?(?=$|[\s:,\-–])", text)
+            rid = (head.group(1) if head and head.group(1) in ids else "") or by_words.get(_row_text(text.replace("`", "")), "")
+        if ids and not rid and text:
+            text = NO_ROW  # one name for every mistake the rubric has no row for: what it was is in the note on the work
+        else:
+            text = _clip_mistake(id_tag(rid, ids) if rid else canonical_tag(text, rows))
         if text and text not in out:
             out.append(text)
     return out
@@ -1253,6 +1336,35 @@ TOOL_STYLE = {"marker": {"box": 1.4, "size": 1.08, "bold": True},
               "pencil": {"box": 0.85, "size": 1.0, "bold": False}}
 
 
+def _pasted(gray, ink) -> "object | None":
+    """Where a picture was pasted into the page (a mask in the ink mask's pixels, or None): on a tablet work, the photo
+    of the printed question or of a page written by hand. Its blank parts look like free paper to the ink mask, and
+    notes were written on them (2026-12-02, LA3 0084: three notes on the photo of the question). Found by the pixels,
+    not by the PDF's image list: a photo is cropped in the tablet app and the list gives the uncropped picture, and
+    graph paper is itself a tiled picture. A picture = cells (1.5% of the page) whose paper is clearly another shade
+    than the page's paper. Between 3% and 60% of the page; more is a scan with uneven light, not a pasted picture."""
+    import numpy as np
+    h, w = gray.shape
+    k = max(int(max(h, w) * 0.015), 4)
+    g = np.where(ink, np.nan, gray.astype(np.float64))
+    hh, ww = h // k, w // k
+    if hh < 8 or ww < 8:
+        return None
+    with np.errstate(all="ignore"):
+        cells = np.nanmean(g[:hh * k, :ww * k].reshape(hh, k, ww, k), axis=(1, 3))
+    paper = np.nanmedian(cells)
+    off = np.abs(np.nan_to_num(cells, nan=paper) - paper) > 14
+    # a lone cell is noise; a picture is at least 3x3 cells
+    pad = np.pad(off, 1)
+    near = sum(pad[1 + dy:1 + dy + hh, 1 + dx:1 + dx + ww] for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+    off &= near >= 6
+    if not 0.03 < off.mean() < 0.6:
+        return None
+    mask = np.zeros((h, w), dtype=bool)
+    mask[:hh * k, :ww * k] = np.repeat(np.repeat(off, k, axis=0), k, axis=1)
+    return mask
+
+
 class Ink:
     """איפה הסטודנט כתב על עמוד: מסכת "דיו" בגודל קטן, בקואורדינטות של אלפיות העמוד (כמו הסימונים).
     משמשת להצמיד מלבן שנפל על מקום ריק לכתב היד שלידו, ולמצוא מקום פנוי להערה."""
@@ -1294,6 +1406,11 @@ class Ink:
             self.tool = writing_tool(page, self)
         except Exception:  # noqa: BLE001 - רק עיצוב: בלי זיהוי, עט
             self.tool = "pen"
+        try:
+            pasted = _pasted(gray, self.ink)
+        except Exception:  # noqa: BLE001 - only an improvement
+            pasted = None
+        self.psums = None if pasted is None else np.pad(pasted.cumsum(0).cumsum(1), ((1, 0), (1, 0))).astype(np.int64)
         # מאיפה עד איפה כתוב לרוחב העמוד (אלפיות): צילום של דף על רקע לבן משאיר שוליים ריקים, מקום טוב להערות
         xs = np.flatnonzero(self.ink.sum(0) >= 3)
         self.xspan = ((xs[int(len(xs) * 0.01)] / self.w * 1000, (xs[int(len(xs) * 0.99) - 1] + 1) / self.w * 1000)
@@ -1321,6 +1438,16 @@ class Ink:
         if c <= a or d <= b:
             return 0.0
         z = self.zsums
+        return float(z[d, c] - z[b, c] - z[d, a] + z[b, a]) / ((c - a) * (d - b))
+
+    def pasted(self, x0, y0, x1, y1) -> float:
+        """How much of the rectangle (thousandths) lies on a picture pasted into the page (0 when there is none)."""
+        if getattr(self, "psums", None) is None:
+            return 0.0
+        a, b, c, d = self._px(x0, y0, x1, y1)
+        if c <= a or d <= b:
+            return 0.0
+        z = self.psums
         return float(z[d, c] - z[b, c] - z[d, a] + z[b, a]) / ((c - a) * (d - b))
 
     def bbox(self, x0, y0, x1, y1, least: int | None = None):
@@ -1379,7 +1506,11 @@ def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
 
 
 NOTE_MIN_WIDTH = 90  # a margin column narrower than this wraps a note into 5 lines of 2 words (critics, 2026-11-28; was 55)
-NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2}  # משקלות המקום של הערה (_note_rect); נבחרו ב-2026-11-14 מ-36 צירופים על 67 הערות
+NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2, "photo": 6, "small": 0.8}  # משקלות המקום של הערה (_note_rect); נבחרו ב-2026-11-14 מ-36 צירופים על 67 הערות
+
+
+NOTE_SMALLER = (0.85, 0.72)  # on a crowded page the note is also tried smaller (2026-12-02)
+NOTE_MIN_SIZE = 9  # points: never smaller than this by choice
 
 
 def _gap(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
@@ -1438,17 +1569,112 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     """איפה לכתוב את ההערה: ליד המלבן, במקום הכי פנוי מכתב יד (מתחת, מעל, או בצדדים), בלי לכסות הערה אחרת.
     מיושר לצד ימין, כמו עברית. בלי מסכה: מתחת למלבן, ואם אין מקום אז מעליו."""
     margin, gap = 4, 3
+    inside = pymupdf.Rect(margin, margin, page.width - margin, page.height - margin)
+    base = _note_shapes(box, page, text, size, ink)
+    if ink is None or not ink.usable:
+        fits = [r for r in base if r in inside]
+        return fits[0] if fits else _clamp(base[0], inside)
+    # (rect, how much smaller than asked): the note as asked beside its box; then, for a crowded page, the same note
+    # in any free spot near the box, and smaller (never under NOTE_MIN_SIZE). `_write` fits the text to the rect, so a
+    # rect measured for a smaller size gives a smaller note. Until 2026-12-02 only places touching the box and the
+    # margins were tried, at one size: on a dense page of large tablet writing every one of them was on handwriting
+    # (LA3 0084, 0512: 4 notes over writing in 3 works).
+    cands = [(r, 0.0) for r in base + _free_spots(box, page, text, size, ink, taken, boxes)]
+    for k in NOTE_SMALLER:
+        small = max(size * k, min(size, NOTE_MIN_SIZE))
+        if small < size - 0.1:
+            cands += [(r, 1 - small / size) for r in _note_shapes(box, page, text, small, ink)
+                      + _free_spots(box, page, text, small, ink, taken, boxes)]
+
+    def cost(r: pymupdf.Rect) -> float:
+        norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+        # r & t is a new rectangle. r.intersect(t) changes r itself in PyMuPDF: from the second note on a page the
+        # candidate shrank to the overlap (or turned inside out) and the note was never written
+        clash = sum(max((r & t).get_area(), 0) for t in taken or []) / max(r.get_area(), 1)
+        # נגיעה בעיגול ✓/✗ או בהערה אחרת אסורה כמעט לגמרי, גם כשהשטח המשותף קטן (2026-11-14: עיגול ✓✗ ישב על אמצע הערה)
+        clash += 1.0 if any(r.intersects(t) for t in taken or []) else 0.0
+        far = max(r.x0 - box.x1, box.x0 - r.x1, r.y0 - box.y1, box.y0 - r.y1, 0) / page.width
+        # כתב יד מתחת להערה הוא הגרוע מכול (גם כתב דהוי, שצפיפות הדיו בו כ-0.03); הערה רחוקה מהמלבן עדיפה, עם קו אליו.
+        # 2026-11-14 (27 עבודות, 67 הערות): הערה שישבה 80-130 נקודות מתחת למלבן קיבלה קו ארוך דרך כתב היד, והערה כיסתה
+        # מלבן אדום של טעות אחרת. אז: מרחק עולה יותר, קו שחוצה כתב עולה, מלבן אדום אחר וקו הפרדה בין שאלות אסורים כמעט
+        cover = sum(max((r & t).get_area(), 0) for t in boxes or []) / max(r.get_area(), 1)
+        photo = ink.pasted(*norm) if hasattr(ink, "pasted") else 0.0
+        line = 0.0
+        if far > 0.01:
+            a, b = _link(r, box)
+            line = _line_ink(ink, a, b, page)
+            seg = pymupdf.Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x) + 0.1, max(a.y, b.y) + 0.1)
+            # קו שעובר דרך עיגול ✓/✗ או הערה אחרת (2026-11-14: קו ארוך חצה את ה-✓✗ של הסעיף)
+            line += 0.5 if any(seg.intersects(t) and _hits(a, b, t) for t in taken or []) else 0.0
+            # a connector through another mark's box reads as that mark's note (0084: 16א's line crossed 16ב's boxes)
+            line += 0.5 if any(_hits(a, b, t) for t in boxes or [] if not t.intersects(box)) else 0.0
+        cross = 3.0 if lines and _crosses(r, lines) else 0.0
+        # a note nearer another mark's box than its own is read as that mark's note (critics of 2026-11-28: in 9 of 12
+        # works a note sat by another section's box, 80-400 px from its own)
+        mine = _gap(r, box)
+        others = [_gap(r, b) for b in boxes or [] if not b.intersects(box)]
+        theirs = min(others, default=None)
+        # only when clearly nearer another box and not beside its own: covering handwriting still costs more
+        cross += 1.0 if theirs is not None and mine > 12 and theirs < 0.5 * mine else 0.0
+        # and a note that touches another mark's box as closely as its own (2026-12-02, 0084: the note of 10ב stood
+        # against 16א's box)
+        cross += 0.6 if theirs is not None and theirs < 10 and theirs <= mine + 4 else 0.0
+        w_ = NOTE_COST
+        d = ink.density(*norm)  # מעל 0.02 זה כבר כתב של ממש מתחת להערה (הרקע הלבן מסתיר אותו): הרבה יותר יקר מקו ארוך
+        zone = ink.written(*norm) if hasattr(ink, "written") else 0.0
+        return (w_["ink"] * d + w_["over"] * max(d - 0.02, 0) + w_["zone"] * zone + 5 * clash + 3 * cover
+                + w_["photo"] * photo + (1.0 if photo > 0.02 else 0.0) + w_["far"] * far + 4 * max(far - 0.2, 0)
+                + w_["line"] * line + cross)  # רחוק מחמישית רוחב העמוד: קו ארוך לרוחב כל הדף, כמעט אסור
+
+    fits = [(r, s) for r, s in cands if r in inside]
+    pool = fits or [(_clamp(r, inside), s) for r, s in cands]
+    return min(pool, key=lambda c: cost(c[0]) + NOTE_COST["small"] * c[1])[0]  # בשוויון נשארת הראשונה: מתחת למלבן
+
+
+def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink",
+                taken: list[pymupdf.Rect] | None, boxes: list[pymupdf.Rect] | None, keep: int = 14) -> list[pymupdf.Rect]:
+    """Empty paper for the note anywhere near its box (up to 30% of the page's height above and below it, the whole
+    width): the `keep` free places nearest the box. Free = no handwriting zone, no pasted picture, no other note,
+    badge or box."""
+    margin = 4
+    w, h = _note_size(text, size, page, box)
+    if w > page.width - 2 * margin or h > page.height - 2 * margin:
+        return []
+    busy = list(taken or []) + list(boxes or [])
+    found = []
+    y = max(box.y0 - 0.3 * page.height, margin)
+    stop = min(box.y1 + 0.3 * page.height, page.height - margin - h)
+    step_y, step_x = max(h / 2, 8), max(w / 4, 20)
+    while y <= stop:
+        x = margin
+        while x <= page.width - margin - w:
+            r = pymupdf.Rect(x, y, x + w, y + h)
+            norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+            if ink.written(*norm) < 0.01 and ink.pasted(*norm) < 0.02 and not any(r.intersects(t) for t in busy):
+                found.append(r)
+            x += step_x
+        y += step_y
+    return sorted(found, key=lambda r: _gap(r, box))[:keep]
+
+
+def _note_shapes(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink | None") -> list[pymupdf.Rect]:
+    """The places a note of this size can take beside its box: under it, over it, at its sides, wide and narrow,
+    and in the page's margins at its height. The first is the default (under the box)."""
+    margin, gap = 4, 3
     w, h = _note_size(text, size, page, box)
 
     def right(edge: float) -> float:
         return max(min(edge, page.width - margin) - w, margin)
 
+    mid = (box.y0 + box.y1 - h) / 2  # beside a low box (one line), centred on it and not hanging under it
     cands = [
         pymupdf.Rect(right(box.x1), box.y1 + gap, right(box.x1) + w, box.y1 + gap + h),   # מתחת
         pymupdf.Rect(right(box.x1), box.y0 - gap - h, right(box.x1) + w, box.y0 - gap),   # מעל
         pymupdf.Rect(box.x0 - gap - w, box.y0, box.x0 - gap, box.y0 + h),                # משמאל
         pymupdf.Rect(box.x1 + gap, box.y0, box.x1 + gap + w, box.y0 + h),                # מימין
     ]
+    if box.height < h:
+        cands += [pymupdf.Rect(box.x0 - gap - w, mid, box.x0 - gap, mid + h), pymupdf.Rect(box.x1 + gap, mid, box.x1 + gap + w, mid + h)]
     # ועוד צורות: רחבה ונמוכה (נכנסת לרווח שבין שתי שורות כתב), וצרה וגבוהה, מיושרות לימין המלבן, לשמאלו או לאמצעו.
     # (2026-11-14: בלעדיהן הערה בגובה שתי שורות כיסתה כתב גם כשמעל המלבן היה רווח של שורה אחת)
     for k in (1.6, 0.7):
@@ -1475,45 +1701,7 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
             for k in (0, 1, -1, 2, -2, 3):
                 y = min(max(box.y0 + k * (mh + gap), margin), page.height - margin - mh)
                 cands.append(pymupdf.Rect(mx, y, mx + mw, y + mh))
-    inside = pymupdf.Rect(margin, margin, page.width - margin, page.height - margin)
-    fits = [r for r in cands if r in inside]
-    if ink is None or not ink.usable:
-        return fits[0] if fits else _clamp(cands[0], inside)
-
-    def cost(r: pymupdf.Rect) -> float:
-        norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
-        # r & t is a new rectangle. r.intersect(t) changes r itself in PyMuPDF: from the second note on a page the
-        # candidate shrank to the overlap (or turned inside out) and the note was never written
-        clash = sum(max((r & t).get_area(), 0) for t in taken or []) / max(r.get_area(), 1)
-        # נגיעה בעיגול ✓/✗ או בהערה אחרת אסורה כמעט לגמרי, גם כשהשטח המשותף קטן (2026-11-14: עיגול ✓✗ ישב על אמצע הערה)
-        clash += 1.0 if any(r.intersects(t) for t in taken or []) else 0.0
-        far = max(r.x0 - box.x1, box.x0 - r.x1, r.y0 - box.y1, box.y0 - r.y1, 0) / page.width
-        # כתב יד מתחת להערה הוא הגרוע מכול (גם כתב דהוי, שצפיפות הדיו בו כ-0.03); הערה רחוקה מהמלבן עדיפה, עם קו אליו.
-        # 2026-11-14 (27 עבודות, 67 הערות): הערה שישבה 80-130 נקודות מתחת למלבן קיבלה קו ארוך דרך כתב היד, והערה כיסתה
-        # מלבן אדום של טעות אחרת. אז: מרחק עולה יותר, קו שחוצה כתב עולה, מלבן אדום אחר וקו הפרדה בין שאלות אסורים כמעט
-        cover = sum(max((r & t).get_area(), 0) for t in boxes or []) / max(r.get_area(), 1)
-        line = 0.0
-        if far > 0.01:
-            a, b = _link(r, box)
-            line = _line_ink(ink, a, b, page)
-            seg = pymupdf.Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x) + 0.1, max(a.y, b.y) + 0.1)
-            # קו שעובר דרך עיגול ✓/✗ או הערה אחרת (2026-11-14: קו ארוך חצה את ה-✓✗ של הסעיף)
-            line += 0.5 if any(seg.intersects(t) and _hits(a, b, t) for t in taken or []) else 0.0
-        cross = 3.0 if lines and _crosses(r, lines) else 0.0
-        # a note nearer another mark's box than its own is read as that mark's note (critics of 2026-11-28: in 9 of 12
-        # works a note sat by another section's box, 80-400 px from its own)
-        mine = _gap(r, box)
-        theirs = min((_gap(r, b) for b in boxes or [] if not (b.contains(box) and box.contains(b))), default=None)
-        # only when clearly nearer another box and not beside its own: covering handwriting still costs more
-        cross += 1.0 if theirs is not None and mine > 12 and theirs < 0.5 * mine else 0.0
-        w_ = NOTE_COST
-        d = ink.density(*norm)  # מעל 0.02 זה כבר כתב של ממש מתחת להערה (הרקע הלבן מסתיר אותו): הרבה יותר יקר מקו ארוך
-        zone = ink.written(*norm) if hasattr(ink, "written") else 0.0
-        return (w_["ink"] * d + w_["over"] * max(d - 0.02, 0) + w_["zone"] * zone + 5 * clash + 3 * cover + w_["far"] * far + 4 * max(far - 0.2, 0)
-                + w_["line"] * line + cross)  # רחוק מחמישית רוחב העמוד: קו ארוך לרוחב כל הדף, כמעט אסור
-
-    pool = fits or [_clamp(r, inside) for r in cands]
-    return min(pool, key=cost)  # בשוויון נשארת הראשונה: מתחת למלבן
+    return cands
 
 
 NOTE_BACKDROP = 0.55  # how white the light backdrop under a note is: the red text reads, the handwriting shows through
@@ -1959,7 +2147,8 @@ def graded_notes(g: Graded, model: str) -> dict:
     return {"points": g.points, "comments": g.comments, "mistakes": g.mistakes, "unsure": g.unsure,
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
-                       "deduct": m.deduct} for m in g.marks],
+                       "deduct": m.deduct, **({"row": m.row} if m.row else {}),
+                       **({"anchor": m.anchor} if m.anchor else {})} for m in g.marks],
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
@@ -1986,12 +2175,55 @@ def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
     pages = out.page_count
     try:
         out.insert_pdf(doc)
-        return
     except RuntimeError:
         if out.page_count > pages:  # a copy that stopped halfway: no page twice
             out.delete_pages(from_page=pages, to_page=out.page_count - 1)
-    with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
-        out.insert_pdf(fixed)
+        with pymupdf.open("pdf", doc.tobytes(garbage=4, clean=True)) as fixed:
+            out.insert_pdf(fixed)
+    _keep_what_is_written(out, doc, pages)
+
+
+COPY_LOOK_SIDE = 320   # the copy is compared with its source in gray, the page's longer side this many pixels
+COPY_LOOK_DARK = 110   # a pixel darker than this is ink
+COPY_LOOK_MIN = 40     # fewer dark pixels than this in the source: nothing written to lose
+COPY_LOOK_KEPT = 0.7   # the copy must keep this share of the source's ink
+COPY_IMAGE_DPI = 170   # a page that lost ink goes in as a picture of the source page, at this resolution
+COPY_IMAGE_SIDE = 2400  # and never more pixels than this on its longer side (a page saved huge)
+_IS_INK = bytes(1 if b < COPY_LOOK_DARK else 0 for b in range(256))
+
+
+def _ink(page: pymupdf.Page) -> int:
+    zoom = COPY_LOOK_SIDE / max(page.rect.width, page.rect.height, 1)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+    return pix.samples.translate(_IS_INK).count(1)
+
+
+def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: int) -> int:
+    """A copied page must look like its source. LA3 0595 (2026-12-02): a tablet app (PDFium) saved the whole
+    handwriting as ink annotations written inside the page's /Annots array, the copy dropped every one of them, the
+    grader saw squared paper with nothing on it and the work got 0 for "an empty file". Only pages that carry
+    annotations are looked at; one that lost ink in the copy is replaced by a picture of the source page. Returns how
+    many pages were replaced."""
+    replaced = 0
+    if out.page_count - first != doc.page_count:
+        return replaced
+    for src in doc:
+        try:
+            if "/Annots" not in doc.xref_object(src.xref):
+                continue
+            before = _ink(src)
+            if before < COPY_LOOK_MIN or _ink(out[first + src.number]) >= COPY_LOOK_KEPT * before:
+                continue
+            zoom = min(COPY_IMAGE_DPI / 72, COPY_IMAGE_SIDE / max(src.rect.width, src.rect.height, 1))
+            jpg = src.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=85)
+        except (RuntimeError, ValueError):
+            continue
+        at = first + src.number
+        out.delete_page(at)
+        page = out.new_page(pno=at, width=src.rect.width, height=src.rect.height)
+        page.insert_image(page.rect, stream=jpg)
+        replaced += 1
+    return replaced
 
 
 def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:

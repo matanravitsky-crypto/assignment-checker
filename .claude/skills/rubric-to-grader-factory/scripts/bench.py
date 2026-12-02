@@ -154,8 +154,13 @@ def run(assignment_id: str, skill: str, name: str, numbers: list[str] | None, n:
         numbers = sorted(random.Random(seed).sample(pool, min(n or 0, len(pool))))
     (rnd / "plan.json").write_text(json.dumps({"skill": skill, "arm": arm, "numbers": numbers, "model": model}, indent=1),
                                    encoding="utf-8")
+    # The first work alone, then the rest side by side (like the system's own `first_alone`): the rules and the rubric
+    # (about 40K tokens) are written to the prompt cache once and read by every work after it. Five works started
+    # together each paid for that write: LA3 round r4a, 2026-12-02, three of five paid $0.32 more than the other two.
+    if numbers:
+        run_one(assignment, numbers[0], skill, rnd, model, arm)
     with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool_:
-        list(pool_.map(lambda num: run_one(assignment, num, skill, rnd, model, arm), numbers))
+        list(pool_.map(lambda num: run_one(assignment, num, skill, rnd, model, arm), numbers[1:]))
 
 
 def baseline(assignment_id: str, name: str, parallel: int) -> int:

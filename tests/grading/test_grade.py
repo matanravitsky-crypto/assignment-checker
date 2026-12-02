@@ -961,3 +961,45 @@ def test_the_review_queue_is_graded_again_also_where_another_grader_took_it(root
     assert sorted(rep.graded) == ["0001", "0002"] and rep.review == [] and grading.review_queue(a.dir) == []
     assert claims.read_all(a.dir)["0001"]["who"] == "נועה"  # the claim stays hers
     assert moodle_grades.read(a.dir)["0001"]["graded_by"] == "מתן"  # the new grade is the one that counts
+
+
+def test_a_note_never_sits_on_a_picture_pasted_into_the_page():
+    # LA3 0084 (2026-12-02): a tablet work with the photo of the printed question pasted in; its blank parts looked
+    # like free paper and three notes were written on it. The photo is right under the box: the note goes elsewhere
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(30):  # a row of writing, and the box on part of it
+        page.draw_line((60 + k * 12, 200), (64 + k * 12, 188), color=(0.1, 0.1, 0.1), width=1)
+    page.draw_rect(pymupdf.Rect(40, 215, 560, 420), color=None, fill=(0.82, 0.82, 0.8))  # the photo: grey paper
+    for y in (260, 300, 340):
+        page.insert_text((80, y), "x + y + z = 0   x + 2y + az = 0", fontsize=11, color=(0.2, 0.2, 0.2))
+    ink = grading.Ink(page)
+    assert ink.pasted(100, 300, 800, 450) > 0.9 and ink.pasted(100, 600, 800, 900) == 0
+    box = pymupdf.Rect(200, 184, 300, 204)
+    note = grading._note_rect(box, page.rect, "חסר: קבוצת הפתרונות. הסעיף לא הושלם.", 14, ink, [], [box])
+    norm = (note.x0 / 595 * 1000, note.y0 / 842 * 1000, note.x1 / 595 * 1000, note.y1 / 842 * 1000)
+    assert ink.pasted(*norm) < 0.02 and ink.density(*norm) < 0.02
+
+
+def test_an_ordinary_scan_has_no_pasted_picture():
+    doc, page = _scan_page((100, 200, 300, 230))
+    assert grading.Ink(page).pasted(0, 0, 1000, 1000) == 0
+
+
+def test_on_a_crowded_page_the_note_is_smaller_and_on_free_paper_not_on_the_writing():
+    # LA3 0084, 0512 (2026-12-02): large tablet writing, rows close together. Every place touching the box was on
+    # handwriting at the size asked; a smaller note fits the gap between the rows
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for row in range(16):
+        y = 80 + row * 44
+        for k in range(40):
+            page.draw_line((30 + k * 13.5, y), (36 + k * 13.5, y - 16), color=(0.1, 0.1, 0.1), width=1.2)
+    ink = grading.Ink(page)
+    box = pymupdf.Rect(250, 370, 330, 392)
+    text = "הערה: יש לרשום את הפעולה לפני המטריצה"
+    note = grading._note_rect(box, page.rect, text, 17, ink, [], [box])
+    norm = (note.x0 / 595 * 1000, note.y0 / 842 * 1000, note.x1 / 595 * 1000, note.y1 / 842 * 1000)
+    assert ink.density(*norm) < 0.02
+    assert note.height < grading._note_size(text, 17, page.rect, box)[1]  # measured for a smaller size
+    assert grading._gap(note, box) < 80

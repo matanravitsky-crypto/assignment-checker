@@ -229,7 +229,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
                "course_grade": g.course, "course_why": g.course_why, "typed": g.typed,
                "technical_note": g.technical_note, "not_graded": g.not_graded,
                "not_submitted": [q.label for q, d in zip(ctx.questions, g.submitted) if not d],
-               "marks": [m.__dict__ for m in g.marks],
+               "marks": [{k: v for k, v in m.__dict__.items() if v != "" or k not in ("row", "anchor")} for m in g.marks],
                "notes_moved_to_summary": [f"עמוד {page}: {text}" for (page, text), k in moved.items() for _ in range(k)],
                "zoom": zoom,
                "output": str(out.resolve()), "size_kb": round(len(pdf) / 1024)}
