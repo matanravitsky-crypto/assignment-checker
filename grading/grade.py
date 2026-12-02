@@ -1097,6 +1097,9 @@ _ID = r"[A-Zא-ת]\.\d+[א-ת]?|\d+[א-ת]?['׳]?\.\d+[א-ת]?"  # "H.11", "G.6"
 _ID_CELL = re.compile(rf"^(?:{_ID})$")
 _ID_RULE = re.compile(rf"\*\*\[({_ID})\]\s*([^*]*?)\s*:?\*\*")
 _ID_HEADERS = ("מזהה", "row_id", "id")
+# In a rubric whose rows carry ids, a mistake no row and no rule covers is counted under this one name, so the team sees
+# how many such there are in each part (a row to add) and no mistake gets a wording of its own
+NO_ROW = "טעות בלי שורה במחוון"
 
 
 @functools.lru_cache(maxsize=16)
@@ -1162,7 +1165,10 @@ def _mistakes(raw, rows: tuple[str, ...] = (), ids: dict[str, str] | None = None
         if ids:
             head = re.match(rf"^\[?§?({_ID})\]?(?=$|[\s:,\-–])", text)
             rid = (head.group(1) if head and head.group(1) in ids else "") or by_words.get(_row_text(text.replace("`", "")), "")
-        text = _clip_mistake(id_tag(rid, ids) if rid else canonical_tag(text, rows))
+        if ids and not rid and text:
+            text = NO_ROW  # one name for every mistake the rubric has no row for: what it was is in the note on the work
+        else:
+            text = _clip_mistake(id_tag(rid, ids) if rid else canonical_tag(text, rows))
         if text and text not in out:
             out.append(text)
     return out

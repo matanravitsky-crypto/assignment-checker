@@ -1,4 +1,4 @@
-"""The pedagogical team's five gaps in the skeleton (2026-12-02), as grading options of every new skill
+﻿"""The pedagogical team's five gaps in the skeleton (2026-12-02), as grading options of every new skill
 (grading/options.py): a mistake recorded by its rubric row's id, every mistake marked with a note, "the first time" in
 a fixed order, and an anchor on every mark so the box does not sit on a similar expression next to the right one.
 Manual review (the third gap) is tested in test_options.py."""
@@ -86,8 +86,9 @@ def test_one_row_is_one_name_however_the_grader_wrote_it():
         assert grading._mistakes([wrote], (), ids) == [want], wrote
     assert grading._mistakes(["4א.1", "[4א.1]"], (), ids) == [want]
     assert grading._mistakes(["H.11"], (), ids) == ["H.11: שורה או טענה שגויה לצד תשובה נכונה (X.1)"]
-    # no such row: kept as written, never guessed
-    assert grading._mistakes(["7ג.9", "ניסוח חופשי"], (), ids) == ["7ג.9", "ניסוח חופשי"]
+    # no such row: never guessed, and counted under one name, whatever the grader called it
+    assert grading._mistakes(["7ג.9", "ניסוח חופשי", "4א.1"], (), ids) == [grading.NO_ROW, want]
+    assert grading._mistakes(["ניסוח חופשי"], ()) == ["ניסוח חופשי"]  # a rubric with no ids: as before
 
 
 def test_a_mark_carries_its_row_and_the_part_is_counted_under_it():
@@ -127,7 +128,33 @@ def test_the_similar_matrix_next_to_the_right_one_is_not_taken():
     assert locate.fits(m, "(0 1 -3 | 5)", locate.WRONG_LINE)
     assert not locate.fits(m, "R2-2R1→R2", locate.WRONG_LINE)
     assert locate.fits(grading.Mark(1, 0, 0, 10, 10, "חסר: מסקנה"), "כל דבר", locate.WRONG_LINE)  # nothing to tell by
-    assert locate.anchor_quote("x") == ""
+    assert locate.anchor_quote("x") == "" and locate.anchor_quote("כן") == "כן"
+
+
+def _page_pdf() -> bytes:
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page()
+    return doc.tobytes()
+
+
+def test_a_box_the_close_up_moved_onto_other_writing_goes_back():
+    """LA3 0552 13ב: the note on "x=0" was moved 300 points down, onto the last word of the next part."""
+    m = grading.Mark(1, 300, 300, 400, 330, "הערה: x=0 אינו פתרון", "13ב", 0, anchor="X=0")
+    plain = grading.Mark(1, 300, 500, 400, 530, "חסר: מסקנה", "13ג", 1)
+    asked = []
+
+    def ask(req):
+        asked.append(req)
+        if len(asked) == 1:  # the close-up: both "found", the first one on other writing
+            return json.dumps({"boxes": [{"i": 1, "found": True, "x0": 400, "y0": 900, "x1": 500, "y1": 950, "read": "ולכן"},
+                                         {"i": 2, "found": True, "x0": 400, "y0": 500, "x1": 600, "y1": 540, "read": "ולכן"}]})
+        return json.dumps({"boxes": [{"i": 1, "found": False, "x0": 0, "y0": 0, "x1": 0, "y1": 0, "read": ""}]})
+
+    out = locate.relocate(_page_pdf(), [m, plain], ask, grading.Mark, "m")
+    assert (out[0].x0, out[0].y0, out[0].x1, out[0].y1) == (300, 300, 400, 330)   # back where the grader put it
+    assert (out[1].x0, out[1].y0) != (300, 500)                                    # no anchor: placed as before
+    assert len(asked) == 2 and "חיתוך 1" in asked[1]["messages"][0]["content"][1]["text"]  # and a tall view was tried
 
 
 def test_the_zoom_pass_keeps_what_the_mark_carries():

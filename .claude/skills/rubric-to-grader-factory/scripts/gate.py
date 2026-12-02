@@ -50,8 +50,8 @@ def counters(rubric_text: str, ids: dict[str, str]) -> dict[str, str]:
         hit = FIRST_TIME.search(s)
         if head and head.group(1) in ids and hit and "חריג" not in s[:hit.start()]:
             out[head.group(1)] = head.group(1)
-            if "לכל אחד מ" in s:
-                kinds.add(head.group(1))
+            if "לכל אחד מ" in s or "הערה בלבד." in s[:hit.start()] or s.count("הערה בלבד") > 1:
+                kinds.add(head.group(1))  # several kinds under one id, some of them a note only: not one counter
     for line in rubric_text.splitlines():
         cells = [c.replace("`", "").replace("*", "").strip() for c in line.strip().strip("|").split("|")]
         if not line.strip().startswith("|") or len(cells) < 3 or cells[0] not in ids:
@@ -59,7 +59,9 @@ def counters(rubric_text: str, ids: dict[str, str]) -> dict[str, str]:
         rule = re.match(rf"({grade._ID})(?=$|[\s:,])", cells[2])
         if rule and rule.group(1) in out:
             out[cells[0]] = cells[0] if rule.group(1) in kinds else out[rule.group(1)]
-    return out
+    # a rule of several kinds cannot be checked by its id alone (LA1 G.6: a point without brackets is a note only, a
+    # missing t∈ℝ deducts the first time; both are marked "G.6"): the judge of brief-marks.md checks it by eye
+    return {row: counter for row, counter in out.items() if row not in kinds}
 
 
 def check(work: dict, ctx, ids: dict[str, str], counter_rows: dict[str, str]) -> list[dict]:
@@ -87,7 +89,9 @@ def check(work: dict, ctx, ids: dict[str, str], counter_rows: dict[str, str]) ->
             add(3, "points_without_mark", q["label"], f"ירדו {lost:g}, הסימונים מסבירים {marked:g}")
         if ids:
             for tag in q.get("mistakes") or []:
-                if not re.match(rf"^(?:{grade._ID})(?::|$)", tag) or tag.split(":")[0] not in ids:
+                if tag == grade.NO_ROW:  # counted, not a fault of the grader: a row the rubric may need
+                    add(1, "no_row_in_rubric", q["label"], "; ".join(str(m.get("text") or "")[:50] for m in mine if not m.get("row")))
+                elif not re.match(rf"^(?:{grade._ID})(?::|$)", tag) or tag.split(":")[0] not in ids:
                     add(2, "free_wording", q["label"], tag[:80])
     for m in marks:
         text = " ".join(str(m.get("text") or "").split())
@@ -112,6 +116,25 @@ def check(work: dict, ctx, ids: dict[str, str], counter_rows: dict[str, str]) ->
     for note in work.get("notes_moved_to_summary") or []:
         add(2, "note_off_the_page", "", str(note)[:80])
     return found
+
+
+WRITTEN = 100  # dark pixels on a page shown 320 px on its longer side: handwriting (a ruled grid alone gives 0;
+#                measured on LA3: tablet pages 350-2,000, a pale phone photo 100-220)
+
+
+def written_pages(folder: Path) -> int:
+    """How many pages of the student's own PDFs carry writing, as the files were handed in. A work graded "nothing
+    found in any part" whose file is not empty is a fault of the pipeline until shown otherwise (LA3 0595,
+    2026-12-01: handwriting stored as ink annotations reached the grader as blank squared paper and got 0)."""
+    import pymupdf
+    n = 0
+    for f in sorted(Path(folder).glob("*.pdf")) if Path(folder).is_dir() else []:
+        try:
+            with pymupdf.open(f) as doc:
+                n += sum(1 for page in doc if grade._ink(page) >= WRITTEN)
+        except Exception:  # noqa: BLE001 - a file that cannot be opened is another check's business
+            continue
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         work = json.loads(files[-1].read_text(encoding="utf-8"))
         found = check(work, ctx, ids, counter_rows)
+        if len(work.get("not_submitted") or []) == len(work["questions"]) and written_pages(run / "in"):
+            found.append({"severity": 3, "kind": "empty_but_written", "section": "",
+                          "what": f"אף סעיף לא נמצא, ובקובץ שהוגש יש כתב ב-{written_pages(run / 'in')} עמודים"})
         marks = work.get("marks") or []
         report["works"][run.name] = {"grade": work.get("grade"), "review": bool(work.get("review")), "marks": len(marks),
                                      "notes_without_deduction": sum(1 for m in marks if not float(m.get("deduct") or 0)),

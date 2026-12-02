@@ -40,7 +40,10 @@ def test_the_counter_rows_are_read_from_the_rubric():
     # G.6 counts each kind of notation apart, so a row that points to it is a counter of its own
     kinds = more.replace("מינוס 1 בפעם הראשונה במטלה, אחר כך הערה בלבד.", "מינוס 1 בפעם הראשונה במטלה, לכל אחד מהסוגים.") \
         + "| 21.8 | ישר בלי קבוצה | G.6: 1 בפעם הראשונה במטלה | חסר |\n"
-    assert gate.counters(kinds, grade.rubric_ids(kinds))["21.8"] == "21.8"
+    found = gate.counters(kinds, grade.rubric_ids(kinds))
+    assert found["21.8"] == "21.8" and "G.6" not in found and found["H.11"] == "H.11"
+    mixed = "- **[G.6] סימון:** נקודה בלי סוגריים: הערה בלבד. בלי t∈ℝ: מינוס 1 בפעם הראשונה במטלה, אחר כך הערה בלבד.\n"
+    assert gate.counters(mixed, grade.rubric_ids(mixed)) == {}
 
 
 def test_rows_that_share_a_counter_deduct_once_between_them():
@@ -64,6 +67,8 @@ def test_points_lost_with_no_mark_are_the_worst_finding():
 def test_a_deduction_needs_a_row_and_a_mistake_its_id():
     assert kinds(work([4, 5, 5], [mark("4א", 1, row="")])) == ["deduction_without_row"]
     assert kinds(work([5, 5, 5], [], {"4ב": ["לא נימק"]})) == ["free_wording"]
+    no_row = gate.check(work([5, 5, 5], [mark("4ב", 0, text="הערה: פסיק חסר", row="")], {"4ב": [grade.NO_ROW]}), CTX, IDS, COUNTERS)
+    assert [(f["severity"], f["kind"], f["what"]) for f in no_row] == [(1, "no_row_in_rubric", "הערה: פסיק חסר")]
     assert kinds(work([5, 5, 5], [], {"4ב": ["7ג.9: שורה שאין במחוון"]})) == ["free_wording"]
 
 
@@ -80,6 +85,17 @@ def test_a_counter_row_deducts_once_and_in_the_first_part_by_order():
     assert kinds(late) == ["counter_not_first"]
     right = work([4, 5, 5], [mark("4ב", 0, row="H.11", y=100), mark("4א", 1, row="H.11", y=500)])
     assert kinds(right) == []
+
+
+def test_a_written_file_is_told_from_an_empty_one(tmp_path):
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page()
+    page = doc.new_page()
+    for k in range(12):
+        page.draw_line((60, 100 + 30 * k), (500, 110 + 30 * k), color=(0, 0, 0), width=3)
+    doc.save(tmp_path / "0001.pdf")
+    assert gate.written_pages(tmp_path) == 1 and gate.written_pages(tmp_path / "none") == 0
 
 
 def test_a_work_that_was_not_graded_is_not_judged():

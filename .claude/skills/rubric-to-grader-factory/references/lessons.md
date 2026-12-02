@@ -181,3 +181,27 @@ its part. Never a student's name; works by number only.
 - Reading a rendered Hebrew image back as text is unreliable for mixed directions (a vector "(0 1 -1|2)" was
   read back reversed although it was drawn right). Check direction on the layout's pieces, or on a large
   crop of one note, not on a transcription of a whole page.
+
+## 2026-12-02, round 4: five gaps the pedagogical team found in the skeleton, and a work graded 0 for being "empty"
+
+- The five gaps (the box on the wrong one of several similar matrices; one mistake under many wordings; who goes to a
+  person; every mistake marked with a note; the note the first time, in a fixed order) had all passed the judges of
+  rounds 1-3. The judges compared points with the rubric; nobody was asked whether each box sits on the very thing
+  its note is about, or whether a mistake with no deduction was marked at all. A question no judge is asked is not
+  checked: `brief-marks.md` now asks it, with five counts that are compared between rounds.
+- "The same mistake in different wordings" had a cause in the code, not in the grader: `rubric_rows` knew only
+  tables whose first column is "טעות", and the pedagogical team's format starts with "מזהה". For LA1 and LA3 it read
+  0 rows, so no tag was ever snapped to its row: LA3 has 968 wordings for 153 rows (417 used once), LA1 558 for 126.
+  When a remark describes what the grader "does", first check what the code gave it to work with.
+- A rule a program can check is checked by a program before a judge or a person sees the work (`scripts/gate.py`).
+  On its first run it found, at no cost, a point deducted with no row (LA3 0084 10א) and two mistakes in free words.
+- A work whose handwriting was stored as ink annotations reached the grader as blank squared paper and got 0 "for an
+  empty file" (LA3 0595; 5 works of 1,063, and 7 and 5 more waiting in LA2 and LA4). `insert_pdf` drops annotations
+  written inline in the page's `/Annots`; the copy is now compared with its source and a page that lost its ink goes
+  in as a picture. A grade of 0, or "not found" in every section, on a file that is not empty is a fault of the
+  pipeline until shown otherwise: look at the page the grader was sent, not at the student's file.
+- Cost depends on the work, not only on the skill: LA3 (22 sections, up to 26 pages) cost $0.9-1.8 a work, mean
+  $1.44, against $0.64 measured on LA1. Say the measured cost of this assignment's own works, not the pilot's.
+- "Every mistake marked" fills a dense page: 9 to 19 marks a work in LA3, half of them notes with no deduction. On a
+  page of four matrices a note covered part of the next matrix. Look at the densest page of the sample after any
+  rule that adds notes.

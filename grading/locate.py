@@ -243,6 +243,12 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
     # 0.35: a wrong line read 0.24-0.30 against the quote, a right box at least 0.40 (a quote over two lines, 0092)
     missing = {c.mark for c in items if c.i not in ok or not fits(
         marks[c.mark], reads.get(c.i, ""), PLACE_LINE if is_place(marks[c.mark].text) else WRONG_LINE)}
+    # a mark with an anchor whose close-up read something else goes back to where the grader put it: the grader read
+    # the place itself, and a box moved onto other writing shows the student a wrong place (LA3 0552 13ב, 2026-12-02:
+    # the note on "x=0" was moved 300 points down onto the last word of the next part). The tall view may still find it
+    for c in items:
+        if c.mark in missing and c.i in ok and anchor_quote(getattr(marks[c.mark], "anchor", "")):
+            out[c.mark] = marks[c.mark]
     if not missing:
         return out
     # second chance, only for what the close-up did not show: a tall view of the page around the rough box
@@ -346,7 +352,8 @@ def anchor_quote(anchor: str) -> str:
     """What an anchor says is written at the place: the words after its last colon ("המטריצה השלישית בסעיף, שורה 2:
     0 1 -3 | 5" -> "0 1 -3 | 5"), or all of it when it only quotes. "" when too short to tell a place by."""
     q = str(anchor or "").rsplit(":", 1)[-1].strip(" ,;.«»\"")
-    return q if len(re.sub(r"\s", "", q)) >= 3 else ""
+    # two characters are enough to tell a word from a number (LA3 0512 9א: the anchor "כן", the box moved onto a "1")
+    return q if len(re.sub(r"\s", "", q)) >= 2 else ""
 
 
 def fits(mark, read: str, least: float) -> bool:
