@@ -102,10 +102,12 @@ class Crop:
 def _band(lo: float, hi: float, pad: float, least: float) -> tuple[float, float]:
     a, b = max(lo - pad, 0), min(hi + pad, 1000)
     if b - a < least:
-        grow = (least - (b - a)) / 2
-        a, b = max(a - grow, 0), min(b + grow, 1000)
-        if b - a < least:
-            a, b = (0, least) if a == 0 else (1000 - least, 1000)
+        # centred on the band, moved in from an edge. Growing by halves and testing "still too narrow" again sent a
+        # band of 179.99999999 out of 180 to the bottom of the page (LA4 0664 2ג, 2026-12-02: a crop of y 820-1000 for
+        # a box at 301-324, so the close-up never saw the expression and the tall view put it on empty paper)
+        mid = (a + b) / 2
+        a = min(max(mid - least / 2, 0), 1000 - least)
+        b = a + least
     return a, b
 
 
@@ -220,6 +222,8 @@ def apply(answer: str, items: list[Crop], marks: list, make) -> tuple[list, int]
         for extra in ("part", "deduct", "row", "anchor"):  # what the mark carries besides its box stays with it
             if hasattr(m, extra):
                 setattr(out[c.mark], extra, getattr(m, extra))
+        # where the grader put it, so a box in a wrong place can be told apart: the grader's or the zoom's
+        out[c.mark].before = getattr(m, "before", None) or [round(v, 1) for v in (m.x0, m.y0, m.x1, m.y1)]
         moved += 1
     return out, moved
 
@@ -313,7 +317,7 @@ def relocate_all(pdf: bytes, marks: list, places: list, firsts: list[str], ask, 
                  model_id: str | None = None) -> tuple[list, list]:
     """The marks, each placed again on a close-up (as always), and then only the parts' starts they contradict
     (suspicious), in a second, small request. A place keeps its label as its text."""
-    marks = relocate(pdf, marks, ask, make, model_id) if marks else marks
+    marks = stay_in_part(relocate(pdf, marks, ask, make, model_id), marks, places) if marks else marks
     firsts = list(firsts) + [""] * (len(places) - len(firsts))
     starts = sorted(suspicious(marks, places))
     if not starts:
@@ -325,6 +329,40 @@ def relocate_all(pdf: bytes, marks: list, places: list, firsts: list[str], ask, 
     for k, m in zip(starts, moved):
         new_places[k] = make(m.page, m.x0, m.y0, m.x1, m.y1, places[k].text)
     return marks, new_places
+
+
+def part_at(places: list, page: int, y: float) -> str | None:
+    """The label of the part the height y of a page belongs to, by where the parts start: from a part's start to the
+    next start. None when it cannot be told (no start on that page, or two parts side by side: their starts overlap
+    in height)."""
+    here = sorted((p for p in places if p is not None and getattr(p, "page", 0) == page), key=lambda p: p.y0)
+    if not here or any(b.y0 < a.y1 for a, b in zip(here, here[1:])):
+        return None
+    label = None
+    for p in here:
+        if y >= p.y0:
+            label = p.text
+    if label is None:  # above the first start on the page: the part that started on an earlier page
+        before = [p for p in places if p is not None and 0 < getattr(p, "page", 0) < page]
+        return max(before, key=lambda p: (p.page, p.y0)).text if before else None
+    return label
+
+
+def stay_in_part(moved: list, marks: list, places: list) -> list:
+    """A box the zoom moved into the area of another part goes back to where the grader put it, when that was in its
+    own part (2026-12-02, LA4: 0664 4ב moved onto a matrix of 4ג, 0785 2ג onto the matrix of 2ד)."""
+    out = list(moved)
+    for k, (new, old) in enumerate(zip(moved, marks)):
+        part = " ".join(str(getattr(old, "part", "") or "").split())
+        if not part or new is old:
+            continue
+        def where(m):
+            got = part_at(places, m.page, (m.y0 + m.y1) / 2)
+            return None if got is None else " ".join(str(got).split())
+        now, was = where(new), where(old)
+        if now is not None and now != part and was == part:
+            out[k] = old
+    return out
 
 
 def is_place(note: str) -> bool:
@@ -358,9 +396,39 @@ def anchor_quote(anchor: str) -> str:
 
 def fits(mark, read: str, least: float) -> bool:
     """Whether what the zoom pass read in its box is what the mark is about: its anchor's quote when it has one,
-    otherwise the expression its note quotes."""
+    otherwise the expression its note quotes. An anchor that quotes numbers (a row of a matrix, a row operation) must
+    have them in the box as written, one after the other with their signs: similar characters are not enough."""
     q = anchor_quote(getattr(mark, "anchor", ""))
+    if q and not same_numbers(q, read):
+        return False
+    # a condition is not the expression it is about (LA4 0809 2ד, 2026-12-02: the anchor "0 α²+2α−1 0", a row of a
+    # matrix, and the box moved onto "α≠0, (α²+2α−1≠0" lower down: the same numbers, but a "≠" the quote never had)
+    if q and any(c in str(read) and c not in q for c in "≠≤≥<>"):
+        return False
     return matches(mark.text, read, least, quote=q) if q else matches(mark.text, read, least)
+
+
+# R₂ and x² are read as R2 and x2: the grader writes one, the zoom may read the other
+_SMALL_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹", "01234567890123456789")
+NUMBERS_LEAST = 3  # an anchor with at least this many numbers is checked number by number
+
+
+def _numbers(s: str) -> str:
+    """The digits and the minus signs of a text, in order ("1 0 0 | 1 −2" -> "1001-2")."""
+    s = str(s or "").translate(_SMALL_DIGITS)
+    for a in ("−", "–", "—"):
+        s = s.replace(a, "-")
+    return re.sub(r"-(?!\d)", "", re.sub(r"[^\d-]", "", re.sub(r"-\s+(?=\d)", "-", s)))
+
+
+def same_numbers(quote: str, read: str) -> bool:
+    """Whether the numbers the anchor quotes are in what the zoom read, as one run with their signs (2026-12-02, LA4
+    0664 4ב: the anchor "1 0 0 | 1 -2" and the read "1 0 | 1 2 0", a matrix of 4ג lower on the page, were 0.77 alike
+    by characters, and the box moved there twice). An anchor with fewer numbers is not checked here."""
+    q = _numbers(quote)
+    if len(re.findall(r"\d", q)) < NUMBERS_LEAST:
+        return True
+    return q in _numbers(read)
 
 
 def matches(note: str, read: str, least: float = 0.5, quote: str | None = None) -> bool:
