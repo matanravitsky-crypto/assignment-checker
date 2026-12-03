@@ -575,3 +575,45 @@ def test_the_bar_on_the_right_stays_inside_the_notes_place():
     assert len(drawn) == 1 and abs(drawn[0].x1 - rect.x1) < 0.1 and drawn[0].width <= grading.NOTE_BAR + 0.1
     xs = [s["bbox"][2] for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
     assert max(xs) <= drawn[0].x0 + 0.5 and min(s for s in xs) > rect.x0
+
+
+# ---------- הכרעות 3.12.2026 (grade-linear-4 v47) ----------
+def test_the_standard_doubt_is_five_points_and_typed_is_only_a_solution_not_written():
+    assert options.STANDARD["doubt_points"] == 5 and options.STANDARD["typed_rule"] == "not_written"
+    assert options.DEFAULTS["typed_rule"] == "typed_answer"  # assignments 0, 1, 3 stay as they were
+    s = grading.system_for(ctx({"typed_rule": "not_written"}))
+    assert "צילום ודאי של פתרון שהסטודנט לא כתב" in s and "הקליד בעצמו" in s
+    assert "typed: true כשתשובה של הסטודנט" not in s
+    assert "typed: true כשתשובה של הסטודנט" in grading.system_for(ctx())
+    with pytest.raises(options.BadOptions):
+        options.read({options.KEY: {"typed_rule": "typed"}})
+
+
+def test_a_solution_the_student_did_not_write_is_not_graded():
+    policy = {"basis": "submission", "per_question": "share"}
+    c = ctx({**LA4, "typed_rule": "not_written"}, policy=policy)
+    marks = [{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 140, "text": "שגוי: x", "part": "2א", "deduct": 2}]
+    g = grading.parse_answer(answer(marks=marks, typed=True, technical_note="", not_graded=False), c, 1)
+    assert g.not_graded == options.NOT_GRADED_TYPED and g.grade == 0 and g.marks == [] and set(g.points) == {0.0}
+    grading.course_grade(g, c)
+    assert g.course == 0 and g.course_why == "הפתרון אינו בכתב ידו של הסטודנט"
+    # a work that is not typed is graded as usual
+    g = grading.parse_answer(answer(marks=marks, technical_note="", not_graded=False), c, 1)
+    assert not g.not_graded and g.grade == 100 and len(g.marks) == 1
+    # under the old rule a typed work is graded, and only the course grade is 0
+    c_old = ctx(LA4, policy=policy)
+    g = grading.parse_answer(answer(typed=True, technical_note="", not_graded=False), c_old, 1)
+    assert not g.not_graded and g.grade == 100
+    grading.course_grade(g, c_old)
+    assert g.course == 0 and g.course_why == "העבודה מוקלדת, וההגשה צריכה להיות בכתב יד"
+
+
+def test_a_doubt_with_no_reason_shows_each_parts_comment():
+    c = ctx({"manual_review": "doubt"})
+    low = [0, 9, 10, 10, 9, 9, 9, 9, *[3] * 9]
+    data = json.loads(answer(low=low))
+    data["questions"][0]["comment"] = "לא ברור אם ההופכית חושבה"
+    g = grading.parse_answer(json.dumps(data, ensure_ascii=False), c, 1)
+    assert g.review.endswith("2א: לא ברור אם ההופכית חושבה") and g.review_kind == "uncertain"
+    g = grading.parse_answer(answer(low=low), c, 1)
+    assert g.review.endswith("(הבודק לא כתב מה הספק.)")

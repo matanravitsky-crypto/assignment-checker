@@ -100,6 +100,7 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "the same mistake is recorded in different wordings" (2.12) | option `row_ids` | `grade.rubric_ids`, `_mistakes`, the mark's `row` | gate: `free_wording`, `deduction_without_row` |
 | "every mistake is marked with a note, also with no deduction" (2.12) | option `note_every_mistake` | `options._EVERY_MISTAKE` (replaces the three sentences that forbade a free note) | `brief-marks.md` count "mistakes_not_marked" |
 | "the note the first time a mistake appears, in a fixed order" (2.12) | option `first_by_order` | `options._FIRST_BY_ORDER` | gate: `counter_twice`, `counter_not_first` |
+| "only a photo of a solution the student did not write is typed, and then the work is not graded" (v47, 3.12) | option `typed_rule` | `options._NOT_WRITTEN`, `grade.parse_answer` (`set_not_graded`), `course_grade` | unit test |
 | "a page was not read" | engine | `PagesNotRead`, `unseen_pages` | exit code 3 |
 | "the skill saved to the Desktop, I wanted the folder" | procedure | `SKILL.md` step 5 | dry run |
 
