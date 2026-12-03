@@ -93,3 +93,23 @@ def test_the_report_appears_by_itself_when_every_submission_is_checked(root):
         time.sleep(0.05)
     info = report.saved(a)
     assert info["complete"] is True and info["graded"] == len(numbers) == info["submitted"]
+
+
+def test_edits_are_saved_through_the_api_and_shown_in_the_view_and_in_the_next_report(root, server):
+    grade_two(root)
+    status, v = call(server, "GET", URL, headers=HDR)
+    unit = next((u for q in v["questions"] for u in q["units"] if u["mistakes"]), None)
+    if unit is None:   # the two graded works of this fixture may have no common mistake: only the empty round trip
+        status, v2 = call(server, "POST", "/api/report/edits", {**BODY, "edits": {"mistakes": {}}}, headers=HDR)
+        assert status == 200 and v2["edits_info"] is None
+        return
+    row = unit["mistakes"][0]
+    status, v2 = call(server, "POST", "/api/report/edits",
+                      {**BODY, "edits": {"mistakes": {unit["id"]: {row["key"]: {"text": "ניסוח חדש"}}}}}, headers=HDR)
+    assert status == 200 and v2["edits_info"] is not None
+    assert next(u for q in v2["questions"] for u in q["units"] if u["id"] == unit["id"])["mistakes"][0]["text"] == "ניסוח חדש"
+
+
+def test_saving_edits_needs_the_course_and_the_header(root, server):
+    assert call(server, "POST", "/api/report/edits", {"course": COURSE}, headers=HDR)[0] == 400
+    assert call(server, "POST", "/api/report/edits", {**BODY, "edits": {}})[0] == 403

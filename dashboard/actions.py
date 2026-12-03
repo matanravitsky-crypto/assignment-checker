@@ -965,6 +965,13 @@ def report_generate(root: Path, course: str, assignment: str, options: dict | No
     return out["pdf"], report.filename(a), out["saved"]
 
 
+def report_save_edits(root: Path, course: str, assignment: str, edits) -> dict:
+    """עריכות הצוות בדוח (ניסוח אחר לטעות נפוצה, או הסתרה שלה): נשמרות ליד הדוח וחלות על כל דוח שיופק אחר כך. מחזיר את מצב החלון."""
+    a = find_assignment(root, course, assignment).dir
+    report.save_edits(a, edits)
+    return report.view(a)
+
+
 def report_saved(root: Path, course: str, assignment: str) -> tuple[bytes, str] | None:
     """הדוח השמור של המטלה להורדה, או None."""
     a = find_assignment(root, course, assignment).dir

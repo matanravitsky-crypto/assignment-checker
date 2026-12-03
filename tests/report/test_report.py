@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 import report
+from moodle import paths
 from report import model, pdf, render, sources, store
 
 
@@ -36,8 +37,8 @@ def blocks_fixture():
              "errors": [{"desc": "חסר נימוק", "type": "נימוק חסר"}]}]
 
 
-def build(options=None, st=None):
-    return model.build(st or stats_fixture(), blocks_fixture(), options, details={"title": "הגשה 1 - קבוצות", "due": "2026-10-26T23:59:00+02:00"},
+def build(options=None, st=None, edits=None):
+    return model.build(st or stats_fixture(), blocks_fixture(), options, edits=edits, details={"title": "הגשה 1 - קבוצות", "due": "2026-10-26T23:59:00+02:00"},
                        today=date(2026, 11, 27), texts=lambda b: b["title"], solutions=lambda b: (b["answer"], b["solution"]))
 
 
@@ -56,6 +57,50 @@ def test_mistake_threshold_and_similar_wordings_are_merged():
     unit_c = m["questions"][0]["units"][1]
     merged = next(r for r in unit_c["mistakes"]["shown"] if r["text"] == "חסר נימוק")
     assert merged["count"] == 45 and merged["type"] == "נימוק חסר"           # "חסר הנימוק" אוחד לשם שבמחוון
+
+
+def test_a_missing_section_is_not_a_common_mistake():
+    st = stats_fixture()
+    st["per_question"][0]["mistakes"] += [{"text": "סעיף חסר לגמרי (אין עבודה גלויה, אחרי מעבר על כל העמודים)", "count": 30, "pct": 30,
+                                           "in_rubric": True, "deduction": 3}]
+    unit_a = build(st=st)["questions"][0]["units"][0]
+    assert not any("חסר לגמרי" in r["text"] for r in unit_a["mistakes"]["shown"])
+    assert "סימן שגוי" in [r["text"] for r in unit_a["mistakes"]["shown"]]   # שאר הטעויות נשארות
+
+
+RUBRIC_ROWS = ['כתב $(0,0)$ או "הראשית" בלי סוגרי קבוצה: הערה בלבד',
+               'השתמש באותה אות לשתי הקבוצות וקיבל $t=0$ נכון במקרה: הערה בלבד',
+               'הגיע לסתירה אך כתב "הקבוצה לא מוגדרת" או השלים תבנית פרמטרית',
+               'כתב במילים במקום הקבוצה, כמו "קבוצה אינסופית", עם עבודה נכונה: הערה לכתוב את הקבוצה',
+               'ההכלה $B\\subseteq A$ חסרה, או התחילה ונעצרה']
+
+
+def match(text, ded=None):
+    words = {r: model._words(r) for r in RUBRIC_ROWS}
+    return model.rubric_row(text, words, {}, ded)
+
+
+def test_a_free_wording_joins_the_rubric_row_it_describes():
+    assert match("נקודה בלי סוגרי קבוצה") == RUBRIC_ROWS[0]
+    assert match("אותה אות לשתי הקבוצות") == RUBRIC_ROWS[1]
+
+
+def test_a_free_wording_never_joins_a_row_with_the_opposite_or_another_meaning():
+    assert match("לא הגיע לסתירה") is None                      # שלילה שאין בשורה
+    assert match("כתב משוואה במקום קבוצה") is None              # משוואה אינה "במילים"
+    assert match("A⊆B התחילה ונעצרה") is None                   # הכיוון הפוך מ-B⊆A
+    assert match("B⊆A התחילה ונעצרה") == RUBRIC_ROWS[4]
+    assert match("טעות") is None                                # מילה אחת: לא מספיק כדי לשייך
+
+
+def test_rubric_rows_are_joined_across_a_units_mistakes_and_the_percent_is_the_sum():
+    st = stats_fixture()
+    st["per_question"][0]["mistakes"] = [
+        {"text": 'כתב $(0,0)$ או "הראשית" בלי סוגרי קבוצה: הערה בלבד', "count": 20, "pct": 20, "in_rubric": True, "deduction": 0},
+        {"text": "נקודה בלי סוגרי קבוצה", "count": 10, "pct": 10, "in_rubric": False, "deduction": 0}]
+    st["per_question"][1]["mistakes"] = []
+    row = build(st=st)["questions"][0]["units"][0]["mistakes"]["shown"][0]
+    assert row["count"] == 30 and row["merged"] and row["text"].startswith("כתב")
 
 
 def test_a_mistake_of_several_sections_says_in_which_sections_it_happened():
@@ -88,9 +133,9 @@ def test_the_question_header_has_one_line_of_success_percentages_not_a_table():
     assert "<th>סעיף</th>" not in html
 
 
-def test_the_points_deducted_are_one_column_with_the_total_below():
+def test_the_points_deducted_are_one_column_without_a_total():
     html = render.render(build(), katex=False)
-    assert "נקודות שנוכו" in html and "2 לעבודה" in html and "בסך הכול" in html and "נקודות שאבדו" not in html
+    assert "נקודות שנוכו" in html and "לעבודה" not in html and "בסך הכול" not in html and "נקודות שאבדו" not in html
 
 
 def test_final_answers_are_what_the_lecturer_boxed_in_math_and_otherwise_nothing():
@@ -119,35 +164,52 @@ def test_final_mode_shows_the_boxed_answer_and_the_default_keeps_the_full_soluti
     assert not report._is_full({"solution_mode": "final"})                  # דוח כזה לא נשמר כדוח האחרון
 
 
-def test_recommendations_only_for_mistakes_that_cost_points_and_are_common():
+def test_the_report_has_no_recommendations_for_the_staff():
+    """ההמלצות לסגל עברו לדוח אחר (אריאל, 2026-12-02): לא בעמוד נפרד, לא אחרי סעיף ולא כאפשרות בחלון."""
     m = build()
-    recs = [r["text"] for r in m["recommendations"]]
-    assert "חסר נימוק" in recs and "הערה בלבד" not in recs                    # הערה בלבד לא מורידה נקודות
-    assert all(r["pct"] >= model.RECOMMEND_PCT for r in m["recommendations"])
-
-
-def test_the_recommendations_page_merges_a_wording_that_contains_the_other():
-    st = stats_fixture()
-    st["per_question"][3]["mistakes"] = [
-        {"text": "לא הראה שהנקודות לא על ישר אחד", "count": 15, "pct": 15, "in_rubric": True, "deduction": 1},
-        {"text": "לא הראה שהנקודות לא על ישר אחד (הן באמת לא)", "count": 18, "pct": 18, "in_rubric": True, "deduction": 1}]
-    recs = [r for r in build(st=st)["recommendations"] if "ישר אחד" in r["text"]]
-    assert len(recs) == 1 and recs[0]["pct"] == 18
-
-
-def test_notation_notes_that_cost_nothing_are_listed_apart_when_common():
-    m = build()
-    assert [r["text"] for r in m["notation"]] == ["הערה בלבד"] and m["notation"][0]["pct"] == 25   # 20% ומעלה, בלי ניכוי
-    assert "הערה בלבד" not in [r["text"] for r in m["recommendations"]]
+    assert "recommendations" not in m and "recommendations" not in model.DEFAULT_OPTIONS
     html = render.render(m, katex=False)
-    assert "הערות סימון חוזרות" in html and "לא מורידות נקודות" in html
+    assert "המלצ" not in html and "הערות סימון חוזרות" not in html
 
 
-def test_a_mistake_at_the_new_threshold_of_ten_percent_gets_a_recommendation():
+def test_similar_wordings_of_one_mistake_in_a_section_become_one_row_with_the_shared_percent():
     st = stats_fixture()
-    st["per_question"][3]["mistakes"] = [{"text": "טעות בתוך", "count": 10, "pct": 10, "in_rubric": True, "deduction": 2}]
-    recs = [r["text"] for r in build(st=st)["recommendations"]]
-    assert "טעות בתוך" in recs and model.RECOMMEND_PCT == 10
+    st["per_question"][2] = q("קבוצות 11ג", 8, 5.0, mistakes=[
+        ("כתב במילים במקום הקבוצה, כמו \"קבוצה אינסופית\": הערה לכתוב את הקבוצה", 20, False, 0),
+        ("כתב במילים במקום הקבוצה", 6, False, 0),
+        ("כתב $A\subseteq B$ ולא כתב מהו החיתוך", 8, False, 0),
+        ("כתב A⊆B ולא כתב מהו החיתוך", 2, False, 0),
+        ("שגיאת צורה: השמיט את t", 5, False, 0), ("שגיאת צורה, כמו פסיק", 5, False, 0)])
+    rows = {r["text"]: r["pct"] for r in build(st=st)["questions"][0]["units"][1]["mistakes"]["shown"]}
+    assert rows["כתב במילים במקום הקבוצה, כמו \"קבוצה אינסופית\": הערה לכתוב את הקבוצה"] == 26      # 20 + 6 מתוך 100
+    assert [pct for t, pct in rows.items() if "החיתוך" in t] == [10]                              # הסימון בלטך והסמל אותו דבר
+    assert len([t for t in rows if t.startswith("שגיאת צורה")]) == 2                              # פתיחה קצרה מדי לאחד
+    html = render.render(build(st=st), katex=False)
+    assert "אוחדו" not in html and "טעויות נוספות, כל אחת" not in html          # בלי הערות מתחת לטבלה
+
+
+def test_the_first_page_has_no_course_name_due_date_or_pass_rate_and_has_no_waiting_tiles():
+    html = render.render(build(), katex=False)
+    cover = html[html.index('<header class="cover">'):html.index("</header>")]
+    for gone in ("תאריך סיום ההגשה", "<dt>קורס</dt>", "<dt>מטלה</dt>", "עוברים", "קיבלו", "לא נבדקו עדיין", "ממתינות לבדיקה ידנית"):
+        assert gone not in cover
+    assert "תאריך הפקת הדוח" in cover and "27/11/2026" in cover
+    assert "הדוח מבוסס על <b>" not in cover and cover.count('class="tiles"') == 1       # אין משפט "הדוח מבוסס על", ושורה אחת של ארבע תיבות
+    assert all(f"<span>{label}</span>" in cover for label in ("הוגשו", "נבדקו", "ממוצע", "חציון"))
+    assert 'class="basis"' not in cover                                                  # דוח מלא: בלי משפט
+    waiting = render.render(build(st=stats_fixture(graded=90, pending=6, needs_review=4)), katex=False)
+    cover = waiting[waiting.index('<header class="cover">'):waiting.index("</header>")]
+    assert "לא נבדקו עדיין" not in cover and '<span>ממתינות לבדיקה ידנית</span>' not in cover   # אין תיבות, גם כשיש ממתינות
+    assert "עוד 6 לא נבדקו ו-4 ממתינות לבדיקה ידנית" in cover                                    # רק משפט אזהרה שהדוח חלקי
+
+
+def test_the_table_of_contents_links_to_the_questions_and_sections():
+    html = render.render(build(), pages={"Q1": 3, "U1_1": 3, "U1_2": 4}, katex=False)
+    toc = html[html.index('<section class="toc">'):html.index("</section>", html.index('<section class="toc">'))]
+    assert '<a href="#q1">שאלה' in toc or '<a href="#q1">' in toc
+    assert '<a href="#u1_2">4</a>' in toc and toc.count('href="#u1_2"') == 2     # גם הכותרת וגם מספר העמוד
+    for anchor in ('id="q1"', 'id="u1_1"', 'id="u1_2"', 'id="q2"'):
+        assert anchor in html
 
 
 def test_nothing_to_report_without_graded_works_or_without_chosen_units():
@@ -164,11 +226,11 @@ def test_choosing_units_and_sections_leaves_the_rest_out():
 
 
 def test_html_has_toc_page_numbers_and_the_counts_only_on_the_first_page():
-    html = render.render(build(), pages={"Q1": 3, "U1_1": 3, "U1_2": 4, "Q2": 5, "U2_1": 5, "R": 6}, katex=False)
+    html = render.render(build(), pages={"Q1": 3, "U1_1": 3, "U1_2": 4, "Q2": 5, "U2_1": 5}, katex=False)
     assert "תוכן עניינים" in html and "@@Q1@@" in html and "@@U1_2@@" in html
-    assert 'class="n">4</td>' in html                                          # מספר העמוד של סעיף ג בתוכן העניינים
+    assert '<a href="#u1_2">4</a>' in html                                    # מספר העמוד של סעיף ג בתוכן העניינים
     assert "counter(page)" in html and "מתוך counter(pages)" not in html                  # מספר עמוד בלבד, בלי "מתוך"
-    assert html.count("מתוך <b>100</b> שהוגשו") == 1                          # הכמויות רק בעמוד הראשון
+    assert html.count("<span>הוגשו</span><b>100</b>") == 1 and html.count("<span>נבדקו</span><b>100</b>") == 1   # הכמויות רק בעמוד הראשון
 
 
 def test_html_escapes_text_and_keeps_math_markers():
@@ -262,7 +324,7 @@ def test_real_pdf_with_math_and_toc_page_numbers():
     assert data.startswith(b"%PDF")
     pages = pdf.find_pages(data)
     if pages:  # pypdf מותקן: כל כותרת נמצאה, והעמודים עולים
-        assert pages["Q1"] <= pages["U1_1"] <= pages["U1_2"] <= pages["Q2"] <= pages["R"]
+        assert pages["Q1"] <= pages["U1_1"] <= pages["U1_2"] <= pages["Q2"]
 
 
 def test_labels_without_a_section_letter_are_titled_by_the_label_itself():
@@ -274,3 +336,69 @@ def test_labels_without_a_section_letter_are_titled_by_the_label_itself():
     assert [s["name"] for s in m["questions"][0]["sections"]] == ["דף תרגילים 0 (תחשיב) 4"]
     html = render.render(m, katex=False)
     assert "סעיף </" not in html and html.count("דף תרגילים 0 (תחשיב) 4 · דף תרגילים 0 (תחשיב) 4") == 0
+
+
+def test_a_formula_in_a_mistake_is_one_unit_with_its_quotes_and_punctuation():
+    nb = lambda before, f, after: f'<span class="nb">{before}<span class="m">{f}</span>{after}</span>'   # noqa: E731
+    assert render._rich('כמו "$B=3A$": כותבים, או ל-$a\in A$, במקום') == (
+        "כמו " + nb('"', "$B=3A$", '":') + " כותבים, או " + nb("ל-", "$a\in A$", ",") + " במקום")
+    assert render._rich("בלי נוסחה <b>") == "בלי נוסחה &lt;b&gt;"
+    assert ".katex {" in render.CSS and "white-space: nowrap" in render.CSS
+
+
+def test_the_toc_hint_is_above_the_table():
+    toc = render._toc(build(), None)
+    assert toc.index("אפשר ללחוץ") < toc.index("<table>") and toc.index("<h2>") < toc.index("אפשר ללחוץ")
+
+
+def test_notes_only_wording_is_left_out_of_the_mistake_text():
+    assert model._display('נימוק לא פורמלי, כמו "$B=3A$": כותבים הערה ולא מורידים') == 'נימוק לא פורמלי, כמו "$B=3A$"'
+    assert model._display("רישול סימון בהוכחה נכונה: הערה בלבד") == "רישול סימון בהוכחה נכונה"
+    assert model._display("כתב $\{0,0\}$ (בפעם הראשונה במטלה; אחר כך הערה בלבד)") == "כתב $\{0,0\}$ (בפעם הראשונה במטלה)"
+    assert model._display("טעות רגילה") == "טעות רגילה"
+
+
+# ---------- עריכת הדוח לפני ההפקה (report/edits.py) ----------
+from report import edits as report_edits   # noqa: E402
+
+
+def _first_row(m):
+    u = m["questions"][0]["units"][0]
+    return u["id"], u["mistakes"]["shown"][0]["text"]
+
+
+def test_an_edit_rewords_a_mistake_and_a_hidden_one_is_left_out_of_the_report():
+    uid, text = _first_row(build())
+    edited = build(edits={"mistakes": {uid: {text: {"text": "ניסוח חדש של הצוות"}}}})
+    assert edited["questions"][0]["units"][0]["mistakes"]["shown"][0]["text"] == "ניסוח חדש של הצוות"
+    hidden = build(edits={"mistakes": {uid: {text: {"hidden": True}}}})
+    assert text not in [r["text"] for r in hidden["questions"][0]["units"][0]["mistakes"]["shown"]]
+
+
+def test_hiding_every_mistake_of_a_section_leaves_no_mistakes_title_for_it():
+    uid, _ = _first_row(build())
+    rows = build()["questions"][0]["units"][0]["mistakes"]["shown"]
+    m = build(edits={"mistakes": {uid: {r["text"]: {"hidden": True} for r in rows}}})
+    assert m["questions"][0]["units"][0]["mistakes"]["omit"] is True
+    assert render._mistakes(m["questions"][0]["units"][0]["mistakes"], m["questions"][0]["units"][0]) == ""
+
+
+def test_the_window_view_lists_each_mistake_with_its_saved_edit():
+    uid, text = _first_row(build())
+    plain = model.view(stats_fixture(), blocks_fixture())
+    rows = plain[0]["units"][0]["mistakes"]
+    assert rows[0]["key"] == text and rows[0]["text"] == text and rows[0]["hidden"] is False and rows[0]["pct"]
+    edited = model.view(stats_fixture(), blocks_fixture(), {"mistakes": {uid: {text: {"text": "חדש", "hidden": True}}}})
+    row = edited[0]["units"][0]["mistakes"][0]
+    assert row["key"] == text and row["text"] == "חדש" and row["hidden"] is True     # המפתח נשאר המקורי: העריכה לא מאבדת את הטעות
+
+
+def test_edits_are_cleaned_and_saved_next_to_the_report_and_deleted_when_empty(tmp_path):
+    raw = {"mistakes": {"u": {"טעות": {"text": "  ניסוח  ", "hidden": False}, "עוד": {"text": "עוד"}, "ריק": {"text": "   "},
+                              "מוסתרת": {"hidden": True}}, 7: {"x": {"hidden": True}}}, "junk": 1}
+    saved = report_edits.save(tmp_path, raw, "אריאל")
+    assert saved == {"mistakes": {"u": {"טעות": {"text": "ניסוח"}, "מוסתרת": {"hidden": True}}}}   # רק מה שמשנה משהו
+    assert (tmp_path / paths.REPORTS / paths.REPORT_EDITS).is_file()
+    assert report_edits.read(tmp_path) == saved and report_edits.info(tmp_path)["saved_by"] == "אריאל"
+    assert report_edits.save(tmp_path, {"mistakes": {}}) == {"mistakes": {}}
+    assert not (tmp_path / paths.REPORTS / paths.REPORT_EDITS).exists() and report_edits.read(tmp_path) == {"mistakes": {}}
