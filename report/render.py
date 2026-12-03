@@ -16,7 +16,7 @@ from html import escape
 from pathlib import Path
 
 from . import tex
-from .model import MISTAKE_MIN_PCT, NOTATION_PCT, RECOMMEND_PCT
+from .model import MISTAKE_MIN_PCT
 
 ASSETS = Path(__file__).parent / "assets" / "katex"
 
@@ -49,6 +49,8 @@ p { margin: 0 0 2mm; }
 .hist b { font-size: 9pt; margin-bottom: 0.7mm; }
 .hist-l { display: flex; gap: 2mm; direction: ltr; margin: 0 0 4mm; }
 .hist-l span { flex: 1; text-align: center; font-size: 8pt; color: #667085; }
+.toc a { color: inherit; text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
 table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; }
 th, td { padding: 1.6mm 2.2mm; text-align: right; vertical-align: top; border-bottom: 1px solid #e2e7ef; }
 th { font-size: 9pt; color: #667085; font-weight: 600; background: #f6f8fb; }
@@ -68,9 +70,6 @@ h3, h4 { break-after: avoid; }
 .box { border: 1px solid #d5dbe5; border-radius: 2mm; padding: 2.5mm 3.5mm; margin: 0 0 2.5mm; }
 .box h4 { margin: 0 0 1mm; }
 .box p { margin: 0; }
-.rec { background: #fff7e6; border-right: 1.2mm solid #e0a030; padding: 2mm 3.5mm; margin: 2mm 0 0; }
-.recs { break-before: page; }
-.recs li { margin: 0 0 3mm; }
 .small { font-size: 9pt; color: #667085; }
 .boxed { display: inline-block; border: 1px solid #1c2430; padding: 0 1.2mm; margin: 0 0.6mm; }
 .part { break-inside: avoid; margin: 0 0 3mm; }
@@ -78,7 +77,9 @@ h3, h4 { break-after: avoid; }
 .qtext { margin: 0 0 1.5mm; }
 .sol { font-size: 10pt; }
 .sol ul, .sol ol { margin: 1mm 0; padding-right: 5mm; }
-.katex { font-size: 1.04em; direction: ltr; unicode-bidi: isolate; }
+.katex { font-size: 1.04em; direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }   /* נוסחה לא נחתכת בירידת שורה */
+.nb { display: inline-block; white-space: nowrap; }
+.m { display: inline-block; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }   /* נוסחה (עם המירכאות שסביבה) כיחידה אחת */
 .katex-display { margin: 1.5mm 0; }
 """
 
@@ -152,44 +153,55 @@ def _cover(m: dict) -> str:
     c, g = m["counts"], m["grade"]
     tile = lambda label, value, sub="": f'<div class="tile"><span>{label}</span><b>{value}</b>{f"<small>{sub}</small>" if sub else ""}</div>'  # noqa: E731
     waiting = c["pending"] + c["needs_review"]
-    basis = (f'הדוח מבוסס על <b>{c["graded"]}</b> עבודות שנבדקו מתוך <b>{c["submitted"]}</b> שהוגשו.'
-             + (f' עוד {c["pending"]} לא נבדקו ו-{c["needs_review"]} ממתינות לבדיקה ידנית, והמספרים עלולים להשתנות כשיסתיימו.' if waiting else ''))
+    basis = (f'<p class="basis">עוד {c["pending"]} לא נבדקו ו-{c["needs_review"]} ממתינות לבדיקה ידנית, והמספרים עלולים להשתנות כשיסתיימו.</p>'
+             if waiting else "")   # רק כשהדוח חלקי: "הדוח מבוסס על ..." הוסר, זה כתוב בתיבת "נבדקו" (אריאל, 2-12-2026)
     return f"""<header class="cover">
 <p class="kicker">דוח לסגל ההוראה{f" · {esc(m['course'])}" if m["course"] else ""}</p>
 <h1>{esc(m["title"])}</h1>
 <dl class="meta">
-<div><dt>קורס</dt><dd>{esc(m["course"]) or "—"}</dd></div>
-<div><dt>מטלה</dt><dd>{esc(m["title"])}</dd></div>
-<div><dt>תאריך סיום ההגשה</dt><dd>{esc(m["due"]) or "—"}</dd></div>
 <div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
 </dl>
 <div class="tiles">
-{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("לא נבדקו עדיין", c["pending"])}{tile("ממתינות לבדיקה ידנית", c["needs_review"])}
+{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f'מתוך {_num(m["max_grade"])}')}{tile("חציון", _num(g.get("median")))}
 </div>
-<p class="basis">{basis}</p>
-<div class="tiles">
-{tile("ממוצע", _num(g.get("mean")), f'מתוך {_num(m["max_grade"])}')}{tile("חציון", _num(g.get("median")))}{tile("עוברים", _pct(g.get("pass_pct")), f'ציון {_num(0.6 * (m["max_grade"] or 100))} ומעלה')}{tile(f'קיבלו {_num(m["max_grade"])}', _num(g.get("full_marks")), "עבודות")}
-</div>
+{basis}
 {_histogram(g, m["max_grade"])}
 </header>"""
+
+
+def _link(anchor: str, label: str) -> str:
+    """קישור בתוכן העניינים אל הכותרת (מזהה `id` בגוף הדוח). Chrome שומר אותו כקישור פנימי ב-PDF."""
+    return f'<a href="#{anchor}">{label}</a>'
 
 
 def _toc(m: dict, pages: dict | None) -> str:
     rows = []
     for qi, q in enumerate(m["questions"], 1):
-        rows.append(f'<tr class="qrow"><td>{esc(q["name"])}</td><td class="n">{_num(q["points"])}</td><td>{_bar(q["success_pct"])}</td><td class="n">{_page(pages, f"Q{qi}")}</td></tr>')
+        rows.append(f'<tr class="qrow"><td>{_link(f"q{qi}", esc(q["name"]))}</td><td class="n">{_num(q["points"])}</td><td>{_bar(q["success_pct"])}</td><td class="n">{_link(f"q{qi}", _page(pages, f"Q{qi}"))}</td></tr>')
         for ui, u in enumerate(q["units"], 1):
-            rows.append(f'<tr class="urow"><td>{esc(u["title"])}</td><td class="n">{_num(u["points"])}</td><td>{_bar(u["success_pct"])}</td><td class="n">{_page(pages, f"U{qi}_{ui}")}</td></tr>')
-    return ('<section class="toc"><h2>תוכן עניינים</h2><table><thead><tr><th>שאלה / סעיף</th><th class="n">ניקוד</th>'
+            rows.append(f'<tr class="urow"><td>{_link(f"u{qi}_{ui}", esc(u["title"]))}</td><td class="n">{_num(u["points"])}</td><td>{_bar(u["success_pct"])}</td><td class="n">{_link(f"u{qi}_{ui}", _page(pages, f"U{qi}_{ui}"))}</td></tr>')
+    return ('<section class="toc"><h2>תוכן עניינים</h2>'
+            '<p class="small">אפשר ללחוץ על שאלה, על סעיף או על מספר העמוד כדי לקפוץ אליו.</p>'   # מעל הטבלה (אריאל, 2-12-2026)
+            '<table><thead><tr><th>שאלה / סעיף</th><th class="n">ניקוד</th>'
             f'<th>אחוז הצלחה</th><th class="n">עמוד</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-            + ('<p class="small">בסוף הדוח: המלצות לסגל.</p>' if m["options"]["recommendations"] else "") + "</section>")
+            + "</section>")
+
+
+_FORMULA = re.compile(r'((?:[א-ת]-)?[("“]*)(\$[^$\n]+\$)([)"”]*[,.:;]*)')
+
+
+def _rich(text: str) -> str:
+    """טקסט עברי עם נוסחאות (`$...$`, לפעמים בין מירכאות או סוגריים, לפעמים עם פסיק או נקודתיים אחריהן): הנוסחה עצמה היא יחידה
+    שמאלית שאינה נחתכת (`.m`), ומה שצמוד אליה (מירכאות, סוגריים, "ל-", פסיק, נקודתיים) נשאר עברי ונשאר איתה באותה שורה (`.nb`),
+    כך שהפסיק לא נתלש לתחילת השורה הבאה והמירכאות לא מתהפכות (אריאל, 2-12-2026)."""
+    return _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(text))
 
 
 def _deducted(r: dict) -> str:
-    """"1 לעבודה" (מה שהמחוון מנכה על הטעות בכל עבודה שיש בה) ומתחתיו "126 בסך הכול" (כמה נקודות אבדו בכל העבודות יחד)."""
+    """"1": מה שהמחוון מנכה על הטעות בכל עבודה שיש בה, בלי "לעבודה" ובלי הסכום של כל העבודות."""
     if not r["deduction"]:
         return "—"
-    return f'{_num(r["deduction"])} לעבודה' + (f'<br><span class="small">{_num(r["lost"])} בסך הכול</span>' if r["lost"] else "")
+    return _num(r["deduction"])   # בלי "בסך הכול": כמה נקודות אבדו בכל העבודות לא מעניין את הסגל (אריאל, 2-12-2026)
 
 
 def _in_sections(r: dict) -> str:
@@ -199,6 +211,8 @@ def _in_sections(r: dict) -> str:
 def _mistakes(mk: dict, u: dict | None = None) -> str:
     """טבלת הטעויות של יחידה. ביחידה של כמה סעיפים הכותרת אומרת על אילו סעיפים הטבלה (כולם יחד),
     ועמודה נוספת אומרת באילו סעיפים כל טעות קרתה. כשאין טעות נפוצה כתוב במפורש שאין."""
+    if mk.get("omit"):   # הצוות הסתיר את כל הטעויות של הסעיף (report/edits.py)
+        return ""
     many = bool(u) and len(u["letters"]) > 1
     sections = f' ב{u["title"]}' if many else ""
     title = f"<h4>טעויות נפוצות{esc(sections)}</h4>"
@@ -213,11 +227,11 @@ def _mistakes(mk: dict, u: dict | None = None) -> str:
             + ('<th class="n">נקודות שנוכו</th>' if mk["show_deduction"] else "")
             + ("<th>סוג</th>" if mk["show_type"] else ""))
     rows = "".join(
-        f'<tr><td>{esc(r["text"])}</td><td class="n">{_pct(r["pct"])}</td>' + (f'<td class="n">{_in_sections(r)}</td>' if many else "")
+        f'<tr><td>{_rich(r["text"])}</td><td class="n">{_pct(r["pct"])}</td>' + (f'<td class="n">{_in_sections(r)}</td>' if many else "")
         + (f'<td class="n">{_deducted(r)}</td>' if mk["show_deduction"] else "")
         + (f'<td>{esc(r["type"]) or "—"}</td>' if mk["show_type"] else "") + "</tr>" for r in mk["shown"])
-    other = (f'<p class="small">טעויות נוספות, כל אחת ב-{MISTAKE_MIN_PCT}% מהעבודות או פחות, לא מוצגות.</p>' if mk["has_other"] else "")
-    return f'<div class="mk-block">{title}{scope}<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{other}</div>'
+    # בלי הערות מתחת לטבלה ("טעויות נוספות ... לא מוצגות", "ניסוחים דומים אוחדו"): אריאל, 2-12-2026
+    return f'<div class="mk-block">{title}{scope}<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
 
 
 def _final(answers: list[str]) -> str:
@@ -228,7 +242,7 @@ def _final(answers: list[str]) -> str:
 
 def _unit(u: dict, qi: int, ui: int, opts: dict) -> str:
     stats = f'ניקוד {_num(u["points_each"])}{" לכל סעיף" if len(u["letters"]) > 1 else ""} · ממוצע {_num(u["mean"])} מתוך {_num(u["points"])} · הצלחה {_pct(u["success_pct"])}'
-    parts = [f'<section class="unit"><span class="mk">@@U{qi}_{ui}@@</span><h3>{esc(u["title"] if u["title"].startswith(u["qname"]) else f'{u["qname"]} · {u["title"]}')}</h3><p class="muted">{stats}</p>']
+    parts = [f'<section class="unit" id="u{qi}_{ui}"><span class="mk">@@U{qi}_{ui}@@</span><h3>{esc(u["title"] if u["title"].startswith(u["qname"]) else f'{u["qname"]} · {u["title"]}')}</h3><p class="muted">{stats}</p>']
     many = len(u["letters"]) > 1
     for p in u["parts"]:   # מגיליון התרגילים של המרצה: נוסח ופתרון לכל סעיף
         body = []
@@ -251,8 +265,6 @@ def _unit(u: dict, qi: int, ui: int, opts: dict) -> str:
         parts.append(f'<div class="box"><h4>פתרון המרצה</h4><p>{tex.to_html(u["answer"])}</p>{sol}</div>')
     if opts["mistakes"]:
         parts.append(_mistakes(u["mistakes"], u))
-    for r in u["recommend"]:
-        parts.append(f'<p class="rec"><b>המלצה:</b> כדאי לחזור בתרגול על «{esc(r["text"])}» ({_pct(r["pct"])} מהעבודות).</p>')
     parts.append("</section>")
     return "".join(parts)
 
@@ -265,24 +277,7 @@ def _question(q: dict, qi: int, opts: dict) -> str:
     stem = f'<div class="box"><h4>השאלה</h4><p>{tex.to_html(q["stem"])}</p></div>' if q.get("stem") else ""
     head = (f'<div class="q-head"><span class="mk">@@Q{qi}@@</span><h2>{esc(q["name"])}</h2>'
             f'<p class="muted">{_num(q["points"])} נקודות · ממוצע {_num(q["mean"])} · הצלחה כוללת {_pct(q["success_pct"])}</p>{sections}{stem}</div>')
-    return f'<section class="question">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
-
-
-def _recommendations(m: dict) -> str:
-    if not m["options"]["recommendations"]:
-        return ""
-    def items(rows: list[dict]) -> str:
-        return "".join(f'<li><b>{esc(r["text"])}</b><br><span class="muted">{_pct(r["pct"])} מהעבודות · {esc("; ".join(r["where"]))}</span></li>' for r in rows)
-
-    if m["recommendations"]:
-        costly = (f'<p class="muted">טעויות שמורידות נקודות וחוזרות ב-{RECOMMEND_PCT}% מהעבודות או יותר בסעיף אחד לפחות. '
-                  f'כדאי לחזור עליהן בהרצאה או בתרגול.</p><ol>{items(m["recommendations"])}</ol>')
-    else:
-        costly = (f'<p class="muted">לא נמצאה טעות שמורידה נקודות וחוזרת ב-{RECOMMEND_PCT}% מהעבודות או יותר בסעיף אחד, '
-                  f'ולכן אין המלצות מיוחדות על טעויות בתוכן.</p>')
-    notation = (f'<h3>הערות סימון חוזרות</h3><p class="muted">לא מורידות נקודות לפי המחוון (הערה בלבד), אבל חוזרות ב-{NOTATION_PCT}% '
-                f'מהעבודות או יותר בסעיף אחד לפחות.</p><ol>{items(m["notation"])}</ol>' if m.get("notation") else "")
-    return f'<section class="recs"><span class="mk">@@R@@</span><h2>המלצות לסגל ההוראה</h2>{costly}{notation}</section>'
+    return f'<section class="question" id="q{qi}">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
 
 
 def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
@@ -294,6 +289,5 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     if opts["toc"]:
         body.append(_toc(model, pages))
     body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
-    body.append(_recommendations(model))
     head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}'
     return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'

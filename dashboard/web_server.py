@@ -497,6 +497,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון, קובץ פתוח
                 return self._json({"error": f"המכוון לא נשמר: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/report/edits":
+            # עריכות הצוות בדוח לפני ההפקה (report/edits.py): נשמרות ליד הדוח
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json(actions.report_save_edits(root, course, assignment, body.get("edits")))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
         if url.path == "/api/report":
             # הפקת הדוח לפי הבחירה בחלון. הדוח המלא נשמר גם בתיקייה המשותפת כדוח האחרון של המטלה
             course, assignment = body.get("course"), body.get("assignment")

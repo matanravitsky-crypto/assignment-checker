@@ -103,6 +103,7 @@ FOR_BOT = "For bot"                           # next to the data folder in the l
 REPORTS = "Reports"                         # in each assignment folder: the saved reports
 REPORT_PDF = "Lecturers report.pdf"         # in Reports/: the latest full report for the teaching staff
 REPORT_INFO = "Lecturers report.json"       # next to it: when, by whom, how many of how many works
+REPORT_EDITS = "Report edits.json"          # in Reports/: the team's edits of the report's text (mistakes reworded or hidden), kept for every later report
 PULL_LOCK = "Pull in progress.txt"      # in the assignment folder while a pull runs (see lock.py)
 UPLOAD_LOCK = "Upload in progress.txt"  # in the assignment folder while an upload to Moodle runs
 # The last pull's check, in the assignment folder: nothing lost, missed, doubled or changed (pull_check.py)

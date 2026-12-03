@@ -6,7 +6,6 @@
 
 הכללים (נקבעו עם הצוות המקצועי, 2026-11-27):
 - טעות נפוצה מוצגת כשורה רק אם היא ב-2% לפחות מהעבודות ובשתי עבודות לפחות. השאר: שורה אחת "טעויות נוספות".
-- המלצה לסעיף רק כשטעות שמורידה נקודות (לא "הערה בלבד") היא ב-20% לפחות מהעבודות שלו; עמוד ההמלצות מאחד טעויות זהות מכמה סעיפים.
 - ניסוחים דומים של אותה טעות (Claude מנסח לפעמים בעצמו) מאוחדים לפי דמיון, בלי Claude ובלי טוקנים.
 - בלי מספרי הגשה ובלי כמויות של עבודות לכל סעיף: הכמויות רק בעמוד הראשון.
 """
@@ -20,12 +19,10 @@ from . import tex
 
 MISTAKE_MIN_PCT = 2          # פחות מזה (או פחות משתי עבודות): "טעויות נוספות"
 MISTAKE_MIN_COUNT = 2
-RECOMMEND_PCT = 10           # טעות שמורידה נקודות בכל כך הרבה מהעבודות של סעיף מקבלת המלצה (הוחלט 2026-11-29)
-NOTATION_PCT = 20            # הערת סימון שלא מורידה נקודות ("הערה בלבד") בכל כך הרבה מהעבודות: "הערות סימון חוזרות"
 SIMILAR = 0.88               # דמיון בין ניסוחים שנחשב אותה טעות
 
 DEFAULT_OPTIONS = {"cover": True, "toc": True, "question_text": True, "solution": True, "solution_mode": "full", "mistakes": True,
-                   "recommendations": True, "units": None}   # units: מזהי הסעיפים (view), None = כולם
+                   "units": None}   # units: מזהי הסעיפים (view), None = כולם
 _LABEL = re.compile(r"^(.*?\d+)\s*([א-ת])$")
 
 
@@ -45,11 +42,80 @@ def _similar(a: str, b: str) -> bool:
     return SequenceMatcher(None, _norm(a), _norm(b)).ratio() >= SIMILAR
 
 
-def _close(a: str, b: str) -> bool:
-    """אותה טעות בעמוד ההמלצות: דמיון גבוה, או שנוסח אחד מוכל בשני ("לא הראה ש..." מול "לא הראה ש... (הן באמת לא)").
-    רק שם, ברשימה קצרה: בטבלאות הטעויות הסף קפדני יותר, כדי לא לאחד טעויות שונות."""
-    x, y = _norm(a), _norm(b)
-    return SequenceMatcher(None, x, y).ratio() >= 0.75 or (min(len(x), len(y)) >= 12 and (x in y or y in x))
+_CUT = re.compile(r"\s*(?:[,:]|\(|\sכמו\s|\sלמשל\s).*$", re.S)
+_SYMBOLS = {"notin": "∉", "in": "∈", "subseteq": "⊆", "cap": "∩", "cup": "∪", "varnothing": "∅", "neq": "≠", "not": ""}
+_MACRO = re.compile(r"\\([a-z]+)(?![a-z])")
+MISSING_SECTION = re.compile(r"^ה?סעיף חסר לגמרי")   # "אין עבודה בסעיף": לא טעות שהסגל לומד ממנה, לא מופיע בדוח (אריאל, 2026-12-02)
+HEAD_MIN = 14               # פתיחה קצרה מזה ("שגיאת צורה", "טעות חשבון אחת") לא מספיקה כדי לקבוע שתי טעויות הן אחת
+
+
+def _head(text: str) -> str:
+    """פתיחת הניסוח של טעות: עד הפסיק, הנקודתיים, ה"כמו" או הסוגריים הראשונים. מה שאחריהם הוא דוגמה או הערה, והוא
+    משתנה מעבודה לעבודה גם כשהטעות אותה טעות ("כתב במילים במקום הקבוצה" מול "כתב במילים במקום הקבוצה, כמו …")."""
+    t = _MACRO.sub(lambda m: _SYMBOLS.get(m.group(1), m.group(1)), text)   # "$A\subseteq B$" ו-"A⊆B" הן אותו ניסוח
+    t = re.sub(r"[$\\]", "", t)
+    return _norm(_CUT.sub("", t))
+
+
+def _same(a: str, b: str) -> bool:
+    """אותה טעות באותו סעיף: אותה פתיחה, או פתיחה שמוכלת בפתיחה של הנוסח השני (כשהיא רוב אורכה), או דמיון גבוה בין הניסוחים."""
+    x, y = _head(a), _head(b)
+    if min(len(x), len(y)) >= HEAD_MIN:
+        short, long_ = sorted((x, y), key=len)
+        if x == y or SequenceMatcher(None, x, y).ratio() >= 0.88 or (short in long_ and len(short) >= 0.7 * len(long_)):
+            return True
+    return _similar(a, b)
+
+
+_WORD = re.compile(r"[א-ת]+")
+_FILLER = {"כתב", "הערה", "בלבד", "כמו", "למשל", "או", "את", "של", "עם", "על", "אחרי", "פעם", "הראשונה", "במטלה", "אחר", "כך",
+           "גם", "בלי", "זה", "הוא", "היא", "אך", "ואז", "מקום"}
+_NEGATION = {"לא", "בלי", "ללא", "אין"}
+RUBRIC_MIN = 0.66            # כמה ממילות התוכן של ניסוח חופשי צריכות להיות בשורה של המחוון כדי לשייך אליה
+RUBRIC_MARGIN = 0.25         # והשורה הזאת חייבת להיות טובה בהרבה מהשורה השנייה, אחרת לא משייכים (עדיף שורה נפרדת מטעות שאוחדה)
+
+
+def _words(text: str) -> set[str]:
+    """מילות התוכן של ניסוח טעות (עברית בלבד, בלי נוסחאות), בלי אות היחס בתחילת מילה: "השתמש", "אותה", "אות", "סוגרי" ..."""
+    out = set()
+    for w in _WORD.findall(text):
+        w = w[1:] if len(w) > 3 and w[0] in "הבלוכשמ" else w
+        if w not in _FILLER and len(w) > 1:
+            out.add(w)
+    return out
+
+
+def _negations(text: str) -> set[str]:
+    """מילות שלילה בניסוח, בלי מה שבתוך מירכאות (שם זה ציטוט מהעבודה: "הקבוצה לא מוגדרת")."""
+    return set(_WORD.findall(re.sub(r'"[^"]*"', " ", text))) & _NEGATION
+
+
+_REL = re.compile(r"([A-Za-z])\s*(⊆|⊂|⊇|∈|∉)\s*([A-Za-z])")
+
+
+def _relations(text: str) -> set[tuple[str, str, str]]:
+    """יחסי הכלה/שייכות בניסוח, בלי כיוון מטושטש: "A⊆B" ו-"B⊆A" הם שתי טענות שונות, והמילים העבריות שלידן זהות."""
+    t = _MACRO.sub(lambda m: _SYMBOLS.get(m.group(1), m.group(1)), text)
+    return {m.groups() for m in _REL.finditer(re.sub(r"[${}\\]", "", t))}
+
+
+def rubric_row(text: str, rows: dict[str, set[str]], ded: dict[str, float | None], mine: float | None) -> str | None:
+    """לאיזו שורה של המחוון (באותו סעיף) שייך ניסוח חופשי של Claude: זו שרוב מילותיו כלולות בה והיא ברורה יותר מהשנייה.
+    `rows`: שורה → מילותיה, `ded`: שורה → הניכוי שלה, `mine`: הניכוי של הניסוח (None = לא ידוע). שורה עם ניכוי אחר לא תתאים."""
+    mw = _words(text)
+    if len(mw) < 2:
+        return None
+    neg, rel = _negations(text), _relations(text)
+    scored = sorted(((len(mw & w) / len(mw), len(mw & w), r) for r, w in rows.items()
+                     if (mine is None or ded.get(r) is None or ded[r] == mine)
+                     and neg <= _negations(r)                      # "לא הגיע לסתירה" אינו "הגיע לסתירה": שלילה בניסוח חייבת להיות גם בשורה
+                     and not (rel and _relations(r) and not rel & _relations(r))),   # "A⊆B" אינו "B⊆A"
+                    reverse=True)
+    if not scored or scored[0][0] < RUBRIC_MIN or scored[0][1] < 2:
+        return None
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < RUBRIC_MARGIN:
+        return None
+    return scored[0][2]
 
 
 def group_units(per_question: list[dict], blocks: list[dict]) -> list[dict]:
@@ -89,10 +155,36 @@ def group_units(per_question: list[dict], blocks: list[dict]) -> list[dict]:
     return list(questions.values())
 
 
-def view(stats: dict, blocks: list[dict]) -> list[dict]:
-    """מה שחלון "הפקת דוח" מציג לבחירה: שאלות ובתוכן סעיפים, עם מזהים (`DEFAULT_OPTIONS['units']`)."""
-    return [{"name": q["name"], "units": [{"id": u["id"], "title": u["title"]} for u in q["units"]]}
-            for q in group_units(stats.get("per_question") or [], blocks)]
+def view(stats: dict, blocks: list[dict], edits: dict | None = None) -> list[dict]:
+    """מה שחלון "הפקת דוח" מציג לבחירה: שאלות ובתוכן סעיפים, עם מזהים (`DEFAULT_OPTIONS['units']`), ולכל סעיף הטעויות שיוצגו
+    בו (`mistakes`: הניסוח המקורי `key`, האחוז, והעריכה השמורה אם יש) כדי שאפשר יהיה לערוך אותן לפני ההפקה."""
+    mine = (edits or {}).get("mistakes") or {}
+    out = []
+    for q in group_units(stats.get("per_question") or [], blocks):
+        units = []
+        for u in q["units"]:
+            saved = mine.get(u["id"]) or {}
+            rows = [{"key": r["text"], "pct": r["pct"], "text": (saved.get(r["text"]) or {}).get("text") or r["text"],
+                     "hidden": bool((saved.get(r["text"]) or {}).get("hidden"))}
+                    for r in unit_mistakes(u["qs"], u["block"], u["letters"])["shown"]]
+            units.append({"id": u["id"], "title": u["title"], "mistakes": rows})
+        out.append({"name": q["name"], "units": units})
+    return out
+
+
+def apply_edits(mk: dict, unit_edits: dict | None) -> dict:
+    """עריכות הצוות על טעויות סעיף: ניסוח חדש במקום המקורי, או הסתרה. כשהצוות הסתיר את כל הטעויות, `omit`: בדוח אין בכלל
+    כותרת "טעויות נפוצות" לסעיף."""
+    if not unit_edits or not mk["shown"]:
+        return mk
+    shown = []
+    for r in mk["shown"]:
+        e = unit_edits.get(r["text"]) or {}
+        if e.get("hidden"):
+            continue
+        shown.append({**r, "text": e["text"]} if e.get("text") else r)
+    return {**mk, "shown": shown, "omit": not shown,
+            "show_type": any(r["type"] for r in shown), "show_deduction": any(r["deduction"] for r in shown)}
 
 
 def _success(qs: list[dict]) -> tuple[float | None, float, int | None]:
@@ -105,27 +197,46 @@ def _success(qs: list[dict]) -> tuple[float | None, float, int | None]:
     return round(mean, 1), pts, _pct(mean, pts)
 
 
+_NOTE_ONLY = re.compile(r"\s*(?::\s*(?:כותבים\s+)?הערה\s+(?:בלבד|ולא\s+מורידים(?:\s+נקודות)?)|;\s*אחר\s+כך\s+הערה\s+בלבד)")
+
+
+def _display(text: str) -> str:
+    """הניסוח כפי שמוצג בדוח: בלי "הערה בלבד" ו"כותבים הערה ולא מורידים": שאין ניכוי רואים בעמודת "נקודות שנוכו" (אריאל, 2-12-2026)."""
+    return _NOTE_ONLY.sub("", text).strip() or text
+
+
 def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None) -> dict:
     """הטעויות של יחידה (סעיף או בלוק סעיפים זהים): מאחדות ניסוחים דומים, ומחזירות את מה שעובר את הסף.
     ביחידה של כמה סעיפים (`letters`, באותו סדר כמו `qs`) לכל טעות יש `in_sections`: באילו סעיפים היא קרתה ובכמה אחוז
     מהעבודות של אותו סעיף, כדי שיהיה ברור שהטבלה היא לכל הסעיפים יחד ומה קרה בכל אחד."""
     types = {e["desc"]: e["type"] for e in (block or {}).get("errors", [])}
     canon = [m["text"] for q in qs for m in q.get("mistakes") or [] if m.get("in_rubric")] + list(types)
-    canon = list(dict.fromkeys(canon))
+    canon = [c for c in dict.fromkeys(canon) if not MISSING_SECTION.match(c)]
+    canon_words = {c: _words(c) for c in canon}
+    canon_ded: dict[str, float | None] = {}
+    for q in qs:
+        for m in q.get("mistakes") or []:
+            if m["text"] in canon_words and m.get("deduction") is not None:
+                canon_ded[m["text"]] = max(canon_ded.get(m["text"]) or 0, m["deduction"])
     reps: list[str] = []          # נציגים של ניסוחים חופשיים שלא במחוון
     merged: dict[str, dict] = {}
     for qi, q in enumerate(qs):
         for m in q.get("mistakes") or []:
             text = m["text"]
+            if MISSING_SECTION.match(text):
+                continue
             if text in canon:
-                key = text
+                key = next(c for c in canon if c == text or _same(text, c))   # גם שני ניסוחים של המחוון שהם אותה טעות
             else:
-                key = next((c for c in canon if _similar(text, c)), None) or next((r for r in reps if _similar(text, r)), None)
+                key = (next((c for c in canon if _same(text, c)), None)
+                       or rubric_row(text, canon_words, canon_ded, m.get("deduction"))   # ניסוח חופשי שמתאר שורה של המחוון באותו סעיף
+                       or next((r for r in reps if _same(text, r)), None))
                 if key is None:
                     reps.append(text)
                     key = text
             row = merged.setdefault(key, {"text": key, "count": 0, "deduction": None, "in_rubric": key in canon,
-                                          "type": types.get(key, ""), "by": {}})
+                                          "type": types.get(key, ""), "by": {}, "variants": {}})
+            row["variants"][text] = row["variants"].get(text, 0) + (m.get("count") or 0)
             row["count"] += m.get("count") or 0
             row["by"][qi] = row["by"].get(qi, 0) + (m.get("count") or 0)
             if m.get("deduction") is not None:
@@ -136,6 +247,10 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
         r["pct"] = _pct(r["count"], graded)
         r["lost"] = round(r["count"] * r["deduction"], 1) if r["deduction"] else None
         by = r.pop("by")
+        variants = r.pop("variants")
+        r["merged"] = len({_norm(re.sub(r"[${}\\]", "", t)) for t in variants}) > 1   # כמה ניסוחים נספרו יחד (לא רק כתיבה אחרת של הנוסחה)
+        pool = [t for t in variants if t in canon] or list(variants)   # מהמחוון נשאר ניסוח שלו; אחרת הניסוח שהכי הרבה עבודות כתבו
+        r["text"] = _display(max(pool, key=lambda t: (variants[t], len(t))))
         r["in_sections"] = ([{"letter": letters[i], "pct": _pct(c, qs[i].get("graded") or 0)} for i, c in sorted(by.items()) if c]
                             if letters and len(qs) > 1 and len(letters) == len(qs) else [])
         rows.append(r)
@@ -155,7 +270,7 @@ def _date(value) -> str:
 
 
 def build(stats: dict, blocks: list[dict], options: dict | None = None, *, details: dict | None = None,
-          today: date | None = None, texts=None, solutions=None, lookup=None) -> dict:
+          today: date | None = None, texts=None, solutions=None, lookup=None, edits: dict | None = None) -> dict:
     """מודל הדוח. lookup(שם שאלה) = `sources.sheet_lookup`: הנוסח והפתרון של המרצה מגיליון התרגילים (שאלה וסעיפיה).
     בלעדיו (או כשהגיליון לא נמצא) texts / solutions: הכותרת והתשובה מהמחוון."""
     opts = {**DEFAULT_OPTIONS, **(options or {})}
@@ -172,8 +287,8 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
             if chosen is not None and u["id"] not in chosen:
                 continue
             mean, pts, pct = _success(u["qs"])
-            m = unit_mistakes(u["qs"], u["block"], u["letters"]) if opts["mistakes"] else {"shown": [], "has_other": False,
-                                                                           "show_type": False, "show_deduction": False}
+            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"]), ((edits or {}).get("mistakes") or {}).get(u["id"]))
+                 if opts["mistakes"] else {"shown": [], "has_other": False, "show_type": False, "show_deduction": False})
             answer, solution = solutions(u["block"]) if (solutions and u["block"] and not sheet) else ("", "")
             final = opts["solution"] and opts["solution_mode"] == "final"   # רק התשובה המסומנת, אם יש
             parts = [{"letter": letter, "text": sheet["parts"][letter]["text"] if opts["question_text"] else "",
@@ -188,10 +303,6 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                 "text": (texts(u["block"]) if (texts and u["block"] and not sheet) else "") if opts["question_text"] else "",
                 "answer": answer if opts["solution"] else "", "solution": solution if opts["solution"] else "",
                 "mistakes": m,
-                "recommend": [r for r in m["shown"] if (r["pct"] or 0) >= RECOMMEND_PCT and r["deduction"]] if opts["recommendations"] else [],
-                # הערה בלבד (במחוון, ניכוי 0): לא מורידה נקודות, אבל אם היא חוזרת בהרבה עבודות זה אות להוראה על סימון
-                "notes": [r for r in m["shown"] if (r["pct"] or 0) >= NOTATION_PCT and r["in_rubric"] and r["deduction"] == 0]
-                         if opts["recommendations"] else [],
             })
         if not units:
             continue
@@ -209,8 +320,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                    "pending": counts.get("pending") or 0, "needs_review": counts.get("needs_review") or 0,
                    "approved": counts.get("approved") or 0},
         "grade": stats.get("grade") or {}, "max_grade": stats.get("max_grade"),
-        "questions": questions, "recommendations": recommendations(questions) if opts["recommendations"] else [],
-        "notation": recommendations(questions, "notes") if opts["recommendations"] else [],
+        "questions": questions,
         "options": opts,
     }
 
@@ -218,16 +328,3 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
 def _qs(q: dict, unit_id: str) -> list[dict]:
     return next(u["qs"] for u in q["units"] if u["id"] == unit_id)
 
-
-def recommendations(questions: list[dict], field: str = "recommend") -> list[dict]:
-    """עמוד ההמלצות: כל הטעויות שעברו את הסף (`field`: "recommend" לטעויות שמורידות נקודות, "notes" להערות סימון),
-    כשטעות זהה מכמה סעיפים היא שורה אחת."""
-    merged: dict[str, dict] = {}
-    for q in questions:
-        for u in q["units"]:
-            for r in u[field]:
-                key = next((k for k in merged if k == r["text"] or _close(k, r["text"])), r["text"])
-                row = merged.setdefault(key, {"text": key, "pct": 0, "where": []})
-                row["pct"] = max(row["pct"], r["pct"] or 0)
-                row["where"].append(u["title"] if u["title"].startswith(q["name"]) else f"{q['name']} {u['title']}")
-    return sorted(merged.values(), key=lambda r: (-r["pct"], r["text"]))
