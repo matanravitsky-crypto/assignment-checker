@@ -1,0 +1,33 @@
+---
+paths:
+  - "start.bat"
+  - "start.sh"
+  - "install-autostart.*"
+  - "autostart.vbs"
+  - "website/connect.*"
+  - "website/vercel.json"
+  - "dashboard/updater.py"
+  - "pages-redirect/**"
+  - ".github/**"
+  - "setup/**"
+  - "README.md"
+---
+
+# Starting the system on a teammate's computer, updates, and the old address
+
+Moved from the root `CLAUDE.md` on 2026-12-03 (it loads only when Claude reads, writes or edits a matching file). The root keeps the safety rules and an index.
+
+| Path | What |
+|---|---|
+| `install-autostart.bat`, `autostart.vbs` | Once per computer: a shortcut in the Windows Startup folder runs `autostart.vbs` at every sign-in, a watchdog that checks `/api/health` every minute and runs `start.bat background` hidden when the system is down (no browser, no pause; output to `%TEMP%odek-hacham.log`). The Vercel page talks to the local system directly (`BASE` = `http://127.0.0.1:8765/`, CORS for that origin only), so the address bar stays bodek-hacham.vercel.app (Matan, 2026-11-03). Chrome asks once per computer to allow it (Local Network Access, `loopback-network`; "prompt" on Matan's Chrome 156 on 2026-11-03). From 10-23 to 11-03 the page forwarded to `http://localhost:8765` instead (localStorage `ac:openLocal`, no longer read): teammates whose system was down at that moment (just booted, or the self-update restart) got Chrome's error page with no way back to the instructions. The not-connected page now reads the permission state (`localAccess`) and says which step is missing. Installed on Matan's PC on 2026-10-22 |
+| `start.bat` | Double-click: updates from GitHub (`git pull --ff-only`, skipped with a message if it can't), runs `claude update` (an old Claude Code refuses the new models; stopped after `CLAUDE_UPDATE_WAIT_S`, default 120 seconds), sets up `.venv` once, installs `requirements.txt`, starts the dashboard. Teammate setup (folder shortcut, Python, 7-Zip, Git, `git clone`) is in `README.md` and on the site's not-connected page |
+| `website/connect.ps1` | Teammate setup in one command, shown with a copy button on the site's not-connected page: `irm https://bodek-hacham.vercel.app/connect.ps1 \| iex`. Installs what is missing (Git, Python 3.12, 7-Zip with winget; Claude Code with Anthropic's installer, the same `INSTALL_COMMAND` the site's button runs), clones to `%USERPROFILE%\Bodek Hacham\assignment-checker` (a computer whose Startup shortcut already exists keeps that folder; a running server skips all of it), runs `install-autostart.bat quiet` (no `pause`), waits up to 8 minutes for `/api/health`, and opens the site, where Chrome asks once to allow it to reach the system on this computer. ASCII-only English output: Hebrew prints backwards in a PowerShell window. `website/vercel.json` serves it as UTF-8 text. It cannot add the OneDrive shortcut; it says so when `/api/health` has no root |
+| `website/connect.sh`, `start.sh`, `install-autostart.sh` | **The Mac** (2026-11-19: until then everything above was Windows-only and nobody with a Mac could connect). `curl -fsSL https://bodek-hacham.vercel.app/connect.sh \| bash`, shown by the site to a Mac (`IS_MAC` in `website/app.js`). No password: Git from Apple's command line tools (it opens their installer and asks to run it again), Python 3.12 through uv when there is no 3.10+ (Apple's python3 is 3.9), 7-Zip 25.01 from 7-zip.org pinned by SHA-256 (`7zz`, in `~/.local/bin`; `ingest.seven_zip` finds `7zz`), Claude Code with Anthropic's `install.sh` (`actions.install_command`). Clones to `~/Bodek Hacham/assignment-checker` (`BODEK_BRANCH=<branch>` clones a branch, to try one before merging), and `install-autostart.sh` writes the LaunchAgent `com.bodek-hacham.server` (`start.sh background`, `KeepAlive`, log `~/Library/Logs/bodek-hacham.log`): launchd runs it again whenever it ends, so it is also the watchdog of the self-update (`updater.launch_agent_running`). `start.sh background` waits a minute and ends when the system already answers. `shared_folder` looks in `~/Library/CloudStorage/OneDrive*` (Mac OneDrive: `OneDrive-<org>`, `OneDrive-SharedLibraries-<org>`) and never opens `~/Library` or the media folders (macOS asks the person for leave). `.github/workflows/mac.yml` runs the tests and connect.sh for real on a macOS runner on every PR. **Not known yet:** whether OneDrive on a Mac can sync YallaLinearit at all. The team's post.bgu.ac.il accounts are guests in bgu365 (B2B Sync), Microsoft says the sync client has no sign-in UI for guests so an MFA policy blocks it, and the Windows workaround (WAM, "חיבור OneDrive BGU") has no Mac twin. Also unchecked: a pull from the site's server reading `~/Downloads` (macOS privacy may deny a background process) |
+| `pages-redirect/` | The old address `matanravitsky-crypto.github.io/assignment-checker` (GitHub Pages) kept serving the demo site with fake data after the move to Vercel. It now only forwards to bodek-hacham.vercel.app (`.github/workflows/pages-redirect.yml`). Never publish the site there again |
+
+## Problems already solved (don't re-solve)
+
+| Problem | Fix |
+|---|---|
+| `claude update` in `start.bat` hung for over 5 minutes (2026-11-03): nothing after it ran, so the site and the night pull stayed down until someone killed it | `start.bat` runs the update through PowerShell and stops it (with its children) after `CLAUDE_UPDATE_WAIT_S` seconds (default 120), says so, and starts the version already on the computer |
+| A test through the site ran old code (2026-11-02: the server was 69 commits behind `main`), and every merge reached a teammate only when their computer restarted | `dashboard/updater.py` (2026-11-03): the server asks GitHub every `UPDATE_CHECK_MINUTES` (default 60; first check 10 minutes after it starts). When `main` moved forward, the checkout is on `main` with no edits to tracked files, nothing runs (`actions.running_jobs`, no night pull in `scheduler.in_night_window`), it serves port 8765 and this checkout's `autostart.vbs` runs, it takes the buttons' lock and stops (`httpd.shutdown`). The watchdog runs `start.bat` within a minute (git pull, claude update, pip), and the site reloads itself when `/api/changes` reports a new `version`. A version it already tried (`Self update.json` in the work folder) is not tried again, so a failing `git pull` can't restart it every hour. `AUTO_UPDATE=off` in `.env` turns it off. A server from before this change still needs one restart. A checkout pulled by hand while its server ran also restarts it (the running version, not only the files, is compared with `main`; until 2026-11-10 such a server stayed on old code) Before a real test now: wait for it, or stop the server's python process (the watchdog brings it back within a minute) |
