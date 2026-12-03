@@ -151,3 +151,10 @@ def test_an_assignment_graded_on_submission_sends_the_course_grade_and_keeps_the
     (tmp_path / paths.INFO).write_text('{"max_grade": 100}', encoding="utf-8")  # without the policy: the rubric's grade
     moodle_table.build(tmp_path)
     assert table(tmp_path)["0001"]["grade"] == "81" and read_results(tmp_path)["0001"]["grade"] == "81"
+
+
+def test_the_grade_column_named_tziyunim_is_found():
+    """LA4's worksheet (2026-12-03) calls the grade column "ציונים": every grade edit failed to update the table."""
+    from moodle import upload
+    header = ["מזהה", "שם מלא", "מצב", "ציונים", "ציון מירבי", "הערות למשוב"]
+    assert upload.find_column(header, upload.GRADE_HEADERS) == 3

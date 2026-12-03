@@ -450,7 +450,7 @@ questions: אחד לכל שאלה במטלה, באותו סדר ועם אותה 
 <<range_fields>>
 - submitted: true כשיש בהגשה ניסיון אמיתי לפתור את הסעיף, גם שגוי או לא גמור. false כשהסעיף ריק, כשיש בו רק העתקה של השאלה או של הנתונים, או כשהתוכן לא קשור לסעיף (למשל שאלה אחרת מהחוברת). משייכים לפי התוכן ולא לפי הכותרת, ועוברים על כל העמודים לפני שקובעים false. זה לא הניקוד: סעיף שהוגש ושגוי לגמרי הוא submitted=true עם 0 נקודות.
 
-typed: true כשתשובה של הסטודנט, ולו בסעיף אחד, מוקלדת (Word, LaTeX, טקסט מוקלד) ולא כתובה ביד. נוסח שאלה מודפס או דף שאלות שצורף לא נחשבים, וכתב יד על טאבלט הוא כתב יד. עבודה מוקלדת נבדקת לפי המחוון כרגיל; את ציון הקורס קובע הקוד.
+<<typed>>
 
 <<manual_review>>
 - גם כשמבקשים בדיקה ידנית נותנים את הניקוד הסביר ביותר ואת הסימונים, כדי שלמתרגל יהיה ממה להתחיל.
@@ -756,7 +756,7 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     # בין שורות וניקוד מעל המחוון (נחתך למחוון) מוכרעים כאן ולא נשלחים לאדם. מה שהקוד עצמו שולח (קבצים שלא נבדקו,
     # בדיקה שנכשלה) נשאר
     if doubt:
-        review, kind = doubt_review(review, kind, ranges, places, ctx)
+        review, kind = doubt_review(review, kind, ranges, places, ctx, comments)
         unsure = [kind == "uncertain" and hi > lo for lo, hi in ranges]
     elif kind != "unreadable":
         review, kind = "", ""
@@ -794,9 +794,11 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     comments = solved_not_missing(comments, points, [q.points for q in ctx.questions], submitted)
     g = Graded(points, [plain(c) for c in comments], compute_grade(points, ctx), plain(str(data.get("feedback") or "").strip()),
                marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
+    if ctx.options["typed_rule"] == "not_written" and g.typed:  # G.12 (3.12.2026): a solution the student did not write
+        set_not_graded(g, ctx, _options.NOT_GRADED_TYPED)
     if ctx.options["technical_note"]:
         g.technical_note = plain(" ".join(str(data.get("technical_note") or "").split()))
-        if data.get("not_graded") is True:
+        if data.get("not_graded") is True and not g.not_graded:
             set_not_graded(g, ctx, _options.NOT_GRADED_QUALITY)
     return g
 
@@ -810,7 +812,7 @@ def _range(answer: dict, points: float, full: float) -> tuple[float, float]:
 
 
 def doubt_review(review: str, kind: str, ranges: list[tuple[float, float]], places: list["Mark"],
-                 ctx: Context) -> tuple[str, str]:
+                 ctx: Context, comments: list[str] | None = None) -> tuple[str, str]:
     """Manual review under `manual_review: "doubt"` (the pedagogical team, LA 3 and 4, §G.15): a work goes to a person
     when the doubt in its points, summed over all its parts, is more than `doubt_points`; the reason names every part
     in doubt, its page and its range, and then what the grader wrote. The code adds the ranges up itself, so a
@@ -821,6 +823,9 @@ def doubt_review(review: str, kind: str, ranges: list[tuple[float, float]], plac
         parts = [f"{part_name(q.label)} (" + (f"עמוד {place.page}, " if place.page else "") + f"{_pts(lo)} עד {_pts(hi)})"
                  for q, place, (lo, hi) in zip(ctx.questions, places, ranges) if hi > lo]
         said = f" {review}" if review and kind == "uncertain" else ""
+        if not said and comments:  # Claude did not say what the doubt is (LA4 0209, 0359): each part's own comment
+            why = [f"{part_name(q.label)}: {c}" for q, c, (lo, hi) in zip(ctx.questions, comments, ranges) if hi > lo and c]
+            said = (" " + " ".join(why)) if why else " (הבודק לא כתב מה הספק.)"
         return f"ספק בניקוד של {_pts(span)} נקודות בסך הכול: {'; '.join(parts)}.{said}", "uncertain"
     if kind == "format" and review:
         return review, "format"
@@ -969,7 +974,8 @@ def course_grade(g: Graded, ctx: Context, copies: list[str] | None = None) -> No
         g.course, g.course_why = None, ""
         return
     why = ("העבודה זהה לעבודה אחרת שהוגשה" if copies else
-           "העבודה מוקלדת, וההגשה צריכה להיות בכתב יד" if g.typed else "")
+           ("הפתרון אינו בכתב ידו של הסטודנט" if ctx.options["typed_rule"] == "not_written" else
+            "העבודה מוקלדת, וההגשה צריכה להיות בכתב יד") if g.typed else "")
     g.course = grades.course_grade([q.label for q in ctx.questions], g.submitted, ctx.max_grade, zero=bool(why),
                                    per_question=str(ctx.policy.get("per_question") or "share"))
     g.course_why = why

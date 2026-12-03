@@ -21,7 +21,9 @@
       "row_ids": true,               טעות נרשמת לפי מזהה השורה שלה במחוון ("9א.1"), ולכל סימון row; הקוד משלים את נוסח השורה
       "note_every_mistake": true,    כל טעות מסומנת במקומה עם הערה, גם כשלא יורדות עליה נקודות
       "first_by_order": true,        "הפעם הראשונה" של טעות שחוזרת: לפי סדר השאלות, ובתוך סעיף מלמעלה למטה
-      "anchors": true                לכל סימון anchor (מה כתוב במקום, ואיזה מבין ביטויים דומים), ומעבר הזום בוחר לפיו
+      "anchors": true,               לכל סימון anchor (מה כתוב במקום, ואיזה מבין ביטויים דומים), ומעבר הזום בוחר לפיו
+      "typed_rule": "not_written"    ברירת מחדל "typed_answer": תשובה מוקלדת = 0 במודל ונבדקת. "not_written": רק צילום ודאי
+                                     של פתרון שהסטודנט לא כתב, והעבודה לא נבדקת (0 גם לפי המחוון)
     }
 """
 from __future__ import annotations
@@ -45,6 +47,7 @@ DEFAULTS: dict = {
     "note_every_mistake": False,
     "first_by_order": False,
     "anchors": False,
+    "typed_rule": "typed_answer",
 }
 # מה שכל סקיל בדיקה חדש מקבל (הצוות הפדגוגי, הכרעות 29.11-1.12.2026; אורי, 2026-12-01: "מובנים ותמיד"). הסקיל שבונה
 # סקילי בדיקה כותב את אלה ל-Assignment details.json של כל מחוון חדש שהוא מלביש על השלד (tools/assignment_skill.build).
@@ -52,7 +55,7 @@ DEFAULTS: dict = {
 STANDARD: dict = {
     "repeat_notes": "full",
     "manual_review": "doubt",
-    "doubt_points": 3,
+    "doubt_points": 5,  # הצוות הפדגוגי, 3.12.2026 (grade-linear-4 v47, G.15): 3 שלח לאדם 8% מהעבודות
     "technical_note": True,
     "long_page": "not_graded",
     "long_page_ratio": 4,
@@ -66,9 +69,12 @@ STANDARD: dict = {
     "note_every_mistake": True,
     "first_by_order": True,
     "anchors": True,
+    # הצוות הפדגוגי, 3.12.2026 (grade-linear-4 v47, G.12): פתרון שהסטודנט הקליד בעצמו נבדק כרגיל; רק צילום ודאי של פתרון
+    # שהוא לא כתב (אתר, מחולל פתרונות, קובץ פתרונות, מחשבון מטריצות) הופך את העבודה ללא נבדקת, 0 בשני הציונים
+    "typed_rule": "not_written",
 }
 CHOICES = {"repeat_notes": ("pointer", "full"), "manual_review": ("unreadable", "doubt"),
-           "long_page": ("split", "not_graded")}
+           "long_page": ("split", "not_graded"), "typed_rule": ("typed_answer", "not_written")}
 
 
 class BadOptions(ValueError):
@@ -266,6 +272,8 @@ def fill(template: str, opts: dict | None = None) -> str:
         text["mark_rules"] += _ROW_IDS["row_field"]
     if o["anchors"]:
         text["mark_rules"] += _ANCHORS
+    if o["typed_rule"] == "not_written":
+        text["typed"] = _NOT_WRITTEN
     out = template
     for name, value in text.items():
         if f"<<{name}>>" not in out:
@@ -292,6 +300,14 @@ def schema(base: dict, opts: dict | None = None) -> dict:
     return out
 
 
+# (G.12, 3.12.2026) מה נחשב typed: רק פתרון שהסטודנט לא כתב, והקוד לא בודק את העבודה
+_NOT_WRITTEN = ("typed: true רק כשבעבודה, ולו בסעיף אחד, יש צילום ודאי של פתרון שהסטודנט לא כתב בעצמו: עמוד מאתר, "
+                "ממחולל פתרונות, מקובץ פתרונות או צילום מסך של מחשבון מטריצות. פתרון שהסטודנט הקליד בעצמו (Word, "
+                "LaTeX, טקסט מוקלד) אינו typed ונבדק כרגיל; גם נוסח השאלה מוקלד או מצולם, כותרות, תאריכים וסמלי "
+                "אפליקציות, וכתב יד על טאבלט, אינם typed. בספק: false. עבודה עם typed=true לא נבדקת: הקוד נותן לה 0 "
+                "וכותב את הסיבה בעמוד הציון, ואתם לא מנקדים ולא מסמנים בה.")
+
+
 # ---------- נקודות שירדו בלי סימון (sync_marks): הבקשה לתיקון ----------
 SYNC_ASK = ("בדיקה חוזרת של אותה עבודה. בתשובה הקודמת שלך (למטה) יש סעיפים שבהם סכום ה-deduct של הסימונים שונה ממה "
             "שירד בסעיף (הניקוד המלא פחות points), כך שהסטודנט לא רואה על העבודה איפה ירדו הנקודות:\n{parts}\n"
@@ -303,4 +319,6 @@ SYNC_REVIEW = "נקודות שירדו בלי סימון על העבודה, גם
 
 # ---------- מה שהקוד כותב לסטודנט כשעבודה לא נבדקת ----------
 NOT_GRADED_LONG_PAGE = "העבודה לא נבדקה כי הוגשה כדף אחד ארוך ולא לפי כללי ההגשה (כל שאלה בעמוד נפרד)."
+NOT_GRADED_TYPED = ("הפתרון הוגש כצילום של פתרון שהסטודנט לא כתב בעצמו, ולא בכתב ידו כנדרש בכללי ההגשה, ולכן "
+                    "העבודה אינה נבדקת (ציון 0).")
 NOT_GRADED_QUALITY = "העבודה לא נבדקה כי איכות הסריקה וצורת ההגשה אינן מאפשרות בדיקה."

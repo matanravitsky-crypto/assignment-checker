@@ -137,7 +137,7 @@ mark; read that page, and only if it really holds nothing of them add `--all-pag
 
 `rules` prints the system's grading instructions and the answer's JSON schema, word for word; `rules <rubric>` prints
 them for this rubric, with the sentences its `grading_options` replace (every note whole instead of "ראו הערה בסעיף
-X", a range for a real doubt and a person only above 3 points of it, the technical note in `technical_note`, a work
+X", a range for a real doubt and a person only above the assignment's `doubt_points` of it (5 in new skills), the technical note in `technical_note`, a work
 not graded, a mistake recorded by its rubric row's id with `row` on every mark, every mistake marked with a note even
 when nothing is deducted, "the first time" of a repeated mistake by the order of the questions, and `anchor` on every
 mark: what is written at the place and which of several similar expressions it is). Where the paragraphs below say otherwise, what `rules <rubric>` prints decides. Grade by them; where
@@ -151,7 +151,7 @@ not deducted again); a mistake with no row here by the same mistake's row elsewh
 describes (a slip in a helper calculation that does not change the answer takes the 0 row, not "wrong point");
 "missing" only after searching the whole section, words included, and a method the rubric does not require is not
 missing when the result is right. The points are one number (`points_low` =
-`points_high` = `points`). Only a doubt of more than 3 points over the whole work goes to a person (`needs_review`),
+`points_high` = `points`). Only a doubt of more than `doubt_points` (5 in new skills) over the whole work goes to a person (`needs_review`),
 the code checks that sum itself, and after the decision order there is almost never one. An unreadable spot, a
 missing part or a submission off the rules is decided by the rules, never sent to a person.
 

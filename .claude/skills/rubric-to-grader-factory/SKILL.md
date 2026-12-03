@@ -44,7 +44,8 @@ the rules Claude reads and the code follow them. Say them to the user in one lin
 | The rule | What the grader does | Option |
 |---|---|---|
 | Every note whole in its place | No "ראו הערה בסעיף X", no pointer to another section or to the grade page | `repeat_notes: "full"` |
-| Manual review by the doubt in the points | A range per section in doubt; a work goes to a person when the ranges add up to more than 3 points, on a certain copy (the copying check), on a borderline scan, or when grading failed. An unreadable section is 0 with a note, never a person | `manual_review: "doubt"`, `doubt_points: 3` |
+| Manual review by the doubt in the points | A range per section in doubt; a work goes to a person when the ranges add up to more than 5 points (3 until 3.12), on a certain copy (the copying check), on a borderline scan, or when grading failed. An unreadable section is 0 with a note, never a person | `manual_review: "doubt"`, `doubt_points: 5` |
+| Only a solution the student did not write is "typed" (G.12, 3.12) | A certain photo of a solution the student did not write (a site, a solver, a solutions file, a matrix calculator) and the work is not graded: 0 by the rubric and 0 in Moodle, the reason on the grade page. A solution the student typed themselves is graded as usual | `typed_rule: "not_written"` |
 | The technical note on the grade page | A submission not in order (crooked, dark, cut, all on one page...) is graded as usual; the note is printed once, bold and large, right under the two grades, not as a small note on the work | `technical_note: true` |
 | One long page is not graded | The whole work in one long page (every page more than 4× taller than wide), or a scan too poor all through: 0 by the rubric, nothing drawn, the reason on the grade page; what was handed in still counts for the Moodle grade | `long_page: "not_graded"`, `long_page_ratio: 4` |
 | No "מבחן" | The grade page says "הציון לפי המחוון. לא נרשם במודל." | `exam_word: false` |
@@ -195,7 +196,7 @@ runs it. Never re-grade a whole sample for one fix.
 with an Opus operator $1.20, with a Sonnet operator $0.64-0.67; the same grades, 1 point off the team in all.
 
 ## Manual review
-A new skill (the standard rules above) sends a work to a person when the doubt in its points adds up to more than 3
+A new skill (the standard rules above) sends a work to a person when the doubt in its points adds up to more than 5 (3 until 3.12.2026)
 over the whole work (the code sums the ranges itself and names every section, its page and its range), when the
 copying check found it identical to another work, when the scan is borderline, when points were deducted that no mark
 on the work explains even after Claude was asked to fix it, when files were not graded, and when grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
