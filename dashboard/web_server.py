@@ -508,6 +508,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון
                 return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
+        if url.path in ("/api/report/summary", "/api/report/summary/suggest"):
+            # החלק הפותח של הדוח ("מה למדנו"): שמירת עריכות הטיוטה, או הצעה מ-Claude שבמחשב הזה
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                if url.path.endswith("/suggest"):
+                    return self._json(actions.report_suggest_summary(root, course, assignment))
+                return self._json(actions.report_save_summary(root, course, assignment, body.get("edits")))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הטיוטה לא נשמרה: {e}"}, HTTPStatus.CONFLICT)
         if url.path == "/api/report":
             # הפקת הדוח לפי הבחירה בחלון. הדוח המלא נשמר גם בתיקייה המשותפת כדוח האחרון של המטלה
             course, assignment = body.get("course"), body.get("assignment")
@@ -610,16 +625,14 @@ def connect_stores() -> None:
     """מרכיב את המערכת: מחבר ל-grading את מה שנגזר מהציונים, כי grading לא מייבא אותם בעצמו.
     - יומן האירועים (datastore/ledger.py) לעריכת ציונים: "עריכה התחילה" נרשמת לפני שאר היעדים, כך שקריסה באמצע עריכה
       נראית ב-doctor (incomplete_edit). connect_database(None) מנתק.
-    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה, וכשכל עבודות המטלה נבדקו נשמר גם
-      הדוח המלא לסגל (report/, ברקע). connect_stats(None) מנתק.
+    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה. הדוח לסגל (report/) לא נבנה לבד: הוא
+      מופק בלחיצה על "הפקת דוח", אחרי שאדם עבר על הטיוטה (אריאל, 2026-12-03). connect_stats(None) מנתק.
     - טבלת הציונים למודל (moodle/moodle_table.py, Grades for Moodle.csv): נבנית מחדש אחרי כל ריצת בדיקה ואחרי כל
       עריכה, ועריכה שלא הגיעה אליה נכשלת (טבלה ישנה = ציון ישן למודל). connect_moodle_table(None) מנתק.
     נקרא בהפעלת הדשבורד."""
     grade_edit.connect_database(ledger.LedgerStore())
     def build_stats(assignment_dir, by=None):
-        st = stats.build(assignment_dir, by=by)
-        actions.report_in_background(assignment_dir, st, by)  # כשכל העבודות נבדקו: הדוח המלא נשמר ברקע
-        return st
+        return stats.build(assignment_dir, by=by)   # נקרא בזמן הקריאה, כך שהחלפה של stats.build (בבדיקות) נתפסת
 
     grade_edit.connect_stats(build_stats)
     grade_edit.connect_moodle_table(moodle_table.build)
