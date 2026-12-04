@@ -27,7 +27,7 @@ from moodle import anonymize, grades, moodle_table, paths
 from . import schema
 
 # The worksheet's headers follow the Moodle language the user downloaded it in
-GRADE_HEADERS = {"Grade", "ציון"}
+GRADE_HEADERS = {"Grade", "ציון", "ציונים"}  # "ציונים": the worksheet of LA4 (3485323), 2026-12-03
 FEEDBACK_HEADERS = {"Feedback comments", "הערות למשוב", "משוב"}
 
 # BGU Moodle's feedback ZIP page said "750 MB" on 2026-11-15 (it was 31 MB on 2026-10-22); leave some room
