@@ -78,8 +78,9 @@ def suggest_summary(assignment_dir: Path, by: str | None = None, ask=None) -> di
     sm = _summary_model(a, st, blocks)
     if sm is None:
         raise RuntimeError("אין עדיין הערות בדיקה שאפשר לקבץ מהן נושאים")
-    _suggest.suggest(a, sm, by or claims.me() or "", ask)
-    return summary_view(a)
+    maybe: list = []
+    _suggest.suggest(a, sm, by or claims.me() or "", ask, maybe)
+    return {**summary_view(a), "maybe": maybe}   # maybe: איחודים ש-Claude לא בטוח בהם, לאישור אדם
 
 
 def is_complete(st: dict) -> bool:
