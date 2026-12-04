@@ -214,3 +214,39 @@ def test_a_suggestion_with_bullets_merges_the_listed_themes_and_keeps_old_answer
     old = suggest.to_edits({"problems": [{"title": "ב", "themes": [ids[0], ids[1]], "recommendation": ""}], "less": [], "skip": []}, sm)
     assert old["themes"][ids[0]] == {"place": "p1"} and old["themes"][ids[1]] == {"place": "p1"}
     assert all(t["pct"] >= suggest.PROMPT_MIN_PCT for t in sm["themes"] if t["id"] in suggest.prompt(sm))
+
+
+def test_an_unsure_merge_is_not_saved_but_listed_for_a_person_to_approve():
+    sm = themed_summary()
+    ids = [t["id"] for t in sm["themes"]]
+    maybe: list = []
+    e = suggest.to_edits({"problems": [{"title": "ב", "recommendation": "", "bullets": [{"name": "שורה", "themes": [ids[0], ids[1]], "unsure": True}]}],
+                          "less": [], "skip": []}, sm, None, maybe)
+    assert e["themes"][ids[0]] == {"place": "p1", "name": "שורה"} and ids[1] not in e["themes"]
+    assert maybe == [{"head": ids[0], "members": [ids[1]]}]
+    sure: list = []
+    e2 = suggest.to_edits({"problems": [{"title": "ב", "recommendation": "", "bullets": [{"name": "שורה", "themes": [ids[0], ids[1]], "unsure": False}]}],
+                           "less": [], "skip": []}, sm, None, sure)
+    assert e2["themes"][ids[1]] == {"into": ids[0]} and sure == []
+
+
+def test_a_short_opening_keeps_what_follows_it_in_the_theme_name():
+    assert summary._name("שגיאת צורה: השמיט את $t$, כתב $n$-יה באורך שגוי") == "שגיאת צורה: השמיט את $t$"
+    assert summary._name("שגיאת צורה, כמו פסיק במקום + בין $2$ ל-$(-1+i)t$").startswith("שגיאת צורה: פסיק במקום")
+    assert summary._name("כתב את הנקודה בלי סוגרי קבוצה, כמו (0,0)") == "כתב את הנקודה בלי סוגרי קבוצה"
+
+
+def test_a_big_family_that_claude_left_out_becomes_one_central_problem():
+    sm = themed_summary()
+    for i, t in enumerate(sm["themes"][:3]):               # שלושה נושאים מאותו סוג, גדולים יחד
+        t["variants"] = [{"text": f"טעות חשבון מספר {i}", "students": len(t["students"])}]
+        t["pct"] = 5
+    sm["graded"] = 20
+    ids = [t["id"] for t in sm["themes"][:3]]
+    fam = suggest.families(sm)
+    assert fam and fam[0]["kind"] == "טעות חשבון" and set(fam[0]["ids"]) == set(ids)
+    out = suggest.ensure_families({"themes": {ids[0]: {"place": "less"}}, "problems": {}}, sm)
+    heads = [i for i in ids if out["themes"].get(i, {}).get("place", "").startswith("p")]
+    assert len(heads) == 1 and all(out["themes"][i].get("into") == heads[0] for i in ids if i != heads[0])
+    kept = suggest.ensure_families({"themes": {ids[0]: {"place": "p2"}}, "problems": {}}, sm)   # כבר בבעיה מרכזית: לא נוגעים
+    assert kept["themes"] == {ids[0]: {"place": "p2"}}

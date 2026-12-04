@@ -111,11 +111,34 @@ def cluster(tags: dict[str, dict[int, set[str]]], canon: list[str]) -> list[dict
     return out
 
 
+NAME_MAX = 70
+
+
+def _clip(text: str) -> str:
+    """עד NAME_MAX תווים, בגבול מילה, בלי לחתוך נוסחה באמצע."""
+    if len(text) <= NAME_MAX:
+        return text
+    cut = text[:NAME_MAX].rsplit(" ", 1)[0]
+    while cut.count("$") % 2:
+        cut = cut.rsplit(" ", 1)[0] if " " in cut else cut.rstrip("$")
+    return cut
+
+
 def _name(text: str) -> str:
-    """שם קצר לנושא: הפתיחה של הניסוח (עד הפסיק, הנקודתיים או ה"כמו"), אלא אם זה חותך נוסחה."""
+    """שם קצר לנושא: הפתיחה של הניסוח (עד הפסיק, הנקודתיים או ה"כמו"), אלא אם זה חותך נוסחה. פתיחה קצרה מדי ("שגיאת צורה",
+    "טעות חשבון אחת") לא מספרת מה הטעות, ולכן נשאר איתה גם מה שבא אחריה, עד הפסיק או הנקודתיים הבאים."""
     base = _m._display(text)
     short = _m._CUT.sub("", base).strip()
-    return short if len(short) >= 6 and short.count("$") % 2 == 0 else base
+    if len(short) < 6 or short.count("$") % 2:
+        return base
+    if len(short) < _m.HEAD_MIN:
+        rest = re.sub(r"^\s*(?:[,:]\s*)?(?:כמו|למשל)?\s*", "", base[len(short):])
+        more = _m._CUT.sub("", rest).strip()
+        if more.count("$") % 2:      # החיתוך עצר בתוך נוסחה: לוקחים את ההמשך כמו שהוא
+            more = rest.strip()
+        if more:
+            return _clip(f"{short}: {more}")
+    return short
 
 
 def _example(variants: dict[str, set[str]]) -> str:
