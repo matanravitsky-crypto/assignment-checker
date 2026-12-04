@@ -21,7 +21,7 @@ MISTAKE_MIN_PCT = 2          # פחות מזה (או פחות משתי עבוד�
 MISTAKE_MIN_COUNT = 2
 SIMILAR = 0.88               # דמיון בין ניסוחים שנחשב אותה טעות
 
-DEFAULT_OPTIONS = {"cover": True, "toc": True, "question_text": True, "solution": True, "solution_mode": "full", "mistakes": True,
+DEFAULT_OPTIONS = {"summary": True, "detail": True, "cover": True, "toc": True, "question_text": True, "solution": True, "solution_mode": "full", "mistakes": True,
                    "units": None}   # units: מזהי הסעיפים (view), None = כולם
 _LABEL = re.compile(r"^(.*?\d+)\s*([א-ת])$")
 
@@ -270,7 +270,8 @@ def _date(value) -> str:
 
 
 def build(stats: dict, blocks: list[dict], options: dict | None = None, *, details: dict | None = None,
-          today: date | None = None, texts=None, solutions=None, lookup=None, edits: dict | None = None) -> dict:
+          today: date | None = None, texts=None, solutions=None, lookup=None, edits: dict | None = None,
+          summary: dict | None = None) -> dict:
     """מודל הדוח. lookup(שם שאלה) = `sources.sheet_lookup`: הנוסח והפתרון של המרצה מגיליון התרגילים (שאלה וסעיפיה).
     בלעדיו (או כשהגיליון לא נמצא) texts / solutions: הכותרת והתשובה מהמחוון."""
     opts = {**DEFAULT_OPTIONS, **(options or {})}
@@ -320,6 +321,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                    "pending": counts.get("pending") or 0, "needs_review": counts.get("needs_review") or 0,
                    "approved": counts.get("approved") or 0},
         "grade": stats.get("grade") or {}, "max_grade": stats.get("max_grade"),
+        "summary": summary if opts["summary"] else None, "data_date": _date(stats.get("computed_at")),
         "questions": questions,
         "options": opts,
     }

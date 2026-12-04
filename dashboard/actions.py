@@ -972,39 +972,24 @@ def report_save_edits(root: Path, course: str, assignment: str, edits) -> dict:
     return report.view(a)
 
 
+def report_save_summary(root: Path, course: str, assignment: str, edits) -> dict | None:
+    """עריכות הטיוטה של החלק הפותח ("מה למדנו"): נשמרות ליד הדוח. מחזיר את הטיוטה המעודכנת."""
+    return report.save_summary(find_assignment(root, course, assignment).dir, edits)
+
+
+def report_suggest_summary(root: Path, course: str, assignment: str) -> dict | None:
+    """מבקש מ-Claude Code שבמחשב הזה הצעה לטיוטה של החלק הפותח. כישלון (לא מותקן, לא מחובר, נכשל) כ-UserError בעברית."""
+    try:
+        return report.suggest_summary(find_assignment(root, course, assignment).dir)
+    except RuntimeError as e:
+        raise UserError(str(e)) from e
+
+
 def report_saved(root: Path, course: str, assignment: str) -> tuple[bytes, str] | None:
     """הדוח השמור של המטלה להורדה, או None."""
     a = find_assignment(root, course, assignment).dir
     data = report.saved_pdf(a)
     return (data, report.filename(a)) if data else None
-
-
-_report_running: set[str] = set()
-_report_lock = threading.Lock()
-
-
-def report_in_background(assignment_dir: Path, st: dict, by: str | None = None) -> bool:
-    """אחרי בדיקה, אישור או עריכה: כשכל העבודות של המטלה נבדקו, שומר את הדוח המלא ברקע (Chrome לוקח כמה שניות).
-    דוח אחד בכל פעם לכל מטלה. מחזיר אם התחיל."""
-    key = str(assignment_dir)
-    if not report.is_complete(st):
-        return False
-    with _report_lock:
-        if key in _report_running:
-            return False
-        _report_running.add(key)
-
-    def run() -> None:
-        try:
-            report.save_if_complete(Path(assignment_dir), st, by)
-        except Exception:  # noqa: BLE001  # הדוח נגזר: לא מפילים בדיקה בגללו, ומי שרוצה לוחץ על הכפתור
-            pass
-        finally:
-            with _report_lock:
-                _report_running.discard(key)
-
-    threading.Thread(target=run, name="report-save", daemon=True).start()
-    return True
 
 
 def claims_view(root: Path, course: str, assignment: str) -> dict:

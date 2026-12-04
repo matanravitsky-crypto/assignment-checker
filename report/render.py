@@ -15,7 +15,7 @@ from functools import lru_cache
 from html import escape
 from pathlib import Path
 
-from . import tex
+from . import summary_render, tex
 from .model import MISTAKE_MIN_PCT
 
 ASSETS = Path(__file__).parent / "assets" / "katex"
@@ -81,7 +81,10 @@ h3, h4 { break-after: avoid; }
 .nb { display: inline-block; white-space: nowrap; }
 .m { display: inline-block; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }   /* נוסחה (עם המירכאות שסביבה) כיחידה אחת */
 .katex-display { margin: 1.5mm 0; }
+.after-sum { break-before: page; }
+.after-sum + .toc { break-before: auto; }
 """
+CSS += summary_render.CSS
 
 
 def esc(text) -> str:
@@ -155,17 +158,16 @@ def _cover(m: dict) -> str:
     waiting = c["pending"] + c["needs_review"]
     basis = (f'<p class="basis">עוד {c["pending"]} לא נבדקו ו-{c["needs_review"]} ממתינות לבדיקה ידנית, והמספרים עלולים להשתנות כשיסתיימו.</p>'
              if waiting else "")   # רק כשהדוח חלקי: "הדוח מבוסס על ..." הוסר, זה כתוב בתיבת "נבדקו" (אריאל, 2-12-2026)
-    return f"""<header class="cover">
-<p class="kicker">דוח לסגל ההוראה{f" · {esc(m['course'])}" if m["course"] else ""}</p>
-<h1>{esc(m["title"])}</h1>
+    summed = bool(m.get("summary"))   # עם חלק פותח: הכמויות, הממוצע, החציון וההתפלגות כבר שם (אריאל, 3-12-2026)
+    return f"""<header class="cover{' after-sum' if summed else ''}">
+<p class="kicker">דוח לסגל ההוראה{f" · {esc(m['course'])}" if m["course"] else ""}{f" · {esc(m['title'])}" if summed else ""}</p>
+<h1>{"פירוט לפי שאלה וסעיף" if summed else esc(m["title"])}</h1>
 <dl class="meta">
 <div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
 </dl>
-<div class="tiles">
-{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f'מתוך {_num(m["max_grade"])}')}{tile("חציון", _num(g.get("median")))}
-</div>
+{"" if summed else f'<div class="tiles">{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f"מתוך {_num(m["max_grade"])}")}{tile("חציון", _num(g.get("median")))}</div>'}
 {basis}
-{_histogram(g, m["max_grade"])}
+{"" if summed else _histogram(g, m["max_grade"])}
 </header>"""
 
 
@@ -284,10 +286,12 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
     opts = model["options"]
     body = []
-    if opts["cover"]:
-        body.append(_cover(model))
-    if opts["toc"]:
-        body.append(_toc(model, pages))
-    body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
+    body.append(summary_render.render(model, _rich, _histogram))
+    if opts.get("detail", True):   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
+        if opts["cover"]:
+            body.append(_cover(model))
+        if opts["toc"]:
+            body.append(_toc(model, pages))
+        body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
     head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}'
     return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'

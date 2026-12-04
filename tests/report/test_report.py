@@ -274,20 +274,18 @@ def test_full_report_is_saved_for_everyone_but_a_partial_one_is_not(assignment):
     assert not (assignment.parent.parent / "Reports").exists()                             # ולא בתיקייה משותפת לקורס
 
 
-def test_report_is_saved_by_itself_when_all_works_are_checked_and_refreshed_only_when_something_changed(assignment):
-    assert not report.save_if_complete(assignment, stats_fixture(graded=90))      # עוד לא נבדקו הכול
-    assert report.save_if_complete(assignment, stats_fixture())                   # נבדקו הכול: נשמר
-    assert not report.save_if_complete(assignment, stats_fixture())               # אותם קבצים: לא מפיקים שוב
-    changed = stats_fixture()
-    changed["sources"] = {"v": 2}                                                  # ציון נערך אחרי שהכול נבדק
-    assert report.save_if_complete(assignment, changed)
+def test_the_report_is_never_built_by_itself(assignment):
+    """אריאל, 3-12-2026: מפיקים רק בלחיצה, אחרי שאדם עבר על הטיוטה."""
+    assert not hasattr(report, "save_if_complete") and report.saved(assignment) is None
 
 
-def test_failure_to_print_does_not_break_the_grading_flow(assignment, monkeypatch):
+def test_failure_to_print_is_reported_to_the_caller(assignment, monkeypatch):
     def boom(*a, **k):
         raise pdf.PdfFailed("x")
     monkeypatch.setattr(pdf, "build_pdf", boom)
-    assert report.save_if_complete(assignment, stats_fixture()) is False
+    with pytest.raises(pdf.PdfFailed):
+        report.generate(assignment, None)
+    assert report.saved(assignment) is None
 
 
 def test_blocks_read_from_rubric_json(tmp_path):

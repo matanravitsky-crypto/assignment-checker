@@ -25,7 +25,7 @@ from . import store
 # tests/test_modularity.py נופל כשקוד מחוץ לחלק לוקח משהו שלא ברשימה. "*" = כל מה שלא מתחיל ב-_ (הליבה).
 INTERFACE = {
     "": ["read", "build", "rebuild", "read_all", "assignment_dirs", "is_fresh", "file_for", "export_csv",
-         "export_sqlite"],
+         "export_sqlite", "tag_students"],
     "compute": ["assignment_key", "slot"],
 }
 
@@ -96,6 +96,13 @@ def sources(assignment_dir: Path) -> dict:
 
 def _root_of(assignment_dir: Path) -> Path:
     return Path(assignment_dir).parent.parent
+
+
+def tag_students(assignment_dir: Path) -> dict:
+    """מי עשה איזו טעות (בזיכרון בלבד, מספרי עבודות בלי שמות): הבסיס לנושאים של הדוח לסגל, שחוצים סעיפים. ראו `compute.student_tags`."""
+    data = gather(assignment_dir)
+    return _compute.student_tags(labels=[q["label"] for q in data["questions"]], rows=data["rows"], notes=data["notes"],
+                                 marked=data["marked"])
 
 
 def compute_assignment(assignment_dir: Path, by: str | None = None) -> dict:

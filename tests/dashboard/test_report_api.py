@@ -74,25 +74,17 @@ def test_post_needs_the_site_header(root, server):
     assert call(server, "POST", "/api/report", BODY)[0] == 403
 
 
-def test_the_report_appears_by_itself_when_every_submission_is_checked(root):
+def test_the_report_does_not_appear_by_itself_when_every_submission_is_checked(root):
     a = root / COURSE / HW
     numbers = sorted(paths.files_by_number(a / paths.TO_GRADE))
-    assert len(numbers) >= 2
-    grade_two(root)                                                          # שתי עבודות, אחת מהן "לא בטוח"
-    st = stats.read(a)
-    assert st["counts"]["graded"] == 2 and st["counts"]["submitted"] == len(numbers)
-    assert not actions.report_in_background(a, st)                          # לא הכול נבדק: עוד לא
+    grade_two(root)
     grades.write_file(a / paths.GRADES_BY.format("מתן"), {
         n: {"number": n, "grade": "90", "points": "", "approved": "x", "review": "", "graded_at": "2026-11-01T10:00:00", "graded_by": "מתן"}
         for n in numbers})
     st = stats.build(a)
-    assert report.is_complete(st) and actions.report_in_background(a, st)
-    for _ in range(200):
-        if report.saved(a):
-            break
-        time.sleep(0.05)
-    info = report.saved(a)
-    assert info["complete"] is True and info["graded"] == len(numbers) == info["submitted"]
+    assert report.is_complete(st) and not hasattr(actions, "report_in_background")   # הדוח מופק בלחיצה, אחרי הטיוטה (אריאל, 3-12-2026)
+    time.sleep(0.2)
+    assert report.saved(a) is None
 
 
 def test_edits_are_saved_through_the_api_and_shown_in_the_view_and_in_the_next_report(root, server):
@@ -113,3 +105,16 @@ def test_edits_are_saved_through_the_api_and_shown_in_the_view_and_in_the_next_r
 def test_saving_edits_needs_the_course_and_the_header(root, server):
     assert call(server, "POST", "/api/report/edits", {"course": COURSE}, headers=HDR)[0] == 400
     assert call(server, "POST", "/api/report/edits", {**BODY, "edits": {}})[0] == 403
+
+
+def test_the_opening_part_draft_is_saved_and_a_suggestion_that_cannot_run_says_why(root, server, monkeypatch):
+    grade_two(root)
+    status, v = call(server, "POST", "/api/report/summary", {**BODY, "edits": {"headline": "פתיחה שלי"}}, headers=HDR)
+    assert status == 200
+    a = root / COURSE / HW
+    assert report.summary_view(a) is None or report.summary_view(a)["edits"]["headline"] == "פתיחה שלי"   # יש נושאים רק כשיש טעויות בהערות
+    monkeypatch.setattr(report._suggest.claude_code, "find_claude", lambda: None)
+    status, err = call(server, "POST", "/api/report/summary/suggest", BODY, headers=HDR)
+    assert status == 422 and err["error"]                                    # בעברית: אין נושאים לקבץ, או Claude Code לא מותקן
+    assert call(server, "POST", "/api/report/summary", {"course": COURSE}, headers=HDR)[0] == 400
+    assert call(server, "POST", "/api/report/summary", BODY)[0] == 403        # בלי הכותרת של האתר

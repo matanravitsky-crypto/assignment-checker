@@ -85,7 +85,7 @@ def build_pdf(model: dict, to_pdf=None) -> bytes:
     """ה-PDF של הדוח, עם מספרי עמודים בתוכן העניינים (הדפסה שנייה אם צריך)."""
     to_pdf = to_pdf or html_to_pdf  # נבחר בזמן הקריאה, כדי שבדיקות יחליפו את ההדפסה
     pdf = to_pdf(_render.render(model))
-    if not model["options"].get("toc"):
+    if not model["options"].get("toc") or not model["options"].get("detail", True):
         return pdf
     pages = find_pages(pdf)
     for _ in range(2):  # המספרים לא משנים את אורך התוכן, אבל נוודא פעם אחת שהעמודים לא זזו
