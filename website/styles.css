@@ -1210,7 +1210,7 @@ span.rv-arrow { visibility: hidden; }
   body.rv-on .rv-app, body.rv-on .rv-cols { flex: 1; }
 }
 @media (min-width: 1101px) and (max-width: 1320px) and (min-height: 600px) {
-  .rv-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 300px; gap: 10px; }
+  .rv-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, .95fr) 340px; gap: 10px; }
 }
 @media (max-width: 1100px), (max-height: 599px) {
   /* מסך צר או נמוך: העמודות זו מתחת לזו והדף נגלל כרגיל; כפתור האישור נשאר בתחתית */
