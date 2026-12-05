@@ -2398,6 +2398,10 @@
     const all = D.stats.filter((s) => !s.error), withData = all.filter((s) => s.counts?.graded);
     const errors = D.stats.filter((s) => s.error);
     const curKey = cur() ? `${cur().courseFolder}/Assignment ${cur().n - 1}` : null;
+    if (curKey !== state.statsCurSeen) {   // הבורר למעלה זז: הפירוט והפקת הדוח עוברים למטלה שנבחרה (אחרת נשארו על המטלה הראשונה, למשל דיסקרטית 0)
+      state.statsCurSeen = curKey;
+      if (withData.some((s) => s.key === curKey)) state.statsKey = curKey;
+    }
     if (!statOf(state.statsKey)?.counts?.graded) state.statsKey = (withData.find((s) => s.key === curKey) || withData[0])?.key || null;
     const S = statOf(state.statsKey);
     const newest = all.map((s) => s.computed_at).filter(Boolean).sort().pop();
