@@ -205,6 +205,16 @@ def _display(text: str) -> str:
     return _NOTE_ONLY.sub("", text).strip() or text
 
 
+_RULE_ID = re.compile(r"^\s*([A-Z]|\d+)\.(\d+)(?=\s*(?:[:：]|$))")
+
+
+def _rule_id(text: str) -> str | None:
+    """מזהה שורה במחוון בתחילת הניסוח ("H.13: …", "2.4: …" או המזהה לבד): אותו מזהה הוא אותה טעות. מזהה עם אות משנה
+    ("2.4א") הוא וריאנט אחר ולכן לא נכלל."""
+    m = _RULE_ID.match(text or "")
+    return f"{m.group(1)}.{m.group(2)}" if m else None
+
+
 def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None) -> dict:
     """הטעויות של יחידה (סעיף או בלוק סעיפים זהים): מאחדות ניסוחים דומים, ומחזירות את מה שעובר את הסף.
     ביחידה של כמה סעיפים (`letters`, באותו סדר כמו `qs`) לכל טעות יש `in_sections`: באילו סעיפים היא קרתה ובכמה אחוז
@@ -219,14 +229,18 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
             if m["text"] in canon_words and m.get("deduction") is not None:
                 canon_ded[m["text"]] = max(canon_ded.get(m["text"]) or 0, m["deduction"])
     reps: list[str] = []          # נציגים של ניסוחים חופשיים שלא במחוון
+    by_rule: dict[str, str] = {}  # מזהה שורת מחוון ("H.13", "2.4") -> השורה שאליה נספרה
     merged: dict[str, dict] = {}
     for qi, q in enumerate(qs):
         for m in q.get("mistakes") or []:
             text = m["text"]
             if MISSING_SECTION.match(text):
                 continue
+            rid = _rule_id(text)
             if text in canon:
                 key = next(c for c in canon if c == text or _same(text, c))   # גם שני ניסוחים של המחוון שהם אותה טעות
+            elif rid and rid in by_rule:
+                key = by_rule[rid]   # אותו מזהה שורה במחוון ("H.13" מול "H.13: כתיב פעולות"): אותה טעות
             else:
                 key = (next((c for c in canon if _same(text, c)), None)
                        or rubric_row(text, canon_words, canon_ded, m.get("deduction"))   # ניסוח חופשי שמתאר שורה של המחוון באותו סעיף
@@ -234,6 +248,8 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
                 if key is None:
                     reps.append(text)
                     key = text
+            if rid:
+                by_rule.setdefault(rid, key)
             row = merged.setdefault(key, {"text": key, "count": 0, "deduction": None, "in_rubric": key in canon,
                                           "type": types.get(key, ""), "by": {}, "variants": {}})
             row["variants"][text] = row["variants"].get(text, 0) + (m.get("count") or 0)
