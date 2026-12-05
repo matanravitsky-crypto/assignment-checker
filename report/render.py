@@ -104,7 +104,7 @@ def katex_head() -> str:
     css = re.sub(r",url\(fonts/[^)]+\)\s*format\(\"(?:woff|truetype)\"\)", "", css)
     js = (ASSETS / "katex.min.js").read_text(encoding="utf-8") + "\n" + (ASSETS / "auto-render.min.js").read_text(encoding="utf-8")
     init = ('document.addEventListener("DOMContentLoaded",function(){renderMathInElement(document.body,'
-            '{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});});')
+            '{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});document.querySelectorAll(".katex-display").forEach(function(d){var k=d.firstElementChild,w=d.clientWidth;if(k&&w&&k.scrollWidth>w){k.style.zoom=(w/k.scrollWidth*0.98).toFixed(3);}});});')
     return f"<style>{css}</style><script>{js}</script><script>{init}</script>"
 
 
