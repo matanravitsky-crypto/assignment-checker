@@ -219,3 +219,57 @@ def test_a_connected_moodle_table_is_not_optional_an_edit_that_misses_it_fails(r
     (entry,) = grade_edit.history(a.dir, "0001")
     assert entry["action"] == "grade_edit_failed" and entry["failed"] == "moodle_table"
     assert rep.graded == ["0003"]
+
+
+# ---------- a person moved a mark on the page (the manual review screen) ----------
+def boxes(a, n="0001"):
+    return [[m[k] for k in ("x0", "y0", "x1", "y1")] for m in grading.read_notes(a.dir, n)["marks"]]
+
+
+def test_a_mark_a_person_moved_is_saved_as_fixed_and_drawn_exactly_there(root):
+    a = graded(root)
+    before = grading.read_notes(a.dir, "0001")["marks"][0]
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="הסימון לא היה על הטעות",
+                              marks=[{"i": 0, "x0": 200, "y0": 400, "x1": 600, "y1": 470}])
+    assert out["marks_moved"] == 1
+    now = grading.read_notes(a.dir, "0001")["marks"][0]
+    assert [now[k] for k in ("x0", "y0", "x1", "y1")] == [200, 400, 600, 470] and now["fixed"] is True
+    assert now["text"] == before["text"] and now["page"] == before["page"]      # only the place changed
+    (e,) = activity_log.read(a.dir, "grade_edit")
+    assert e["marks_moved"] == 1
+    # the marked PDF has the rectangle exactly where the person put it: no snapping to the handwriting
+    with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc:
+        page = doc[now["page"]]                                                  # page 0 is the summary page
+        w, h = page.rect.width, page.rect.height
+        want = pymupdf.Rect(200 / 1000 * w, 400 / 1000 * h, 600 / 1000 * w, 470 / 1000 * h)
+        assert any(abs(d["rect"].x0 - want.x0) < 1.5 and abs(d["rect"].y0 - want.y0) < 1.5
+                   and abs(d["rect"].x1 - want.x1) < 1.5 and abs(d["rect"].y1 - want.y1) < 1.5
+                   for d in page.get_drawings() if d.get("dashes") and d["dashes"] != "[] 0")
+    # a second edit that moves nothing keeps the fixed place
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="עוד תיקון")
+    assert boxes(a) == [[200, 400, 600, 470]]
+
+
+def test_a_mark_sent_back_in_its_own_place_is_not_a_move(root):
+    a = graded(root)
+    (box,) = boxes(a)
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="ערעור",
+                              marks=[{"i": 0, "x0": box[0], "y0": box[1], "x1": box[2], "y1": box[3]}])
+    assert out["marks_moved"] == 0 and "fixed" not in grading.read_notes(a.dir, "0001")["marks"][0]
+    assert "marks_moved" not in activity_log.read(a.dir, "grade_edit")[0]
+
+
+@pytest.mark.parametrize("bad", [
+    [{"i": 5, "x0": 1, "y0": 1, "x1": 100, "y1": 100}],          # no such mark
+    [{"i": 0, "x0": 500, "y0": 100, "x1": 501, "y1": 200}],      # no width
+    [{"i": 0, "x0": "a", "y0": 1, "x1": 100, "y1": 100}],
+    [{"x0": 1, "y0": 1, "x1": 100, "y1": 100}],
+    "not a list",
+])
+def test_marks_that_do_not_hold_together_are_refused_and_nothing_is_saved(root, bad):
+    a = graded(root)
+    was = boxes(a)
+    with pytest.raises(grading.GradingError):
+        grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="ערעור", marks=bad)
+    assert boxes(a) == was and grading.read_grades(a.dir)["0001"]["grade"] == "85"
+    assert activity_log.read(a.dir, "grade_edit") == []

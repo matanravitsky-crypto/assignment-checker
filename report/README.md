@@ -10,7 +10,7 @@
 |---|---|
 | **נכנס** | הסטטיסטיקה של המטלה (`stats.read`), פרטי המטלה (`Assignment details.json`), ו-`פדגוגי/Working notes/rubric.json` (נוסח סעיף, תשובה, סוג טעות) |
 | **יוצא** | PDF, והדוח השמור: בתיקיית המטלה עצמה: `Reports/Lecturers report.pdf` ו-`Lecturers report.json` (מתי, מי, וכמה עבודות מתוך כמה) |
-| **מפייתון** | `INTERFACE` ב-`report/__init__.py`: `view`, `generate`, `saved`, `saved_pdf`, `is_complete`, `filename`, `save_edits`, `summary_view`, `save_summary`, `suggest_summary` |
+| **מפייתון** | `INTERFACE` ב-`report/__init__.py`: `view`, `generate`, `saved`, `saved_pdf`, `is_complete`, `filename`, `save_edits`, `summary_view`, `save_summary`, `suggest_summary`, ו-`reference(assignment_dir, labels)`: לכל תווית של המחוון נוסח השאלה, התשובה הסופית ופתרון המרצה כ-HTML עם נוסחאות ב-`$...$`, למסך הבדיקה הידנית (`GET /api/reference`). שם, מטלה שבפרטים שלה לא רשומות השאלות מוצאת את הגיליון לפי שם המטלה ("הגשה 4 - מטריצות הפיכות"); הדוח עצמו לא משתנה |
 | **באתר** | `website/report.js` (החלון), `GET /api/report` (מה לבחור + הדוח השמור), `GET /api/report/file` (הדוח השמור), `POST /api/report` (הפקה), `POST /api/report/summary` (שמירת הטיוטה של עמוד הפתיחה), `POST /api/report/summary/suggest` (הצעה מ-Claude) |
 | **תלוי ב** | הליבה, `stats` (גם `stats.tag_students`: מי עשה איזו טעות, בזיכרון בלבד). הצעה מ-Claude: Claude Code שבמחשב (`REPORT_MODEL` ב-`.env`, ברירת מחדל Sonnet). בהרצה: Chrome או Edge שבמחשב (`REPORT_BROWSER` ב-`.env` קובע ידנית), ו-pypdf (למספרי העמודים בתוכן העניינים) |
 

@@ -40,7 +40,7 @@ MAX_REASON = 1000
 
 
 _BOX_KEYS = {"page", "x0", "y0", "x1", "y1", "text"}
-_MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor"}  # since 2026-11-15 a mark also says its part and the points it took
+_MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor", "fixed"}  # since 2026-11-15 a mark also says its part and the points it took
 
 
 class ReasonRequired(g_.GradingError):
@@ -277,8 +277,11 @@ def history(assignment_dir: Path, number: str) -> list[dict]:
 
 
 def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
-               reason: str = "", mistakes: list | None = None, targets: list[Target] | None = None) -> dict:
-    """עורכת ציון של עבודה אחת ומעדכנת אותו בכל היעדים (ראו בראש הקובץ). מחזירה {number, grade, from, updated}."""
+               reason: str = "", mistakes: list | None = None, targets: list[Target] | None = None,
+               marks: list | None = None) -> dict:
+    """עורכת ציון של עבודה אחת ומעדכנת אותו בכל היעדים (ראו בראש הקובץ). מחזירה {number, grade, from, updated}.
+    marks: מלבנים שאדם הזיז או שינה להם גודל בבדיקה הידנית, `[{"i": מקום הסימון ברשימה, "x0", "y0", "x1", "y1"}]`
+    (אלפיות של העמוד). הם נשמרים ב-Grading notes כ-fixed ומצוירים ב-PDF המסומן בדיוק שם."""
     n = g_.number_key(number)
     files = g_.submission_files(assignment_dir)
     if n not in files:
@@ -302,6 +305,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         if kind == "edit" and not why:
             raise ReasonRequired(f"לעבודה {n} כבר יש ציון ({old.get('grade')}). כדי לשנות אותו צריך לכתוב סיבה.")
         note = g_.read_notes(assignment_dir, n)
+        note, moved = _move_marks(note, marks)
         graded = g_.Graded(pts, texts, g_.compute_grade(pts, ctx), str(feedback or "").strip()[:3000],
                            [g_.Mark(**{k: m[k] for k in m if k in _MARK_KEYS}) for m in note.get("marks") or []
                             if isinstance(m, dict) and _BOX_KEYS <= set(m)],
@@ -318,7 +322,8 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         at = datetime.now().isoformat(timespec="microseconds")
         edit = GradeEdit(assignment_dir, n, ctx, graded, files[n], old, note, by, at, why, kind)
         base = {"number": n, "from": edit.old_grade, "to": edit.new_grade, "points_from": old.get("points") or None,
-                "points_to": ";".join(g_._pts(p) for p in pts), "reason": why, "kind": kind}
+                "points_to": ";".join(g_._pts(p) for p in pts), "reason": why, "kind": kind,
+                **({"marks_moved": moved} if moved else {})}
         updated: list[str] = []
         not_updated: list[dict] = []  # יעדים optional שנכשלו: העריכה נשמרה, והם יתעדכנו בפעם הבאה
         for t in (TARGETS if targets is None else targets):
@@ -341,7 +346,34 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     out = {"number": n, "grade": graded.grade, "from": edit.old_grade, "updated": updated}
     if not_updated:
         out["not_updated"] = [_label(x["target"], targets) for x in not_updated]
+    if marks:  # האתר שלח סימונים שהוזזו: כמה מהם נשמרו (מערכת ישנה לא עונה על זה, והאתר אומר שהם לא נשמרו)
+        out["marks_moved"] = moved
     return out
+
+
+def _move_marks(note: dict, marks: list | None) -> tuple[dict, int]:
+    """ה-note עם המלבנים שאדם הזיז (fixed), וכמה הוזזו באמת. קלט לא תקין: GradingError, ושום דבר לא נשמר."""
+    if not marks:
+        return note, 0
+    if not isinstance(marks, list):
+        raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+    old = [m for m in note.get("marks") or [] if isinstance(m, dict)]
+    new, moved = [dict(m) for m in old], 0
+    for item in marks:
+        try:
+            i = item["i"]
+            box = [min(1000.0, max(0.0, float(item[k]))) for k in ("x0", "y0", "x1", "y1")]
+        except (KeyError, TypeError, ValueError):
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.") from None
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(old) or not _BOX_KEYS <= set(old[i]) \
+                or box[2] - box[0] < 5 or box[3] - box[1] < 5:
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+        was = [old[i][k] for k in ("x0", "y0", "x1", "y1")]
+        if all(isinstance(w, (int, float)) and abs(w - b) < 0.5 for w, b in zip(was, box)):
+            continue
+        new[i].update(x0=round(box[0], 1), y0=round(box[1], 1), x1=round(box[2], 1), y1=round(box[3], 1), fixed=True)
+        moved += 1
+    return ({**note, "marks": new}, moved) if moved else (note, 0)
 
 
 def _label(name: str, targets: list[Target] | None) -> str:

@@ -144,3 +144,40 @@ def test_without_a_sheet_the_report_falls_back_to_the_rubric_title_and_answer():
                     lookup=lambda name: None)
     html = render.render(m, katex=False)
     assert "כותרת מהמחוון" in html and "תשובה מהמחוון" in html
+
+
+# ---------- the manual review screen: what was asked and how the lecturer solved it (report.reference) ----------
+def test_reference_gives_each_rubric_label_its_question_and_solution_from_the_sheet(tmp_path):
+    import report
+    a = make_course(tmp_path)
+    ref = report.reference(a, ["8א", "8ב", "9", "77"])
+    assert [r["label"] for r in ref] == ["8א", "8ב", "9", "77"]                  # the order of the rubric
+    first, second, whole, none = ref
+    assert first["source"] == "sheet" and "נתונים" in first["stem"] and "הוכיחו" in first["question"]
+    assert first["solutions"] and "יהי" in first["solutions"][0] and "\\Set" not in first["question"]
+    assert second["source"] == "sheet" and second["question"] != first["question"]
+    assert whole["source"] == "sheet" and whole["stem"] == "" and whole["solutions"] == ["כן."]
+    assert none == {"label": "77", "stem": "", "question": "", "solutions": [], "final": [], "answer": "", "outline": "",
+                    "source": ""}                                                # not in the sheet: empty, not an error
+
+
+def test_reference_finds_the_sheet_by_the_assignment_title_when_the_details_name_no_questions(tmp_path):
+    import report
+    a = make_course(tmp_path)
+    details = a / "Assignment details.json"
+    details.write_text(json.dumps({"id": "7", "title": "הגשה 1 - וקטורים וגיאומטריה ב-ℝ² וב-ℝ³ חלק ב"}), encoding="utf-8")
+    assert report.reference(a, ["8א"])[0]["source"] == "sheet"
+    assert sources.sheet_lookup(a)("שאלה 8") is None                            # the lecturers' report is not affected
+    details.write_text(json.dumps({"id": "7", "title": "הגשה 1 - משהו אחר לגמרי"}), encoding="utf-8")
+    assert report.reference(a, ["8א"])[0]["source"] == ""
+
+
+def test_reference_without_a_sheet_falls_back_to_the_rubric(tmp_path):
+    import report
+    a = make_course(tmp_path, sheet_name="דף משהו אחר לגמרי")
+    notes = a / "פדגוגי" / "Working notes"
+    notes.mkdir(parents=True)
+    (notes / "rubric.json").write_text(json.dumps({"questions": [{"n": "8", "sections": [
+        {"letter": "א", "title": "הכלה של קבוצות", "answer": "מתקיים $A\\subseteq B$.", "solution": "y=2x"}]}]}), encoding="utf-8")
+    (r,) = report.reference(a, ["8א"])
+    assert r["source"] == "rubric" and r["question"] == "הכלה של קבוצות" and "subseteq" in r["answer"] and "y=2x" in r["outline"]

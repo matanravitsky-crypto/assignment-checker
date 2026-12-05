@@ -104,19 +104,36 @@ def _parsed(path: str, mtime: float) -> dict:
     return _tex.parse_sheet(Path(path).read_text(encoding="utf-8"))
 
 
-def sheet_lookup(assignment_dir: Path):
+def _by_title(title: str, sheets: list[tuple[int, str, Path]]) -> Path | None:
+    """הגיליון ששמו הוא שם המטלה ("הגשה 4 - מטריצות הפיכות" -> "מטריצות הפיכות"; "... חלק ב" נשאר אותו גיליון)."""
+    want = _norm(re.sub(r"^\s*הגשה\s*\d+", "", title or ""))
+    if not want or not sheets:
+        return None
+    score, path = max((((1.0 if _norm(t) and _norm(t) in want else SequenceMatcher(None, want, _norm(t)).ratio()), p)
+                       for _, t, p in sheets), key=lambda x: x[0])
+    return path if score >= MATCH else None
+
+
+def sheet_lookup(assignment_dir: Path, by_title: bool = False):
     """פונקציה `lookup(שם שאלה)` -> `{"text", "solutions", "parts"}` מגיליון התרגילים של המרצה, או None כשאין
     (אין `For bot`, אין לשאלה גיליון במטלה, או הגיליון לא נמצא). שם השאלה נגמר במספר שלה ("קבוצות 11")."""
     a = Path(assignment_dir)
     wanted = [(str(q.get("sheet") or ""), [int(n) for n in q.get("numbers") or [] if str(n).isdigit()])
               for q in (paths.read_info(a).get("questions") or []) if isinstance(q, dict)]
     sheets = find_sheets(sheets_dir(a))
+    # by_title (הבדיקה הידנית): מטלה שבפרטים שלה לא רשום איזה גיליון ואילו שאלות - הגיליון לפי שם המטלה
+    titled = _by_title(str(paths.read_info(a).get("title") or ""), sheets) if by_title and not wanted else None
 
     def lookup(qname: str) -> dict | None:
         m = re.search(r"(\d+)\s*$", qname)
         if not m or not sheets:
             return None
         num = int(m.group(1))
+        if titled:
+            try:
+                return _parsed(str(titled), titled.stat().st_mtime).get(num)
+            except OSError:
+                return None
         cands = [name for name, nums in wanted if num in nums]
         if len(cands) > 1:   # אותו מספר שאלה בשני גיליונות: לפי המילה הראשונה בשם השאלה
             word = (qname[:m.start()].split() or [""])[0]

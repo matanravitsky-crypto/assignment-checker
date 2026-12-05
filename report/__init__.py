@@ -24,11 +24,13 @@ from . import sources as _sources
 from . import store as _store
 from . import suggest as _suggest
 from . import summary as _summary
+from . import tex as _tex
 
 # הממשק: מה שחלקים אחרים מותר להם לקחת מכאן. tests/test_modularity.py נופל כשקוד מחוץ לחלק לוקח משהו שלא ברשימה.
 INTERFACE = {
     "": ["view", "generate", "saved", "saved_pdf", "is_complete", "filename", "DEFAULT_OPTIONS",
-         "NothingToReport", "NoBrowser", "PdfFailed", "save_edits", "summary_view", "save_summary", "suggest_summary"],
+         "NothingToReport", "NoBrowser", "PdfFailed", "save_edits", "summary_view", "save_summary", "suggest_summary",
+         "reference"],
 }
 
 DEFAULT_OPTIONS = _model.DEFAULT_OPTIONS
@@ -121,6 +123,37 @@ def view(assignment_dir: Path) -> dict:
     return {"ready": bool(c.get("graded")), "graded": c.get("graded") or 0, "submitted": c.get("submitted") or 0,
             "complete": is_complete(st), "questions": _model.view(st, blocks, edits), "options": DEFAULT_OPTIONS,
             "saved": saved(assignment_dir), "summary": summary_view(assignment_dir), "edits_info": _edits.info(Path(assignment_dir)) if edits["mistakes"] else None}
+
+
+def reference(assignment_dir: Path, labels: list[str]) -> list[dict]:
+    """לבדיקה הידנית באתר: לכל תווית של המחוון (באותו סדר), מה נשאל ואיך המרצה פתר.
+    `{"label", "stem", "question", "solutions": [..], "final": [..], "answer", "outline", "source"}`: הכול HTML שבו הנוסחאות
+    נשארות ב-`$...$` (KaTeX באתר). source: "sheet" (גיליון התרגילים של המרצה: נוסח מלא ופתרון מלא), "rubric" (רק מה
+    שבמחוון: כותרת הסעיף, התשובה וקווי הפתרון) או "" כשאין כלום. אותם מקורות כמו הדוח לסגל (`sources`)."""
+    a = Path(assignment_dir)
+    lookup = _sources.sheet_lookup(a, by_title=True)
+    found: dict[str, dict] = {}
+    for q in _model.group_units([{"label": str(lb)} for lb in labels], _sources.blocks(a)):
+        sheet = lookup(q["name"])
+        for u in q["units"]:
+            block = u["block"] or {}
+            for label, letter in zip(u["labels"], u["letters"]):
+                part = sheet["parts"].get(letter) if sheet and sheet["parts"] else None
+                item = {"label": label, "stem": "", "question": "", "solutions": [], "final": [], "answer": "",
+                        "outline": "", "source": ""}
+                if part or (sheet and not sheet["parts"]):
+                    src = part or sheet
+                    item.update(source="sheet", stem=_tex.to_html(sheet["text"]) if part else "",
+                                question=_tex.to_html(src["text"]),
+                                solutions=[_tex.to_html(x) for x in src["solutions"]],
+                                final=[_tex.to_html(f"${x}$") for x in _tex.final_answers(src["solutions"])])
+                elif block.get("title") or block.get("answer") or block.get("solution"):
+                    answer, outline = _sources.solution_text(a, block)
+                    item.update(source="rubric", question=_tex.to_html(_sources.question_text(a, block)),
+                                answer=_tex.to_html(answer), outline=_tex.to_html(f"$${outline}$$") if outline else "")
+                found[label] = item
+    return [found.get(str(lb)) or {"label": str(lb), "stem": "", "question": "", "solutions": [], "final": [],
+                                    "answer": "", "outline": "", "source": ""} for lb in labels]
 
 
 def filename(assignment_dir: Path) -> str:
