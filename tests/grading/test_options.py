@@ -19,8 +19,9 @@ LABELS = ["2א", "2ב", "2ג", "2ד", "4א", "4ב", "4ג", "4ד", *[f"6{c}" for 
 POINTS = [8, 9, 10, 10, 9, 9, 9, 9, *[3] * 9]
 LA4 = {"repeat_notes": "full", "manual_review": "doubt", "doubt_points": 3, "technical_note": True,
        "long_page": "not_graded", "exam_word": False, "invert_dark": True}
-# SYSTEM as it was on main before its sentences became options (3d7a409)
-SYSTEM_SHA256 = "cb77f9a61e22cd6b90012c35d4b6fedaba58200086573de025ceaf96cfa5b7d3"
+# SYSTEM as it was on main before its sentences became options (3d7a409), and since 2026-12-05 with the sentence on
+# math in notes: ^ and _ allowed, shown as A⁻¹, I₂ (grading/mathtext.py; was cb77f9a6...)
+SYSTEM_SHA256 = "9851e6d99a8b059b77c837b56e982e3d951d5c4fff7b9c296841b89b57302cb7"
 
 
 def ctx(opts: dict | None = None, policy: dict | None = None) -> grading.Context:
