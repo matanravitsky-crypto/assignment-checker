@@ -1556,11 +1556,19 @@ def returned_numbers(assignment_dir: Path, marked: dict[str, list[Path]]) -> set
 
 # ---------- בדיקה ידנית ----------
 def save_review(root: Path, course: str, assignment: str, number: str, points: list, comments: list, feedback: str,
-                mistakes: list | None = None, reason: str = "") -> dict:
-    """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר."""
+                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+    """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר.
+    marks: המלבנים שהוא הזיז על העבודה (grade_edit.edit_grade)."""
     a = find_assignment(root, course, assignment)
     return grading.save_review(a.dir, number, points, comments, feedback, by=moodle_lock.me(), mistakes=mistakes,
-                               reason=reason)
+                               reason=reason, marks=marks)
+
+
+def reference(root: Path, course: str, assignment: str) -> list[dict]:
+    """לבדיקה הידנית: לכל שאלה במחוון, נוסח השאלה ופתרון המרצה (report.reference), לפי סדר המחוון."""
+    a = find_assignment(root, course, assignment)
+    ctx = grading.load_context(a.dir, send_solution=False)
+    return report.reference(a.dir, [q.label for q in ctx.questions])
 
 
 def grade_history(root: Path, course: str, assignment: str, number: str) -> list[dict]:
@@ -1623,6 +1631,15 @@ def page_count(root: Path, course: str, assignment: str, number: str) -> int:
         return doc.page_count
 
 
+def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[list[float]]:
+    """[רוחב, גובה] של כל עמוד כפי שהוא מוצג: האתר שומר לכל תמונה את המקום שלה לפני שהיא נטענת, והדף לא קופץ."""
+    data = _submission_doc(root, course, assignment, number)
+    if not data:
+        return []
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        return [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
+
+
 def page_image(root: Path, course: str, assignment: str, number: str, page: int) -> bytes:
     """עמוד אחד (מ-1) כ-JPEG. FileNotFoundError אם אין הגשה כזו או עמוד כזה."""
     data = _submission_doc(root, course, assignment, number)
@@ -1644,7 +1661,8 @@ def _note_fields(note: dict, res: dict) -> dict:
         "comments": [str(c) for c in note.get("comments") or []],
         "mistakes": [[str(m) for m in ms] for ms in note.get("mistakes") or [] if isinstance(ms, list)],
         "unsure": [bool(u) for u in note.get("unsure") or []],
-        "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text")} for m in note.get("marks") or [] if isinstance(m, dict)],
+        "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text", "part", "deduct")}
+                  for m in (note.get("marks") if isinstance(note.get("marks"), list) else []) if isinstance(m, dict)],
         "failed": failed, "reviewKind": "failed" if failed else (kind or ("other" if review else "")),
         "reviewedBy": (note.get("reviewed") or {}).get("by") or "",
         "missing": str(res.get("missing") or "") if review else "",
