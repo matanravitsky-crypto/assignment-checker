@@ -20,6 +20,7 @@ from moodle import claims, paths
 from . import edits as _edits
 from . import model as _model
 from . import pdf as _pdf
+from . import reference_edits as _reference_edits
 from . import sources as _sources
 from . import store as _store
 from . import suggest as _suggest
@@ -30,10 +31,11 @@ from . import tex as _tex
 INTERFACE = {
     "": ["view", "generate", "saved", "saved_pdf", "is_complete", "filename", "DEFAULT_OPTIONS",
          "NothingToReport", "NoBrowser", "PdfFailed", "save_edits", "summary_view", "save_summary", "suggest_summary",
-         "reference"],
+         "reference", "save_reference_edit", "REFERENCE_FIELDS"],
 }
 
 DEFAULT_OPTIONS = _model.DEFAULT_OPTIONS
+REFERENCE_FIELDS = _reference_edits.FIELDS
 NothingToReport = _model.NothingToReport
 NoBrowser = _pdf.NoBrowser
 PdfFailed = _pdf.PdfFailed
@@ -127,10 +129,13 @@ def view(assignment_dir: Path) -> dict:
 
 def reference(assignment_dir: Path, labels: list[str]) -> list[dict]:
     """לבדיקה הידנית באתר: לכל תווית של המחוון (באותו סדר), מה נשאל ואיך המרצה פתר.
-    `{"label", "stem", "question", "solutions": [..], "final": [..], "answer", "outline", "source"}`: הכול HTML שבו הנוסחאות
+    `{"label", "stem", "question", "solutions": [..], "final": [..], "answer", "outline", "source", "edits"}`: הכול HTML שבו הנוסחאות
     נשארות ב-`$...$` (KaTeX באתר). source: "sheet" (גיליון התרגילים של המרצה: נוסח מלא ופתרון מלא), "rubric" (רק מה
-    שבמחוון: כותרת הסעיף, התשובה וקווי הפתרון) או "" כשאין כלום. אותם מקורות כמו הדוח לסגל (`sources`)."""
+    שבמחוון: כותרת הסעיף, התשובה וקווי הפתרון) או "" כשאין כלום. אותם מקורות כמו הדוח לסגל (`sources`).
+    edits: הנוסח שהצוות כתב במקום (`reference_edits`): `{"question" | "final" | "solution": {"text", "by", "at"}}`, טקסט
+    ולא HTML. הנוסח של המרצה נשאר בשדות הרגילים, כדי שאפשר יהיה לחזור אליו."""
     a = Path(assignment_dir)
+    edits = _reference_edits.read(a)
     lookup = _sources.sheet_lookup(a, by_title=True)
     found: dict[str, dict] = {}
     for q in _model.group_units([{"label": str(lb)} for lb in labels], _sources.blocks(a)):
@@ -152,8 +157,15 @@ def reference(assignment_dir: Path, labels: list[str]) -> list[dict]:
                     item.update(source="rubric", question=_tex.to_html(_sources.question_text(a, block)),
                                 answer=_tex.to_html(answer), outline=_tex.to_html(f"$${outline}$$") if outline else "")
                 found[label] = item
-    return [found.get(str(lb)) or {"label": str(lb), "stem": "", "question": "", "solutions": [], "final": [],
-                                    "answer": "", "outline": "", "source": ""} for lb in labels]
+    out = [found.get(str(lb)) or {"label": str(lb), "stem": "", "question": "", "solutions": [], "final": [],
+                                   "answer": "", "outline": "", "source": ""} for lb in labels]
+    return [{**item, "edits": edits.get(item["label"], {})} for item in out]
+
+
+def save_reference_edit(assignment_dir: Path, label: str, field: str, text, by: str | None = None) -> dict:
+    """הבדיקה הידנית: נוסח של הצוות לשאלה, לתשובה הסופית או לפתרון של סעיף (טקסט ריק מחזיר את נוסח המרצה).
+    `ValueError` כשהשדה או הטקסט לא תקינים."""
+    return _reference_edits.save(Path(assignment_dir), label, field, text, by or claims.me() or "")
 
 
 def filename(assignment_dir: Path) -> str:

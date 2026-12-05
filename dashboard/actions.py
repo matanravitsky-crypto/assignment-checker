@@ -1571,6 +1571,19 @@ def reference(root: Path, course: str, assignment: str) -> list[dict]:
     return report.reference(a.dir, [q.label for q in ctx.questions])
 
 
+def reference_edit(root: Path, course: str, assignment: str, label, field, text) -> list[dict]:
+    """שומר נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף במחוון (ריק: חוזרים לנוסח המרצה), ומחזיר את הכול מחדש."""
+    a = find_assignment(root, course, assignment)
+    labels = [q.label for q in grading.load_context(a.dir, send_solution=False).questions]
+    if label not in labels:
+        raise UserError("הסעיף הזה לא נמצא במחוון של המטלה")
+    try:
+        report.save_reference_edit(a.dir, label, field, text)
+    except ValueError as e:
+        raise UserError(str(e)) from e
+    return report.reference(a.dir, labels)
+
+
 def grade_history(root: Path, course: str, assignment: str, number: str) -> list[dict]:
     """יומן העריכות של ציון עבודה אחת (grading/grade_edit.history), מהישנה לחדשה."""
     a = find_assignment(root, course, assignment)

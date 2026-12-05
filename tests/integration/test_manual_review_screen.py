@@ -39,6 +39,23 @@ def test_the_reference_has_an_entry_for_every_rubric_part_even_with_no_sheet(roo
     graded(root)
     st, out = call(server, "GET", f"/api/reference?{Q}")
     assert st == 200 and [q["label"] for q in out["questions"]] == list(LABELS)
-    assert all(set(q) == {"label", "stem", "question", "solutions", "final", "answer", "outline", "source"} for q in out["questions"])
+    assert all(set(q) == {"label", "stem", "question", "solutions", "final", "answer", "outline", "source", "edits"} for q in out["questions"])
     assert call(server, "GET", "/api/reference?course=x")[0] == 400
     assert call(server, "GET", f"/api/reference?course={quote(COURSE)}&assignment=..")[0] == 404
+
+
+def test_the_team_can_write_its_own_wording_of_a_solution_and_go_back_to_the_lecturers(root, server):
+    st, out = call(server, "GET", f"/api/reference?{Q}")
+    label = out["questions"][0]["label"]
+    assert st == 200 and out["questions"][0]["edits"] == {}
+    body = {"course": COURSE, "assignment": HW, "label": label, "field": "solution", "text": "פתרון אחר: $x=1$\nשורה שנייה"}
+    st, out = call(server, "POST", "/api/reference", body)
+    mine = out["questions"][0]["edits"]["solution"]
+    assert st == 200 and mine["text"] == "פתרון אחר: $x=1$\nשורה שנייה" and mine["at"]
+    assert call(server, "GET", f"/api/reference?{Q}")[1]["questions"][0]["edits"]["solution"]["text"] == mine["text"]   # נשמר בתיקייה
+    assert call(server, "POST", "/api/reference", {**body, "field": "grade"})[0] == 422        # רק השאלה, התשובה והפתרון
+    assert call(server, "POST", "/api/reference", {**body, "label": "אין סעיף כזה"})[0] == 422
+    assert call(server, "POST", "/api/reference", {**body, "text": 7})[0] == 422
+    assert call(server, "POST", "/api/reference", {"course": COURSE})[0] == 400
+    st, out = call(server, "POST", "/api/reference", {**body, "text": ""})                      # ריק: חוזרים לנוסח המרצה
+    assert st == 200 and out["questions"][0]["edits"] == {}

@@ -525,6 +525,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון
                 return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/reference":
+            # הבדיקה הידנית: נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף (text ריק: חוזרים לנוסח המרצה)
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference_edit(root, course, assignment, body.get("label"),
+                                                                       body.get("field"), body.get("text"))})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הנוסח לא נשמר: {e}"}, HTTPStatus.CONFLICT)
         if url.path in ("/api/report/summary", "/api/report/summary/suggest"):
             # החלק הפותח של הדוח ("מה למדנו"): שמירת עריכות הטיוטה, או הצעה מ-Claude שבמחשב הזה
             course, assignment = body.get("course"), body.get("assignment")

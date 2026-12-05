@@ -158,7 +158,7 @@ def test_reference_gives_each_rubric_label_its_question_and_solution_from_the_sh
     assert second["source"] == "sheet" and second["question"] != first["question"]
     assert whole["source"] == "sheet" and whole["stem"] == "" and whole["solutions"] == ["כן."]
     assert none == {"label": "77", "stem": "", "question": "", "solutions": [], "final": [], "answer": "", "outline": "",
-                    "source": ""}                                                # not in the sheet: empty, not an error
+                    "source": "", "edits": {}}                                                # not in the sheet: empty, not an error
 
 
 def test_reference_finds_the_sheet_by_the_assignment_title_when_the_details_name_no_questions(tmp_path):
