@@ -255,3 +255,15 @@ its part. Never a student's name; works by number only.
 - **G.15-like rows:** a rubric paragraph that says what a mistake with no row costs is a legitimate row for a
   deduction. A judge that counts it as "no row" is told so in its brief.
 - **Measured (0084, re-graded):** 0 notes on handwriting, 0 on the photo of the question (r4b: 2 and 3).
+
+## 2026-12-05: math notation in the notes (Nadav's request, engine)
+- **The fonts were never the problem.** The notes are drawn by `rtl.write` (TextWriter, Arial plus Segoe UI Symbol
+  for what Arial lacks), which draws I₂, A⁻¹, Aᵀ, aᵢⱼ, ℝ³, ≠ correctly; Nadav's warning (Helvetica draws I₂ as "I·")
+  is about `insert_text` without a font file, which the notes do not use. What kept "A^-1" on the page was the
+  grader's own instruction ("plain text, no indices").
+- **Now:** the grader writes ^ and _ (A^-1, I_2, a_ij), and `grade.plain` turns them into A⁻¹, I₂, aᵢⱼ through
+  `grading/mathtext.py`, all or nothing per exponent or index, and only with characters a font here can draw.
+  a_{i,j} stays as written (no subscript comma in Unicode). Not `insert_htmlbox` with <sub>: its bidi reversed
+  minus signs in Hebrew lines before (`rtl.py`, 2026-11-13).
+- **Judges:** A⁻¹ against A^-1 is the same note, not a wording difference. The close-up (`locate.matches`) compares
+  both through `mathtext.flat`.

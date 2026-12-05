@@ -1,0 +1,59 @@
+"""Math notation in the notes on the page: A^-1 -> A⁻¹, A^T -> Aᵀ, I_2 -> I₂, a_ij -> aᵢⱼ (Nadav, 2026-12-05).
+
+The grader writes math in plain text (grade.SYSTEM: "A^-1", "I_2"). Before a note is drawn, `symbols` turns an
+exponent or an index into the real superscript or subscript characters, the way a student reads it in the course.
+A conversion is all or nothing: when one character of the exponent or index has no superscript or subscript form
+in Unicode (there is no subscript b, c, d, y, z or comma, so a_{i,j} stays as written), or the fonts on this computer
+cannot draw it, that exponent or index stays as it was. Nothing else in the text changes.
+
+The notes are drawn by rtl.write (TextWriter, Arial plus a symbols font for what Arial lacks, Segoe UI Symbol on
+Windows), which draws all of these; checked on 2026-12-05 with Nadav's test line "I₂ A⁻¹ Aᵀ aᵢⱼ ℝ³ λ₁ ≤ λ₂ ≠".
+`flat` is the other way, for comparing a note with what was read on the page (locate.matches).
+"""
+from __future__ import annotations
+
+import re
+
+SUP = dict(zip("0123456789+-=()niTt", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵀᵗ"))
+SUB = dict(zip("0123456789+-=()aeijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"))
+_BACK = str.maketrans({v: k for d in (SUP, SUB) for k, v in d.items()} | {"−": "-"})
+
+# what an exponent or an index can follow: a letter, a digit, a closing bracket, ℝ and the like, a prime
+_BASE = r"(?<=[A-Za-z0-9)\]}|'′ℝℂℕℤℚα-ωΑ-Ω∅])"
+# ^{...}, ^-1, ^2, ^T, ^n: a braced group, a (negative) number, or one letter not followed by another letter.
+# T and t (transpose) also before a letter: A^TA is AᵀA
+_SUP_RE = re.compile(_BASE + r"\^(?:\{([^{}\s]{1,6})\}|(-?\d{1,3})|([Tt])|([ni])(?![A-Za-z]))")
+# _{...}, _2, _12, _ij: a braced group, a number, or one or two small letters not followed by another letter
+_SUB_RE = re.compile(_BASE + r"_(?:\{([^{}\s]{1,6})\}|(\d{1,3})|([a-z]{1,2})(?![A-Za-z]))")
+
+
+def _drawable(s: str) -> bool:
+    try:
+        from . import rtl
+        return all(rtl.drawable(c) for c in s)
+    except Exception:  # no PyMuPDF or no font: keep the text as written
+        return False
+
+
+def _convert(m: re.Match, table: dict[str, str]) -> str:
+    body = next(g for g in m.groups() if g is not None)
+    if any(c not in table for c in body):
+        return m.group(0)
+    out = "".join(table[c] for c in body)
+    return out if _drawable(out) else m.group(0)
+
+
+def symbols(text: str) -> str:
+    """A^-1 -> A⁻¹, A^{-1} -> A⁻¹, A^T -> Aᵀ, x^2 -> x², I_2 -> I₂, a_ij -> aᵢⱼ, R_{12} -> R₁₂. Text without ^ or _
+    comes back as it is."""
+    text = str(text or "")
+    if "^" not in text and "_" not in text:
+        return text
+    text = _SUP_RE.sub(lambda m: _convert(m, SUP), text)
+    return _SUB_RE.sub(lambda m: _convert(m, SUB), text)
+
+
+def flat(text: str) -> str:
+    """For comparing: superscripts and subscripts as plain characters, without ^, _ and braces (A⁻¹ and A^-1 and
+    A^{-1} are all "A-1")."""
+    return re.sub(r"[\^_{}]", "", str(text or "").translate(_BACK))

@@ -65,6 +65,10 @@ the same right edge (a test holds it); an arrow between Hebrew words points the 
 רק x=0": drawn as written it pointed back, and the claim read reversed), while an arrow inside an expression
 (R2-R1→R2) stays; on the grade page "-3" never runs into "0/3"; and the map of the sections
 gives room to the list under it, so the list is not shrunk past reading when the technical note is above it.
+Math in the notes, the comments and the feedback is in real math notation (Nadav, 5.12.2026): the grader writes
+A^-1, A^T, x^2, I_2, a_ij, and the code draws A⁻¹, Aᵀ, x², I₂, aᵢⱼ (`grading/mathtext.py`, called from
+`grade.plain`). An exponent or index with a character Unicode has no small form for (a_{i,j}: no subscript comma)
+stays as written. A judge never counts "A⁻¹" against "A^-1" as a difference, and never asks to go back to ^ and _.
 
 - **Skills built before this** (הגשות 0, 1, 3) keep the rules they are graded by. An assignment that already has a
   published skill is never switched by a rebuild; it is switched only on the team's word, by writing

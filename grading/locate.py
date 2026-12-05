@@ -23,6 +23,7 @@ import pymupdf
 
 from moodle import settings
 
+from . import mathtext
 from .render import _with_grid
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -409,7 +410,7 @@ def fits(mark, read: str, least: float) -> bool:
 
 
 # R₂ and x² are read as R2 and x2: the grader writes one, the zoom may read the other
-_SMALL_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹", "01234567890123456789")
+_SMALL_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁻₋", "01234567890123456789--")
 NUMBERS_LEAST = 3  # an anchor with at least this many numbers is checked number by number
 
 
@@ -437,7 +438,7 @@ def matches(note: str, read: str, least: float = 0.5, quote: str | None = None) 
     if not q:
         return True
     def norm(s: str) -> str:
-        s = re.sub(r"\s", "", s).lower()
+        s = re.sub(r"\s", "", mathtext.flat(s)).lower()  # A⁻¹ in the note, A^-1 read on the page: the same
         for a, b in (("−", "-"), ("–", "-"), ("φ", "∅"), ("ϕ", "∅"), ("ø", "∅"), ("·", ""), ("ℝ", "r"), ("ℂ", "c"),
                      ("«", ""), ("»", ""), ('"', "")):
             s = s.replace(a, b)
