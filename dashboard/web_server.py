@@ -268,8 +268,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"questions": actions.reference(root, q["course"], q["assignment"])})
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
-            except Exception as e:  # noqa: BLE001  אין מחוון, גיליון פגום: הדף עובד גם בלי הנוסח
-                return self._json({"questions": [], "error": str(e)})
+            except Exception:  # noqa: BLE001  אין מחוון, גיליון פגום: הדף עובד גם בלי הנוסח
+                import traceback
+                traceback.print_exc()  # הפרטים ליומן של המחשב הזה; לאתר רק משפט קבוע, בלי נתיבים
+                return self._json({"questions": [], "error": "לא הצלחתי לקרוא את השאלות והפתרונות של המטלה."})
         if url.path in ("/api/pages", "/api/page"):
             # עמודי הגשה כתמונות, לבדיקה הידנית: /api/pages אומר כמה עמודים, /api/page מחזיר עמוד אחד
             root = self._root()

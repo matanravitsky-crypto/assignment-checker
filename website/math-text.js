@@ -14,6 +14,9 @@
   const VARIABLE = /(^|[^A-Za-z])[A-Za-z]\d?(?![A-Za-z])/;   // אות בודדת: משתנה ("A", "x", "R2")
   const OPEN = { "(": ")", "[": "]", "{": "}" }, CLOSE = { ")": "(", "]": "[", "}": "{" };
 
+  // גרש אחרי אות ("f'") הוא נגזרת ונשאר בנוסחה; גרש שיש לו בן זוג בקטע הוא מירכאה
+  const prime = (run, at) => run[at] === "'" && /[A-Za-z)\]]/.test(run[at - 1] || "") && run.indexOf("'") === at;
+
   // קטע לא-עברי -> [לפני, הביטוי, אחרי]: סימני פיסוק ורווחים בקצוות, וסוגר שנפתח או נסגר בעברית, נשארים בחוץ
   function trim(run, afterHebrew) {
     let a = 0, b = run.length;
@@ -28,7 +31,7 @@
     for (let moved = true; moved && a < b;) {
       moved = false;
       while (a < b && /[\s.,;:!?"'״׳]/.test(run[a])) { a++; moved = true; }
-      while (a < b && /[\s.,;:!?"'״׳]/.test(run[b - 1])) { b--; moved = true; }
+      while (a < b && /[\s.,;:!?"'״׳]/.test(run[b - 1]) && !prime(run, b - 1)) { b--; moved = true; }
       if (a < b && afterHebrew && a === 0 && /[-–־]/.test(run[a])) { a++; moved = true; }   // "ל-I2": המקף של העברית
       if (a < b && !balanced(run.slice(a, b))) {
         if (OPEN[run[b - 1]]) { b--; moved = true; }             // "B (השאלה": הסוגר נפתח לפני העברית
@@ -41,7 +44,11 @@
   }
 
   const ROW_ID = /^[A-Za-z]{1,2}\.\d+$/;   // מזהה של שורה במחוון ("H.13"), לא נוסחה
-  const isMath = (s) => !ROW_ID.test(s) && (MATHY.test(s) || VARIABLE.test(s));
+  // לא נוסחה: משפט באנגלית ("this is a test"), שם של קובץ או של שדה ("max_grade", "x.pdf"), כתובת או מייל
+  const ENGLISH = /^[A-Za-z][A-Za-z'’.,\- ]*$/;
+  const NAME = /^(?:https?:\/\/|www\.)|[\w.-]+@[\w-]+\.\w|\.(?:pdf|png|jpe?g|csv|json|zip|docx?|tex|py|js|html?)$|^[A-Za-z]{2,}(?:_[A-Za-z0-9]{2,})+$/i;
+  const prose = (s) => ENGLISH.test(s) && (s.match(/[A-Za-z]{2,}/g) || []).filter((w) => !FUNCS.includes(w)).length >= 2;
+  const isMath = (s) => !ROW_ID.test(s) && !NAME.test(s) && !prose(s) && (MATHY.test(s) || VARIABLE.test(s));
 
   // ביטוי בסימנים רגילים -> LaTeX
   function toLatex(src) {
@@ -51,18 +58,22 @@
     s = s.replace(/([A-Za-z0-9α-ω)\]}]) +(?=[A-Za-z0-9α-ω(\[])/g, "$1\u0003");    // רווח בין שני איברים נשאר רווח
     s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺ⁿᵗᵀ]+/g, (m) => `^{${[...m].map((c) => SUP[c]).join("")}}`);
     s = s.replace(/[₀-₉]+/g, (m) => `_{${[...m].map((c) => SUB[c]).join("")}}`);
-    s = s.replace(/([\^_])\{([^{}]*)\}/g, "$1\u0001$2\u0002");   // x^{2} שנכתב עם סוגריים: הם של החזקה, לא של קבוצה
+    // x^{2}, x^{a_{1}} שנכתבו עם סוגריים: הם של החזקה, לא של קבוצה
+    s = s.replace(/([\^_])\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, op, inner) => `${op}\u0001${inner.replace(/\{/g, "\u0001").replace(/\}/g, "\u0002")}\u0002`);
     s = s.replace(/[{}%#&]/g, (c) => `\\${c}`).replace(/\u0001/g, "{").replace(/\u0002/g, "}");
     s = s.replace(/\^\(([^()]*)\)/g, "^{($1)}").replace(/\^(-?\d+|-?[A-Za-z])/g, "^{$1}");
     s = s.replace(/_(\d+|[A-Za-z])/g, "_{$1}");
     s = s.replace(/[A-Za-z]{2,}/g, (w) => (FUNCS.includes(w) ? `\\operatorname{${w}}` : w));
     s = s.replace(/√\(([^()]*)\)/g, "\\sqrt{$1}").replace(/√(\d+|[A-Za-z])/g, "\\sqrt{$1}");
+    // חצים וסימני השוואה שנכתבו במקלדת: R1<->R2, R2->R2-R1, x>=0, a!=b
+    s = s.replace(/<->/g, "\\leftrightarrow ").replace(/->/g, "\\to ").replace(/<-(?=[A-Za-z])/g, "\\leftarrow ")
+      .replace(/>=/g, "\\geq ").replace(/<=/g, "\\leq ").replace(/!=/g, "\\neq ");
     return s.replace(/\u0003/g, "\\ ").replace(/\u0004/g, " \\mid ");
   }
 
   // טקסט -> [{ t: "text" | "tex" | "plain", s, display }]. tex: LaTeX מתוך $...$; plain: ביטוי בסימנים רגילים
   function parts(str) {
-    const text = String(str ?? "");
+    const text = String(str ?? "").replace(/\\\$/g, "\uE000");   // \$ הוא דולר, לא תחילת נוסחה
     const out = [];
     const re = /\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g;
     let last = 0, m, cut = false;
@@ -71,7 +82,8 @@
       const runs = chunk.split(/([^\u0590-\u05FF\n]+)/);
       runs.forEach((run, i) => {
         if (!run) return;
-        if (i % 2 === 0 || !/[A-Za-z0-9]/.test(run) && !MATHY.test(run)) { out.push({ t: "text", s: run }); return; }
+        // קטע ארוך מאוד בלי עברית אינו נוסחה בהערה (ו-trim עליו איטי): נשאר טקסט
+        if (i % 2 === 0 || run.length > 1500 || !/[A-Za-z0-9]/.test(run) && !MATHY.test(run)) { out.push({ t: "text", s: run }); return; }
         const before = runs[i - 1] || "";
         const [pre, body, post] = trim(run, HEB.test(before.slice(-1)));
         if (pre) out.push({ t: "text", s: pre });
@@ -80,14 +92,19 @@
       });
     };
     while ((m = re.exec(text))) {
+      const body = m[1] ?? m[2];
+      // "5$ ועוד 3$": עברית בין שני דולרים היא משפט עם סכומים, לא נוסחה
+      if (HEB.test(body) && !/\\(?:text|mbox|textrm)\b/.test(body)) { re.lastIndex = m.index + 1; continue; }
       if (m.index > last) words(text.slice(last, m.index));
-      out.push({ t: "tex", s: m[1] ?? m[2], display: m[1] != null });
+      out.push({ t: "tex", s: body, display: m[1] != null });
       last = re.lastIndex;
     }
     let rest = text.slice(last);
-    const dangling = rest.indexOf("$");                    // הערה שנחתכה באמצע נוסחה: בלי הקוד השבור
-    if (dangling !== -1) { rest = rest.slice(0, dangling); cut = true; }
+    // הערה שנחתכה באמצע נוסחה ("וגם $x^2"): בלי הקוד השבור. דולר שאחריו עברית, כלום או דולר נוסף הוא סתם דולר
+    const dangling = rest.lastIndexOf("$"), after = dangling === -1 ? "" : rest.slice(dangling + 1);
+    if (after.trim() && !HEB.test(after) && !rest.slice(0, dangling).includes("$")) { rest = rest.slice(0, dangling); cut = true; }
     if (rest) words(rest);
+    out.forEach((p) => { p.s = p.s.replace(/\uE000/g, p.t === "tex" ? "\\$" : "$"); });
     return { parts: out, cut };
   }
 
@@ -98,7 +115,7 @@
     const ltr = (s) => `<bdi class="mt-ltr" dir="ltr">${e(s)}</bdi>`;
     const render = (latex, display, fallback) => {
       if (!katex) return ltr(fallback);
-      try { return katex.renderToString(latex, { displayMode: !!display, throwOnError: true, strict: "ignore" }); }
+      try { return katex.renderToString(latex, { displayMode: !!display, throwOnError: true, strict: "ignore", maxSize: 40, maxExpand: 300 }); }
       catch { return ltr(fallback); }
     };
     const body = ps.map((p) => (
@@ -131,10 +148,13 @@
       if (!(display || (part.startsWith("$") && part.length > 1))) return part;
       let tex = part.slice(display ? 2 : 1, display ? -2 : -1).replace(/&(?:amp|lt|gt|quot|#x27|#39);/g, (m) => UNESC[m]);
       // פקודות של הגיליונות ש-KaTeX לא מכיר: חץ של פעולת שורה (gauss), ורווחים של LaTeX
-      tex = tex.replace(/\\grstep\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g, (_, a, b) => `\\xrightarrow{${a || b || ""}}`);
+      // \grstep[a]{b}: חץ של פעולת שורה; \grstepi{a}{b}: זוג חצים, הפעולה a וההפוכה שלה b
+      const ARG = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}";
+      tex = tex.replace(new RegExp(`\\\\grstepi\\s*${ARG}\\s*${ARG}`, "g"), (_, a, b) => `\\xrightleftharpoons[${b}]{${a}}`);
+      tex = tex.replace(new RegExp(`\\\\grstep\\s*(?:\\[([^\\]]*)\\])?\\s*${ARG}`, "g"), (_, a, b) => `\\xrightarrow{${a || b || ""}}`);
       tex = tex.replace(/\\(?:hfill|allowbreak|displaystyle\b)/g, (m) => (m === "\\displaystyle" ? m : ""));
       if (!katex) return `<bdi class="mt-ltr" dir="ltr">${e(tex)}</bdi>`;
-      try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore" }); }
+      try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore", maxSize: 40, maxExpand: 300 }); }
       catch { return `<bdi class="mt-ltr" dir="ltr">${e(tex)}</bdi>`; }
     }).join("");
   }

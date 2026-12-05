@@ -18,6 +18,7 @@ from moodle import paths
 
 from . import tex as _tex
 
+TITLE_MATCH = 0.9   # שם המטלה מול שם הגיליון: רק הבדל של כתיב
 MATCH = 0.7   # דמיון מינימלי בין שם הגיליון במטלה לכותרת בקובץ ("וגאומטריה" מול "וגיאומטריה")
 
 
@@ -34,6 +35,11 @@ def read_rubric(assignment_dir: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _list(v) -> list:
+    """רשימה, או רשימה ריקה כשבקובץ (שאדם ערך) יש שם משהו אחר."""
+    return v if isinstance(v, list) else []
+
+
 def blocks(assignment_dir: Path) -> list[dict]:
     """בלוקי המחוון: בלוק לכל `section` ב-rubric.json. `letter` יכול להכיל כמה סעיפים זהים ("א, ב, ד, ה", `count`),
     ואז הבלוק אחד והסעיפים בו חולקים תשובה. כל בלוק:
@@ -41,11 +47,11 @@ def blocks(assignment_dir: Path) -> list[dict]:
     התווית היא שם השאלה ואות הסעיף ("קבוצות 11" + "א" = "קבוצות 11א"), כמו התוויות בציונים ובסטטיסטיקה."""
     rubric = read_rubric(assignment_dir)
     out: list[dict] = []
-    for q in (rubric or {}).get("questions") or []:
+    for q in _list((rubric or {}).get("questions") if isinstance(rubric, dict) else None):
         if not isinstance(q, dict):
             continue
         name = str(q.get("n") or "").strip()
-        for s in q.get("sections") or []:
+        for s in _list(q.get("sections")):
             if not isinstance(s, dict):
                 continue
             letters = [x.strip() for x in str(s.get("letter") or "").split(",") if x.strip()]
@@ -54,7 +60,7 @@ def blocks(assignment_dir: Path) -> list[dict]:
                 "title": str(s.get("title") or "").strip(), "answer": str(s.get("answer") or "").strip(),
                 "solution": str(s.get("solution") or "").strip(),
                 "errors": [{"desc": str(e.get("desc") or "").strip(), "type": str(e.get("type") or "").strip()}
-                           for e in s.get("errors") or [] if isinstance(e, dict) and e.get("desc")],
+                           for e in _list(s.get("errors")) if isinstance(e, dict) and e.get("desc")],
             })
     return out
 
@@ -80,7 +86,7 @@ def find_sheets(folder: Path) -> list[tuple[int, str, Path]]:
     best: dict[int, tuple[float, int, str, Path]] = {}
     for p in sorted(Path(folder).rglob("*-sheet.tex")) if Path(folder).is_dir() else []:
         try:
-            head = p.read_text(encoding="utf-8")[:2000]
+            head = p.read_text(encoding="utf-8", errors="replace")[:2000]  # קובץ בקידוד אחר לא מפיל את כל השאר
             mtime = p.stat().st_mtime
         except OSError:
             continue
@@ -101,7 +107,7 @@ def _norm(name: str) -> str:
 
 @lru_cache(maxsize=32)
 def _parsed(path: str, mtime: float) -> dict:
-    return _tex.parse_sheet(Path(path).read_text(encoding="utf-8"))
+    return _tex.parse_sheet(Path(path).read_text(encoding="utf-8", errors="replace"))
 
 
 def _by_title(title: str, sheets: list[tuple[int, str, Path]]) -> Path | None:
@@ -109,20 +115,27 @@ def _by_title(title: str, sheets: list[tuple[int, str, Path]]) -> Path | None:
     want = _norm(re.sub(r"^\s*הגשה\s*\d+", "", title or ""))
     if not want or not sheets:
         return None
-    score, path = max((((1.0 if _norm(t) and _norm(t) in want else SequenceMatcher(None, want, _norm(t)).ratio()), p)
-                       for _, t, p in sheets), key=lambda x: x[0])
-    return path if score >= MATCH else None
+    # אותו שם, או אותו שם ואחריו "חלק ב". שם שרק מכיל את שם הגיליון ("קבוצות ויחסים" מול "קבוצות", של קורס אחר)
+    # או רק דומה לו ("מטריצות הפיכות" מול "מטריצות מיוחדות") אינו אותו גיליון
+    def score(t: str) -> float:
+        n = _norm(t)
+        return 1.0 if n and re.fullmatch(re.escape(n) + r"(?:חלק[א-ת])?", want) else SequenceMatcher(None, want, n).ratio()
+
+    best, path = max(((score(t), p) for _, t, p in sheets), key=lambda x: x[0])
+    return path if best >= TITLE_MATCH else None
 
 
 def sheet_lookup(assignment_dir: Path, by_title: bool = False):
     """פונקציה `lookup(שם שאלה)` -> `{"text", "solutions", "parts"}` מגיליון התרגילים של המרצה, או None כשאין
     (אין `For bot`, אין לשאלה גיליון במטלה, או הגיליון לא נמצא). שם השאלה נגמר במספר שלה ("קבוצות 11")."""
     a = Path(assignment_dir)
-    wanted = [(str(q.get("sheet") or ""), [int(n) for n in q.get("numbers") or [] if str(n).isdigit()])
-              for q in (paths.read_info(a).get("questions") or []) if isinstance(q, dict)]
+    info = paths.read_info(a)
+    info = info if isinstance(info, dict) else {}
+    wanted = [(str(q.get("sheet") or ""), [int(n) for n in _list(q.get("numbers")) if str(n).isdigit()])
+              for q in _list(info.get("questions")) if isinstance(q, dict)]
     sheets = find_sheets(sheets_dir(a))
     # by_title (הבדיקה הידנית): מטלה שבפרטים שלה לא רשום איזה גיליון ואילו שאלות - הגיליון לפי שם המטלה
-    titled = _by_title(str(paths.read_info(a).get("title") or ""), sheets) if by_title and not wanted else None
+    titled = _by_title(str(info.get("title") or ""), sheets) if by_title and not wanted else None
 
     def lookup(qname: str) -> dict | None:
         m = re.search(r"(\d+)\s*$", qname)

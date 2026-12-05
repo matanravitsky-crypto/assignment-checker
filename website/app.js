@@ -2093,13 +2093,26 @@
     return [...out.values()].slice(0, 6);
   }
 
+  // הטיוטה שייכת לעבודה במטלה הזו (אותו מספר קיים בכל מטלה) ולמה שהמערכת מחזיקה עליה עכשיו (sig)
+  const dkey = (s) => `${cur()?.id}:${s.id}`;
+  const workSig = (s) => JSON.stringify([s.score ?? null, s.q || [], s.comments || [], s.feedback || "",
+    (s.marks || []).map((m) => [m.page, m.x0, m.y0, m.x1, m.y1, m.text])]);
+  const dirtyDrafts = () => Object.values(state.review.edits).some((d) => d.changed);
   function draft(s) {
-    let d = state.review.edits[s.id];
+    const key = dkey(s), sig = workSig(s), qs = rubric().questions;
+    let d = state.review.edits[key];
     const boxes = () => (s.marks || []).map((m) => ({ x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1 }));
-    if (d && d.marks.length !== (s.marks || []).length) d.marks = boxes();   // העבודה נבדקה מחדש בינתיים
+    // העבודה השתנתה מאז שהטיוטה נוצרה (נבדקה מחדש, מישהו אחר שמר, או שמירה שלי): טיוטה שלא נגעו בה מתחילה מחדש
+    if (d && (d.points.length !== qs.length || (d.sig !== sig && !d.changed))) d = null;
+    if (d && d.sig !== sig) {
+      // נגעו בה: מה שנכתב כאן נשאר, אבל הסימונים נלקחים מהמצב החדש, כי המקומות הישנים כבר לא שייכים לסימונים האלה
+      d.marks = boxes(); d.sig = sig;
+      setTimeout(() => toast(`עבודה ${s.id} השתנתה בינתיים במקום אחר. הסימונים חזרו למקום השמור, וכדאי לבדוק את הניקוד לפני השמירה.`, ICON.warn), 0);
+    }
     if (d) return d;
-    const qs = rubric().questions, fresh = s.score == null;  // נכשלה: מתחילים מניקוד מלא ומורידים לפי ההערות
-    d = state.review.edits[s.id] = {
+    const fresh = s.score == null;  // נכשלה: מתחילים מניקוד מלא ומורידים לפי ההערות
+    d = state.review.edits[key] = {
+      sig,
       points: qs.map((q, i) => (fresh ? q.pts : s.q?.[i] ?? 0)),
       comments: qs.map((q, i) => s.comments?.[i] || ""),
       picks: qs.map((q, i) => [...(s.mistakes?.[i] || [])]),
@@ -2186,13 +2199,21 @@
   const marksOfQuestion = (s, qi) => (s.marks || []).map((m, i) => i).filter((i) => markQuestion(s.marks[i]) === qi);
   const BOX = ["x0", "y0", "x1", "y1"];
   const markMoved = (s, d, i) => !!d.marks[i] && BOX.some((k) => Math.abs(s.marks[i][k] - d.marks[i][k]) >= 0.5);
-  const movedMarks = (s, d) => (s.marks || []).map((m, i) => i).filter((i) => markMoved(s, d, i)).map((i) => ({ i, ...d.marks[i] }));
+  const MIN_BOX = 5;   // כמו grade_edit._move_marks: סימון דק מדי מורחב סביב האמצע שלו, כדי שהשמירה לא תיכשל בגללו
+  const wide = (lo, hi) => { if (hi - lo >= MIN_BOX) return [lo, hi]; const a = Math.min(1000 - MIN_BOX, Math.max(0, (lo + hi - MIN_BOX) / 2)); return [a, a + MIN_BOX]; };
+  const sendBox = (b) => { const [x0, x1] = wide(b.x0, b.x1), [y0, y1] = wide(b.y0, b.y1); return { x0, y0, x1, y1 }; };
+  // was: איפה הסימון היה כשהדף הוצג. המערכת מסרבת להזיז סימון שהשתנה בינתיים
+  const movedMarks = (s, d) => (s.marks || []).map((m, i) => i).filter((i) => markMoved(s, d, i))
+    .map((i) => ({ i, ...sendBox(d.marks[i]), was: BOX.map((k) => s.marks[i][k]) }));
+  const boxArea = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
   const boxStyle = (b) => `left:${b.x0 / 10}%;top:${b.y0 / 10}%;width:${(b.x1 - b.x0) / 10}%;height:${(b.y1 - b.y0) / 10}%`;
   const dedHTML = (m) => (m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : "");
 
   function markHTML(s, d, i) {
     const m = s.marks[i], sel = state.review.sel === i;
-    return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])}"
+    // סימון קטן מעל סימון גדול, כדי שגדול לא יבלע את הלחיצות על מה שבתוכו; הנבחר מעל כולם
+    const z = sel ? 55 : 1 + d.marks.filter((b) => boxArea(b) > boxArea(d.marks[i])).length;
+    return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])};z-index:${sel ? 55 : Math.min(50, z)}"
       tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}">
       <b class="rv-n num">${i + 1}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
   }
@@ -2200,7 +2221,7 @@
   // ההערה המלאה של סימון שנבחר, צמודה אליו: מה כתוב, לאיזה סעיף, כמה ירד, וקישור לשאלה ולפתרון
   function calloutHTML(s, d, i) {
     const m = s.marks[i], b = d.marks[i], qi = markQuestion(m), q = rubric().questions[qi];
-    const pos = `${b.y1 < 760 ? `top:calc(${b.y1 / 10}% + 10px)` : `bottom:calc(${100 - b.y0 / 10}% + 10px)`};left:clamp(8px, calc(${(b.x0 + b.x1) / 20}% - 190px), calc(100% - 388px))`;
+    const pos = `${b.y1 < 760 ? `top:calc(${b.y1 / 10}% + 10px)` : b.y0 > 240 ? `bottom:calc(${100 - b.y0 / 10}% + 10px)` : `top:calc(${b.y0 / 10}% + 14px)`};left:clamp(8px, calc(${(b.x0 + b.x1) / 20}% - 190px), calc(100% - 388px))`;
     return `<div class="rv-callout" style="${pos}">
       <div class="rv-co-head"><b class="rv-n num">${i + 1}</b><span>${esc(q?.req || m.part || "הערה")}</span>
         ${m.deduct > 0 ? dedHTML(m) : `<em class="rv-ded zero">בלי הורדה</em>`}
@@ -2245,7 +2266,8 @@
     if (known !== undefined) return known;
     state.review.ref[A.id] = null;
     api(`api/reference?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}`)
-      .then((r) => { state.review.ref[A.id] = r.questions || []; }, () => { state.review.ref[A.id] = []; })
+      // נכשל (מערכת ישנה בלי הכתובת הזו, או שהיא עולה מחדש): false, ומנסים שוב אחרי חצי דקה
+      .then((r) => { state.review.ref[A.id] = r.questions || []; }, () => { state.review.ref[A.id] = false; setTimeout(() => { if (state.review.ref[A.id] === false) delete state.review.ref[A.id]; }, 30000); })
       .then(() => { if (route() === "/review") render(); });
     return null;
   }
@@ -2276,6 +2298,7 @@
         ${r?.final?.length ? sec("התשובה הסופית", r.final.map((x) => `<div>${mtSheet(x)}</div>`).join(""), "rf-final") : ""}
         ${r?.solutions?.length ? sec("פתרון המרצה", r.solutions.map((x) => `<div class="rf-sol">${mtSheet(x)}</div>`).join("")) : ""}
         ${r?.source === "rubric" && (r.answer || r.outline) ? sec("התשובה לפי המחוון", `<div>${mtSheet(r.answer)}</div>${r.outline ? `<div class="rf-sol">${mtSheet(r.outline)}</div>` : ""}`, "rf-final") : ""}
+        ${all === false ? `<p class="rf-none">השאלה והפתרון לא התקבלו מהמערכת במחשב הזה (היא ישנה, או עולה מחדש עכשיו). מוצג מה שבמחוון ומה שנכתב בעבודה.</p>` : ""}
         ${all && !r?.source ? `<p class="rf-none">לא נמצא לשאלה הזו נוסח ופתרון בגיליונות התרגילים של המרצה (התיקייה For bot). מוצג מה שבמחוון ומה שנכתב בעבודה.</p>` : ""}
         ${q.deductions?.length ? sec("המחוון: על מה מורידים", `<ul class="rf-ded">${q.deductions.map((x) => `<li><span>${mt(x.text)}</span>${x.points ? `<b class="num">−${fmt(x.points)}</b>` : `<b class="zero">הערה</b>`}</li>`).join("")}</ul>`) : ""}
         ${sec(`בעבודה ${esc(s.id)}`, `<p class="rf-gave">${s.q ? `Claude נתן <b class="num">${fmt(s.q[qi])}</b> מתוך ${q.pts}${d.points[qi] !== s.q[qi] ? `, ואצלך עכשיו <b class="num">${fmt(d.points[qi])}</b>` : ""}.` : "העבודה עוד לא קיבלה ניקוד."}</p>
@@ -2286,6 +2309,7 @@
   function renderRef() {
     const html = route() === "/review" ? refHTML() : "";
     let el = $("#rv-ref");
+    document.body.classList.toggle("rv-ref-open", !!html);   // במסך צר הדף משאיר לחלונית מקום מתחתיו
     if (!html) { if (el) { el.hidden = true; el.innerHTML = ""; el.dataset.html = ""; } return; }
     if (!el) {
       el = document.createElement("aside");
@@ -2303,12 +2327,13 @@
 
   // שאלה בטופס: שורה אחת סגורה (תווית וניקוד), ונפתחת לניקוד, הערות מוכנות והערה. פתוחות מראש רק השאלות שצריך לבדוק
   function openQuestions(s, d) {
-    if (!state.review.open[s.id]) {
+    const key = dkey(s);
+    if (!state.review.open[key]) {
       const qs = rubric().questions;
       const want = qs.map((q, i) => i).filter((i) => s.unsure?.[i] || (s.q && s.q[i] < qs[i].pts));
-      state.review.open[s.id] = new Set(want);
+      state.review.open[key] = new Set(want);
     }
-    return state.review.open[s.id];
+    return state.review.open[key];
   }
 
   const hasMath = (t) => window.MathText.parts(t).parts.some((p) => p.t !== "text");
@@ -2353,7 +2378,7 @@
             <span>${mt(o.text)}</span>${o.pts ? `<b class="num">−${fmt(o.pts)}</b>` : ""}</button>`;
         }).join("")}</div></div>` : ""}
         <div class="rq-block"><h4><label for="rv-c-${qi}">ההערה לסטודנט</label></h4>
-          ${d.comments[qi] && !state.review.editing.has(`${s.id}:${qi}`)
+          ${d.comments[qi] && !state.review.editing.has(`${dkey(s)}:${qi}`)
             ? `<div class="rq-said"><p>${mt(d.comments[qi])}</p><button type="button" class="link-btn" data-rv-edit="${qi}">ערוך</button></div>`
             : `<textarea class="rq-comment" id="rv-c-${qi}" data-rv-comment="${qi}" rows="3" dir="auto" placeholder="לא חובה">${esc(d.comments[qi])}</textarea>
           <p class="rq-preview" id="rv-prev-${qi}" ${hasMath(d.comments[qi]) ? "" : "hidden"}>${mt(d.comments[qi])}</p>`}
@@ -2372,7 +2397,10 @@
     if (!s || (!want && !needsReview(s))) s = queue[0] || null;
     state.review.id = s?.id || null;
     const shown = s ? `${A.id}:${s.id}` : null;
-    if (state.review.shown !== shown) { state.review.shown = shown; state.review.sel = null; }   // עבודה אחרת: אין סימון נבחר
+    if (state.review.shown !== shown) {   // עבודה אחרת: אין סימון נבחר; מטלה אחרת: גם החלונית של השאלה נסגרת
+      if (String(state.review.shown).split(":")[0] !== String(A.id)) state.review.refOpen = null;
+      state.review.shown = shown; state.review.sel = null;
+    }
     const total = queue.length + done.length;
     const top = `<header class="rv-top">
       <div><h1>בדיקה ידנית</h1>
@@ -2463,7 +2491,7 @@
       }) });
       // מערכת ישנה במחשב (לפני הזזת הסימונים) שומרת את הציון ומתעלמת מהסימונים: אומרים את זה
       if (moved.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את הסימונים שהוזזו. היא מתעדכנת לבד תוך שעה.", ICON.warn);
-      delete state.review.edits[id];
+      delete state.review.edits[`${A.id}:${id}`];
       delete state.review.log[`${A.id}:${id}`];
       toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
         + (r.not_updated?.length ? `. לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה)` : ""));
@@ -2854,7 +2882,7 @@
     else if (!cur() && !["/settings", "/runs", "/stats"].includes(route())) html = offlineHTML();
     else html = views[route()]();
     main.innerHTML = bannerHTML() + html;
-    const view = `${route()}:${route() === "/review" ? state.review.id : ""}`;
+    const view = `${route()}:${route() === "/review" ? `${cur()?.id}:${state.review.id}` : ""}`;
     if (main.dataset.view === view) {
       $$("img[data-keep]", main).forEach((im) => {
         const old = oldImgs.get(im.getAttribute("src"));
@@ -2918,7 +2946,7 @@
     // החלונית "השאלה והפתרון": הכפתור של שאלה פותח אותה, ולחיצה נוספת עליו סוגרת
     if (t.closest("[data-rv-ref-close]")) { state.review.refOpen = null; render(); return; }
     const editC = t.closest("[data-rv-edit]");
-    if (editC && rvs) { state.review.editing.add(`${rvs.id}:${editC.dataset.rvEdit}`); render(); $(`#rv-c-${editC.dataset.rvEdit}`)?.focus({ preventScroll: true }); return; }
+    if (editC && rvs) { state.review.editing.add(`${dkey(rvs)}:${editC.dataset.rvEdit}`); render(); $(`#rv-c-${editC.dataset.rvEdit}`)?.focus({ preventScroll: true }); return; }
     const refBtn = t.closest("[data-rv-ref]");
     if (refBtn && rvs) {
       const qi = Number(refBtn.dataset.rvRef);
@@ -2930,7 +2958,9 @@
     if (goTo && rvs) {
       state.review.sel = Number(goTo.dataset.rvGoto); state.review.marks = true;
       render();
-      $(`#rv-mark-${state.review.sel}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      // במסך צר החלונית של השאלה מכסה את החצי התחתון: הסימון עולה לראש המסך ולא לאמצע
+      const low = state.review.refOpen != null && window.matchMedia("(max-width: 1100px)").matches;
+      $(`#rv-mark-${state.review.sel}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: low ? "start" : "center" });
       return;
     }
     const back = t.closest("[data-rv-reset]");
@@ -3079,26 +3109,32 @@
     rvDrag = { el, i, d, r, resize: !!e.target.closest("[data-rv-resize]"), x: e.clientX, y: e.clientY, from: { ...d.marks[i] }, moved: false };
     try { el.setPointerCapture(e.pointerId); } catch {}
     e.preventDefault();
+    el.focus({ preventScroll: true });   // preventDefault מונע גם את הפוקוס, ובלעדיו החצים גוללים את הדף במקום להזיז
   });
   document.addEventListener("pointermove", (e) => {
     const g = rvDrag;
     if (!g) return;
+    if (e.pointerType === "mouse" && !(e.buttons & 1)) { endDrag(); return; }   // הכפתור שוחרר מחוץ לחלון ולא שמענו
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 4) return;
     g.moved = true;
     const dx = ((e.clientX - g.x) / g.r.width) * 1000, dy = ((e.clientY - g.y) / g.r.height) * 1000, f = g.from;
     const mx = lim(dx, -f.x0, 1000 - f.x1), my = lim(dy, -f.y0, 1000 - f.y1);
-    const b = g.resize ? { x0: f.x0, y0: f.y0, x1: lim(f.x1 + dx, f.x0 + 15, 1000), y1: lim(f.y1 + dy, f.y0 + 10, 1000) }
+    const b = g.resize ? { x0: f.x0, y0: f.y0, x1: lim(f.x1 + dx, Math.min(1000, f.x0 + 25), 1000), y1: lim(f.y1 + dy, Math.min(1000, f.y0 + 18), 1000) }
       : { x0: f.x0 + mx, y0: f.y0 + my, x1: f.x1 + mx, y1: f.y1 + my };
     g.d.marks[g.i] = b;
     g.el.style.cssText = boxStyle(b);
     g.el.parentElement.classList.add("dragging");
   });
-  const endDrag = () => {
+  const endDrag = (cancel) => {
     const g = rvDrag;
     if (!g) return;
     rvDrag = null;
+    if (cancel === true) { g.d.marks[g.i] = g.from; rvDragged = g.moved; setTimeout(() => { rvDragged = false; }, 0); render(); return; }
     if (g.moved) {
-      BOX.forEach((k) => { g.d.marks[g.i][k] = Math.round(g.d.marks[g.i][k] * 10) / 10; });
+      const b = g.d.marks[g.i], r1 = (v) => Math.round(v * 10) / 10;
+      // הזזה לא משנה גודל: רק הפינה מעוגלת, והרוחב והגובה נשארים כמו שהיו
+      g.d.marks[g.i] = g.resize ? { x0: b.x0, y0: b.y0, x1: r1(b.x1), y1: r1(b.y1) }
+        : { x0: r1(b.x0), y0: r1(b.y0), x1: r1(b.x0) + (g.from.x1 - g.from.x0), y1: r1(b.y0) + (g.from.y1 - g.from.y0) };
       g.d.changed = true;
       state.review.sel = g.i;
       rvDragged = true;
@@ -3106,8 +3142,11 @@
     }
     if (g.moved || g.stale) render();
   };
-  document.addEventListener("pointerup", endDrag);
-  document.addEventListener("pointercancel", endDrag);
+  document.addEventListener("pointerup", () => endDrag());
+  document.addEventListener("pointercancel", () => endDrag());
+  window.addEventListener("blur", () => endDrag());
+  // יציאה מהדף (סגירה, רענון) עם שינויים שלא נשמרו בבדיקה הידנית: הדפדפן שואל קודם
+  window.addEventListener("beforeunload", (e) => { if (dirtyDrafts()) { e.preventDefault(); e.returnValue = ""; } });
 
   // המשוב לסטודנט נשאר פתוח גם כשהמסך מצויר מחדש
   document.addEventListener("toggle", (e) => { if (e.target.matches?.(".rv-fb")) state.review.fbOpen = e.target.open; }, true);
@@ -3119,6 +3158,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && rvDrag) { endDrag(true); return; }   // Esc באמצע גרירה: הסימון חוזר למקום
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && reviewSub()) { e.preventDefault(); saveReview(state.review.id); return; }
     // סימון בבדיקה הידנית מהמקלדת: החצים מזיזים (עם Shift בצעדים גדולים), Enter פותח את ההערה
     if (e.target.matches?.("[data-rv-mark]") && reviewSub()) {
@@ -3175,6 +3215,7 @@
         if (t.value !== "") d.points[t.dataset.rvPts] = Math.min(q.pts, Math.max(0, half(Number(t.value) || 0)));
       } else if (t.dataset.rvComment != null) {
         d.comments[t.dataset.rvComment] = t.value;
+        state.review.editing.add(`${dkey(rvs)}:${t.dataset.rvComment}`);   // נשאר שדה כתיבה גם אם המסך מצויר מחדש באמצע
         const prev = $(`#rv-prev-${t.dataset.rvComment}`);   // ההערה כמו שהיא תיקרא, עם המתמטיקה
         if (prev) { prev.hidden = !hasMath(t.value); prev.innerHTML = mt(t.value); }
       } else d.feedback = t.value;
@@ -3593,7 +3634,7 @@
       const { sig, version } = await api("api/changes");
       // המערכת התעדכנה לבד מ-GitHub (dashboard/updater.py) ועלתה מחדש: טוענים את הדף, כדי שגם האתר יהיה החדש.
       // רק כאן, כשלא רץ כלום ולא מקלידים (התנאים שלמעלה)
-      if (version && LOCAL.version && version !== LOCAL.version) {
+      if (version && LOCAL.version && version !== LOCAL.version && !dirtyDrafts()) {   // לא מעל שינויים שלא נשמרו
         toast("המערכת התעדכנה לגרסה חדשה. טוען מחדש…", ICON.check);
         setTimeout(() => location.reload(), 1500);
         return;

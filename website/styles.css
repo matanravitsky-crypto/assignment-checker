@@ -900,7 +900,7 @@ span.rv-arrow { visibility: hidden; }
 .rq-was { color: var(--ink-3); margin-inline-start: auto; }
 .rq-chips { display: flex; flex-direction: column; gap: 6px; }
 .rc span { flex: 1; }
-.rc b { color: var(--ink-3); font-size: 13px; }
+.rc b { color: var(--ink-3); font-size: 13px; direction: ltr; unicode-bidi: isolate; }
 .rc:hover { border-color: var(--rule-strong); }
 .rc[aria-pressed="true"] { border-color: var(--red); background: var(--red-soft); color: var(--red); font-weight: 600; }
 .rc[aria-pressed="true"] b { color: var(--red); }
@@ -937,7 +937,7 @@ span.rv-arrow { visibility: hidden; }
 .rv-scroll { overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
 .rq-list { list-style: none; margin: 0; padding: 8px 12px; }
 
-.rv-sheet { position: relative; direction: ltr; background: #fff; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 14px 40px -18px rgba(12, 18, 34, .45); }
+.rv-sheet { position: relative; isolation: isolate; direction: ltr; background: #fff; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 14px 40px -18px rgba(12, 18, 34, .45); }
 .rv-sheet img { display: block; width: 100%; height: auto; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
 .rv-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); font-weight: 600; font-size: 13px; }
 .rv-toggle svg { width: 16px; height: 16px; }
@@ -955,12 +955,13 @@ span.rv-arrow { visibility: hidden; }
 .rv-x:hover { background: var(--sheet-2); color: var(--ink); }
 .rv-x svg { width: 16px; height: 16px; }
 
-.rv-mark { position: absolute; border: 2px dashed #C8102E; border-radius: 5px; background: rgba(200, 16, 46, .05); cursor: grab; touch-action: none; transition: background .15s, box-shadow .15s; }
+/* הילה לבנה סביב הקו: סימון נראה גם על סריקה כהה או אפורה. scroll-margin: "הצג בעבודה" לא מביא אותו מתחת לסרגל העליון */
+.rv-mark { position: absolute; border: 2px dashed #C8102E; border-radius: 5px; background: rgba(200, 16, 46, .05); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9); cursor: grab; touch-action: none; scroll-margin-top: 96px; transition: background .15s, box-shadow .15s; }
 .rv-mark:hover { background: rgba(200, 16, 46, .13); }
-.rv-mark:focus-visible { outline: 3px solid #2340A8; outline-offset: 2px; }
-.rv-mark.sel { border-style: solid; background: rgba(200, 16, 46, .08); box-shadow: 0 0 0 4px rgba(200, 16, 46, .2); z-index: 3; }
+.rv-mark:focus-visible { outline: 3px solid #2340A8; outline-offset: 2px; box-shadow: 0 0 0 2px #fff, 0 0 0 7px #fff; }
+.rv-mark.sel { border-style: solid; background: rgba(200, 16, 46, .08); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 0 0 5px rgba(200, 16, 46, .28); }
 .rv-mark.moved { border-color: #2340A8; background: rgba(35, 64, 168, .07); }
-.rv-mark.moved.sel { box-shadow: 0 0 0 4px rgba(35, 64, 168, .2); }
+.rv-mark.moved.sel { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 0 0 5px rgba(35, 64, 168, .3); }
 .rv-mark.moved .rv-n { background: #2340A8; }
 .rv-mark .rv-n { position: absolute; top: -12px; left: -12px; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.25); pointer-events: none; }
 .rv-grip { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px; background: #fff; border: 2px solid currentColor; color: #C8102E; cursor: nwse-resize; opacity: 0; transition: opacity .15s; }
@@ -969,7 +970,7 @@ span.rv-arrow { visibility: hidden; }
 .rv-sheet.dragging .rv-mark { cursor: grabbing; transition: none; }
 .rv-sheet.dragging .rv-callout { display: none; }
 
-.rv-callout { position: absolute; z-index: 5; width: 380px; max-width: calc(100% - 16px); direction: rtl; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--r-lg); box-shadow: 0 2px 4px rgba(12,18,34,.1), 0 18px 44px -14px rgba(12, 18, 34, .5); animation: rv-pop .14s ease-out; }
+.rv-callout { position: absolute; z-index: 60; width: 380px; max-width: calc(100% - 16px); direction: rtl; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--r-lg); box-shadow: 0 2px 4px rgba(12,18,34,.1), 0 18px 44px -14px rgba(12, 18, 34, .5); animation: rv-pop .14s ease-out; }
 @keyframes rv-pop { from { opacity: 0; transform: translateY(4px); } }
 .rv-co-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; padding-inline: 14px 8px; border-bottom: 1px solid var(--rule); font-weight: 700; font-size: 14px; }
 .rv-co-head span { flex: 1; min-width: 0; }
@@ -981,6 +982,9 @@ span.rv-arrow { visibility: hidden; }
 .mt-line { display: flex; align-items: baseline; gap: 8px; }
 .mt-line + .mt-line { margin-top: 6px; }
 .mt-line > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* נוסחה בתוך שורה לא נשברת באמצע ("t ∈" בשורה אחת ו-"R" בבאה); ארוכה מדי - השורה נגללת */
+.mt-line .katex, .rq-said .katex, .rq-preview .katex, .rf-comment .katex, .rc .katex, .rf-ded .katex { white-space: nowrap; }
+.rv-mtext, .rv-co-text, .rq-said > p, .rq-preview { overflow-x: auto; }
 .mt-tag { flex: none; font-size: 11.5px; font-weight: 700; padding: 1px 9px; border-radius: 99px; background: var(--sheet-2); color: var(--ink-2); }
 .mt-tag.bad { background: var(--red-soft); color: var(--red); }
 .mt-tag.good { background: var(--ok-soft); color: var(--ok); }
@@ -1043,7 +1047,8 @@ span.rv-arrow { visibility: hidden; }
 .rf-final > div { padding: 10px 14px; border-radius: var(--r-md); background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 28%, transparent); overflow-x: auto; }
 .rf-final > div + div { margin-top: 6px; }
 .rf-sol + .rf-sol { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--rule); }
-.rf-body .katex-display { margin: .7em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+/* נוסחה רחבה נגללת משמאל לימין: בתיבה מימין לשמאל ההתחלה שלה נחתכת ואי אפשר להגיע אליה */
+.rf-body .katex-display { margin: .7em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; direction: ltr; }
 .rf-body .boxed { display: inline-block; padding: 1px 8px; border: 1.5px solid var(--ink-2); border-radius: 4px; }
 .rf-body ul, .rf-body ol { margin: 6px 0; padding-inline-start: 22px; }
 .rf-none { display: flex; align-items: center; gap: 8px; margin: 16px 0 4px; padding: 12px 14px; border-radius: var(--r-md); background: var(--sheet-2); color: var(--ink-2); font-size: 14px; line-height: 1.6; }
@@ -1062,8 +1067,11 @@ span.rv-arrow { visibility: hidden; }
   .rv-main { grid-template-columns: minmax(0, 1fr); }
   .rv-panel { position: static; max-height: none; }
   .rv-scroll { overflow: visible; }
-  .rv-ref { top: auto; height: 62vh; width: 100vw; border-inline-start: 0; border-top: 1px solid var(--rule-strong); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  /* במסך צר החלונית היא חצי מסך מלמטה: הדף מקבל מקום מתחתיו כדי שאפשר יהיה לגלול הכול מעליה, וכפתור האישור עולה מעליה */
+  .rv-ref { top: auto; height: 50vh; width: auto; inset-inline-start: 0; border-inline-start: 0; border-top: 1px solid var(--rule-strong); border-radius: var(--r-lg) var(--r-lg) 0 0; }
   .rv-bar { position: sticky; bottom: 0; background: var(--sheet); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  body.rv-ref-open #main { padding-bottom: 52vh; }
+  body.rv-ref-open .rv-bar { bottom: 50vh; }
 }
 @media (max-width: 980px) {
 }

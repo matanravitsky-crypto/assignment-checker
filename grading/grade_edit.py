@@ -24,6 +24,7 @@ grading לא מייבא אף אחד משלושת אלה. הדשבורד מחבר
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -351,25 +352,44 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     return out
 
 
+def _number(v) -> bool:
+    """מספר של ממש: לא True/False, לא מחרוזת, לא NaN ולא אינסוף (json.loads מקבל את שניהם)."""
+    try:
+        return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _move_marks(note: dict, marks: list | None) -> tuple[dict, int]:
     """ה-note עם המלבנים שאדם הזיז (fixed), וכמה הוזזו באמת. קלט לא תקין: GradingError, ושום דבר לא נשמר."""
     if not marks:
         return note, 0
-    if not isinstance(marks, list):
+    listed = note.get("marks")
+    old = [m for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
+    # כל סימון פעם אחת לכל היותר: רשימה ארוכה מהסימונים שיש, או אותו סימון פעמיים, אינה מהאתר
+    if not isinstance(marks, list) or len(marks) > len(old):
         raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
-    old = [m for m in note.get("marks") or [] if isinstance(m, dict)]
-    new, moved = [dict(m) for m in old], 0
+    new, moved, seen = [dict(m) for m in old], 0, set()
     for item in marks:
-        try:
-            i = item["i"]
-            box = [min(1000.0, max(0.0, float(item[k]))) for k in ("x0", "y0", "x1", "y1")]
-        except (KeyError, TypeError, ValueError):
-            raise g_.GradingError("הסימונים שהוזזו לא תקינים.") from None
-        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(old) or not _BOX_KEYS <= set(old[i]) \
-                or box[2] - box[0] < 5 or box[3] - box[1] < 5:
+        if not isinstance(item, dict):
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+        i, raw = item.get("i"), [item.get(k) for k in ("x0", "y0", "x1", "y1")]
+        if isinstance(i, bool) or not isinstance(i, int) or i in seen or not 0 <= i < len(old) \
+                or not _BOX_KEYS <= set(old[i]) or not all(_number(v) for v in raw):
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+        seen.add(i)
+        box = [min(1000.0, max(0.0, float(v))) for v in raw]
+        if box[2] - box[0] < 5 or box[3] - box[1] < 5:
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         was = [old[i][k] for k in ("x0", "y0", "x1", "y1")]
-        if all(isinstance(w, (int, float)) and abs(w - b) < 0.5 for w, b in zip(was, box)):
+        # was: איפה הסימון היה בדף של מי שהזיז. הסימון נמצא במקום אחר (העבודה נבדקה מחדש, מישהו אחר הזיז): לא נוגעים,
+        # כי המקום ברשימה כבר לא מצביע על אותו סימון
+        shown = item.get("was")
+        if shown is not None and not (isinstance(shown, list) and len(shown) == 4 and all(
+                _number(s) and _number(w) and abs(s - w) < 0.5 for s, w in zip(shown, was))):
+            raise g_.GradingError("העבודה השתנתה מאז שהדף נפתח, והסימונים שהוזזו כבר לא אותם סימונים. "
+                                  "רעננו את הדף והזיזו שוב.")
+        if all(_number(w) and abs(w - b) < 0.5 for w, b in zip(was, box)):
             continue
         new[i].update(x0=round(box[0], 1), y0=round(box[1], 1), x1=round(box[2], 1), y1=round(box[3], 1), fixed=True)
         moved += 1

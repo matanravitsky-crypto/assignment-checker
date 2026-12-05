@@ -78,3 +78,28 @@ def test_a_marks_note_is_split_into_tagged_lines():
 def test_a_sheet_formula_is_unescaped_and_a_row_operation_arrow_becomes_one_katex_knows():
     assert run("(t) => M.sheetHTML(t, null, null)", [r"לפני $a&amp;b \grstep[R_2 \leftarrow R_1]{} c$ אחרי"]) == [
         r'לפני <bdi class="mt-ltr" dir="ltr">a&b \xrightarrow{R_2 \leftarrow R_1} c</bdi> אחרי']
+
+
+def test_a_dollar_sign_that_opens_no_formula_is_a_dollar_and_the_note_stays_whole():
+    assert run("(t) => M.html(t, null, null)", ["מחיר 100$ ואז טקסט חשוב", "5$ ועוד 3$ בסוף", r"עולה \$5 היום"]) == [
+        'מחיר <bdi class="mt-ltr" dir="ltr">100$</bdi> ואז טקסט חשוב',
+        '<bdi class="mt-ltr" dir="ltr">5$</bdi> ועוד <bdi class="mt-ltr" dir="ltr">3$</bdi> בסוף',
+        'עולה <bdi class="mt-ltr" dir="ltr">$5</bdi> היום']
+
+
+def test_english_file_names_and_addresses_are_not_typeset_as_formulas():
+    assert show("כתוב this is a test כאן", "השדה max_grade", "הקובץ file_name.pdf", "ראו https://example.com/a_b?x=1") == [
+        "כתוב <ltr:this is a test> כאן", "השדה <ltr:max_grade>", "הקובץ <ltr:file_name.pdf>",
+        "ראו <ltr:https://example.com/a_b?x=1>"]
+    assert show("ולכן det A שונה מאפס") == ["ולכן <plain:\\operatorname{det}\\ A> שונה מאפס"]   # still math
+
+
+def test_a_prime_stays_with_its_letter_and_keyboard_arrows_become_arrows():
+    assert show("הנגזרת f' שווה", "הפעולה R2->R2-R1 ואז R1<->R2", "כאשר x>=0 וגם a!=b", "החזקה x^{a_{1}}") == [
+        "הנגזרת <plain:f'> שווה", "הפעולה <plain:R2\\to R2-R1> ואז <plain:R1\\leftrightarrow R2>",
+        "כאשר <plain:x\\geq 0> וגם <plain:a\\neq b>", "החזקה <plain:x^{a_{1}}>"]
+
+
+def test_the_sheets_pair_of_row_operation_arrows_becomes_one_katex_knows():
+    assert run("(t) => M.sheetHTML(t, null, null)", [r"$A \grstepi{R_{1}\leftrightarrow R_2}{R_1\leftrightarrow R_2} B$"]) == [
+        r'<bdi class="mt-ltr" dir="ltr">A \xrightleftharpoons[R_1\leftrightarrow R_2]{R_{1}\leftrightarrow R_2} B</bdi>']

@@ -181,3 +181,36 @@ def test_reference_without_a_sheet_falls_back_to_the_rubric(tmp_path):
         {"letter": "א", "title": "הכלה של קבוצות", "answer": "מתקיים $A\\subseteq B$.", "solution": "y=2x"}]}]}), encoding="utf-8")
     (r,) = report.reference(a, ["8א"])
     assert r["source"] == "rubric" and r["question"] == "הכלה של קבוצות" and "subseteq" in r["answer"] and "y=2x" in r["outline"]
+
+
+def test_layout_commands_of_the_sheets_do_not_break_the_math_or_show_as_words():
+    # "\\[4pt]" is a line break with a gap, not the opening of "\[...\]"; "\framebox{$1$}" is a pivot inside a formula
+    html = tex.to_html("שורה ראשונה\\\\[4pt] שורה שנייה \\[ \\boxed{x=1} \\]")
+    assert html == "שורה ראשונה<br> שורה שנייה $$ \\boxed{x=1} $$"
+    assert tex.to_html("\\[ \\begin{pmatrix} \\framebox{$1$} & 2 \\\\[2pt] 0 & \\fbox{$3$} \\end{pmatrix} \\]") == (
+        "$$ \\begin{pmatrix} \\boxed{1} &amp; 2 \\\\ 0 &amp; \\boxed{3} \\end{pmatrix} $$")   # & escaped: the site unescapes
+    assert tex.to_html("א\\\\*[4pt]ב") == "א<br>ב"
+    out = tex.to_html("\\begin{minipage}{\\linewidth}\\setlength{\\arraycolsep}{3.5pt}\\begin{multicols}{2}תוכן\\end{multicols}\\end{minipage}")
+    assert out == "תוכן"
+
+
+def test_a_sheet_is_found_by_title_only_when_it_is_the_same_name(tmp_path):
+    sheets = [(1, "קבוצות", tmp_path / "1"), (6, "מטריצות מיוחדות", tmp_path / "6"), (7, "מטריצות הפיכות", tmp_path / "7")]
+    assert sources._by_title("הגשה 4 - מטריצות הפיכות", sheets) == tmp_path / "7"
+    assert sources._by_title("הגשה 4 - מטריצות הפיכות חלק ב", sheets) == tmp_path / "7"
+    assert sources._by_title("הגשה 2: קבוצות ויחסים", sheets) is None        # another course's sheet that only shares a word
+    assert sources._by_title("הגשה 6 - מטריצות", sheets) is None
+    assert sources._by_title("הגשה 5 - מטריצות הפיכות", sheets[:2]) is None   # its sheet is missing: not the similar one
+
+
+def test_a_sheet_in_another_encoding_or_a_rubric_of_the_wrong_shape_does_not_stop_the_reference(tmp_path):
+    import report
+    a = make_course(tmp_path)
+    (sources.sheets_dir(a) / "99-broken-sheet.tex").write_bytes("גיליון".encode("cp1255"))
+    assert report.reference(a, ["8א"])[0]["source"] == "sheet"
+    rubric = sources.rubric_path(a)
+    rubric.parent.mkdir(parents=True, exist_ok=True)
+    rubric.write_text(json.dumps({"questions": 5}), encoding="utf-8")
+    assert report.reference(a, ["8א"])[0]["source"] == "sheet"
+    rubric.write_text(json.dumps({"questions": [{"n": "8", "sections": "x"}]}), encoding="utf-8")
+    assert [r["label"] for r in report.reference(a, ["8א", "77"])] == ["8א", "77"]

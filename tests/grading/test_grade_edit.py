@@ -265,6 +265,14 @@ def test_a_mark_sent_back_in_its_own_place_is_not_a_move(root):
     [{"i": 0, "x0": "a", "y0": 1, "x1": 100, "y1": 100}],
     [{"x0": 1, "y0": 1, "x1": 100, "y1": 100}],
     "not a list",
+    [{"i": 0, "x0": float("nan"), "y0": 400, "x1": 600, "y1": 470}],   # json.loads reads NaN; max(0.0, nan) is 0.0
+    [{"i": 0, "x0": "200", "y0": 400, "x1": 600, "y1": 470}],          # a string is not a place
+    [{"i": 0, "x0": True, "y0": 400, "x1": 600, "y1": 470}],
+    [{"i": 0, "x0": 10 ** 400, "y0": 400, "x1": 600, "y1": 470}],
+    [{"i": 0, "x0": 200, "y0": 400, "x1": 600, "y1": 470}] * 2,        # the same mark twice
+    [7],
+    # the page showed this mark somewhere else: the work changed since, so the place in the list is another mark's
+    [{"i": 0, "x0": 200, "y0": 400, "x1": 600, "y1": 470, "was": [1, 2, 3, 4]}],
 ])
 def test_marks_that_do_not_hold_together_are_refused_and_nothing_is_saved(root, bad):
     a = graded(root)
@@ -273,3 +281,11 @@ def test_marks_that_do_not_hold_together_are_refused_and_nothing_is_saved(root, 
         grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="ערעור", marks=bad)
     assert boxes(a) == was and grading.read_grades(a.dir)["0001"]["grade"] == "85"
     assert activity_log.read(a.dir, "grade_edit") == []
+
+
+def test_a_mark_is_moved_when_the_page_showed_it_where_it_is(root):
+    a = graded(root)
+    (box,) = boxes(a)
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="הסימון לא במקום",
+                              marks=[{"i": 0, "x0": 200, "y0": 400, "x1": 600, "y1": 470, "was": list(box)}])
+    assert out["marks_moved"] == 1 and boxes(a) == [[200, 400, 600, 470]]

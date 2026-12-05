@@ -1835,6 +1835,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
             fs = 11 * scale * style["size"]
             tw = pymupdf.get_text_length(tag, fontname="hebo", fontsize=fs)
             x = box.x1 + 3 * scale if box.x1 + 3 * scale + tw < page.rect.width - 3 else box.x0 - 3 * scale - tw
+            if x < 3:  # מלבן על כל רוחב העמוד (אדם מתח אותו): אין מקום בצדדים, אז בפינה שלו מבפנים ולא מחוץ לדף
+                x = max(3.0, box.x1 - 3 * scale - tw)
             spot = pymupdf.Rect(x - 1.5, box.y0, x + tw + 1.5, box.y0 + fs * 1.15)
             page.draw_rect(spot * page.derotation_matrix, color=None, fill=(1, 1, 1), fill_opacity=0.85, overlay=True)
             page.insert_text(pymupdf.Point(x, box.y0 + fs * 0.9) * page.derotation_matrix, tag, fontname="hebo",

@@ -1662,7 +1662,7 @@ def _note_fields(note: dict, res: dict) -> dict:
         "mistakes": [[str(m) for m in ms] for ms in note.get("mistakes") or [] if isinstance(ms, list)],
         "unsure": [bool(u) for u in note.get("unsure") or []],
         "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text", "part", "deduct")}
-                  for m in note.get("marks") or [] if isinstance(m, dict)],
+                  for m in (note.get("marks") if isinstance(note.get("marks"), list) else []) if isinstance(m, dict)],
         "failed": failed, "reviewKind": "failed" if failed else (kind or ("other" if review else "")),
         "reviewedBy": (note.get("reviewed") or {}).get("by") or "",
         "missing": str(res.get("missing") or "") if review else "",
