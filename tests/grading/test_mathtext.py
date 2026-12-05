@@ -17,8 +17,16 @@ from grading import grade, locate, mathtext, rtl
     ("R_{12}", "R₁₂"),
     ("λ_1 ≤ λ_2", "λ₁ ≤ λ₂"),
 ])
-def test_exponents_and_indices_become_math(before, after):
+def test_exponents_and_indices_become_math(before, after, monkeypatch):
+    # the table itself, whatever fonts this machine has (a Mac's fonts have no ᵢ or ⱼ: see the test below)
+    monkeypatch.setattr(rtl, "drawable", lambda c: True)
     assert mathtext.symbols(before) == after
+
+
+def test_an_index_the_fonts_cannot_draw_stays_as_written(monkeypatch):
+    # CI on macOS, 2026-12-05: no font there has ᵢ or ⱼ, so a_ij must stay a_ij (never a box), while I_2 still converts
+    monkeypatch.setattr(rtl, "drawable", lambda c: c not in "ᵢⱼ")
+    assert mathtext.symbols("I_2, I_3, a_ij") == "I₂, I₃, a_ij"
 
 
 @pytest.mark.parametrize("text", [
