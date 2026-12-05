@@ -691,6 +691,7 @@ class Mark:
     row: str = ""        # מזהה השורה במחוון שהסימון נשען עליה ("9א.1"), כשהמטלה ביקשה (options.row_ids)
     anchor: str = ""     # מה כתוב במקום, ואיזה מבין ביטויים דומים (options.anchors): מעבר הזום בוחר לפיו
     before: list | None = None  # המלבן של הבודק לפני שמעבר הזום הזיז אותו (locate.apply); None = לא הוזז
+    fixed: bool = False  # אדם קבע את המלבן בבדיקה הידנית (grade_edit, marks): מצויר בדיוק שם, בלי הצמדה לכתב
 
 
 @dataclass
@@ -1812,7 +1813,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
     for i, mark in enumerate(g.marks):
         page = doc[mark.page - 1]
         ink = _page_ink(doc, inks, mark.page)
-        refined = refine_box(ink, (mark.x0, mark.y0, mark.x1, mark.y1))
+        box = (mark.x0, mark.y0, mark.x1, mark.y1)
+        refined = box if mark.fixed else refine_box(ink, box)
         if refined is None:
             if mark.text:
                 unplaced.append(f"עמוד {mark.page}: {mark.text}")
@@ -1836,6 +1838,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
             fs = 11 * scale * style["size"]
             tw = pymupdf.get_text_length(tag, fontname="hebo", fontsize=fs)
             x = box.x1 + 3 * scale if box.x1 + 3 * scale + tw < page.rect.width - 3 else box.x0 - 3 * scale - tw
+            if x < 3:  # מלבן על כל רוחב העמוד (אדם מתח אותו): אין מקום בצדדים, אז בפינה שלו מבפנים ולא מחוץ לדף
+                x = max(3.0, box.x1 - 3 * scale - tw)
             spot = pymupdf.Rect(x - 1.5, box.y0, x + tw + 1.5, box.y0 + fs * 1.15)
             page.draw_rect(spot * page.derotation_matrix, color=None, fill=(1, 1, 1), fill_opacity=0.85, overlay=True)
             page.insert_text(pymupdf.Point(x, box.y0 + fs * 0.9) * page.derotation_matrix, tag, fontname="hebo",
@@ -2158,7 +2162,8 @@ def graded_notes(g: Graded, model: str) -> dict:
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
                        "deduct": m.deduct, **({"row": m.row} if m.row else {}),
-                       **({"anchor": m.anchor} if m.anchor else {})} for m in g.marks],
+                       **({"anchor": m.anchor} if m.anchor else {}), **({"fixed": True} if m.fixed else {})}
+                      for m in g.marks],
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
@@ -2620,12 +2625,13 @@ def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
 
 
 def save_review(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
-                mistakes: list | None = None, reason: str = "") -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
     """מה שאדם החליט בבדיקה הידנית או בעריכת ציון: ניקוד והערה לכל שאלה, משוב, וסיבה (חובה כשמשנים ציון קיים).
     הכול עובר דרך grading/grade_edit.edit_grade: הציון מתעדכן בכל היעדים (PDF מסומן, Grading notes, קובץ הציונים
     של מי שבמחשב הזה כשורה מאושרת, ובעתיד מסד הנתונים), והשינוי נרשם ביומן. מחזיר את הציון."""
     from .grade_edit import edit_grade  # grade_edit מייבא את הקובץ הזה
-    return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes)
+    return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes,
+                      marks=marks)
 
 
 def _ledger(assignment_dir: Path, action: str, by: str, **details) -> None:

@@ -104,6 +104,7 @@ REPORTS = "Reports"                         # in each assignment folder: the sav
 REPORT_PDF = "Lecturers report.pdf"         # in Reports/: the latest full report for the teaching staff
 REPORT_INFO = "Lecturers report.json"       # next to it: when, by whom, how many of how many works
 REPORT_SUMMARY = "Summary edits.json"        # in Reports/: the team's edits of the report's opening part (themes, wording, recommendations)
+REFERENCE_EDITS = "Reference edits.json"    # in Reports/: the team's own wording of a question, an answer or a solution, shown in the manual review next to the work
 REPORT_EDITS = "Report edits.json"          # in Reports/: the team's edits of the report's text (mistakes reworded or hidden), kept for every later report
 PULL_LOCK = "Pull in progress.txt"      # in the assignment folder while a pull runs (see lock.py)
 UPLOAD_LOCK = "Upload in progress.txt"  # in the assignment folder while an upload to Moodle runs

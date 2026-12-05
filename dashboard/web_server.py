@@ -256,6 +256,22 @@ class Handler(SimpleHTTPRequestHandler):
                                    "history": actions.grade_ledger(root, course, assignment, number)})
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+        if url.path == "/api/reference":
+            # לבדיקה הידנית: נוסח השאלה ופתרון המרצה לכל שאלה במחוון
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not q.get("course") or not q.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference(root, q["course"], q["assignment"])})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except Exception:  # noqa: BLE001  אין מחוון, גיליון פגום: הדף עובד גם בלי הנוסח
+                import traceback
+                traceback.print_exc()  # הפרטים ליומן של המחשב הזה; לאתר רק משפט קבוע, בלי נתיבים
+                return self._json({"questions": [], "error": "לא הצלחתי לקרוא את השאלות והפתרונות של המטלה."})
         if url.path in ("/api/pages", "/api/page"):
             # עמודי הגשה כתמונות, לבדיקה הידנית: /api/pages אומר כמה עמודים, /api/page מחזיר עמוד אחד
             root = self._root()
@@ -267,7 +283,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "חסרים קורס, מטלה ומספר הגשה"}, HTTPStatus.BAD_REQUEST)
             try:
                 if url.path == "/api/pages":
-                    return self._json({"pages": actions.page_count(root, course, assignment, number)})
+                    sizes = actions.page_sizes(root, course, assignment, number)
+                    return self._json({"pages": len(sizes), "sizes": sizes})
                 data = actions.page_image(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
@@ -508,6 +525,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון
                 return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/reference":
+            # הבדיקה הידנית: נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף (text ריק: חוזרים לנוסח המרצה)
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference_edit(root, course, assignment, body.get("label"),
+                                                                       body.get("field"), body.get("text"))})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הנוסח לא נשמר: {e}"}, HTTPStatus.CONFLICT)
         if url.path in ("/api/report/summary", "/api/report/summary/suggest"):
             # החלק הפותח של הדוח ("מה למדנו"): שמירת עריכות הטיוטה, או הצעה מ-Claude שבמחשב הזה
             course, assignment = body.get("course"), body.get("assignment")
@@ -594,7 +625,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.save_review(root, course, assignment, number, points, body.get("comments") or [],
                                                       str(body.get("feedback") or ""), body.get("mistakes"),
-                                                      reason=str(body.get("reason") or "")))
+                                                      reason=str(body.get("reason") or ""), marks=body.get("marks")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except grade_edit.ReasonRequired as e:

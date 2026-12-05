@@ -187,9 +187,18 @@ def final_answers(solutions: list[str]) -> list[str]:
     return found
 
 
+# פקודות של עימוד בגיליונות שאין להן מקום ב-HTML, ושבלי הניקוי הזה שוברות את החלוקה לטקסט ולנוסחאות:
+# "\\[4pt]" (שורה חדשה עם רווח) נקרא כפתיחה של "\[...\]", ו-"\framebox{$1$}" (איבר מוביל) שם "$" בתוך נוסחה
+_BREAK = re.compile(r"\\\\\*?(?:\[\s*-?[\d.]+\s*(?:pt|em|ex|mm|cm|in)\s*\])?")
+_FRAMED = re.compile(r"\\(?:framebox|fbox)\{\$([^$]*)\$\}")
+_LAYOUT = re.compile(r"\\setlength\{[^{}]*\}\{[^{}]*\}|\\begin\{minipage\}(?:\[[^\]]*\])*\{[^{}]*\}|\\end\{minipage\}"
+                     r"|\\begin\{multicols\*?\}\{[^{}]*\}|\\end\{multicols\*?\}")
+
+
 def to_html(src: str) -> str:
     """טקסט LaTeX של גיליון (עברית עם נוסחאות) -> HTML. הנוסחאות נשארות ב-`$...$` ל-KaTeX."""
     src = _TIKZ.sub("", _COMMENT.sub("", src or ""))
+    src = _LAYOUT.sub("", _FRAMED.sub(r"\\boxed{\1}", _BREAK.sub(r"\\\\", src)))
     src = _BOXED.sub(lambda m: f"\x01{m.group(1)}\x02", src)
     out = []
     for i, seg in enumerate(_MATH.split(src)):
