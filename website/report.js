@@ -5,6 +5,8 @@
 (function () {
   "use strict";
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // שם של טעות כותב נוסחאות ב-LaTeX: מוצג כסימנים רגילים, דרך הרכיב המשותף של האתר (plain-math.js)
+  const pretty = (s) => (window.PlainMath ? window.PlainMath.html(s, esc) : esc(s));
   const enc = encodeURIComponent;
   let overlay = null;
 
@@ -135,22 +137,23 @@
     approve(ctx, dlg, options, summary, groups);
   }
 
-  // מסך האישור: רק מה ש-Claude לא בטוח בו. שלוש בחירות, איחוד / אל תאחד / מחיקה, בלי עריכת טקסט
+  // מסך האישור: רק מה ש-Claude לא בטוח בו. לכל ניסוח בנפרד: לאחד / להשאיר נפרד / למחוק (בלי עריכת טקסט)
   function approve(ctx, dlg, options, summary, groups) {
     dlg.innerHTML = `${head(ctx)}
       <div class="rp-body">
-        <h3>Claude לא בטוח שאלה אותה טעות. לאחד?</h3>
+        <h3>Claude לא בטוח אם אלה אותה טעות</h3>
+        <p class="rp-hint" style="margin:0 0 6px">בכל קבוצה, ניסוחים מסומנים יאוחדו לטעות אחת. ניסוח שלא מסומן נשאר בנפרד.</p>
         ${groups.map((g, i) => `<div data-group="${i}" style="border-top:1px solid #e3e6ee;padding:10px 0">
-          <ul style="margin:0 0 8px;padding-inline-start:20px">${g.names.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
-          <div style="display:flex;gap:18px">
-          <label class="rp-row"><input type="radio" name="g${i}" value="same" checked>איחוד</label>
-          <label class="rp-row"><input type="radio" name="g${i}" value="split">אל תאחד</label>
-          <label class="rp-row"><input type="radio" name="g${i}" value="delete">מחיקה מהדוח</label></div></div>`).join("")}
+          ${g.names.map((n, k) => `<div data-item="${k}" style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:4px 0">
+            <label class="rp-row" style="flex:1"><input type="checkbox" data-merge checked><span>${pretty(n)}</span></label>
+            <label class="rp-row" style="white-space:nowrap"><input type="checkbox" data-remove>הסר מהדוח</label></div>`).join("")}
+          </div>`).join("")}
       </div>
       <footer><button class="btn primary" data-go>הפק והורד PDF</button><button class="btn ghost" data-close>סגור</button>
         <span class="rp-status" role="status" aria-live="polite"></span></footer>`;
     dlg.onclick = async (e) => {
       if (e.target.closest("[data-close]")) return close();
+      if (e.target.matches("[data-remove]")) { const row = e.target.closest("[data-item]"), m = row.querySelector("[data-merge]"); m.disabled = e.target.checked; row.style.opacity = e.target.checked ? ".5" : ""; return; }
       if (!e.target.closest("[data-go]")) return;
       const status = dlg.querySelector(".rp-status"), btn = dlg.querySelector("[data-go]");
       btn.disabled = true;
@@ -158,9 +161,17 @@
         const edits = JSON.parse(JSON.stringify(summary.edits || {}));
         edits.themes ||= {}; edits.problems ||= {};
         dlg.querySelectorAll("[data-group]").forEach((box) => {
-          const choice = box.querySelector("input:checked").value, g = groups[Number(box.dataset.group)];
-          if (choice === "same") g.ids.slice(1).forEach((id) => { (edits.themes[id] ||= {}).into = g.head; });
-          else if (choice === "delete") g.ids.forEach((id) => { (edits.themes[id] ||= {}).place = "hidden"; });
+          const g = groups[Number(box.dataset.group)];
+          const picks = [...box.querySelectorAll("[data-item]")].map((row) => row.querySelector("[data-remove]").checked ? "delete" : row.querySelector("[data-merge]").checked ? "same" : "split");
+          const place = edits.themes[g.head]?.place;
+          const same = g.ids.filter((_, k) => picks[k] === "same");
+          const anchor = same[0];
+          g.ids.forEach((id, k) => {
+            if (picks[k] === "delete") edits.themes[id] = { ...(edits.themes[id] || {}), place: "hidden", into: undefined };
+            else if (picks[k] === "same" && id !== anchor && same.length > 1) edits.themes[id] = { into: anchor };
+            else if (id === g.head) edits.themes[id] = { ...(edits.themes[id] || {}), into: undefined };   // הראשון נשאר במקומו
+          });
+          if (anchor && anchor !== g.head && place) edits.themes[anchor] = { ...(edits.themes[anchor] || {}), place, into: undefined };
         });
         status.textContent = "שומר…";
         await post(ctx, "api/report/summary", { edits });
