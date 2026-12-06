@@ -2193,25 +2193,49 @@ def _insert_repaired(out: pymupdf.Document, doc: pymupdf.Document) -> None:
     _keep_what_is_written(out, doc, pages)
 
 
-COPY_LOOK_SIDE = 320   # the copy is compared with its source in gray, the page's longer side this many pixels
-COPY_LOOK_DARK = 110   # a pixel darker than this is ink
-COPY_LOOK_MIN = 40     # fewer dark pixels than this in the source: nothing written to lose
+COPY_LOOK_SIDE = 1000  # the copy is compared with its source in gray, the page's longer side this many pixels
+                       # (320 until 2026-12-07: a thin tablet pen left under 40 dark pixels, so the page was not looked at)
+COPY_LOOK_DARK = 200   # a pixel darker than this is ink (110 missed a thin or light pen)
+COPY_LOOK_MIN = 150    # fewer dark pixels than this in the source: nothing written to lose
+COPY_LOOK_LOST = 150   # this many pixels of ink that are in the source and not in the copy: writing was lost,
+                       # whatever share of the page it is (squared paper keeps its lines and hides a lost pen)
 COPY_LOOK_KEPT = 0.7   # the copy must keep this share of the source's ink
 COPY_IMAGE_DPI = 170   # a page that lost ink goes in as a picture of the source page, at this resolution
 COPY_IMAGE_SIDE = 2400  # and never more pixels than this on its longer side (a page saved huge)
 _IS_INK = bytes(1 if b < COPY_LOOK_DARK else 0 for b in range(256))
 
 
-def _ink(page: pymupdf.Page) -> int:
+def _ink_map(page: pymupdf.Page) -> bytes:
     zoom = COPY_LOOK_SIDE / max(page.rect.width, page.rect.height, 1)
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
-    return pix.samples.translate(_IS_INK).count(1)
+    return pix.samples.translate(_IS_INK)
+
+
+def _ink(page: pymupdf.Page) -> int:
+    return _ink_map(page).count(1)
+
+
+def _lost_writing(src: pymupdf.Page, copy: pymupdf.Page) -> bool:
+    """True when the copy of a page does not show what its source shows: it kept too small a share of the ink, or
+    (the pages being the same size) too many pixels of ink are in the source and not in the copy."""
+    a, b = _ink_map(src), _ink_map(copy)
+    before = a.count(1)
+    if before < COPY_LOOK_MIN:
+        return False
+    if b.count(1) < COPY_LOOK_KEPT * before:
+        return True
+    if len(a) != len(b):
+        return False
+    x, y = int.from_bytes(a, "big"), int.from_bytes(b, "big")
+    return bin(x ^ (x & y)).count("1") >= COPY_LOOK_LOST
 
 
 def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: int) -> int:
     """A copied page must look like its source. LA3 0595 (2026-12-02): a tablet app (PDFium) saved the whole
     handwriting as ink annotations written inside the page's /Annots array, the copy dropped every one of them, the
-    grader saw squared paper with nothing on it and the work got 0 for "an empty file". Only pages that carry
+    grader saw squared paper with nothing on it and the work got 0 for "an empty file". LA2 0585 (2026-12-06): the
+    same with a thin pen, which the look at 320 pixels did not see at all, so three works of one student got 0 with
+    "not found in the submission" (five such works in all). Only pages that carry
     annotations are looked at; one that lost ink in the copy is replaced by a picture of the source page. Returns how
     many pages were replaced."""
     replaced = 0
@@ -2221,8 +2245,7 @@ def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: i
         try:
             if "/Annots" not in doc.xref_object(src.xref):
                 continue
-            before = _ink(src)
-            if before < COPY_LOOK_MIN or _ink(out[first + src.number]) >= COPY_LOOK_KEPT * before:
+            if not _lost_writing(src, out[first + src.number]):
                 continue
             zoom = min(COPY_IMAGE_DPI / 72, COPY_IMAGE_SIDE / max(src.rect.width, src.rect.height, 1))
             jpg = src.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=85)
