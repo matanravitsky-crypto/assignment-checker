@@ -106,6 +106,7 @@ REPORT_INFO = "Lecturers report.json"       # next to it: when, by whom, how man
 REPORT_SUMMARY = "Summary edits.json"        # in Reports/: the team's edits of the report's opening part (themes, wording, recommendations)
 REFERENCE_EDITS = "Reference edits.json"    # in Reports/: the team's own wording of a question, an answer or a solution, shown in the manual review next to the work
 REPORT_EDITS = "Report edits.json"          # in Reports/: the team's edits of the report's text (mistakes reworded or hidden), kept for every later report
+REPORT_MERGES = "Mistake merges.json"      # in Reports/: which common-mistake wordings Claude was sure are the same remark (report/merge.py), per section
 PULL_LOCK = "Pull in progress.txt"      # in the assignment folder while a pull runs (see lock.py)
 UPLOAD_LOCK = "Upload in progress.txt"  # in the assignment folder while an upload to Moodle runs
 # The last pull's check, in the assignment folder: nothing lost, missed, doubled or changed (pull_check.py)

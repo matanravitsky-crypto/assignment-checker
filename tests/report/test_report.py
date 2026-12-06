@@ -123,7 +123,7 @@ def test_a_unit_without_common_mistakes_says_so():
     st["per_question"][1]["mistakes"] = []                                    # א, ב: רק טעות נדירה
     html = render.render(build(st=st), katex=False)
     assert "לא נמצאו טעויות בסעיף הזה." in html
-    assert "אין טעות נפוצה: אף טעות לא חוזרת ביותר מ-2% מהעבודות." in html
+    assert "אין טעות נפוצה: אף טעות לא חוזרת ביותר מ-3% מהעבודות." in html
     assert html.count("טעויות נפוצות") >= 3                                     # גם בלי טעויות הכותרת נשארת, כדי שיהיה ברור שנבדק
 
 

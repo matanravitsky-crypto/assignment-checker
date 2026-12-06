@@ -40,6 +40,65 @@ def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
+_MD_ROW = re.compile(r"^\|\s*(\d+)([א-ת]?)\.[0-9א-ת]+\s*\|(.*)\|\s*$")          # | 9א.1 | טעות | ניכוי | נוסח |
+_MD_POINTS = re.compile(r"^\|\s*(\d+)\s*\|[^|]*\|\s*\d+\s*\|\s*([^|]+?)\s*\|\s*$")   # | 16 | שם | 15 | א 5 · ב 5 |  /  | 6 | שם | 27 | א–ט, 3 כל אחד |
+_MD_NOISE = re.compile(r"\((?:~?\d+/\d+|0\d{3}(?:[,\s]+0\d{3})*|ד\d+[^)]*|[A-Z]\.\d+[^)]*|שונה[^)]*)\)")
+
+
+def _md_desc(cell: str) -> str:
+    """תיאור שורת טעות כפי שהוא בטבלה, בלי הפניות פנימיות: מספרי הגשות, "(21/30)", "(ד2)", גרשיים אחוריים."""
+    return re.sub(r"\s+", " ", _MD_NOISE.sub("", cell.replace("`", ""))).strip(" .,;")
+
+
+def _md_letters(cell: str) -> list[str]:
+    """אותיות הסעיפים מתא הניקוד: "א 5 · ב 5 · ג 5" או טווח, "א–ט, 3 כל אחד"."""
+    rng = re.match(r"^([א-ת])\s*[–-]\s*([א-ת])", cell.strip())
+    if rng:
+        a, b = ord(rng.group(1)), ord(rng.group(2))
+        return [chr(c) for c in range(a, b + 1)] if a <= b else []
+    return re.findall(r"([א-ת])\s*[\d.]+", cell)
+
+
+def blocks_from_rubric_md(assignment_dir: Path) -> list[dict]:
+    """בלוקים מ-`פדגוגי/Rubric.md` כשאין `rubric.json` (מחוון שנבנה בלי rubric-builder): שורות הטעות של כל סעיף, מהטבלאות
+    שבהן המזהה הוא "<שאלה><סעיף>.<מספר>" (9א.1). שורה בלי אות סעיף (16.1) חלה על כל סעיפי השאלה, והסעיפים נלקחים
+    מטבלת הניקוד ("א 5 · ב 5"). אותן שורות לא נכנסות פעמיים. בלי קובץ או בלי שורות כאלה: רשימה ריקה."""
+    path = Path(assignment_dir) / paths.PEDAGOGY[1] / "Rubric.md"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    letters: dict[str, list[str]] = {}
+    own: dict[tuple[str, str], list[dict]] = {}
+    whole: dict[str, list[dict]] = {}
+    for line in lines:
+        pts = _MD_POINTS.match(line)
+        if pts:
+            got = _md_letters(pts.group(2))
+            if got:
+                letters[pts.group(1)] = got
+                continue
+        row = _MD_ROW.match(line)
+        if not row:
+            continue
+        cells = [c.strip() for c in row.group(3).split("|")]
+        desc = _md_desc(cells[0]) if cells else ""
+        if not desc:
+            continue
+        err = {"desc": desc, "type": ""}
+        target = own.setdefault((row.group(1), row.group(2)), []) if row.group(2) else whole.setdefault(row.group(1), [])
+        if err not in target:
+            target.append(err)
+    out: list[dict] = []
+    for q in sorted({k[0] for k in own} | set(whole) | set(letters), key=int):
+        ls = list(dict.fromkeys(letters.get(q, []) + [k[1] for k in own if k[0] == q]))
+        for letter in ls:
+            errs = [*own.get((q, letter), []), *whole.get(q, [])]
+            out.append({"question": q, "letters": [letter], "labels": [f"{q}{letter}"], "title": "", "answer": "", "solution": "",
+                        "errors": list({e["desc"]: e for e in errs}.values())})
+    return out
+
+
 def blocks(assignment_dir: Path) -> list[dict]:
     """בלוקי המחוון: בלוק לכל `section` ב-rubric.json. `letter` יכול להכיל כמה סעיפים זהים ("א, ב, ד, ה", `count`),
     ואז הבלוק אחד והסעיפים בו חולקים תשובה. כל בלוק:
@@ -62,7 +121,7 @@ def blocks(assignment_dir: Path) -> list[dict]:
                 "errors": [{"desc": str(e.get("desc") or "").strip(), "type": str(e.get("type") or "").strip()}
                            for e in _list(s.get("errors")) if isinstance(e, dict) and e.get("desc")],
             })
-    return out
+    return out or blocks_from_rubric_md(assignment_dir)   # מחוון בלי rubric.json (הגשה 3 והלאה): שורות הטעות מ-Rubric.md
 
 
 def question_text(assignment_dir: Path, block: dict) -> str:
@@ -125,6 +184,17 @@ def _by_title(title: str, sheets: list[tuple[int, str, Path]]) -> Path | None:
     return path if best >= TITLE_MATCH else None
 
 
+def _expected(info: dict) -> tuple[int, list[int]] | None:
+    """(מספר הגיליון, מספרי השאלות) מ-`expected_sheet` ("דף 4: מערכות משוואות לינאריות, שאלות 9, 10, 13"), או None.
+    בלי מספרי שאלות: כל שאלות הגיליון."""
+    text = str(info.get("expected_sheet") or "")
+    m = re.search(r"דף\s+(\d+)", text)
+    if not m:
+        return None
+    tail = text.split("שאלות", 1)[1] if "שאלות" in text else ""
+    return int(m.group(1)), [int(n) for n in re.findall(r"\d+", tail)]
+
+
 def sheet_lookup(assignment_dir: Path, by_title: bool = False):
     """פונקציה `lookup(שם שאלה)` -> `{"text", "solutions", "parts"}` מגיליון התרגילים של המרצה, או None כשאין
     (אין `For bot`, אין לשאלה גיליון במטלה, או הגיליון לא נמצא). שם השאלה נגמר במספר שלה ("קבוצות 11")."""
@@ -134,6 +204,8 @@ def sheet_lookup(assignment_dir: Path, by_title: bool = False):
     wanted = [(str(q.get("sheet") or ""), [int(n) for n in _list(q.get("numbers")) if str(n).isdigit()])
               for q in _list(info.get("questions")) if isinstance(q, dict)]
     sheets = find_sheets(sheets_dir(a))
+    by_no = {n: (t, p) for n, t, p in sheets}
+    expected = _expected(info) if not wanted else None   # מטלה בלי `questions`: הגיליון והשאלות מ-`expected_sheet`
     # by_title (הבדיקה הידנית): מטלה שבפרטים שלה לא רשום איזה גיליון ואילו שאלות - הגיליון לפי שם המטלה
     titled = _by_title(str(info.get("title") or ""), sheets) if by_title and not wanted else None
 
@@ -142,6 +214,12 @@ def sheet_lookup(assignment_dir: Path, by_title: bool = False):
         if not m or not sheets:
             return None
         num = int(m.group(1))
+        if expected and expected[0] in by_no and (not expected[1] or num in expected[1]):
+            path = by_no[expected[0]][1]
+            try:
+                return _parsed(str(path), path.stat().st_mtime).get(num)
+            except OSError:
+                return None
         if titled:
             try:
                 return _parsed(str(titled), titled.stat().st_mtime).get(num)

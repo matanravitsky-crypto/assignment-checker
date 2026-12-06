@@ -18,6 +18,7 @@ import stats
 from moodle import claims, paths
 
 from . import edits as _edits
+from . import merge as _merge
 from . import model as _model
 from . import pdf as _pdf
 from . import reference_edits as _reference_edits
@@ -93,17 +94,17 @@ def is_complete(st: dict) -> bool:
     return bool(c.get("submitted")) and c.get("graded", 0) >= c["submitted"] and not c.get("needs_review") and not c.get("failed")
 
 
-def _sha(st: dict, edits: dict | None = None, summary_edits: dict | None = None) -> str:
+def _sha(st: dict, edits: dict | None = None, summary_edits: dict | None = None, merges: dict | None = None) -> str:
     """מה שהדוח נשען עליו: אותם קובצי ציונים והערות ואותן עריכות של הצוות = אותו דוח."""
-    basis = {"sources": st.get("sources") or {}, "edits": (edits or {}).get("mistakes") or {}, "summary": summary_edits or {}}
+    basis = {"sources": st.get("sources") or {}, "edits": (edits or {}).get("mistakes") or {}, "summary": summary_edits or {}, "merges": merges or {}}
     return hashlib.sha256(json.dumps(basis, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
-def _info(st: dict, by: str | None, edits: dict | None = None, summary_edits: dict | None = None) -> dict:
+def _info(st: dict, by: str | None, edits: dict | None = None, summary_edits: dict | None = None, merges: dict | None = None) -> dict:
     c = st.get("counts") or {}
     return {"generated_at": datetime.now().isoformat(timespec="seconds"), "by": by or claims.me() or "",
             "graded": c.get("graded") or 0, "submitted": c.get("submitted") or 0, "needs_review": c.get("needs_review") or 0,
-            "complete": is_complete(st), "sources": _sha(st, edits, summary_edits)}
+            "complete": is_complete(st), "sources": _sha(st, edits, summary_edits, merges)}
 
 
 def saved(assignment_dir: Path) -> dict | None:
@@ -123,7 +124,7 @@ def view(assignment_dir: Path) -> dict:
     c = st.get("counts") or {}
     edits = _edits.read(Path(assignment_dir))
     return {"ready": bool(c.get("graded")), "graded": c.get("graded") or 0, "submitted": c.get("submitted") or 0,
-            "complete": is_complete(st), "questions": _model.view(st, blocks, edits), "options": DEFAULT_OPTIONS,
+            "complete": is_complete(st), "questions": _model.view(st, blocks, edits, _merge.read(Path(assignment_dir))), "options": DEFAULT_OPTIONS,
             "saved": saved(assignment_dir), "summary": summary_view(assignment_dir), "edits_info": _edits.info(Path(assignment_dir)) if edits["mistakes"] else None}
 
 
@@ -188,11 +189,12 @@ def generate(assignment_dir: Path, options: dict | None = None, by: str | None =
     sm = _summary_model(a, st, blocks) if opts["summary"] else None
     if not opts["detail"] and sm is None:   # דוח שהוא רק עמוד הפתיחה: חייב להיות מה להציג בו
         raise NothingToReport("אין עמוד פתיחה להפיק" if not opts["summary"] else "אין עדיין הערות בדיקה שאפשר לבנות מהן עמוד פתיחה")
-    model = _model.build(st, blocks, options, details=details, edits=edits, summary=sm,
+    merges = _merge.ensure(a, st, blocks) if opts["detail"] and opts["mistakes"] else {}   # Claude מאחד הערות שהוא בטוח שהן אותה הערה
+    model = _model.build(st, blocks, options, details=details, edits=edits, summary=sm, merges=merges,
                          texts=lambda b: _sources.question_text(a, b), solutions=lambda b: _sources.solution_text(a, b),
                          lookup=_sources.sheet_lookup(a))
     data = _pdf.build_pdf(model)
-    info = _info(st, by, edits, _summary.read_edits(a))
+    info = _info(st, by, edits, _summary.read_edits(a), merges)
     keep = _is_full(options)
     if keep:
         _store.save(a, data, info)

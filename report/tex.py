@@ -127,6 +127,50 @@ def expand_set(math: str) -> str:
         math = f"{math[:i]}\\left\\{{ {body} \\right\\}}{math[j + 1:]}"
 
 
+def _hebrew_text(label: str) -> str:
+    r"""עברית בתוך תווית של חץ ("דירוג") צריכה `\text{}`, אחרת KaTeX מציג אותה כמשתנים."""
+    if "\\text" in label:
+        return label
+    return re.sub(r"[֐-׿](?:[֐-׿ \"'-]*[֐-׿])?", lambda m: "\\text{" + m.group(0) + "}", label)
+
+
+def expand_gauss(math: str) -> str:
+    r"""פקודות הגיליונות ש-KaTeX לא מכיר: `\grstep[מתחת]{מעל}` (חץ פש"א עם הפעולה) -> `\xrightarrow[מתחת]{מעל}`,
+    `\grstepi{a}{b}` (פעולה ושלילתה) -> `\xrightleftharpoons[b]{a}`, `\framebox{x}` -> `\fbox{x}`."""
+    math = math.replace("\\framebox", "\\fbox")
+    while True:
+        i = math.find("\\grstep")
+        if i < 0:
+            return math
+        inv = math.startswith("\\grstepi", i)
+        j = i + (8 if inv else 7)
+        args: list[str] = []
+        opt = ""
+        if not inv and j < len(math) and math[j] == "[":
+            k = math.find("]", j)
+            if k < 0:
+                return math.replace("\\grstep", "\\xrightarrow", 1)
+            opt, j = _hebrew_text(math[j + 1:k]), k + 1
+        for _ in range(2 if inv else 1):
+            while j < len(math) and math[j] == " ":
+                j += 1
+            if j >= len(math) or math[j] != "{":
+                args.append("")
+                continue
+            e = _match_brace(math, j)
+            if e < 0:
+                break
+            args.append(math[j + 1:e])
+            j = e + 1
+        if inv:
+            a, b = (args + ["", ""])[:2]
+            new = f"\\xrightleftharpoons[{b}]{{{a}}}"
+        else:
+            top = _hebrew_text((args or [""])[0])
+            new = f"\\xrightarrow[{opt}]{{{top}}}" if opt else f"\\xrightarrow{{{top}}}"
+        math = math[:i] + new + math[j:]
+
+
 _MATH = re.compile(r"(\$\$.*?\$\$|\$.*?\$|\\\[.*?\\\]|\\\(.*?\\\)|\\begin\{(?:align|equation|gather|cases)\*?\}.*?\\end\{(?:align|equation|gather|cases)\*?\})", re.S)
 _BOXED = re.compile(r"\\boxed\{\\text\{(\$[^$]*\$)\}\}")
 _ENV = re.compile(r"^\\begin\{(align|equation|gather|cases)(\*?)\}(.*)\\end\{\1\*?\}$", re.S)
@@ -147,7 +191,7 @@ def _math(seg: str) -> str:
         seg = f"$${seg[2:-2]}$$"
     elif seg.startswith("\\("):
         seg = f"${seg[2:-2]}$"
-    return escape(expand_set(seg), quote=False)
+    return escape(expand_gauss(expand_set(seg)), quote=False)
 
 
 def _text(seg: str) -> str:

@@ -1,0 +1,64 @@
+"""Math notation in the notes (Nadav, 2026-12-05): A^-1 -> A⁻¹, I_2 -> I₂, drawn with real glyphs, never boxes."""
+import pymupdf
+import pytest
+
+from grading import grade, locate, mathtext, rtl
+
+
+@pytest.mark.parametrize("before, after", [
+    ("שגוי: A^-1 לא קיימת", "שגוי: A⁻¹ לא קיימת"),
+    ("A^{-1}, A^T, x^2+1", "A⁻¹, Aᵀ, x²+1"),
+    ("A^TA", "AᵀA"),
+    ("2^n", "2ⁿ"),
+    ("ב-ℝ^3", "ב-ℝ³"),
+    ("(AB)^-1", "(AB)⁻¹"),
+    ("I_2, I_3, a_ij", "I₂, I₃, aᵢⱼ"),
+    ("R_2-R_1→R_2", "R₂-R₁→R₂"),
+    ("R_{12}", "R₁₂"),
+    ("λ_1 ≤ λ_2", "λ₁ ≤ λ₂"),
+])
+def test_exponents_and_indices_become_math(before, after, monkeypatch):
+    # the table itself, whatever fonts this machine has (a Mac's fonts have no ᵢ or ⱼ: see the test below)
+    monkeypatch.setattr(rtl, "drawable", lambda c: True)
+    assert mathtext.symbols(before) == after
+
+
+def test_an_index_the_fonts_cannot_draw_stays_as_written(monkeypatch):
+    # CI on macOS, 2026-12-05: no font there has ᵢ or ⱼ, so a_ij must stay a_ij (never a box), while I_2 still converts
+    monkeypatch.setattr(rtl, "drawable", lambda c: c not in "ᵢⱼ")
+    assert mathtext.symbols("I_2, I_3, a_ij") == "I₂, I₃, a_ij"
+
+
+@pytest.mark.parametrize("text", [
+    "a_{i,j}",            # no subscript comma in Unicode: all or nothing
+    "e^ix",               # one letter followed by another: not an exponent we can tell
+    "x_max_b",            # b has no subscript form
+    "my_var",
+    "{(2+(-1+i)t, t) | t∈ℂ}",
+    "det(A)=0, 1+8=-7",
+    "שגוי: ^ לבד",
+    "",
+])
+def test_what_cannot_be_converted_stays_as_written(text):
+    assert mathtext.symbols(text) == text
+
+
+def test_plain_converts_the_notes_comments_and_feedback():
+    assert grade.plain("שגוי: A^-1 של I_2") == "שגוי: A⁻¹ של I₂"
+
+
+def test_the_close_up_reads_both_forms_as_the_same():
+    assert mathtext.flat("A⁻¹ I₂ A^{-1} I_2") == "A-1 I2 A-1 I2"
+    assert locate.matches('שגוי: "A⁻¹B"', "A^-1B", least=0.95)
+
+
+def test_every_converted_character_is_drawn_with_a_real_glyph():
+    """Nadav's check: no dots or boxes. Every character of the table has a font here that holds it."""
+    if rtl._fonts().regular.name.lower().startswith("helv"):
+        pytest.skip("no TrueType font on this machine")
+    note = mathtext.symbols("צריך I_2 A^-1 A^T a_ij ℝ^3 λ_1 ≤ λ_2, det(A) ≠ 0")
+    for c in note:
+        assert rtl.drawable(c), c   # converted only to what a font here holds
+    page = pymupdf.open().new_page(width=500, height=80)
+    rtl.draw(page, pymupdf.Rect(10, 10, 490, 70), note, 20, shrink=False)
+    assert " ".join(page.get_text().split()) == note

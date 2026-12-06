@@ -175,6 +175,12 @@ def _fonts() -> _Fonts:
     return f
 
 
+def drawable(c: str) -> bool:
+    """Whether a font on this computer has the character (glyph falls back to the Hebrew font, which draws a box)."""
+    F = _fonts()
+    return any(f.has_glyph(ord(c)) for f in [F.regular] + F.fallbacks)
+
+
 # ---------- פריסה ----------
 @dataclass
 class Piece:

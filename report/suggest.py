@@ -103,7 +103,7 @@ def prompt(sm: dict) -> str:
             + ("\n\nקבוצות נושאים מאותו סוג (כל אחת חייבת להיות בעיה מרכזית או חלק ממנה):\n" + json.dumps(fams, ensure_ascii=False, indent=1) if fams else ""))
 
 
-def ask_claude(text: str, run=subprocess.run) -> dict:
+def ask_claude(text: str, run=subprocess.run, schema: dict | None = None) -> dict:
     """קריאה אחת ל-Claude Code בלי כלים, בתיקייה זמנית ריקה. מרים RuntimeError עם הודעה בעברית כשלא הצליחה."""
     claude = claude_code.find_claude()
     if not claude:
@@ -112,7 +112,7 @@ def ask_claude(text: str, run=subprocess.run) -> dict:
     try:
         cmd = [claude, "-p", "--no-chrome", "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
                "--tools", "", "--output-format", "json", "--max-budget-usd", str(BUDGET_USD),
-               "--json-schema", json.dumps(SCHEMA, separators=(",", ":")), "--model", settings.get("REPORT_MODEL", DEFAULT_MODEL)]
+               "--json-schema", json.dumps(schema or SCHEMA, separators=(",", ":")), "--model", settings.get("REPORT_MODEL", DEFAULT_MODEL)]
         try:
             proc = run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S, cwd=folder)
         except Exception as e:

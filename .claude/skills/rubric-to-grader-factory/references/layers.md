@@ -95,6 +95,7 @@ back before it goes anywhere: points only on the person's word, and the reason d
 | "the set is drawn broken: {| t∈ℝ … }" | engine | `rtl._SET`, `segments` | unit test |
 | "the arrow is backwards" (the lecturer, 1.12) | engine | `rtl._flow_arrow`, `ARROWS` | unit test: the pieces of the line |
 | "the notes should be right-aligned" (the lecturer, 1.12) | engine | `grade._write`, `rtl.write` (`align="right"`) | unit test: every line ends at one right edge |
+| "write A⁻¹ and I₂, not A^-1 and I_2" (Nadav, 5.12) | engine (+ rules: the sentence on math in `annotations`) | `grading/mathtext.symbols` from `grade.plain`, `rtl.drawable`; `locate.matches` compares through `mathtext.flat` | unit test: `tests/grading/test_mathtext.py` |
 | "the list under the map is too small to read" | engine | `summary.summary_page` (the map's budget), `BODY_READABLE` | unit test: smallest text on page 1 |
 | "the red box sits on the wrong one of several similar matrices" (the team, 2.12) | option `anchors` | `options._ANCHORS` (what Claude writes), `locate.ANCHOR_INTRO`, `locate.fits` (how the close-up chooses) | `brief-marks.md` count "wrong_one_of_several"; unit test |
 | "the same mistake is recorded in different wordings" (2.12) | option `row_ids` | `grade.rubric_ids`, `_mistakes`, the mark's `row` | gate: `free_wording`, `deduction_without_row` |
