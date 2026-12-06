@@ -5,8 +5,11 @@
 סעיפים זהים שהמחוון כותב בבלוק אחד ("א, ב, ד, ה") מוצגים יחד, עם תשובה אחת.
 
 הכללים (נקבעו עם הצוות המקצועי, 2026-11-27):
-- טעות נפוצה מוצגת כשורה רק אם היא ב-2% לפחות מהעבודות ובשתי עבודות לפחות. השאר: שורה אחת "טעויות נוספות".
+- טעות נפוצה מוצגת כשורה רק אם היא ב-3% לפחות מהעבודות (אחרי האיחוד) ובשתי עבודות לפחות (אריאל, 2026-12-06),
+  אבל סעיף לא נשאר ריק: מוצגות בו לפחות 3 הטעויות הנפוצות ביותר, כל עוד כל אחת מהן ב-2% לפחות.
 - ניסוחים דומים של אותה טעות (Claude מנסח לפעמים בעצמו) מאוחדים לפי דמיון, בלי Claude ובלי טוקנים.
+- ואחרי זה איחוד שני: Claude מאחד ניסוחים רק כשהוא בטוח שהם אותה הערה (`merge.py`, נשמר ב-`Reports/Mistake merges.json`),
+  ופה מופעל על `groups`. ספק = נשארים נפרדים.
 - בלי מספרי הגשה ובלי כמויות של עבודות לכל סעיף: הכמויות רק בעמוד הראשון.
 """
 from __future__ import annotations
@@ -17,8 +20,10 @@ from difflib import SequenceMatcher
 
 from . import tex
 
-MISTAKE_MIN_PCT = 2          # פחות מזה (או פחות משתי עבודות): "טעויות נוספות"
+MISTAKE_MIN_PCT = 3          # פחות מזה (או פחות משתי עבודות): "טעויות נוספות"
 MISTAKE_MIN_COUNT = 2
+MISTAKE_FLOOR_PCT = 2        # אבל סעיף מציג לפחות MISTAKE_MIN_SHOWN טעויות נפוצות גם אם הן מתחת ל-MISTAKE_MIN_PCT, מ-2% ומעלה (אריאל, 2026-12-06: "לא ריק")
+MISTAKE_MIN_SHOWN = 3
 SIMILAR = 0.88               # דמיון בין ניסוחים שנחשב אותה טעות
 
 DEFAULT_OPTIONS = {"summary": True, "detail": True, "cover": True, "toc": True, "question_text": True, "solution": True, "solution_mode": "full", "mistakes": True,
@@ -155,7 +160,7 @@ def group_units(per_question: list[dict], blocks: list[dict]) -> list[dict]:
     return list(questions.values())
 
 
-def view(stats: dict, blocks: list[dict], edits: dict | None = None) -> list[dict]:
+def view(stats: dict, blocks: list[dict], edits: dict | None = None, merges: dict | None = None) -> list[dict]:
     """מה שחלון "הפקת דוח" מציג לבחירה: שאלות ובתוכן סעיפים, עם מזהים (`DEFAULT_OPTIONS['units']`), ולכל סעיף הטעויות שיוצגו
     בו (`mistakes`: הניסוח המקורי `key`, האחוז, והעריכה השמורה אם יש) כדי שאפשר יהיה לערוך אותן לפני ההפקה."""
     mine = (edits or {}).get("mistakes") or {}
@@ -166,7 +171,7 @@ def view(stats: dict, blocks: list[dict], edits: dict | None = None) -> list[dic
             saved = mine.get(u["id"]) or {}
             rows = [{"key": r["text"], "pct": r["pct"], "text": (saved.get(r["text"]) or {}).get("text") or r["text"],
                      "hidden": bool((saved.get(r["text"]) or {}).get("hidden"))}
-                    for r in unit_mistakes(u["qs"], u["block"], u["letters"])["shown"]]
+                    for r in unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]))["shown"]]
             units.append({"id": u["id"], "title": u["title"], "mistakes": rows})
         out.append({"name": q["name"], "units": units})
     return out
@@ -215,10 +220,12 @@ def _rule_id(text: str) -> str | None:
     return f"{m.group(1)}.{m.group(2)}" if m else None
 
 
-def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None) -> dict:
+def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None, groups: list[list[str]] | None = None) -> dict:
     """הטעויות של יחידה (סעיף או בלוק סעיפים זהים): מאחדות ניסוחים דומים, ומחזירות את מה שעובר את הסף.
     ביחידה של כמה סעיפים (`letters`, באותו סדר כמו `qs`) לכל טעות יש `in_sections`: באילו סעיפים היא קרתה ובכמה אחוז
-    מהעבודות של אותו סעיף, כדי שיהיה ברור שהטבלה היא לכל הסעיפים יחד ומה קרה בכל אחד."""
+    מהעבודות של אותו סעיף, כדי שיהיה ברור שהטבלה היא לכל הסעיפים יחד ומה קרה בכל אחד.
+    `groups`: קבוצות של `key` (הניסוח לפני האיחוד הזה, כמו ב-`rows`) ש-Claude קבע שהן אותה הערה (`merge.py`): הן מתאחדות לשורה אחת.
+    `rows` בתשובה: כל השורות, גם אלה מתחת לסף (`key` שלהן הוא מה ש-`groups` מכיל)."""
     types = {e["desc"]: e["type"] for e in (block or {}).get("errors", [])}
     canon = [m["text"] for q in qs for m in q.get("mistakes") or [] if m.get("in_rubric")] + list(types)
     canon = [c for c in dict.fromkeys(canon) if not MISSING_SECTION.match(c)]
@@ -250,13 +257,26 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
                     key = text
             if rid:
                 by_rule.setdefault(rid, key)
-            row = merged.setdefault(key, {"text": key, "count": 0, "deduction": None, "in_rubric": key in canon,
+            row = merged.setdefault(key, {"key": key, "text": key, "count": 0, "deduction": None, "in_rubric": key in canon,
                                           "type": types.get(key, ""), "by": {}, "variants": {}})
             row["variants"][text] = row["variants"].get(text, 0) + (m.get("count") or 0)
             row["count"] += m.get("count") or 0
             row["by"][qi] = row["by"].get(qi, 0) + (m.get("count") or 0)
             if m.get("deduction") is not None:
                 row["deduction"] = max(row["deduction"] or 0, m["deduction"])
+    for g in groups or []:
+        keys = [k for k in g if k in merged]
+        for k in keys[1:]:
+            head, other = merged[keys[0]], merged.pop(k)
+            head["count"] += other["count"]
+            head["in_rubric"] = head["in_rubric"] or other["in_rubric"]
+            head["type"] = head["type"] or other["type"]
+            for t, c in other["variants"].items():
+                head["variants"][t] = head["variants"].get(t, 0) + c
+            for qi, c in other["by"].items():
+                head["by"][qi] = head["by"].get(qi, 0) + c
+            if other["deduction"] is not None:
+                head["deduction"] = max(head["deduction"] or 0, other["deduction"])
     graded = sum(q.get("graded") or 0 for q in qs)
     rows = []
     for r in merged.values():
@@ -264,6 +284,7 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
         r["lost"] = round(r["count"] * r["deduction"], 1) if r["deduction"] else None
         by = r.pop("by")
         variants = r.pop("variants")
+        r["wordings"] = list(variants)   # כל הניסוחים שנספרו בשורה (merge.py שולח אותם ל-Claude)
         r["merged"] = len({_norm(re.sub(r"[${}\\]", "", t)) for t in variants}) > 1   # כמה ניסוחים נספרו יחד (לא רק כתיבה אחרת של הנוסחה)
         pool = [t for t in variants if t in canon] or list(variants)   # מהמחוון נשאר ניסוח שלו; אחרת הניסוח שהכי הרבה עבודות כתבו
         r["text"] = _display(max(pool, key=lambda t: (variants[t], len(t))))
@@ -271,8 +292,10 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
                             if letters and len(qs) > 1 and len(letters) == len(qs) else [])
         rows.append(r)
     rows.sort(key=lambda r: (-(r["pct"] or 0), -(r["lost"] or 0), r["text"]))
-    shown = [r for r in rows if (r["pct"] or 0) >= MISTAKE_MIN_PCT and r["count"] >= MISTAKE_MIN_COUNT]
-    return {"shown": shown, "has_other": len(shown) < len(rows),
+    eligible = [r for r in rows if (r["pct"] or 0) >= MISTAKE_FLOOR_PCT and r["count"] >= MISTAKE_MIN_COUNT]   # ממוין מהנפוצה, ולכן מי שעבר את הסף הוא תחילת הרשימה
+    passed = sum(1 for r in eligible if r["pct"] >= MISTAKE_MIN_PCT)
+    shown = eligible[:max(passed, MISTAKE_MIN_SHOWN)]   # סעיף לא נראה ריק: לפחות MISTAKE_MIN_SHOWN הנפוצות, כל עוד הן ב-MISTAKE_FLOOR_PCT לפחות
+    return {"shown": shown, "rows": rows, "has_other": len(shown) < len(rows),
             "show_type": any(r["type"] for r in shown), "show_deduction": any(r["deduction"] for r in shown)}
 
 
@@ -287,8 +310,8 @@ def _date(value) -> str:
 
 def build(stats: dict, blocks: list[dict], options: dict | None = None, *, details: dict | None = None,
           today: date | None = None, texts=None, solutions=None, lookup=None, edits: dict | None = None,
-          summary: dict | None = None) -> dict:
-    """מודל הדוח. lookup(שם שאלה) = `sources.sheet_lookup`: הנוסח והפתרון של המרצה מגיליון התרגילים (שאלה וסעיפיה).
+          summary: dict | None = None, merges: dict | None = None) -> dict:
+    """מודל הדוח. merges: `merge.read` (מזהה סעיף -> קבוצות איחוד). lookup(שם שאלה) = `sources.sheet_lookup`: הנוסח והפתרון של המרצה מגיליון התרגילים (שאלה וסעיפיה).
     בלעדיו (או כשהגיליון לא נמצא) texts / solutions: הכותרת והתשובה מהמחוון."""
     opts = {**DEFAULT_OPTIONS, **(options or {})}
     counts = stats.get("counts") or {}
@@ -304,7 +327,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
             if chosen is not None and u["id"] not in chosen:
                 continue
             mean, pts, pct = _success(u["qs"])
-            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"]), ((edits or {}).get("mistakes") or {}).get(u["id"]))
+            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"])), ((edits or {}).get("mistakes") or {}).get(u["id"]))
                  if opts["mistakes"] else {"shown": [], "has_other": False, "show_type": False, "show_deduction": False})
             answer, solution = solutions(u["block"]) if (solutions and u["block"] and not sheet) else ("", "")
             final = opts["solution"] and opts["solution_mode"] == "final"   # רק התשובה המסומנת, אם יש
