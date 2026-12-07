@@ -54,5 +54,5 @@ def test_the_same_rule_id_is_one_mistake():
     def q(*rows):
         return [{"graded": 100, "mistakes": [{"text": t, "count": c, "in_rubric": False} for t, c in rows]}]
     out = model.unit_mistakes(q(("H.13: כתיב פעולות שורה", 20), ("H.13", 5), ("2.4: חישוב שגוי", 8), ("2.4", 4), ("2.4א: וריאנט", 6)), None)
-    got = {r["text"][:5]: r["count"] for r in out["shown"]}
+    got = {r["key"][:5]: r["count"] for r in out["shown"]}   # key: הניסוח לפני התצוגה (בתצוגה אין מספר שורה, ראו model._display)
     assert got == {"H.13:": 25, "2.4: ": 12, "2.4א:": 6}
