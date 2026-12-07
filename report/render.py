@@ -1,7 +1,7 @@
 """הדוח כ-HTML מוכן להדפסה ל-PDF (Chrome): מודל (`model.build`) פנימה, מחרוזת אחת החוצה. בלי קבצים ובלי Chrome.
 
-עברית מימין לשמאל, מספר עמוד בתחתית כל עמוד (`@page`), שאלה חדשה בעמוד חדש, וסעיף שלא נכנס בשארית העמוד עובר
-כולו לבא (`break-inside: avoid`), כך שכמה סעיפים קצרים יושבים יחד עם קו הפרדה. נוסחאות LaTeX (`$...$`) מצוירות
+עברית מימין לשמאל, מספר עמוד בתחתית כל עמוד (`@page`), שאלה חדשה בעמוד חדש (המעבר היחיד בין עמודים), וסעיפים רצופים באותו עמוד
+עם קו הפרדה ורווח קטן; סעיף יכול להימשך לעמוד הבא (רק נוסח השאלה ושורה בטבלה לא נחתכים), בלי חצי עמוד ריק (אריאל, 2026-12-07). נוסחאות LaTeX (`$...$`) מצוירות
 ב-KaTeX שנשמר בריפו (`assets/katex`), כך שאין צורך באינטרנט.
 
 תוכן העניינים צריך מספרי עמודים, שידועים רק אחרי ההדפסה: לכל כותרת יש סימון בלתי נראה (`@@Q1@@`, `@@U1_2@@`)
@@ -30,7 +30,7 @@ h2 { font-size: 17pt; margin: 0 0 3mm; }
 h3 { font-size: 13.5pt; margin: 0 0 2mm; }
 h4 { font-size: 10.5pt; margin: 4mm 0 1.5mm; color: #3b4a5e; }
 p { margin: 0 0 2mm; }
-.mk { display: block; height: 0; overflow: visible; font-size: 1px; line-height: 1px; color: #fff; direction: ltr; unicode-bidi: isolate; }
+.mk { break-after: avoid; display: block; height: 0; overflow: visible; font-size: 1px; line-height: 1px; color: #fff; direction: ltr; unicode-bidi: isolate; }
 .muted { color: #667085; }
 .kicker { color: #3b6ea8; font-weight: 600; margin: 0 0 3mm; }
 .meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2mm 8mm; margin: 0 0 6mm; }
@@ -64,17 +64,18 @@ tr.urow td:first-child { padding-right: 7mm; }
 .q-head { margin-bottom: 3mm; }
 .q-succ { margin: 0 0 3mm; }
 .unit { padding: 0 0 3mm; }
-.mk-block { break-inside: avoid; }
+tr { break-inside: avoid; }   /* שורה בטבלה לא נחתכת, אבל הטבלה כולה יכולה להימשך לעמוד הבא (בלי חצי עמוד ריק) */
 h3, h4 { break-after: avoid; }
+.unit > h3 + .muted { break-after: avoid; }   /* כותרת הסעיף וניקוד שלו לא נשארים לבדם בתחתית עמוד */
 .unit + .unit { border-top: 0.4mm solid #aab4c4; padding-top: 4mm; margin-top: 0; }
 .box { border: 1px solid #d5dbe5; border-radius: 2mm; padding: 2.5mm 3.5mm; margin: 0 0 2.5mm; }
 .box h4 { margin: 0 0 1mm; }
 .box p { margin: 0; }
 .small { font-size: 9pt; color: #667085; }
 .boxed { display: inline-block; border: 1px solid #1c2430; padding: 0 1.2mm; margin: 0 0.6mm; }
-.part { break-inside: avoid; margin: 0 0 3mm; }
+.part { margin: 0 0 3mm; }
 .part > h4 { margin: 2mm 0 1mm; }
-.qtext { margin: 0 0 1.5mm; }
+.qtext { margin: 0 0 1.5mm; break-inside: avoid; }   /* נוסח השאלה נשאר שלם; פתרון המרצה יכול להימשך בין עמודים */
 .sol { font-size: 10pt; }
 .sol ul, .sol ol { margin: 1mm 0; padding-right: 5mm; }
 .katex { font-size: 1.04em; direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }   /* נוסחה לא נחתכת בירידת שורה */
