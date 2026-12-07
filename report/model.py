@@ -171,7 +171,7 @@ def view(stats: dict, blocks: list[dict], edits: dict | None = None, merges: dic
             saved = mine.get(u["id"]) or {}
             rows = [{"key": r["text"], "pct": r["pct"], "text": (saved.get(r["text"]) or {}).get("text") or r["text"],
                      "hidden": bool((saved.get(r["text"]) or {}).get("hidden"))}
-                    for r in unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]))["shown"]]
+                    for r in unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]), id_texts(stats.get("per_question") or []))["shown"]]
             units.append({"id": u["id"], "title": u["title"], "mistakes": rows})
         out.append({"name": q["name"], "units": units})
     return out
@@ -210,17 +210,30 @@ def _display(text: str) -> str:
     return _NOTE_ONLY.sub("", text).strip() or text
 
 
-_RULE_ID = re.compile(r"^\s*([A-Z]|\d+)\.(\d+)(?=\s*(?:[:：]|$))")
+_RULE_ID = re.compile(r"^\s*((?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?)(?=\s*(?:[:：]|$))")
 
 
 def _rule_id(text: str) -> str | None:
-    """מזהה שורה במחוון בתחילת הניסוח ("H.13: …", "2.4: …" או המזהה לבד): אותו מזהה הוא אותה טעות. מזהה עם אות משנה
-    ("2.4א") הוא וריאנט אחר ולכן לא נכלל."""
+    """מזהה שורה במחוון בתחילת הניסוח ("H.13: …", "4א.2: …", "ה.13: …" או המזהה לבד): אותו מזהה בדיוק הוא אותה טעות.
+    מזהה עם אות משנה ("2.4א") הוא וריאנט אחר מ-"2.4"."""
     m = _RULE_ID.match(text or "")
-    return f"{m.group(1)}.{m.group(2)}" if m else None
+    return m.group(1) if m else None
 
 
-def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None, groups: list[list[str]] | None = None) -> dict:
+def id_texts(per_question: list[dict]) -> dict[str, str]:
+    """מזהה שורה -> הניסוח המלא שלה ("4א.2" -> "4א.2: סדר נכון בלי נימוק"), מכל השאלות במטלה, כשהוא היחיד שיש לו. לשורה שבה כתוב
+    רק המזהה, כשאין לה בסעיף שורה עם טקסט."""
+    found: dict[str, dict[str, int]] = {}
+    for q in per_question:
+        for m in q.get("mistakes") or []:
+            rid, text = _rule_id(m["text"]), m["text"]
+            if rid and re.split(r"[:：]", text, maxsplit=1)[-1].strip() not in ("", rid) and re.search(r"[:：]", text):
+                found.setdefault(rid, {})[text] = found.setdefault(rid, {}).get(text, 0) + (m.get("count") or 0)
+    return {rid: max(t, key=lambda x: (t[x], len(x))) for rid, t in found.items() if len(t) == 1}
+
+
+def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None, groups: list[list[str]] | None = None,
+                  texts_by_id: dict[str, str] | None = None) -> dict:
     """הטעויות של יחידה (סעיף או בלוק סעיפים זהים): מאחדות ניסוחים דומים, ומחזירות את מה שעובר את הסף.
     ביחידה של כמה סעיפים (`letters`, באותו סדר כמו `qs`) לכל טעות יש `in_sections`: באילו סעיפים היא קרתה ובכמה אחוז
     מהעבודות של אותו סעיף, כדי שיהיה ברור שהטבלה היא לכל הסעיפים יחד ומה קרה בכל אחד.
@@ -287,7 +300,10 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
         r["wordings"] = list(variants)   # כל הניסוחים שנספרו בשורה (merge.py שולח אותם ל-Claude)
         r["merged"] = len({_norm(re.sub(r"[${}\\]", "", t)) for t in variants}) > 1   # כמה ניסוחים נספרו יחד (לא רק כתיבה אחרת של הנוסחה)
         pool = [t for t in variants if t in canon] or list(variants)   # מהמחוון נשאר ניסוח שלו; אחרת הניסוח שהכי הרבה עבודות כתבו
-        r["text"] = _display(max(pool, key=lambda t: (variants[t], len(t))))
+        best = max(pool, key=lambda t: (variants[t], len(t)))
+        if _rule_id(best) and re.sub(r"[:：\s]+$", "", best).strip() == _rule_id(best):   # שורה של מזהה בלבד ("4א.2"): הניסוח המלא שלו ממקום אחר במטלה, אם יש
+            best = (texts_by_id or {}).get(_rule_id(best), best)
+        r["text"] = _display(best)
         r["in_sections"] = ([{"letter": letters[i], "pct": _pct(c, qs[i].get("graded") or 0)} for i, c in sorted(by.items()) if c]
                             if letters and len(qs) > 1 and len(letters) == len(qs) else [])
         rows.append(r)
@@ -319,6 +335,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
         raise NothingToReport("אין עדיין עבודות שנבדקו במטלה הזו")
     details = details or {}
     chosen = set(opts["units"]) if opts.get("units") is not None else None
+    by_id = id_texts(stats.get("per_question") or [])
     questions = []
     for q in group_units(stats.get("per_question") or [], blocks):
         units = []
@@ -327,7 +344,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
             if chosen is not None and u["id"] not in chosen:
                 continue
             mean, pts, pct = _success(u["qs"])
-            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"])), ((edits or {}).get("mistakes") or {}).get(u["id"]))
+            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]), by_id), ((edits or {}).get("mistakes") or {}).get(u["id"]))
                  if opts["mistakes"] else {"shown": [], "has_other": False, "show_type": False, "show_deduction": False})
             answer, solution = solutions(u["block"]) if (solutions and u["block"] and not sheet) else ("", "")
             final = opts["solution"] and opts["solution_mode"] == "final"   # רק התשובה המסומנת, אם יש
