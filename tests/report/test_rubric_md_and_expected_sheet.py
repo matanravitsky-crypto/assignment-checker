@@ -62,7 +62,7 @@ def test_a_bare_rule_id_joins_its_full_row_also_with_a_hebrew_letter_in_the_id()
     rows = [{"graded": 300, "mistakes": [{"text": t, "count": c, "in_rubric": False} for t, c in
                                          (("4א.2", 36), ("4א.2: סדר נכון בלי נימוק", 264), ("ה.13", 5), ("ה.13: טעות רישום", 20))]}]
     out = model.unit_mistakes(rows, None)
-    assert {r["text"]: r["count"] for r in out["shown"]} == {"4א.2: סדר נכון בלי נימוק": 300, "ה.13: טעות רישום": 25}   # בלי שורה שכתוב בה רק המזהה
+    assert {r["text"]: r["count"] for r in out["shown"]} == {"סדר נכון בלי נימוק": 300, "טעות רישום": 25}   # בלי שורה שכתוב בה רק המזהה
 
 
 def test_a_bare_rule_id_with_no_full_row_in_its_section_gets_the_text_from_elsewhere_in_the_assignment():
@@ -70,5 +70,5 @@ def test_a_bare_rule_id_with_no_full_row_in_its_section_gets_the_text_from_elsew
     here = [{"graded": 100, "mistakes": [{"text": "6.5", "count": 12, "in_rubric": False}]}]
     by_id = model.id_texts(other + here)
     assert by_id == {"6.5": "6.5: דוגמה שלא מראה את הצד שלה"}
-    assert [r["text"] for r in model.unit_mistakes(here, None, texts_by_id=by_id)["shown"]] == ["6.5: דוגמה שלא מראה את הצד שלה"]
+    assert [r["text"] for r in model.unit_mistakes(here, None, texts_by_id=by_id)["shown"]] == ["דוגמה שלא מראה את הצד שלה"]
     assert [r["text"] for r in model.unit_mistakes(here, None)["shown"]] == ["6.5"]   # בלי מקור אחר: נשאר כמו שהיה
