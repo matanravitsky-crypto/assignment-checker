@@ -403,7 +403,7 @@ def test_edits_are_cleaned_and_saved_next_to_the_report_and_deleted_when_empty(t
 
 
 def test_display_drops_the_rubric_row_number_but_keeps_the_rest():
-    assert model._display("H.13: כתיב פעולות שורה (הערת המרצה, 1.12)") == "כתיב פעולות שורה (הערת המרצה, 1.12)"
+    assert model._display("H.13: כתיב פעולות שורה (הערת המרצה, 1.12)") == "כתיב פעולות שורה"   # והערה פנימית בסוגריים נמחקת גם היא
     assert model._display("2.30א: חלוקה לפני פיצול") == "חלוקה לפני פיצול"
     assert model._display("1א.1: עמודה אבדה") == "עמודה אבדה"
     assert model._display("23.5: הכרעה בלבד") == "הכרעה בלבד"
