@@ -1,14 +1,14 @@
-"""פתרון המרצה בדוח: בלי קוד LaTeX ובלי מילים באנגלית שדלפו מהמקור (minipage, [4pt], nosep ...)."""
+"""הטקסט של המרצה בדוח: בלי קוד LaTeX ובלי מילים באנגלית שדלפו מהמקור (minipage, [nosep], [4pt] ...).
+המחרוזות כאן מומצאות לבדיקה בלבד."""
 from report import tex
 
 
 def test_layout_environments_leave_no_english_word():
-    html = tex.to_html("לכן נפצל למקרים.\n" + r"\begin{minipage}{\linewidth}" + "\n" + r"\textbf{מקרה 1:} שני האיברים שונים." + "\n"
-                       + r"\end{minipage}" + "\nסיימנו")
-    assert "minipage" not in html and "linewidth" not in html and "{" not in html and "מקרה 1:" in html and "סיימנו" in html
-    once = tex.to_html(r"\begin{minipage}[t]{0.5\textwidth}טקסט\end{minipage}")
-    assert "minipage" not in once and "textwidth" not in once and "טקסט" in once
-    assert "center" not in tex.to_html(r"\begin{center}שלום\end{center}") and "שלום" in tex.to_html(r"\begin{center}שלום\end{center}")
+    html = tex.to_html("פתיחה.\n" + r"\begin{minipage}{\linewidth}" + "\n" + r"\textbf{כותרת:} תוכן הבלוק." + "\n" + r"\end{minipage}" + "\nסיום")
+    assert "minipage" not in html and "linewidth" not in html and "{" not in html and "כותרת:" in html and "סיום" in html
+    once = tex.to_html(r"\begin{minipage}[t]{0.5\textwidth}אבג\end{minipage}")
+    assert "minipage" not in once and "textwidth" not in once and "אבג" in once
+    assert "center" not in tex.to_html(r"\begin{center}דגה\end{center}") and "דגה" in tex.to_html(r"\begin{center}דגה\end{center}")
 
 
 def test_list_options_are_not_text():
@@ -17,10 +17,10 @@ def test_list_options_are_not_text():
 
 
 def test_a_line_break_with_spacing_is_not_the_start_of_a_formula():
-    src = ("ו-$X=Y^t$ היא המטריצה. " + "\\" + "\\" + "[4pt]\nקיבלנו $Y=1$, ולכן $X=Y^t$:\n" + r"\[" + "\n" + r"\boxed{X=2}." + "\n" + r"\]" + "\n")
+    src = ("שורה ראשונה $P=Q$. " + "\\" + "\\" + "[4pt]\nהמשך $R=1$ וגם $S=T$:\n" + r"\[" + "\n" + r"\boxed{P=2}." + "\n" + r"\]" + "\n")
     html = tex.to_html(src)
     assert "[4pt]" not in html and "<br>" in html
     assert html.count("$$") == 2                          # רק התצוגה האמיתית \[ ... \] נשארה נוסחה מרכזית
-    assert "קיבלנו" in html.split("$$")[0]                 # והטקסט שאחרי השבירה נשאר טקסט, לא בתוך נוסחה
+    assert "המשך" in html.split("$$")[0]                   # והטקסט שאחרי השבירה נשאר טקסט, לא בתוך נוסחה
     star = tex.to_html("שורה " + "\\" + "\\" + "*[4pt] הבאה")
     assert "[4pt]" not in star and "<br>" in star
