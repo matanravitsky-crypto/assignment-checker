@@ -205,7 +205,7 @@ def _success(qs: list[dict]) -> tuple[float | None, float, int | None]:
 _NOTE_ONLY = re.compile(r"\s*(?::\s*(?:כותבים\s+)?הערה\s+(?:בלבד|ולא\s+מורידים(?:\s+נקודות)?)|;\s*אחר\s+כך\s+הערה\s+בלבד)")
 
 
-_RULE_PREFIX = re.compile(r"^\s*(?:[A-Za-z]|\d+[א-ת]?)\.\d+[א-ת]?\s*:\s*")   # "H.13:", "2.4:", "2.30א:", "1א.1:" - מספר השורה במחוון
+_RULE_PREFIX = re.compile(r"^\s*(?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?\s*:\s*")   # "H.13:", "ה.13:", "2.4:", "2.30א:", "1א.1:" - מספר השורה במחוון
 
 
 def _display(text: str) -> str:
