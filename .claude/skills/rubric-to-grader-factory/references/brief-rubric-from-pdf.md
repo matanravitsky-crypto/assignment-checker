@@ -15,6 +15,9 @@ folder to write `<SOURCE>` (outside OneDrive; create it).
    - Every general rule, note and fixed wording (« ... ») as written.
    - Nothing summarized, nothing added. If a word or number is unclear, write `[?]` and list it.
    - First, a table "| שאלה | נק' |" with the points of every question (the grading reads points from it).
+   - Every error row on one table line: its id when the rubric gives one (9א.1, H.11), its words, its points as a
+     number ("−2", "0"). A row split over two lines, or points written in words only, is not found by the checks.
+   - A general rule with an id keeps it in brackets at the start of its line: `**[H.11] ...**`.
 3. **Write `<SOURCE>\Assignment details.json`**:
    `{"title": ..., "course_title": ..., "max_grade": <total>, "questions": [...as the rubric numbers them...],
    "rubric": {"questions": [{"label": "8א", "points": 7}, ...], "notes": "see פדגוגי/Rubric.md"}}`
@@ -26,9 +29,13 @@ folder to write `<SOURCE>` (outside OneDrive; create it).
    - The points table sums to the total.
    - Every section in the rubric is in `questions`.
    - Every error-table row of the PDF is in Rubric.md: count rows per section, both in the PDF and in your file.
+   - `python <MAKER>\scripts\rubric_lint.py lint <SOURCE> --out <DRAFTS>`: the rows it found per section must be the
+     rows you counted. A section it lists "without rows" that has rows in the PDF means a row you wrote in another
+     shape: fix the shape, never the words.
 
 **Reply in Hebrew, at most 8 lines:**
 - the points table (question: points, and the total);
 - how many sections and error rows were transcribed;
 - every `[?]`;
+- what `rubric_lint.py` printed: its size, rows easy to miss, sections without rows, open questions;
 - anything in the PDF that the grading cannot use.
