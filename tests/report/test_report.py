@@ -400,3 +400,13 @@ def test_edits_are_cleaned_and_saved_next_to_the_report_and_deleted_when_empty(t
     assert report_edits.read(tmp_path) == saved and report_edits.info(tmp_path)["saved_by"] == "אריאל"
     assert report_edits.save(tmp_path, {"mistakes": {}}) == {"mistakes": {}}
     assert not (tmp_path / paths.REPORTS / paths.REPORT_EDITS).exists() and report_edits.read(tmp_path) == {"mistakes": {}}
+
+
+def test_display_drops_the_rubric_row_number_but_keeps_the_rest():
+    assert model._display("H.13: כתיב פעולות שורה (הערת המרצה, 1.12)") == "כתיב פעולות שורה (הערת המרצה, 1.12)"
+    assert model._display("2.30א: חלוקה לפני פיצול") == "חלוקה לפני פיצול"
+    assert model._display("1א.1: עמודה אבדה") == "עמודה אבדה"
+    assert model._display("23.5: הכרעה בלבד") == "הכרעה בלבד"
+    assert model._display("ה.13: טעות רישום") == "טעות רישום"   # האות יכולה להיות עברית
+    assert model._display("חילק ב-2.5: טעות") == "חילק ב-2.5: טעות"   # מספר באמצע ניסוח לא נמחק
+    assert model._display("H.13:") == "H.13:"                          # מזהה לבד: לא משאירים שורה ריקה
