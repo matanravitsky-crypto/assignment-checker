@@ -127,6 +127,26 @@ def check(work: dict, ctx, ids: dict[str, str], counter_rows: dict[str, str]) ->
     return found
 
 
+WRITTEN = 100  # dark pixels on a page shown 320 px on its longer side: handwriting (a ruled grid alone gives 0;
+#                measured on LA3: tablet pages 350-2,000, a pale phone photo 100-220)
+
+
+def written_pages(folder: Path) -> int:
+    """How many pages of the student's own PDFs carry writing, as the files were handed in. A work graded "nothing
+    found in any part" whose file is not empty is a fault of the pipeline until shown otherwise (LA3 0595,
+    2026-12-01: handwriting stored as ink annotations reached the grader as blank squared paper and got 0).
+    The gate itself now asks safety.work_findings; this stays for whoever counts written pages."""
+    import pymupdf
+    n = 0
+    for f in sorted(Path(folder).glob("*.pdf")) if Path(folder).is_dir() else []:
+        try:
+            with pymupdf.open(f) as doc:
+                n += sum(1 for page in doc if grade._ink(page) >= WRITTEN)
+        except Exception:  # noqa: BLE001 - a file that cannot be opened is another check's business
+            continue
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

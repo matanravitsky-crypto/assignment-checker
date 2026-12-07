@@ -1,4 +1,9 @@
-# Work orders for the skeleton (written 2026-12-07, none connected yet)
+# Work orders for the skeleton (written 2026-12-07)
+
+Connected 2026-12-08 on branch ratson/connect-grader-factory-7-12 (not merged yet), each behind its own
+grading_options key, off by default and on in STANDARD: the ink guard (ink_guard), the release checklist
+(release_check), one page not graded (one_page), note style (note_style), doubt 3. Kept out on purpose: notelayout and
+mathrender (the system's own note drawing came out better on hw5 0118). Code in grading/factory/, see grading/README.md.
 
 What the factory cannot fix from outside the system, in the order to do it. The team connects them at the end of the
 improvement work, on a branch, with the system's own tests and a second assignment (every skeleton change reaches

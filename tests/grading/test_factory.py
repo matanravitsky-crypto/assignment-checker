@@ -1,0 +1,96 @@
+"""The grader factory's checks in the system (grading/factory, 7.12): ink guard, one page, note style, release
+checklist. Each is on only for an assignment whose grading_options say so; without them a work is graded as before."""
+from __future__ import annotations
+
+import pymupdf
+import pytest
+
+from grading import grade as grading
+from grading import options
+from tests.grading.test_options import LA4, NOTE, POINTS, _pdf, answer, ctx
+
+ON = {**LA4, "ink_guard": True, "release_check": True, "one_page": True, "note_style": True}
+
+
+def _inline_annot_pdf(tmp_path):
+    """A page whose writing is only in an ink annotation, which the grader does not see unless the page is drawn flat."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    annot = page.add_ink_annot([[(100 + i, 100 + (i % 40)) for i in range(0, 400, 2)]])
+    annot.set_border(width=4)
+    annot.set_colors(stroke=(0, 0, 0))
+    annot.update()
+    path = tmp_path / "inline.pdf"
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def _ink(pdf: bytes) -> int:
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        pix = doc[0].get_pixmap(dpi=50, annots=False, colorspace=pymupdf.csGRAY)
+        return sum(1 for v in pix.samples if v < 128)
+
+
+def test_options_are_off_unless_the_assignment_turns_them_on():
+    d = options.read({})
+    assert not any(d[k] for k in ("ink_guard", "release_check", "one_page", "note_style"))
+    s = options.read({options.KEY: options.STANDARD})
+    assert all(s[k] for k in ("ink_guard", "release_check", "one_page", "note_style")) and s["doubt_points"] == 3
+
+
+def test_the_guard_keeps_ink_that_lives_in_an_annotation(tmp_path):
+    f = _inline_annot_pdf(tmp_path)
+    plain, _ = grading.submission_pdf([f])
+    guarded, skipped = grading.submission_pdf([f], guard=True)
+    assert skipped == []
+    assert _ink(guarded) > 0 and _ink(guarded) > _ink(plain)
+
+
+def test_the_guard_leaves_a_clean_page_as_it_was(tmp_path):
+    f = _pdf(tmp_path, "pages.pdf", [(595, 842)] * 3)
+    guarded, _ = grading.submission_pdf([f], guard=True)
+    with pymupdf.open(stream=guarded, filetype="pdf") as doc:
+        assert doc.page_count == 3 and "x = 1" in doc[0].get_text()  # copied, not drawn flat
+
+
+def test_page_count():
+    assert grading.page_count([]) == 0
+
+
+def test_page_count_of_files(tmp_path):
+    assert grading.page_count([_pdf(tmp_path, "a.pdf", [(595, 842)] * 2), _pdf(tmp_path, "b.pdf", [(595, 842)])]) == 3
+
+
+def _ask(req):
+    return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                  marks=[{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי — חשוב לציין שזה לא נכון!",
+                          "part": "2ב", "deduct": 4}])
+
+
+def test_a_whole_work_on_one_page_is_not_graded(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "one.pdf", [(595, 842)])])
+    policy = {"basis": "submission", "per_question": "any"}
+    g, _ = grading.grade_one(pdf, ctx(ON, policy=policy), _ask, one_page=True)
+    assert g.not_graded == options.NOT_GRADED_ONE_PAGE and g.grade == 0
+    g, _ = grading.grade_one(pdf, ctx(LA4, policy=policy), _ask, one_page=True)  # not decided: graded as always
+    assert g.not_graded == "" and g.grade == 96
+
+
+def test_notes_are_written_as_a_person_writes(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "p.pdf", [(595, 842)] * 2)])
+    policy = {"basis": "submission", "per_question": "any"}
+    g, _ = grading.grade_one(pdf, ctx(ON, policy=policy), _ask)
+    text = g.marks[0].text
+    assert "—" not in text and "חשוב לציין" not in text and "!" not in text
+    g, _ = grading.grade_one(pdf, ctx(LA4, policy=policy), _ask)
+    assert "—" in g.marks[0].text  # an assignment without the option: the note as Claude wrote it
+
+
+def test_the_release_checklist_runs_on_a_marked_work(tmp_path):
+    f = _pdf(tmp_path, "p.pdf", [(595, 842)] * 2)
+    pdf, _ = grading.submission_pdf([f])
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(pdf, c, _ask)
+    failed = grading.release_check([f], out, g, c)
+    assert isinstance(failed, list) and all(isinstance(x, str) for x in failed)

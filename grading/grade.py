@@ -2236,8 +2236,33 @@ def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: i
     return replaced
 
 
-def submission_pdf(files: list[Path]) -> tuple[bytes, list[str]]:
-    """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק."""
+class InkLost(GradingError):
+    """A page of the submission whose ink could not be kept (grading_options.ink_guard): the work is not graded from a
+    page without its ink; it goes to a person (review_queue: an error and no grade)."""
+
+
+def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[str]]:
+    """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק.
+    guard (grading_options.ink_guard): קודם כל עמוד עובר את הגנת הדיו (grading/factory/ink_guard.normalize): עמוד עם
+    הערות (גם inline, ש-insert_pdf מפיל), סיבוב או CropBox מצויר שטוח עם הדיו שלו, וכל עמוד נמדד מול מה שהסטודנט רואה.
+    עמוד שהדיו שלו לא נשמר: InkLost. הקבצים של הסטודנט לא משתנים."""
+    if guard:
+        import tempfile
+        from .factory import ink_guard
+        readable = [f for f in files if f.suffix.lower() == ".pdf" or f.suffix.lower() in IMAGE_TYPES]
+        bad = [f.name for f in files if f not in readable]
+        if not readable:
+            return b"", bad
+        with tempfile.TemporaryDirectory() as tmp:
+            flat = Path(tmp) / "normalized.pdf"
+            try:
+                ink_guard.normalize(readable, flat)
+            except ink_guard.InkLost as e:
+                raise InkLost(f"דיו שלא ניתן לשמר ({e}): העבודה לא נבדקה ועוברת לבדיקה של אדם.") from e
+            except (RuntimeError, ValueError):  # a broken file: the old path below repairs it or skips it
+                return submission_pdf(files, guard=False)
+            data, skipped = submission_pdf([flat], guard=False)
+        return data, bad + skipped
     out = pymupdf.open()
     skipped = []
     for f in files:
@@ -2274,6 +2299,21 @@ def flattest_page(files: list[Path]) -> float:
         except (RuntimeError, ValueError):
             return 0.0
     return min(ratios, default=0.0)
+
+
+def page_count(files: list[Path]) -> int:
+    """How many pages the work has, as handed in (an image is one page). 0 when a file can't be opened."""
+    n = 0
+    for f in files:
+        kind = f.suffix.lower()
+        if kind != ".pdf" and kind not in IMAGE_TYPES:
+            continue
+        try:
+            with pymupdf.open(f) as doc:
+                n += doc.page_count if kind == ".pdf" else 1
+        except (RuntimeError, ValueError):
+            return 0
+    return n
 
 
 def one_long_page(files: list[Path], ratio: float) -> bool:
@@ -2390,7 +2430,7 @@ def marks_to_page(marks: list[Mark], images: list[PageImage]) -> list[Mark]:
 
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
               crop: bool = CROP_DEFAULT, locate_ask: Ask | None = None,
-              copies: list[str] | None = None, long_page: bool = False) -> tuple[Graded, bytes]:
+              copies: list[str] | None = None, long_page: bool = False, one_page: bool = False) -> tuple[Graded, bytes]:
     """locate_ask: מעבר הזום (locate.py), שממקם מחדש כל מלבן על חיתוך מוגדל של העמוד. None = בלי.
     copies: מספרי העבודות שזהות לזו (grades.identical), שאז ציון הקורס שלה 0.
     long_page: כל העבודה הוגשה כדף אחד ארוך (one_long_page). כשהמטלה קבעה long_page = "not_graded" היא לא נבדקת:
@@ -2402,6 +2442,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
+    elif one_page and ctx.options["one_page"] and not g.not_graded and sum(map(bool, g.submitted)) > 1:
+        set_not_graded(g, ctx, _options.NOT_GRADED_ONE_PAGE)  # הצוות, 7.12: כל העבודה בעמוד אחד, גם כשהוא לא ארוך
     g.marks = marks_to_page(g.marks, images)
     g.places = marks_to_page(g.places, images)
     if locate_ask is not None and not g.not_graded:
@@ -2412,9 +2454,51 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
+    if ctx.options["note_style"]:
+        note_style(g)
     marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
+
+
+def note_style(g: Graded) -> None:
+    """What the student reads, as a person writes it (the team, 7.12): a short hyphen, never a long dash; no stock
+    phrases, no "!" and no "..." in one character (grading/factory/notetext.style). The math is not touched."""
+    from .factory import notetext
+    for m in g.marks:
+        if m.text:
+            m.text = notetext.style(m.text)
+    g.comments = [notetext.style(c) if c else c for c in g.comments]
+    if g.feedback:
+        g.feedback = notetext.style(g.feedback)
+
+
+def release_check(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> list[str]:
+    """The release checklist (the team, 7.12; grading/factory/checklist and ink_guard.final_check) on one marked
+    work: the lines it failed, in Hebrew, or [] when the work may go out. Runs on copies, in a temporary folder."""
+    import shutil
+    import tempfile
+    from .factory import checklist, ink_guard
+    labels = [q.label for q in ctx.questions]
+    work = {**graded_notes(g, ""), "grade": g.grade, "feedback": g.feedback,
+            "questions": [{"label": q.label, "points": p, "of": q.points} for q, p in zip(ctx.questions, g.points)],
+            "not_submitted": [lab for lab, sub in zip(labels, g.submitted) if not sub] if g.submitted else []}
+    if g.not_graded:
+        work["not_graded"] = g.not_graded
+    with tempfile.TemporaryDirectory() as tmp:
+        orig = Path(tmp) / "orig"
+        orig.mkdir()
+        for i, f in enumerate(files):
+            shutil.copy(f, orig / f"{i:02d}{f.suffix.lower()}")
+        pdf = Path(tmp) / "marked.pdf"
+        pdf.write_bytes(marked)
+        failed = []
+        ink = ink_guard.final_check(orig, pdf, work)
+        if ink["blocked"]:
+            failed.append("דיו: " + "; ".join(str(f.get("what", f)) for f in ink["findings"][:3]))
+        res = checklist.run(orig, pdf, work)
+        failed += [x["title"] for x in res["auto"] if not x["ok"] and x["id"] != "ink"]
+    return failed
 
 
 class Stopped(Exception):
@@ -2507,13 +2591,13 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         holder = claims.read_all(assignment_dir).get(n)
         if holder and holder["who"] != who and not others:
             raise TakenByOther(holder["who"])
-        pdf, skipped = submission_pdf(files[n])
+        pdf, skipped = submission_pdf(files[n], guard=bool(ctx.options["ink_guard"]))
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
         try:
             long_page = ctx.options["long_page"] == "not_graded" and one_long_page(files[n], ctx.options["long_page_ratio"])
             g, out = grade_one(pdf, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask, copies=copies.get(n),
-                               long_page=long_page)
+                               long_page=long_page, one_page=page_count(files[n]) == 1)
         except Exception as e:
             if is_limit(str(e)):
                 # נגמרה המכסה: עוצרים מיד, לפני שההגשה הבאה נשלחת. העבודה הזו לא "נכשלה", היא עוד לא נבדקה
@@ -2523,6 +2607,14 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             raise
         if skipped:
             g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
+        if ctx.options["release_check"]:
+            try:
+                failed = release_check(files[n], out, g, ctx)
+            except Exception as e:  # noqa: BLE001 - a check that could not run is itself a reason for a person
+                failed = [f"הצ'קליסט לא רץ: {e}"]
+            if failed:
+                g.review = " ".join(filter(None, [g.review, "לא עברה את הצ'קליסט לפני שחרור: " + "; ".join(failed) + "."]))
+                g.review_kind = g.review_kind or "other"
         return n, g, out
 
     def save(n: str, g: Graded, out: bytes) -> bool:
