@@ -16,13 +16,18 @@ import re
 
 SUP = dict(zip("0123456789+-=()niTt", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵀᵗ"))
 SUB = dict(zip("0123456789+-=()aeijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"))
-_BACK = str.maketrans({v: k for d in (SUP, SUB) for k, v in d.items()} | {"−": "-"})
+_BACK = str.maketrans({v: k for d in (SUP, SUB) for k, v in d.items()} | {"−": "-", "–": "-"})
+# the grader also writes the math minus (U+2212) and the en dash: A^−1 is A⁻¹ too (2026-12-06: "A^−1" stayed on a note)
+_MINUS = "-−–"
+SUP.update({"−": "⁻", "–": "⁻"})
+SUB.update({"−": "₋", "–": "₋"})
 
 # what an exponent or an index can follow: a letter, a digit, a closing bracket, ℝ and the like, a prime
 _BASE = r"(?<=[A-Za-z0-9)\]}|'′ℝℂℕℤℚα-ωΑ-Ω∅])"
-# ^{...}, ^-1, ^2, ^T, ^n: a braced group, a (negative) number, or one letter not followed by another letter.
-# T and t (transpose) also before a letter: A^TA is AᵀA
-_SUP_RE = re.compile(_BASE + r"\^(?:\{([^{}\s]{1,6})\}|(-?\d{1,3})|([Tt])|([ni])(?![A-Za-z]))")
+# ^{...}, ^(-1), ^-1, ^2, ^T, ^n: a braced group, a (negative) number in brackets or not, or one letter not followed
+# by another letter. T and t (transpose) also before a letter: A^TA is AᵀA
+_SUP_RE = re.compile(_BASE + rf"\^(?:\{{([^{{}}\s]{{1,6}})\}}|\(([{_MINUS}]?\d{{1,3}}|[Tt])\)|([{_MINUS}]?\d{{1,3}})|([Tt])"
+                     r"|([ni])(?![A-Za-z]))")
 # _{...}, _2, _12, _ij: a braced group, a number, or one or two small letters not followed by another letter
 _SUB_RE = re.compile(_BASE + r"_(?:\{([^{}\s]{1,6})\}|(\d{1,3})|([a-z]{1,2})(?![A-Za-z]))")
 

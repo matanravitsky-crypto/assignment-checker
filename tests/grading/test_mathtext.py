@@ -16,6 +16,10 @@ from grading import grade, locate, mathtext, rtl
     ("R_2-R_1→R_2", "R₂-R₁→R₂"),
     ("R_{12}", "R₁₂"),
     ("λ_1 ≤ λ_2", "λ₁ ≤ λ₂"),
+    # 2026-12-06: the grader wrote the math minus (U+2212), and "A^−1" stayed on the page
+    ("הערה: A^−1 אינו שווה למכפלה A^−1·A", "הערה: A⁻¹ אינו שווה למכפלה A⁻¹·A"),
+    ("A^–1, A^{−1}", "A⁻¹, A⁻¹"),
+    ("A^(-1), (AB)^(−1), A^(T)", "A⁻¹, (AB)⁻¹, Aᵀ"),
 ])
 def test_exponents_and_indices_become_math(before, after, monkeypatch):
     # the table itself, whatever fonts this machine has (a Mac's fonts have no ᵢ or ⱼ: see the test below)
@@ -48,7 +52,7 @@ def test_plain_converts_the_notes_comments_and_feedback():
 
 
 def test_the_close_up_reads_both_forms_as_the_same():
-    assert mathtext.flat("A⁻¹ I₂ A^{-1} I_2") == "A-1 I2 A-1 I2"
+    assert mathtext.flat("A⁻¹ I₂ A^{-1} I_2 A^−1") == "A-1 I2 A-1 I2 A-1"
     assert locate.matches('שגוי: "A⁻¹B"', "A^-1B", least=0.95)
 
 
