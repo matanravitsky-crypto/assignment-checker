@@ -144,7 +144,7 @@ def _name(text: str) -> str:
 def _example(variants: dict[str, set[str]]) -> str:
     """דוגמה מתוך הניסוחים עצמם: מה שאחרי "כמו" / "למשל", בניסוח הנפוץ ביותר שיש בו דוגמה. ריק כשאין."""
     for t in sorted(variants, key=lambda t: (-len(variants[t]), t)):
-        m = re.search(r"(?:\sכמו\s|\sלמשל\s|:\s)(.+)$", t, re.S)
+        m = re.search(r"(?:\sכמו\s|\sלמשל\s|:\s)(.+)$", _m._drop_internal(t), re.S)   # בלי הערות פנימיות של הבודק (אריאל, 2026-12-07)
         ex = re.sub(r"\s*:\s*הערה\b.*$", "", m.group(1), flags=re.S).strip() if m else ""   # "הערה בלבד" היא הערת הבודק, לא הדוגמה
         if ex and not ex.startswith("הערה") and len(ex) <= 120:
             return ex

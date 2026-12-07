@@ -20,6 +20,7 @@ from report import model
     ("תיאור הטעות (עודכן 4.12; ס4 הוכרע 5.12: ‏−2)", "תיאור הטעות"),
     ("תיאור הטעות (0664 6ח: דוגמה)", "תיאור הטעות"),
     ("תיאור הטעות (1022 2א)", "תיאור הטעות"),
+    ("תיאור הטעות (~23/49, הטעות הנפוצה ביותר)", "תיאור הטעות"),
     ("תיאור הטעות (1039)", "תיאור הטעות"),
     ("תיאור הטעות (סתירה, 0022)", "תיאור הטעות"),
     ("תיאור הטעות (הבודקות 2.12, אושר 3.12 לפי שם)", "תיאור הטעות"),
@@ -44,3 +45,9 @@ def test_real_parentheses_stay(text):
 
 def test_a_row_that_is_only_a_note_keeps_its_text_instead_of_going_empty():
     assert model._display("(הוכרע 3.12)") == "(הוכרע 3.12)"
+
+
+def test_the_opening_part_example_has_no_internal_notes():
+    from report import summary
+    ex = summary._example({"טעות כמו הדוגמה הזו (0038, 0040, 0044–0047), וגם (G.7)": {1, 2}})
+    assert ex and "0038" not in ex and "G.7" not in ex and "הדוגמה הזו" in ex
