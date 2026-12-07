@@ -3112,7 +3112,9 @@
         setTimeout(() => followGrade(gA, run), 0);
       }
       if (!D.assignments.some((a) => a.id === state.assignmentId)) {
-        const first = D.assignments.find((a) => a.subs.length) || D.assignments[0];
+        // ברירת מחדל: אלגברה לינארית (אם יש בה הגשות), אחרת המטלה הראשונה עם הגשות
+        const first = D.assignments.find((a) => a.subs.length && a.courseFolder === "Linear Algebra")
+          || D.assignments.find((a) => a.subs.length) || D.assignments[0];
         state.assignmentId = first?.id;
       }
       state.courseId = D.assignments.find((a) => a.id === state.assignmentId)?.courseId || D.courses[0]?.id;

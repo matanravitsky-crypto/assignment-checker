@@ -1705,7 +1705,9 @@ def state(root: Path) -> dict:
     courses, out = [], []
     with _job_lock:  # הבדיקה שרצה עכשיו במחשב הזה: העבודות שלה שעוד לא נגמרו מוצגות "בבדיקה"
         job = (_job.course, _job.assignment, set(_job.numbers) - set(_job.done)) if _job.running else None
-    for ci, course_dir in enumerate(folder_view.courses(root)):
+    for ci, course_dir in enumerate(folder_view.courses(root)):  # המספור לפי כל התיקיות, כדי שהסתרה לא תזיז מזהים
+        if not folder_view.is_course(course_dir):
+            continue  # תצוגה בלבד: שאריות בדיקה ותיקיות שאינן קורס לא מופיעות בבחירה (נשארות בדיסק ובסנכרון)
         cid = f"c{ci}"
         courses.append({"id": cid, "name": folder_view.course_title(course_dir), "folder": course_dir.name})
         tasks = claims.task_owners(course_dir)  # מי לקח את המשיכה ואת ההחזרה של כל מטלה
