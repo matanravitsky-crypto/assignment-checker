@@ -250,3 +250,19 @@ def test_a_negative_number_after_a_hebrew_prefix_goes_in_brackets():
     assert plain("כפל ב--1") == "כפל ב-(-1)"
     assert plain("הקבוע 2 ו--1+2i") == "הקבוע 2 ו-(-1+2i)"
     assert plain("מ-3 ל-5") == "מ-3 ל-5"
+
+
+def test_a_matrix_in_a_note_is_drawn_as_a_matrix():
+    # the team, 2026-12-08: "(1 0; 0 1)" in a note was written on one line, not as a matrix
+    one = rtl.measure("נכון: I₂=(1 0; 0 1)", 300, 12)
+    assert one > rtl.measure("נכון: I₂=I₂", 300, 12) * 1.4          # the line is as tall as two rows
+    doc = pymupdf.open()
+    page = doc.new_page()
+    assert rtl.draw(page, pymupdf.Rect(100, 100, 400, 100 + one), "נכון: I₂=(1 0; 0 1)", 12) == pytest.approx(one)
+    words = [w[4] for w in page.get_text("words")]
+    assert "(1" not in words and ";" not in " ".join(words)            # no "(1 0; 0 1)" as text
+    assert page.get_drawings()                                          # the brackets
+    # an augmented matrix keeps its bar; something in brackets that is not a matrix stays text
+    assert rtl._parse_matrix("[", "1 2 | 3; 4 5 | 6", "]").bar == 2
+    assert rtl._with_matrices("(ראו סעיף א; שם)") == "(ראו סעיף א; שם)"
+    assert rtl._with_matrices("(1 2; 3)") == "(1 2; 3)"                 # rows of different length

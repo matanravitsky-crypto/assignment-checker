@@ -137,6 +137,98 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
     return out
 
 
+# ---------- matrices ----------
+# A matrix the grader writes in a line, "(1 0; 0 1)", "[1 2 | 3; 4 5 | 6]", "det(1 1; 2 3)", is drawn as a matrix: its
+# rows one above the other in brackets, the line as tall as it needs (the team, 2026-12-08: "a matrix in a note is not
+# written as a matrix"). Rows are split by ";", entries by spaces (or commas); a "|" in the same place in every row is
+# the bar of an augmented matrix. Anything else in brackets stays text.
+_MATRIX = re.compile(r"([(\[])\s*([^()\[\]\u0590-\u05FF;\n]+(?:;[^()\[\]\u0590-\u05FF;\n]+)+)\s*([)\]])")
+MAT_ENTRY = 0.82   # the entries' size, of the note's size
+MAT_PITCH = 1.05   # rows apart, in the entries' size
+MAT_GAP = 0.75     # between columns, in the entries' size
+MAT_BRACKET = 0.3  # a bracket's width, of the note's size
+MAT_AXIS = 0.3     # the middle of a matrix sits this far above the baseline (of the note's size), like "="
+
+
+@dataclass
+class Matrix:
+    rows: list[list[str]]
+    bar: int | None     # the augmented bar comes before this column
+    square: bool        # [ ] (else ( ))
+
+    def cols(self) -> int:
+        return len(self.rows[0])
+
+    def col_widths(self, F: "_Fonts") -> list[float]:   # at size 1 of the entries
+        return [max(F.width(r[j], False) for r in self.rows) for j in range(self.cols())]
+
+    def width(self, F: "_Fonts") -> float:   # at size 1 of the note
+        inner = (sum(self.col_widths(F)) + MAT_GAP * (self.cols() - 1 + (self.bar is not None))) * MAT_ENTRY
+        return inner + 2 * (MAT_BRACKET + 0.12)
+
+    def height(self) -> float:   # at size 1 of the note
+        return len(self.rows) * MAT_PITCH * MAT_ENTRY + 0.2
+
+
+_MAT_BY_SRC: dict[str, str] = {}
+_MAT: dict[str, Matrix] = {}
+_MAT_LOCK = threading.Lock()
+
+
+def _parse_matrix(open_: str, body: str, close: str) -> Matrix | None:
+    if (open_ == "(") != (close == ")"):
+        return None
+    rows = []
+    for r in body.split(";"):
+        r = r.strip()
+        cells = r.split() if " " in r else [c.strip() for c in r.split(",")]
+        rows.append([c for c in cells if c])
+    bars = [r.index("|") if "|" in r else None for r in rows]
+    bar = bars[0] if bars[0] is not None and len(set(bars)) == 1 else None
+    if bar is not None:
+        rows = [[c for c in r if c != "|"] for r in rows]
+    n = len(rows[0])
+    if len(rows) < 2 or n < 1 or any(len(r) != n for r in rows) or len(rows) * n > 36:
+        return None
+    if any(len(c) > 8 or "|" in c or not all(drawable(ch) for ch in c) for r in rows for c in r):
+        return None
+    return Matrix(rows, bar, open_ == "[")
+
+
+def _with_matrices(text: str) -> str:
+    """The text with every matrix replaced by its own private character (the same matrix, the same character)."""
+    def sub(m: re.Match) -> str:
+        src = m.group(0)
+        with _MAT_LOCK:
+            ch = _MAT_BY_SRC.get(src)
+            if ch is None:
+                mat = _parse_matrix(m.group(1), m.group(2), m.group(3))
+                if mat is None:
+                    return src
+                n = len(_MAT)
+                ch = chr(0xF0000 + n) if n < 65000 else None
+                if ch is None:
+                    return src
+                _MAT_BY_SRC[src], _MAT[ch] = ch, mat
+        return ch
+    return _MATRIX.sub(sub, text) if ";" in text else text
+
+
+def _line_matrix(line) -> float:
+    """The height (size 1) of the tallest matrix in a line of a layout, 0 when it has none."""
+    return max((_MAT[c].height() for w in line for p in w for c in p.text if c in _MAT), default=0.0)
+
+
+def line_height(line, size: float, lh: float) -> float:
+    m = _line_matrix(line)
+    return max(size * lh, (m + 0.45) * size) if m else size * lh
+
+
+def height(lay: "Layout", size: float, lh: float = 1.25) -> float:
+    """The height (points) a layout takes at this size: a line with a matrix is as tall as the matrix."""
+    return sum(line_height(line, size, lh) for line in lay.lines)
+
+
 # ---------- גופנים ----------
 class _Fonts:
     """הגופנים של חוט אחד (הבדיקה מסמנת כמה עבודות במקביל, ואובייקט Font של MuPDF לא משותף בין חוטים)."""
@@ -153,6 +245,8 @@ class _Fonts:
 
     def glyph(self, c: str, bold: bool) -> tuple[pymupdf.Font, float]:
         """הגופן שמצייר את התו, והרוחב שלו בגודל 1."""
+        if c in _MAT:  # a matrix (see above): its width, and no font
+            return None, _MAT[c].width(self)
         key = (c, bold)
         hit = self._cache.get(key)
         if hit is None:
@@ -276,6 +370,7 @@ def layout(text: str, width: float, bold: bool = False, math: bool = True, label
     labels: הערה על עבודה. התווית שפותחת שורה ("שגוי:", "נכון:", "חסר:", "הערה:") מודגשת, והתוויות באותו רוחב, כך
     שהטקסט שאחרי "שגוי:" והטקסט שאחרי "נכון:" מתחילים באותו מקום."""
     F = _fonts()
+    text = _with_matrices(str(text))
     space = F.glyph(" ", bold)[1]
     out = Layout(space=space)
     label_w = _label_width(text, labels)
@@ -323,7 +418,7 @@ def width(text: str, size: float, bold: bool = False, math: bool = True) -> floa
 def measure(text: str, width: float, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
             labels: bool = False) -> float:
     """הגובה (נקודות) שהטקסט צריך ברוחב width ובגודל size."""
-    return len(layout(text, width / size, bold, math, labels).lines) * size * lh
+    return height(layout(text, width / size, bold, math, labels), size, lh)
 
 
 def fit(text: str, rect: pymupdf.Rect, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
@@ -332,7 +427,7 @@ def fit(text: str, rect: pymupdf.Rect, size: float, bold: bool = False, lh: floa
     s = size
     while s >= min_size:
         lay = layout(text, rect.width / s, bold, math, labels)
-        if len(lay.lines) * s * lh <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
+        if height(lay, s, lh) <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
             return s, lay
         s *= 0.93
     return None
@@ -378,7 +473,7 @@ def draw(page: pymupdf.Page, rect, text: str, size: float, color="#000000", *, b
     else:
         lay = layout(text, rect.width / size, bold, math)
     write(page, rect, lay, size, color, bold=bold, align=align, lh=lh)
-    return len(lay.lines) * size * lh
+    return height(lay, size, lh)
 
 
 def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, color, *, bold: bool = False,
@@ -397,15 +492,53 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
         def at(x: float, y: float) -> pymupdf.Point:
             return pymupdf.Point(x, y)
 
+    strokes: list[tuple] = []   # the brackets and bars of the matrices, in the page as shown
+
+    def matrix(x: float, y: float, mat: Matrix) -> float:
+        es = size * MAT_ENTRY
+        w, h = mat.width(F) * size, mat.height() * size
+        top, bot = y - MAT_AXIS * size - h / 2, y - MAT_AXIS * size + h / 2
+        b, pad = MAT_BRACKET * size, 0.12 * size
+        x0, x1 = x + pad, x + w - pad
+        if mat.square:
+            strokes.append(("poly", [(x0 + b * 0.7, top), (x0, top), (x0, bot), (x0 + b * 0.7, bot)]))
+            strokes.append(("poly", [(x1 - b * 0.7, top), (x1, top), (x1, bot), (x1 - b * 0.7, bot)]))
+        else:
+            strokes.append(("curve", (x0 + b, top), (x0 - b * 0.15, top + h * 0.25), (x0 - b * 0.15, bot - h * 0.25), (x0 + b, bot)))
+            strokes.append(("curve", (x1 - b, top), (x1 + b * 0.15, top + h * 0.25), (x1 + b * 0.15, bot - h * 0.25), (x1 - b, bot)))
+        cols = mat.col_widths(F)
+        cx = x0 + b
+        for j, cw in enumerate(cols):
+            if mat.bar == j and j:
+                strokes.append(("poly", [(cx, top + 0.1 * size), (cx, bot - 0.1 * size)]))  # in the middle of two gaps
+                cx += MAT_GAP * es
+            for i, row in enumerate(mat.rows):
+                cell = row[j]
+                cy = top + (0.1 + (i + 0.5) * MAT_PITCH * MAT_ENTRY) * size + 0.36 * es
+                xx = cx + (cw * es - F.width(cell, False) * es) / 2
+                for c in cell:
+                    font, gw = F.glyph(c, False)
+                    tw.append(at(xx, cy), c, font=font, fontsize=es)
+                    xx += gw * es
+            cx += cw * es + MAT_GAP * es
+        return w
+
     def put(x: float, y: float, c: str, heavy: bool = False) -> float:
+        if c in _MAT:
+            return matrix(x, y, _MAT[c])
         font, w = F.glyph(c, bold or heavy)
         tw.append(at(x, y), c, font=font, fontsize=size)
         return w * size
 
     line_h = size * lh
-    base0 = rect.y0 + (line_h - (F.asc - F.desc) * size) / 2 + F.asc * size
+    top = rect.y0
     for k, (line, w1) in enumerate(zip(lay.lines, lay.widths)):
-        base = base0 + k * line_h
+        lh_k = line_height(line, size, lh)
+        if lh_k > line_h:   # a line with a matrix: the matrix's middle on the line's middle
+            base = top + lh_k / 2 + MAT_AXIS * size
+        else:
+            base = top + (line_h - (F.asc - F.desc) * size) / 2 + F.asc * size
+        top += lh_k
         w = w1 * size
         x = rect.x1 if align == "right" else rect.x0 + w if align == "left" else (rect.x0 + rect.x1 + w) / 2
         x -= (lay.indents[k] if k < len(lay.indents) else 0.0) * size
@@ -430,3 +563,10 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
         tw.write_text(page, color=_rgb(color), morph=(fix_u, pymupdf.Matrix(m.a, -m.b, -m.c, m.d, 0, 0)))
     else:
         tw.write_text(page, color=_rgb(color))
+    d = page.derotation_matrix
+    for st in strokes:
+        pts = [pymupdf.Point(*q) * d for q in (st[1] if st[0] == "poly" else st[1:])]
+        if st[0] == "poly":
+            page.draw_polyline(pts, color=_rgb(color), width=0.07 * size, overlay=True)
+        else:
+            page.draw_bezier(*pts, color=_rgb(color), width=0.07 * size, overlay=True)

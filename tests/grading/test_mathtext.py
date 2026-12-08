@@ -66,3 +66,30 @@ def test_every_converted_character_is_drawn_with_a_real_glyph():
     page = pymupdf.open().new_page(width=500, height=80)
     rtl.draw(page, pymupdf.Rect(10, 10, 490, 70), note, 20, shrink=False)
     assert " ".join(page.get_text().split()) == note
+
+
+def test_a_matrix_size_is_a_subscript_as_a_whole(monkeypatch):
+    # hw5, 2026-12-08: "A∈M_3x3(ℝ)" was drawn "A∈M₃x3(ℝ)": only the first digit went down. The fonts of a Mac runner
+    # have no ₙ, and there M_nxn rightly stays as written: what fonts a computer has is another test's question
+    from grading import mathtext
+    monkeypatch.setattr(rtl, "drawable", lambda c: True)
+    for raw in ("A∈M_3x3(ℝ)", "A∈M_{3x3}(ℝ)", "A∈M_3×3(ℝ)", "A∈M₃x3(ℝ)", "A∈M₃×3(ℝ)"):
+        assert mathtext.symbols(raw) == "A∈M₃ₓ₃(ℝ)", raw
+    assert mathtext.symbols("M_nxn") == "Mₙₓₙ"
+    assert mathtext.symbols("x₁x2") == "x₁x2"  # not a matrix space: left as written
+    assert mathtext.symbols("I_2 a_ij") == "I₂ aᵢⱼ"
+    assert mathtext.flat("M₃ₓ₃") == "M3x3"
+
+
+def test_a_row_operation_gets_its_subscripts():
+    # hw5 0250, 2026-12-08: "למשל R3-R2→R3" was drawn as written
+    from grading import mathtext
+    assert mathtext.symbols("למשל R3-R2→R3") == "למשל R₃-R₂→R₃"
+    assert mathtext.symbols("R2-2R1→R2") == "R₂-2R₁→R₂"
+    assert mathtext.symbols("R3←R3-R2") == "R₃←R₃-R₂"
+    for text in ("ב-ℝ3 ובשאלה 3", "R3 לבד", "R2+R1"):  # no arrow, no row operation: left as written
+        assert mathtext.symbols(text) == text
+
+
+def test_a_row_operation_at_the_end_of_a_sentence():
+    assert mathtext.symbols("כותבים עם חץ: R3+R1→R3.") == "כותבים עם חץ: R₃+R₁→R₃."

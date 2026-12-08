@@ -23,6 +23,7 @@ from . import safety
 TINY_SIDE = 18.0      # pt: a box this small with no writing in it shows nothing (hw5 0034 6א: 13x15 on blank paper)
 NOTE_INK = 0.02       # share of the student's ink under a note's text: more is a note over the writing
 OVERLAP = 0.15        # of the smaller note's area: two notes drawn over each other
+NOTE_PT = 7.5         # pt on a letter page: a note's text smaller than this is too small to read (hw5 0900, 8.12)
 REPEAT = 3            # the same note more than this many times goes once to the grade page (rubric part ב.6)
 ADVICE = re.compile(r"מומלץ|כדאי|עדיף|רצוי|ההסבר המלא|צריך לבדוק|היה אפשר|אפשר גם")
 
@@ -35,6 +36,7 @@ AUTO = [
     ("boxes", "כל מלבן בתוך העמוד, על הכתב, ולא זעיר",
      {"box_off_page", "box_on_blank", "box_tiny"}),
     ("notes_place", "שום הערה לא על כתב היד ולא על הערה אחרת", {"note_over_writing", "notes_overlap"}),
+    ("notes_size", "כל הערה בגודל שאפשר לקרוא, ביחס לגודל העמוד", {"note_tiny"}),
     ("points", "כל נקודה שירדה מסומנת, וסכום ההורדות בכל סעיף שווה לנקודות שירדו",
      {"deduct_mismatch", "unmarked_deduction"}),
     ("needed", "אין הערות מיותרות: בלי עצות על תשובה נכונה, בלי אותה הערה יותר מ-3 פעמים",
@@ -110,6 +112,37 @@ def _red_blocks(page: pymupdf.Page) -> list[tuple[int, pymupdf.Rect]]:
                 if len(xs):
                     out.append((bi, pymupdf.Rect((x0 + xs.min()) / z, (y0 + ys.min()) / z,
                                                  (x0 + xs.max() + 1) / z, (y0 + ys.max() + 1) / z)))
+    return out
+
+
+def _page_scale(page: pymupdf.Page) -> float:
+    """The same as grade.page_scale: how big the marks are on this page against a letter page."""
+    return max(min(page.rect.width, page.rect.height * 1.3) / 612, 0.8)
+
+
+def note_sizes(graded_pdf: Path, n_student: int) -> list[dict]:
+    """A note written smaller than NOTE_PT points of a letter page. Read from the note's text, so a work whose pages
+    were flattened to pictures to fit the size limit is not checked here: the drawing itself never goes below
+    grade.NOTE_FLOOR of the note's size."""
+    out = []
+    with pymupdf.open(graded_pdf) as doc:
+        offset = 1 if len(doc) == n_student + 1 else 0
+        for i in range(offset, len(doc)):
+            page = doc[i]
+            k = _page_scale(page)
+            for b in page.get_text("dict").get("blocks", []):
+                for line in b.get("lines", []):
+                    for sp in line.get("spans", []):
+                        c = sp.get("color", 0)
+                        r, g, bl = (c >> 16) & 255, (c >> 8) & 255, c & 255
+                        text = sp.get("text", "").strip()
+                        if r > 150 and g < 90 and bl < 90 and len(text) >= 3 and sp["size"] / k < NOTE_PT:
+                            out.append(_f(2, "note_tiny", f"עמ' {i + 1 - offset}: הערה בגודל {sp['size'] / k:.1f} "
+                                                          f"('{text[:30]}')"))
+                            break
+                    else:
+                        continue
+                    break
     return out
 
 
@@ -204,7 +237,7 @@ def run(inp: Path, graded_pdf: Path, work: dict) -> dict:
     n = len([p for p in pages if not p.get("error")])
     found = (safety.input_findings(pages) + safety.ink_findings(pages, graded_pdf, work)
              + safety.improper_findings(pages, work) + safety.box_findings(graded_pdf, work, n)
-             + tiny_boxes(graded_pdf, work, n) + note_places(inp, graded_pdf, n)
+             + tiny_boxes(graded_pdf, work, n) + note_places(inp, graded_pdf, n) + note_sizes(graded_pdf, n)
              + point_findings(work) + needed_findings(work))
     math, style = math_style(work)
     # a dashed "חסר" box after the section's last line sits on blank paper by the rubric: the judge looks at it
