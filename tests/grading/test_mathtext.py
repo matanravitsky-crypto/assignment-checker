@@ -87,3 +87,7 @@ def test_a_row_operation_gets_its_subscripts():
     assert mathtext.symbols("R3←R3-R2") == "R₃←R₃-R₂"
     for text in ("ב-ℝ3 ובשאלה 3", "R3 לבד", "R2+R1"):  # no arrow, no row operation: left as written
         assert mathtext.symbols(text) == text
+
+
+def test_a_row_operation_at_the_end_of_a_sentence():
+    assert mathtext.symbols("כותבים עם חץ: R3+R1→R3.") == "כותבים עם חץ: R₃+R₁→R₃."

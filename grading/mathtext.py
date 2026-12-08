@@ -56,7 +56,7 @@ _HALF_SIZE_RE = re.compile(r"(?<=M)([₀-₉]{1,2})[x×ₓ](\d{1,2})(?!\d)")
 
 # a row operation written without "_": R3-R2→R3, R2+2R1→R2, R3←R3-R2 (2026-12-08, hw5 0250: drawn as written). Only
 # inside a whole row operation (rows joined by + - and an arrow), so ℝ3 or an R3 in words is never touched
-_ROW = r"\d*R\d(?![\d.])"
+_ROW = r"\d*R\d(?!\d|\.\d)"  # "R3." at the end of a sentence too (hw5 0600, 8.12)
 _ROW_OP_RE = re.compile(rf"(?<![A-Za-z]){_ROW}(?:\s*[-+−]\s*{_ROW})*\s*[→←]\s*{_ROW}(?:\s*[-+−]\s*{_ROW})*")
 
 

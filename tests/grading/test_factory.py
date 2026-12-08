@@ -144,3 +144,35 @@ def test_only_ink_lost_twice_goes_to_a_person(tmp_path, monkeypatch):
     monkeypatch.setattr(grading, "_release_findings", lambda *a: ({"ink_lost"}, {}))
     g, _ = grading.release_check([f], pdf, out, g, c)
     assert g.review_kind == "other" and "דיו" in g.review
+
+
+def test_marks_grow_with_a_big_photo_page():
+    # hw5 0900 (8.12): a phone photo kept at its pixel size, 3,500 points wide, got the marks of a letter page
+    assert grading.page_scale(pymupdf.Rect(0, 0, 612, 792)) == 1
+    assert grading.page_scale(pymupdf.Rect(0, 0, 792, 612)) == pytest.approx(792 / 612)  # landscape letter as before
+    assert grading.page_scale(pymupdf.Rect(0, 0, 2450, 3430)) == pytest.approx(4, rel=0.01)
+    assert grading.page_scale(pymupdf.Rect(0, 0, 3500, 2470)) < 3500 / 612               # a sideways photo: not more
+
+
+def test_a_note_is_never_drawn_tiny():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    note = grading._html("חסר: חישוב המכפלה A·B והשוואה ל-I", 12)
+    used = []
+    # a place far too low for the text: it grows to the text at no less than NOTE_FLOOR of the size
+    assert grading._write(page, pymupdf.Rect(300, 300, 420, 306), note, None, used=used)
+    assert used and used[-1].height > 6
+    sizes = [s["size"] for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+    assert sizes and min(sizes) >= 12 * grading.NOTE_FLOOR - 0.01
+    # a place where even that cannot fit: not drawn (the note goes to the summary page)
+    assert grading._write(page, pymupdf.Rect(0, 0, 30, 6), grading._html("x " * 400, 12), None) is False
+
+
+def test_the_checklist_reads_a_tiny_note(tmp_path):
+    from grading.factory import checklist
+    doc = pymupdf.open()
+    page = doc.new_page(width=2400, height=3400)
+    page.insert_text((100, 100), "note text", fontsize=12, color=(0.85, 0, 0))   # letter size on a 4x page
+    f = tmp_path / "g.pdf"
+    doc.save(f)
+    assert [x["kind"] for x in checklist.note_sizes(f, 1)] == ["note_tiny"]

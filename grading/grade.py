@@ -1503,11 +1503,26 @@ def refine_box(ink: Ink | None, box: tuple[float, float, float, float]):
     return (max(found[0] - PAD, 0), max(found[1] - PAD, 0), min(found[2] + PAD, 1000), min(found[3] + PAD, 1000))
 
 
+def page_scale(page: pymupdf.Rect) -> float:
+    """How big the marks are on this page, against a letter page (612 points wide), with no ceiling. Until 2026-12-08
+    it was capped at 1.6: a phone photo kept at its pixel size (hw5 0900, pages 2,300-3,700 points wide) got notes,
+    badges and boxes of a letter page, a third of their size and unreadable. A wide page counts no wider than 1.3
+    times its height (a landscape letter page keeps its 1.29), so a sideways photo does not get oversized marks."""
+    return max(min(page.width, page.height * 1.3) / 612, 0.8)
+
+
+def _big(page: pymupdf.Rect) -> float:
+    """How much more than the old ceiling (1.6) this page's scale is: the fixed lengths of a note (its least width,
+    margins, the bar) grow by it. 1 on every page the old code already drew right."""
+    return max(page_scale(page) / 1.6, 1.0)
+
+
 def _note_size(text: str, size: float, page: pymupdf.Rect, box: pymupdf.Rect) -> tuple[float, float]:
     """רוחב וגובה להערה: רחבה כמו המלבן (לפחות 190 ועד חצי עמוד), ובגובה של השורות כפי שייכתבו (rtl.measure)."""
     from . import rtl
-    width = min(max(box.width, 190), page.width * 0.5, page.width - 8)
-    return width, rtl.measure(str(text), width - NOTE_EDGE, size, lh=1.25, labels=True) + 4
+    k = _big(page)
+    width = min(max(box.width, 190 * k), page.width * 0.5, page.width - 8)
+    return width, rtl.measure(str(text), width - NOTE_EDGE * k, size, lh=1.25, labels=True) + 4 * k
 
 
 def _clamp(r: pymupdf.Rect, inside: pymupdf.Rect) -> pymupdf.Rect:
@@ -1521,7 +1536,10 @@ NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2, "photo": 6,
 
 
 NOTE_SMALLER = (0.85, 0.72)  # on a crowded page the note is also tried smaller (2026-12-02)
+NOTE_FLOOR = min(NOTE_SMALLER)
 NOTE_MIN_SIZE = 9  # points: never smaller than this by choice
+# _write never shrinks a note below this part of its size (hw5 0900, 2026-12-08: rtl.fit went down to 4 points and a
+# note in a narrow place came out unreadable). The smallest size a place is measured for (NOTE_SMALLER) fits by it
 
 
 def _gap(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
@@ -1647,7 +1665,7 @@ def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, i
     """Empty paper for the note anywhere near its box (up to 30% of the page's height above and below it, the whole
     width): the `keep` free places nearest the box. Free = no handwriting zone, no pasted picture, no other note,
     badge or box."""
-    margin = 4
+    margin = 4 * _big(page)
     w, h = _note_size(text, size, page, box)
     if w > page.width - 2 * margin or h > page.height - 2 * margin:
         return []
@@ -1671,7 +1689,8 @@ def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, i
 def _note_shapes(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink | None") -> list[pymupdf.Rect]:
     """The places a note of this size can take beside its box: under it, over it, at its sides, wide and narrow,
     and in the page's margins at its height. The first is the default (under the box)."""
-    margin, gap = 4, 3
+    k = _big(page)
+    margin, gap = 4 * k, 3 * k
     w, h = _note_size(text, size, page, box)
 
     def right(edge: float) -> float:
@@ -1706,8 +1725,8 @@ def _note_shapes(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, 
         columns += [(margin, min(lo - gap, box.x0 - gap)), (max(hi + gap, box.x1 + gap), page.width - margin)]
     for x0, x1 in columns:
         mw = min(x1 - x0, w)
-        if mw >= NOTE_MIN_WIDTH:
-            mh = _note_size(text, size * 0.85, pymupdf.Rect(0, 0, mw, 1), pymupdf.Rect(0, 0, mw, 1))[1]
+        if mw >= NOTE_MIN_WIDTH * k:
+            mh = _note_size(text, size * 0.85, pymupdf.Rect(0, 0, mw, page.height), pymupdf.Rect(0, 0, mw, 1))[1]
             mx = x1 - mw if x0 == margin else x0
             for k in (0, 1, -1, 2, -2, 3):
                 y = min(max(box.y0 + k * (mh + gap), margin), page.height - margin - mh)
@@ -1724,7 +1743,8 @@ def _rgb01(color: str) -> tuple[float, float, float]:
     return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
 
-def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True, bar: bool = True) -> bool:
+def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdrop: bool = True, bar: bool = True,
+           used: list | None = None) -> bool:
     """כותב הערה (_html) במקום שמחושב לפי העמוד כפי שהוא מוצג (גם אם העמוד מסובב). מחזיר False כשהכתיבה נכשלה.
     הרקע הלבן שקוף ברובו ונמצא רק במקום שנבחר כי הוא פנוי מכתב יד: הטקסט נקרא על נייר משבצות, והעבודה לא מוסתרת.
     הטקסט מוקטן עד שהוא נכנס; אם גם 4 נקודות לא נכנסות, או שהכתיבה נכשלה, ההערה עוברת לעמוד הסיכום ולא נעלמת
@@ -1733,20 +1753,46 @@ def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdro
     box = rect * page.derotation_matrix
     if box.is_empty or box.width <= 0 or box.height <= 0 or rect.is_empty:
         return False
+    k = _big(page.rect)
+    edge_w = NOTE_EDGE * k
     try:
-        text_rect = pymupdf.Rect(rect.x0, rect.y0, rect.x1 - NOTE_EDGE, rect.y1)  # הפס בתוך המקום של ההערה, לא מחוצה לו
-        got = rtl.fit(note.text, text_rect, note.size, bold=note.bold, lh=note.lh, math=note.math, labels=True)
+        text_rect = pymupdf.Rect(rect.x0, rect.y0, rect.x1 - edge_w, rect.y1)  # הפס בתוך המקום של ההערה, לא מחוצה לו
+        floor = note.size * NOTE_FLOOR
+        got = rtl.fit(note.text, text_rect, note.size, bold=note.bold, lh=note.lh, math=note.math, labels=True,
+                      min_size=floor)
         if got is None:
-            return False
-        if backdrop:  # 0.55, not 0.8 (2026-11-27: the judges and the pedagogical team saw notes hide handwriting)
-            page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=NOTE_BACKDROP, overlay=True)
+            # not even at the floor: the place grows down (or up, at the page's foot) to what the text needs at the
+            # floor, up to a quarter of the page; otherwise the note goes to the summary page, never drawn tiny
+            need = rtl.measure(note.text, text_rect.width, floor, bold=note.bold, lh=note.lh, math=note.math,
+                               labels=True) + 1
+            shown = page.rect
+            if text_rect.width <= 0 or need > shown.height / 4:
+                return False
+            y0 = max(min(rect.y0, shown.y1 - 2 - need), shown.y0 + 2)
+            rect = pymupdf.Rect(rect.x0, y0, rect.x1, max(rect.y1, y0 + need))
+            text_rect = pymupdf.Rect(rect.x0, rect.y0, rect.x1 - edge_w, rect.y1)
+            box = rect * page.derotation_matrix
+            got = rtl.fit(note.text, text_rect, note.size, bold=note.bold, lh=note.lh, math=note.math, labels=True,
+                          min_size=floor)
+            if got is None:
+                return False
         size, lay = got
         # שורות שוות, בלי מילה לבד בסוף. התווית ("שגוי:", "נכון:") מודגשת, והטקסט שאחריה בטור אחד (rtl.layout, labels)
         lay = rtl.balance(note.text, text_rect.width, size, bold=note.bold, math=note.math, labels=True)
+        # the note takes only what its text takes, from its right edge (2026-12-08, hw5 0250: a two-line note sat on a
+        # white backdrop three times its size, and the line to its box left from the backdrop's far corner)
+        tight = pymupdf.Rect(max(rect.x1 - edge_w - max(lay.widths, default=0) * size - 2, rect.x0), rect.y0, rect.x1,
+                             min(rect.y0 + rtl.height(lay, size, note.lh) + 2, rect.y1))
+        if not tight.is_empty:
+            rect, box = tight, tight * page.derotation_matrix
+        if used is not None:
+            used.append(rect)
+        if backdrop:  # 0.55, not 0.8 (2026-11-27: the judges and the pedagogical team saw notes hide handwriting)
+            page.draw_rect(box, color=None, fill=(1, 1, 1), fill_opacity=NOTE_BACKDROP, overlay=True)
         rtl.write(page, text_rect, lay, size, note.color, bold=note.bold, lh=note.lh)
         # פס דק בקצה הימני של ההערה: כל השורות מתחילות ממנו, וההערה נראית כגוש אחד גם על נייר משבצות
         if bar:
-            edge = pymupdf.Rect(rect.x1 - NOTE_BAR, rect.y0 + 1, rect.x1, rect.y0 + len(lay.lines) * size * note.lh - 1)
+            edge = pymupdf.Rect(rect.x1 - NOTE_BAR * k, rect.y0 + 1, rect.x1, rect.y0 + rtl.height(lay, size, note.lh) - 1)
             page.draw_rect(edge * page.derotation_matrix, color=None, fill=_rgb01(note.color), fill_opacity=0.9, overlay=True)
     except Exception:
         return False
@@ -1826,7 +1872,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
                                           mark.x1 / 1000 * shown.width, mark.y1 / 1000 * shown.height)))
     for mark, box in placed:
         page = doc[mark.page - 1]
-        scale = min(max(page.rect.width / 612, 0.8), 1.6)
+        scale = page_scale(page.rect)
         style = _style(inks.get(mark.page))
         # מקווקו ודק, כדי שלא יסתיר את כתב היד (מתן, 2026-11-15: "לא הריבוע האדום הבוהק, אלא מקווקו")
         w = 1.3 * scale * style["box"]
@@ -1848,7 +1894,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         text = mark.text
         page = doc[mark.page - 1]
         shown = page.rect
-        scale = min(max(shown.width / 612, 0.8), 1.6)
+        scale = page_scale(shown)
         ink = inks.get(mark.page)
         style = _style(ink)
         size = 12 * scale * style["size"] * hand
@@ -1858,10 +1904,14 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         note = _note_rect(box, shown, text, room, ink, taken.setdefault(mark.page, []), boxes, lines.get(mark.page))
         taken[mark.page].append(note)
         dark = bool(ink and getattr(ink, "dark", False))
+        used: list = []
         if not _write(page, note, _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"]), archive,
-                      backdrop=not dark):
+                      backdrop=not dark, used=used):
             unplaced.append(f"עמוד {mark.page}: {mark.text}")
-        elif not (note + (-6, -6, 6, 6)).intersects(box):  # ההערה רחוקה מהמלבן: קו דק, הקצר ביותר, ממנה אליו
+            continue
+        if used and used[-1] != note:  # it grew to fit its text: the next notes go round the place it really took
+            taken[mark.page][-1] = note = used[-1]
+        if not (note + (-6, -6, 6, 6)).intersects(box):  # ההערה רחוקה מהמלבן: קו דק, הקצר ביותר, ממנה אליו
             a, b = _link(note, box)
             m_ = page.derotation_matrix
             page.draw_line(a * m_, b * m_, color=RED, width=1.1 * scale, stroke_opacity=0.85, overlay=True)
@@ -1987,7 +2037,7 @@ def _dividers(doc: pymupdf.Document, g: Graded, ctx: Context, inks: dict[int, In
             continue
         page = doc[pg - 1]
         shown = page.rect
-        scale = min(max(shown.width / 612, 0.8), 1.6)
+        scale = page_scale(shown)
         yy = best[1] / 1000 * shown.height
         a, b = pymupdf.Point(x0 / 1000 * shown.width, yy), pymupdf.Point(x1 / 1000 * shown.width, yy)
         m = page.derotation_matrix
@@ -2013,7 +2063,7 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
             continue
         page = doc[place.page - 1]
         shown = page.rect
-        scale = min(max(shown.width / 612, 0.8), 1.6)
+        scale = page_scale(shown)
         box = pymupdf.Rect(place.x0 / 1000 * shown.width, place.y0 / 1000 * shown.height,
                            place.x1 / 1000 * shown.width, place.y1 / 1000 * shown.height)
         kind = check_kind(p, q.points)
