@@ -77,3 +77,13 @@ def test_a_matrix_size_is_a_subscript_as_a_whole():
     assert mathtext.symbols("x₁x2") == "x₁x2"  # not a matrix space: left as written
     assert mathtext.symbols("I_2 a_ij") == "I₂ aᵢⱼ"
     assert mathtext.flat("M₃ₓ₃") == "M3x3"
+
+
+def test_a_row_operation_gets_its_subscripts():
+    # hw5 0250, 2026-12-08: "למשל R3-R2→R3" was drawn as written
+    from grading import mathtext
+    assert mathtext.symbols("למשל R3-R2→R3") == "למשל R₃-R₂→R₃"
+    assert mathtext.symbols("R2-2R1→R2") == "R₂-2R₁→R₂"
+    assert mathtext.symbols("R3←R3-R2") == "R₃←R₃-R₂"
+    for text in ("ב-ℝ3 ובשאלה 3", "R3 לבד", "R2+R1"):  # no arrow, no row operation: left as written
+        assert mathtext.symbols(text) == text

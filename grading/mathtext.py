@@ -54,10 +54,23 @@ def _convert(m: re.Match, table: dict[str, str]) -> str:
 _HALF_SIZE_RE = re.compile(r"(?<=M)([₀-₉]{1,2})[x×ₓ](\d{1,2})(?!\d)")
 
 
+# a row operation written without "_": R3-R2→R3, R2+2R1→R2, R3←R3-R2 (2026-12-08, hw5 0250: drawn as written). Only
+# inside a whole row operation (rows joined by + - and an arrow), so ℝ3 or an R3 in words is never touched
+_ROW = r"\d*R\d(?![\d.])"
+_ROW_OP_RE = re.compile(rf"(?<![A-Za-z]){_ROW}(?:\s*[-+−]\s*{_ROW})*\s*[→←]\s*{_ROW}(?:\s*[-+−]\s*{_ROW})*")
+
+
+def _row_op(m: re.Match) -> str:
+    out = re.sub(r"R(\d)", lambda r: "R" + SUB[r.group(1)], m.group(0))
+    return out if _drawable(out) else m.group(0)
+
+
 def symbols(text: str) -> str:
     """A^-1 -> A⁻¹, A^{-1} -> A⁻¹, A^T -> Aᵀ, x^2 -> x², I_2 -> I₂, a_ij -> aᵢⱼ, R_{12} -> R₁₂, M_3x3 -> M₃ₓ₃. Text without ^ or _
     comes back as it is."""
     text = str(text or "")
+    if "→" in text or "←" in text:
+        text = _ROW_OP_RE.sub(_row_op, text)
     text = _HALF_SIZE_RE.sub(lambda m: m.group(1) + "ₓ" + "".join(SUB[c] for c in m.group(2))
                              if _drawable("ₓ" + m.group(2).translate(str.maketrans(SUB))) else m.group(0), text)
     if "^" not in text and "_" not in text:
