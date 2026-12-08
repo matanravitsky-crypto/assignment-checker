@@ -2475,9 +2475,9 @@ def note_style(g: Graded) -> None:
         g.feedback = notetext.style(g.feedback)
 
 
-def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> tuple[bool, dict[str, list[dict]]]:
+def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> tuple[set[str], dict[str, list[dict]]]:
     """One pass of the release checklist (grading/factory/checklist, ink_guard.final_check) on copies, in a temporary
-    folder: (ink blocked, failed line id -> its findings of severity 2 or more)."""
+    folder: (the ink kinds that block it: ink_lost, zero_with_ink..., failed line id -> its findings of severity 2+)."""
     import shutil
     import tempfile
     from .factory import checklist, ink_guard
@@ -2492,7 +2492,8 @@ def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context)
             shutil.copy(f, orig / f"{i:02d}{f.suffix.lower()}")
         pdf = Path(tmp) / "marked.pdf"
         pdf.write_bytes(marked)
-        blocked = ink_guard.final_check(orig, pdf, work)["blocked"]
+        ink = ink_guard.final_check(orig, pdf, work)
+        blocked = {f["kind"] for f in ink["findings"] if f["kind"] in ink_guard.safety.BLOCKING} if ink["blocked"] else set()
         res = checklist.run(orig, pdf, work)
     failed = {x["id"]: [f for f in x["findings"] if f["severity"] >= 2] for x in res["auto"] if not x["ok"]}
     return blocked, failed
@@ -2542,25 +2543,62 @@ def _release_fixes(pdf: bytes, g: Graded, ctx: Context, failed: dict[str, list[d
     return done
 
 
-def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: Context) -> bytes:
-    """The release checklist (the team, 7.12), as the system runs it: it FIXES, it does not stop works. What failed
-    is put right on the work (_release_fixes) and drawn again, then checked once more; what is still left is written
-    in the work's notes (g.release, Grading notes "release_check") for the team, and the work goes out as graded.
-    Only lost ink sends it to a person (a student never gets an empty work). Returns the marked PDF to save."""
+def flat_submission(files: list[Path]) -> bytes:
+    """The work with EVERY page drawn flat as the student sees it, annotations and all (ink_guard._flat_page): the
+    second line of the ink guard, for a page that lost its ink although normalize kept it. Same page sizes, so the
+    marks (thousandths of the page) stay where they were."""
+    from .factory import ink_guard
+    out = pymupdf.open()
+    for f in files:
+        kind = f.suffix.lower()
+        if kind != ".pdf" and kind not in IMAGE_TYPES:
+            continue
+        with pymupdf.open(f) as src:
+            doc = src if src.is_pdf else pymupdf.open("pdf", src.convert_to_pdf())
+            for page in doc:
+                ink_guard._flat_page(out, page, ink_guard.DPI)
+    data = out.tobytes(garbage=3, deflate=True)
+    out.close()
+    return data
+
+
+def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: Context,
+                  regrade=None) -> tuple[Graded, bytes]:
+    """The release checklist (the team, 7.12), as the system runs it: it FIXES, it does not stop works.
+    - Ink (the student's file against what goes out). The guard already drew every risky page flat before grading;
+      if ink is still missing here, the code repairs it by itself: the marked PDF is drawn again from a copy where
+      EVERY page is flat (flat_submission). A written work graded 0 or "not found" is graded once more from that
+      copy (regrade(flat_pdf) -> (Graded, marked); Claude reads the flat pages). Only if ink is STILL lost after
+      that does a person look: a student never gets an empty work.
+    - Every other line: put right on the work (_release_fixes), drawn again, checked once more; what is left is
+      written in the work's notes (g.release, Grading notes "release_check") and the work goes out.
+    Returns the work and the marked PDF to save."""
     blocked, failed = _release_findings(files, marked, g, ctx)
-    if not blocked and failed:
+    if blocked:
+        flat = flat_submission(files)
+        if blocked - {"ink_lost"} and regrade is not None:
+            g, marked = regrade(flat)
+            g.release += ["דיו: נבדקה שוב מעותק שטוח של כל העמודים"]
+        else:
+            marked = mark_pdf(flat, g, ctx)
+            g.release += ["דיו: צוירה שוב מעותק שטוח של כל העמודים"]
+        pdf = flat
+        blocked, failed = _release_findings(files, marked, g, ctx)
+    if failed:
         done = _release_fixes(pdf, g, ctx, failed)
         if done:
             marked = mark_pdf(pdf, g, ctx)
             g.release += ["תוקן: " + "; ".join(done)]
             blocked, failed = _release_findings(files, marked, g, ctx)
-    if blocked:
-        g.review = " ".join(filter(None, [g.review, "דיו שנעלם בעבודה המסומנת: לא יוצאת לסטודנט עד שאדם יבדוק."]))
+    if "ink_lost" in blocked:  # both lines of the guard failed: the only case a person sees
+        g.review = " ".join(filter(None, [g.review, "דיו שנעלם גם אחרי העתקה שטוחה: לא יוצאת לסטודנט עד שאדם יבדוק."]))
         g.review_kind = g.review_kind or "other"
+    elif blocked:  # graded twice from flat pages and still 0 / not found: Claude saw the ink twice, the grade stands
+        g.release += ["אחרי בדיקה חוזרת מעותק שטוח: " + ", ".join(sorted(blocked)) + " (לא עוצר)"]
     left = [f"{k}: " + "; ".join(f["what"] for f in v[:3]) for k, v in failed.items() if k != "ink" and v]
     if left:
         g.release += ["נשאר (לא עוצר): " + " | ".join(left)]
-    return marked
+    return g, marked
 
 
 class Stopped(Exception):
@@ -2671,7 +2709,10 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
         if ctx.options["release_check"]:
             try:
-                out = release_check(files[n], pdf, out, g, ctx)
+                def regrade(flat: bytes) -> tuple[Graded, bytes]:
+                    return grade_one(flat, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask,
+                                     copies=copies.get(n), long_page=long_page, one_page=page_count(files[n]) == 1)
+                g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
         return n, g, out

@@ -99,7 +99,7 @@ def test_the_checklist_fixes_and_never_holds_a_work_back(tmp_path):
     c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
     g, out = grading.grade_one(pdf, c, _tiny)
     review = g.review
-    out2 = grading.release_check([f], pdf, out, g, c)
+    g, out2 = grading.release_check([f], pdf, out, g, c)
     m = g.marks[0]
     assert (m.x1 - m.x0) * 595 / 1000 >= 17.9 and (m.y1 - m.y0) * 842 / 1000 >= 17.9  # the tiny box was grown
     assert g.review == review                    # not sent to a person
@@ -110,3 +110,37 @@ def test_the_checklist_fixes_and_never_holds_a_work_back(tmp_path):
 def test_a_clean_work_leaves_no_release_note(tmp_path):
     g = grading.Graded([1.0], [""], 100, "", [])
     assert "release_check" not in grading.graded_notes(g, "m")
+
+
+def test_lost_ink_is_repaired_by_a_flat_copy_not_by_a_person(tmp_path, monkeypatch):
+    f = _inline_annot_pdf(tmp_path)                   # the writing lives only in an annotation
+    flat = grading.flat_submission([f])
+    assert _ink(flat) > 0                             # every page drawn flat: the ink is in the page itself
+    blank = pymupdf.open()
+    blank.new_page(width=595, height=842)
+    plain = blank.tobytes()                           # what reached the drawing lost the writing (LA3 0595)
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(plain, c, lambda req: answer(technical_note=NOTE, not_graded=False))
+    seen = []
+
+    def findings(files, marked, g_, ctx_):  # the first check finds the ink lost; the one after the repair, nothing
+        seen.append(marked)
+        return ({"ink_lost"} if len(seen) == 1 else set()), {}
+    monkeypatch.setattr(grading, "_release_findings", findings)
+    g, out2 = grading.release_check([f], plain, out, g, c)
+    assert len(seen) == 2 and out2 != out
+    assert "דיו" not in g.review and g.review_kind != "other"       # no person
+    assert any("עותק שטוח" in r for r in g.release)
+    with pymupdf.open(stream=out2, filetype="pdf") as doc:          # the ink is in what goes out
+        assert any(sum(1 for v in p.get_pixmap(dpi=50, annots=False, colorspace=pymupdf.csGRAY).samples if v < 100) > 50
+                   for p in doc)
+
+
+def test_only_ink_lost_twice_goes_to_a_person(tmp_path, monkeypatch):
+    f = _pdf(tmp_path, "p.pdf", [(595, 842)])
+    pdf, _ = grading.submission_pdf([f])
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(pdf, c, lambda req: answer(technical_note=NOTE, not_graded=False))
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: ({"ink_lost"}, {}))
+    g, _ = grading.release_check([f], pdf, out, g, c)
+    assert g.review_kind == "other" and "דיו" in g.review
