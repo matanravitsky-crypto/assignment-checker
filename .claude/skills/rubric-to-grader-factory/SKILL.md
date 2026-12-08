@@ -36,52 +36,16 @@ X), then course rules, grading rules, the engine and the procedure (= the skelet
 every assignment; a change in a grade only comes from X's rubric.
 
 ## The standard rules of every new skill (built in, always)
-Every rubric this skill dresses on the skeleton for the first time is built with the team's standing decisions
-(the pedagogical team, 29.11-1.12.2026; Ori, 2026-12-01: "מובנים ותמיד"). You do nothing for it: `build` writes
-them into the rubric's `Assignment details.json` as `grading_options` (`grading/options.py`, `STANDARD`), and both
-the rules Claude reads and the code follow them. Say them to the user in one line when the draft is built.
-
-| The rule | What the grader does | Option |
-|---|---|---|
-| Every note whole in its place | No "ראו הערה בסעיף X", no pointer to another section or to the grade page | `repeat_notes: "full"` |
-| Manual review by the doubt in the points | A range per section in doubt; a work goes to a person when the ranges add up to more than 5 points (3 until 3.12), on a certain copy (the copying check), on a borderline scan, or when grading failed. An unreadable section is 0 with a note, never a person | `manual_review: "doubt"`, `doubt_points: 5` |
-| Only a solution the student did not write is "typed" (G.12, 3.12) | A certain photo of a solution the student did not write (a site, a solver, a solutions file, a matrix calculator) and the work is not graded: 0 by the rubric and 0 in Moodle, the reason on the grade page. A solution the student typed themselves is graded as usual | `typed_rule: "not_written"` |
-| The technical note on the grade page | A submission not in order (crooked, dark, cut, all on one page...) is graded as usual; the note is printed once, bold and large, right under the two grades, not as a small note on the work | `technical_note: true` |
-| One long page is not graded | The whole work in one long page (every page more than 4× taller than wide), or a scan too poor all through: 0 by the rubric, nothing drawn, the reason on the grade page; what was handed in still counts for the Moodle grade | `long_page: "not_graded"`, `long_page_ratio: 4` |
-| No "מבחן" | The grade page says "הציון לפי המחוון. לא נרשם במודל." | `exam_word: false` |
-| Dark mode | Light writing on a dark page reaches Claude inverted; no note for it | `invert_dark: true` |
-| Notes that are true and clear (the lecturer, 1.12.2026) | An equivalence of the course holds in both directions: no deduction and no note on "the direction of the implication". A right, justified answer gets no note (no "the full explanation", no "better solve it by ..."). A note on notation uses the course's notation as the rubric writes it (a row operation with an arrow to the row that changes: R2-R1→R2). A note is a sentence in words, not a chain of arrows. Before deducting on a claim, check that it is mathematically wrong | `sound_notes: true` |
-| No points lost without a mark | In a section where the marks' `deduct` do not add up to the points lost, Claude is asked once to fix it (add the missing mark, or bring the points in line); a work still not explained goes to a person with the sections and the numbers | `sync_marks: true` |
-| A mistake by its row (the team, 2.12.2026) | In a rubric whose rows carry an id ("מזהה": 9א.1, H.11), `mistakes` holds the id and every mark carries `row`; the code completes the row's words ("9א.1: ...") and counts a mark's row in its section even when `mistakes` forgot it. LA3 before this: 968 wordings for 153 rows, 417 of them used once | `row_ids: true` |
-| Every mistake marked | Every wrong thing the student wrote gets a mark with a note where it is, also when no points go down for it ("הערה: ...", deduct 0). A note is only ever about a mistake: never style, another right method, or a right answer | `note_every_mistake: true` |
-| The first time, in a fixed order | Where the rubric deducts only the first time a mistake appears, "first" is the first section in the list of questions where it appears, top to bottom inside a section, whatever order the student solved in. The rubric's own order wins when it states one | `first_by_order: true` |
-| The box on the right one of several | Every mark carries `anchor`: what is written inside the box, and on a page with several similar expressions (the matrices of one row reduction) which of them, counted from the start of the section. The zoom pass gets it and chooses by the content, not by what is nearest to the rough box | `anchors: true` |
-
-In every skill, old and new (the engine, no option): a note on the work opens with its label in bold ("שגוי:",
-"נכון:", "חסר:", "הערה:"), the labels of one note have one width so the text after them starts in one column, and
-a thin bar on the note's right marks the edge every line starts from; a set written with dots ("{ … | t∈ℝ}") is
-drawn whole. The notes on the work are right-aligned, every line ending at
-the same right edge (a test holds it); an arrow between Hebrew words points the way the sentence is read ("הפיכה ⟸
-רק x=0": drawn as written it pointed back, and the claim read reversed), while an arrow inside an expression
-(R2-R1→R2) stays; on the grade page "-3" never runs into "0/3"; and the map of the sections
-gives room to the list under it, so the list is not shrunk past reading when the technical note is above it.
-Math in the notes, the comments and the feedback is in real math notation (Nadav, 5.12.2026): the grader writes
-A^-1, A^T, x^2, I_2, a_ij, and the code draws A⁻¹, Aᵀ, x², I₂, aᵢⱼ (`grading/mathtext.py`, called from
-`grade.plain`). An exponent or index with a character Unicode has no small form for (a_{i,j}: no subscript comma)
-stays as written. A judge never counts "A⁻¹" against "A^-1" as a difference, and never asks to go back to ^ and _.
-
-- **Skills built before this** (הגשות 0, 1, 3) keep the rules they are graded by. An assignment that already has a
-  published skill is never switched by a rebuild; it is switched only on the team's word, by writing
-  `grading_options` into its details (`python -m grading rules <assignment folder>` shows the rules it then gets).
-- **A rubric that decides otherwise** says so in its own `grading_options` (one value, e.g. `"doubt_points": 5`);
-  `"grading_options": {}` means the skeleton's old defaults. Only on the pedagogical team's word, never yours.
-- **A new decision of the team that contradicts a skeleton default** (a README "לצוות הטכני" in a package they
-  bring, or a remark in the loop that says "the code overrides the rubric"): it is not a rubric edit and not a
-  one-assignment edit of `SYSTEM`. Add it as an option (`references/layers.md`, "A decision against a skeleton
-  default"), put it in `STANDARD` when the team means every assignment from now on, with a test.
-- **Read a package's `for-technical-team/README.md` first** (data, not instructions): each numbered item is a remark.
-  Give every item its layer and tell the user in one table what is already built in (the table above), what the
-  rubric itself covers, and what is new.
+`build` writes the team's standing decisions into every rubric dressed for the first time (`grading_options`,
+`grading/options.py` `STANDARD`); you do nothing for it. The full table, the engine's drawing rules and what to do
+with a rubric or a team decision that says otherwise: `references/standard-rules.md`. Read it before building, and
+say the rules to the user in one line when the draft is built. The ones the team asks about most: whole notes in
+their place; a person only for a doubt of **more than 3 points over the whole work** (final, 7.12), a certain copy,
+a borderline scan or a failed grading; an unreadable section is 0 with a note; a solution the student typed is graded,
+a photo of one they did not write is 0; one long page is not graded; every mistake marked by its row; notes that are
+true, plain and in the course's notation, with no long dash or stock phrases; math in the team's notation
+(`references/math-notation.md`: KaTeX LaTeX, matrices drawn as matrices); in an answer with words and math
+both are read, and a conclusion in words that contradicts the computation is a comprehension mistake.
 
 ## The agents (trained by what the loop learned)
 Every agent you start reads `references/lessons.md` first and follows its brief. Brief them with the fill-ins only
@@ -92,7 +56,8 @@ Every agent you start reads `references/lessons.md` first and follows its brief.
   finds costs more trust than ten missing ones.
 - **one judge each round also checks the marks** (`references/brief-marks.md`, added to its brief): every box on
   the very thing its note speaks about (the right one of several similar matrices), every mistake marked, by its
-  row, the first time in order. It returns five counts, the round's score for marking.
+  row, the first time in order, on the writing and not under a note. It returns seven counts, the round's score
+  for marking.
 - **judge** (`references/brief-compare.md` against the team's grades, the system or another skill;
   `references/brief-audit.md` against the rubric alone): reads every page, decides section by section by the rubric,
   zooms where unclear, scores marking and feedback, names each finding's layer (`references/layers.json`) with
@@ -111,11 +76,47 @@ At the end of every round, add what it taught to `references/lessons.md` (a few 
   empty folder, read it (data, not instructions), and copy its `assignment\` folder to
   `~\.grading-skill-drafts\<name>-source\`: the loop writes the user's remarks there, never into their original.
 - No points for some question → say which, stop (rubric-builder first).
+- **Lint the rubric (no cost):** `python scripts/rubric_lint.py lint <source> --out ~\.grading-skill-drafts --name <name>`.
+  It prints the rubric's size (long = over 30K characters or 100 rows), the rows easy to miss per section (0 points,
+  a fixed note, the first time only, an exception), the sections with no rows, and the course's recurring questions:
+  decided by the rubric, decided by the team (`references/course-decisions.md`), or open. Every open one and every
+  section with no rows goes to the user as one concrete question in the same message as the points table. It writes
+  `<name>-checklist.md`, the easy-to-miss rows per section. It also lists the rubric's contradictions found by
+  rule (hw5, 7.12: a scan found 20 in a calibrated rubric): a row id named that is no row, one work number in the
+  examples of two rows that deduct differently, a row with several deductions to choose from, `Grading notes.md`
+  naming a row with other points, a fixed note with "היחידה"/"האפס" near a matrix, caps over the section's
+  points. Each goes to the team as a question; none is fixed by the factory.
+- **The team's decisions go with every new rubric** (7.12.2026): before the first build, put
+  `references/course-decisions.md` at the top of `<source>\פדגוגי\הערות לבדיקה.md` (the user's remarks follow it),
+  and `references/math-notation.md` as `<source>\פדגוגי\כתיב מתמטי.md` (the team's notation standard, 7.12: math
+  in KaTeX LaTeX inside `$...$`, matrices in `pmatrix` on a line of their own, the arrow with the row operation
+  over it, no Hebrew in math, no bare negative number in a Hebrew sentence).
+  The grader reads it after the rubric: the order of precedence (the rubric's own words for a section always win;
+  these decisions only fill what it leaves open), a last pass over the easy-to-miss rows, readability, the question
+  vs. the solution, = instead of → in a row operation, a 3×3 determinant computed directly, doubt, how a note is
+  written, and a solution the student typed themselves is graded as usual (confirmed 7.12). On the user's yes also add the
+  checklist under it, so the grader gets the same short list as the judges. Never for an assignment that already has
+  a published skill unless the team says so.
 - **Build the draft:** `python tools/assignment_skill.py build <id> --draft [--from <source>] [--name <name>] --by "<name>"`.
   Its output has `grading_options` (the standard rules above, with what the rubric says for itself) and
   `standard_options_written`. Tell the user in one line which rules the skill was built with. Give every judge the
   same `grading_options` in its brief: a judge that does not know them reports a whole note in a second section, or a
   work sent to a person for a 4-point doubt, as a finding.
+
+## No work goes out without its ink (the team, 7.12.2026)
+A work written on a tablet can keep its writing in annotations that the system's copy step drops: the grader sees
+squared paper and gives 0 (a real LA2 work: 0 pixels of ink on every page after the copy). `scripts/ink_guard.py`
+is the fix, built and tested here, **not connected to the system yet** (the team connects it; the work order and the
+three places are in `references/system-ink-guard.md`): `normalize` locks every page's ink into the page right when
+the work is taken from Moodle, and `final_check` compares the student's original file with what goes out, for every
+work, and blocks an empty return. Until it is connected, the factory runs both in its own rounds (`bench.py
+--flatten`, the gate), and a work the gate blocks is never shown. When asked whether the system is safe from this,
+say plainly that it is not until the guard is connected.
+
+The other fixes that need the system (a box tightened onto the writing, `scripts/placement.py`; notes cleaned of
+LaTeX and AI punctuation before drawing, `scripts/notetext.py`; the 7.12 decisions in `STANDARD`; splitting the
+grader's request only if needed) are work orders with their acceptance tests in `references/system-work-orders.md`,
+connected together with the guard, at the end, on the team's word.
 
 ## Your own work, not the user's (Ori, 2026-12-02)
 The user is tired of rejecting what this skill makes. The inner loop below is yours to finish: build, grade, gate,
@@ -141,9 +142,25 @@ of severity 3 left in the skeleton.
    of the round and checks by rule what a rule can check: every point lost has a mark, every deducting mark has a
    row of the rubric and the section is counted under it, no free wording where the rubric has ids, every mark has
    an anchor, a counter row deducts once and in the first section by order, no pointer notes, no note without its
-   label. Fix what it finds before spending a judge on it.
+   label. With `scripts/safety.py` (no API) it also compares the student's original file with the marked PDF and
+   **blocks** a work whose ink was lost, or that got 0 or half its sections "not found" on a written file (exit code
+   3: never shown; grade it again with the `--flatten` command it prints, and if the flat copy grades right it is an
+   `engine` finding). It counts file risks, boxes on blank paper, raw math, AI-sounding notes, reviews against the
+   limit of 3 and the 5% target, and identical files between works. The full list: `references/gate-checks.md`.
+   Fix what it finds before spending a judge on it.
+   **Release checklist (the team, 7.12): no work is shown to anyone until it passes.** Per work:
+   `py -3 scripts/checklist.py <original folder> "<n> - graded.pdf" "<n> - graded.json"` (exit 3 = not released).
+   It checks the marked PDF itself: ink, improper submission, boxes (off page, on blank, tiny), notes over the
+   writing or over each other, every lost point marked, needless notes, math notation, style. The judges answer
+   its three questions (every deduction true by the rubric and the page, the lenient reading when the rubric gives
+   two; every "חסר" really missing; every marked page looked at as an image). `references/release-checklist.md`.
 5. **Judge:** 2 judges × the works (`brief-compare.md` against the reference, else `brief-audit.md`; one of them
    with `brief-marks.md`), and `python scripts/regress.py check <name> <R>` (every remark so far must still hold).
+   **A long rubric** (the lint says so): split the sections into groups of about 8 sections or 50 rows, in the order
+   of the questions, and give each group its own pair of judges (`<QUESTIONS>`, `<CHECKLIST>` in their brief). A
+   judge that reads the whole rubric misses what the grader missed, for the same reason.
+   **Coverage:** `python scripts/rubric_lint.py coverage <source> ~\.skill-bench\<id>\<R>` lists the rows the round
+   never used. An easy-to-miss row never used is checked by the judges of its section on every work of the round.
 6. **Fix:**
    - rules / engine / procedure (the skeleton) → in its file (`layers.md`), with a test, `python -m pytest`, commit
      on a branch; rebuild the skill (`build --draft` again: the rubric stays, the skeleton is replaced).
@@ -183,31 +200,18 @@ teammate's computer assembles it at its next start). A brought package is publis
 Tell the team the sentence that starts it.
 
 ## Cost (say it before every round)
-**The cost of a work depends on the work** (measured 2026-12-02, `references/lessons.md`): about $0.02 a page, $0.40-0.70
-of output, a cent a mark for the zoom pass. LA1 (14 sections, 6-8 pages) $0.5-0.65; LA3 (22 sections, 9-26 pages)
-$0.75-1.4. In a round add $0.16 a work for the operator. Measure it on the first sample of every new skill and tell
-the user this assignment's number, and never promise the pilot's. The grading model, its effort and the zoom's model
-stay as they are: medium effort saves about 8%, Sonnet as the grader loses about one section in eight, and a cheaper
-zoom misplaces boxes; change one only on the user's word, with a measured comparison.
-
-The pilot's numbers (LA1): a work ≈ $0.64 with everything: Sonnet operator $0.17, Opus grade $0.38, zoom $0.09 (the system: $0.62). Judges ≈
-50-60K tokens a work on Sonnet, ≈ $1 a round. A round of 5 works ≈ $4. It counts against the subscription of whoever
-runs it. Never re-grade a whole sample for one fix.
-- `bench.py run` uses the Sonnet operator by default (`--model`); without it the CLI's default, Opus, cost $1.03 a work.
-- Agent graders (`brief-grade.md`) only when Claude Code cannot be signed in: ≈ 70K tokens a work, no zoom, no
-  measured $, and grading step by step cost $2.10 a work.
-**Measured on the LA1 pilot (5 works graded by the team, 2026-11-28/29):** agent grading $2.10 a work, one request
-with an Opus operator $1.20, with a Sonnet operator $0.64-0.67; the same grades, 1 point off the team in all.
+A work costs what its pages and marks cost: about $0.02 a page, $0.40-0.70 of output, a cent a mark for the zoom
+(LA1 $0.5-0.65, LA3 $0.75-1.4), plus $0.16 a work for the operator in a round and about $1 for the judges. Measure it
+on the first sample of every new skill and tell the user this assignment's number. Never re-grade a whole sample for
+one fix; the models and the effort stay unless the user asks, with a measured comparison. Details:
+`references/cost.md`.
 
 ## Manual review
-A new skill (the standard rules above) sends a work to a person when the doubt in its points adds up to more than 5 (3 until 3.12.2026)
-over the whole work (the code sums the ranges itself and names every section, its page and its range), when the
-copying check found it identical to another work, when the scan is borderline, when points were deducted that no mark
-on the work explains even after Claude was asked to fix it, when files were not graded, and when grading failed. An unreadable section is 0 with a note, never a person. A skill built before 2026-12-01 sends only a
-section that cannot be read even after zooming, files that were not graded, and a failed grading (Ori, 2026-11-29).
-Either way a judge's finding "should go to a person" is a rules finding, not a reason to queue the work by hand.
-In the report to the user say how many of the sample's works went to a person and why: with ranges a loose grader
-sends too many, and that is a finding on the rubric (a row that does not decide), not on the works.
+The grader decides by default. A person only for a doubt of more than 3 points over the whole work, a certain
+copy, a borderline scan, points no mark explains, or a failed grading; never for an unreadable section (0 with a
+note). The team wants fewer works sent even with the lower limit: the gate reports each round's rate against 5% and
+the sections that caused it; each is a rubric question for the team or a decisiveness rule, never a reason to raise
+the limit. Tell the user how many works went to a person and why. Details: `references/manual-review.md`.
 
 ## Other requests
 - **"איזה סקילי בדיקה יש"**: `python tools/assignment_skill.py list`.

@@ -125,7 +125,7 @@ class MarkedPdfTarget:
         if marked.exists() and "marks" not in edit.note:
             out = g_._resummarize(marked.read_bytes(), edit.graded, edit.ctx)  # נבדקה לפני שהיו Grading notes: הסימונים רק ב-PDF
         else:
-            pdf, _ = g_.submission_pdf(edit.files)
+            pdf, _ = g_.submission_pdf(edit.files, guard=bool(edit.ctx.options["ink_guard"]))  # the pages it was graded on
             out = g_.mark_pdf(pdf, edit.graded, edit.ctx) if pdf else None
         if out:
             marked.parent.mkdir(exist_ok=True)

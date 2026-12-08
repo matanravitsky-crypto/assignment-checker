@@ -22,8 +22,14 @@
       "note_every_mistake": true,    כל טעות מסומנת במקומה עם הערה, גם כשלא יורדות עליה נקודות
       "first_by_order": true,        "הפעם הראשונה" של טעות שחוזרת: לפי סדר השאלות, ובתוך סעיף מלמעלה למטה
       "anchors": true,               לכל סימון anchor (מה כתוב במקום, ואיזה מבין ביטויים דומים), ומעבר הזום בוחר לפיו
-      "typed_rule": "not_written"    ברירת מחדל "typed_answer": תשובה מוקלדת = 0 במודל ונבדקת. "not_written": רק צילום ודאי
+      "typed_rule": "not_written",   ברירת מחדל "typed_answer": תשובה מוקלדת = 0 במודל ונבדקת. "not_written": רק צילום ודאי
                                      של פתרון שהסטודנט לא כתב, והעבודה לא נבדקת (0 גם לפי המחוון)
+      "ink_guard": true,             כל עמוד עם הדיו שלו בתוך העמוד לפני הבדיקה (grading/factory/ink_guard); עבודה שהדיו שלה
+                                     לא נשמר לא נבדקת ועוברת לאדם (הגשה 2, 7.12: 0585, 0718, 0808 נבדקו על דף ריק)
+      "release_check": true,         הצ'קליסט לפני שחרור על כל עבודה מסומנת (grading/factory/checklist): עבודה שלא עוברת
+                                     נשלחת לאדם עם הסיבה, ולא יוצאת כמו שהיא (הצוות, 7.12)
+      "one_page": true,              כל העבודה בעמוד אחד, ויותר מסעיף אחד הוגש: לא נבדקת, גם כשהעמוד לא ארוך (הצוות, 7.12)
+      "note_style": true             ההערות והמשוב בלי קו ארוך, בלי ביטויים קבועים ובלי סימני קריאה (הצוות, 7.12)
     }
 """
 from __future__ import annotations
@@ -48,6 +54,10 @@ DEFAULTS: dict = {
     "first_by_order": False,
     "anchors": False,
     "typed_rule": "typed_answer",
+    "ink_guard": False,
+    "release_check": False,
+    "one_page": False,
+    "note_style": False,
 }
 # מה שכל סקיל בדיקה חדש מקבל (הצוות הפדגוגי, הכרעות 29.11-1.12.2026; אורי, 2026-12-01: "מובנים ותמיד"). הסקיל שבונה
 # סקילי בדיקה כותב את אלה ל-Assignment details.json של כל מחוון חדש שהוא מלביש על השלד (tools/assignment_skill.build).
@@ -55,7 +65,7 @@ DEFAULTS: dict = {
 STANDARD: dict = {
     "repeat_notes": "full",
     "manual_review": "doubt",
-    "doubt_points": 5,  # הצוות הפדגוגי, 3.12.2026 (grade-linear-4 v47, G.15): 3 שלח לאדם 8% מהעבודות
+    "doubt_points": 3,  # הצוות הפדגוגי, 7.12.2026, סופי (במקום 5 של 3.12), עם פחות בדיקות ידניות דרך הכרעה במחוון
     "technical_note": True,
     "long_page": "not_graded",
     "long_page_ratio": 4,
@@ -72,6 +82,12 @@ STANDARD: dict = {
     # הצוות הפדגוגי, 3.12.2026 (grade-linear-4 v47, G.12): פתרון שהסטודנט הקליד בעצמו נבדק כרגיל; רק צילום ודאי של פתרון
     # שהוא לא כתב (אתר, מחולל פתרונות, קובץ פתרונות, מחשבון מטריצות) הופך את העבודה ללא נבדקת, 0 בשני הציונים
     "typed_rule": "not_written",
+    # הצוות הפדגוגי, 7.12.2026 (rubric-to-grader-factory): הגנת הדיו, הצ'קליסט לפני שחרור, עבודה בעמוד אחד לא נבדקת,
+    # והערות שלא נשמעות כמו AI
+    "ink_guard": True,
+    "release_check": True,
+    "one_page": True,
+    "note_style": True,
 }
 CHOICES = {"repeat_notes": ("pointer", "full"), "manual_review": ("unreadable", "doubt"),
            "long_page": ("split", "not_graded"), "typed_rule": ("typed_answer", "not_written")}
@@ -319,6 +335,7 @@ SYNC_REVIEW = "נקודות שירדו בלי סימון על העבודה, גם
 
 # ---------- מה שהקוד כותב לסטודנט כשעבודה לא נבדקת ----------
 NOT_GRADED_LONG_PAGE = "העבודה לא נבדקה כי הוגשה כדף אחד ארוך ולא לפי כללי ההגשה (כל שאלה בעמוד נפרד)."
+NOT_GRADED_ONE_PAGE = "העבודה לא נבדקה כי הוגשה כולה בעמוד אחד, ולא לפי כללי ההגשה (כל שאלה בעמוד נפרד)."
 NOT_GRADED_TYPED = ("הפתרון הוגש כצילום של פתרון שהסטודנט לא כתב בעצמו, ולא בכתב ידו כנדרש בכללי ההגשה, ולכן "
                     "העבודה אינה נבדקת (ציון 0).")
 NOT_GRADED_QUALITY = "העבודה לא נבדקה כי איכות הסריקה וצורת ההגשה אינן מאפשרות בדיקה."

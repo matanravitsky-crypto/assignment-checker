@@ -124,11 +124,12 @@ def rubric(source: Path) -> dict:
 
 
 # ---------- העמודים ----------
-def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT) -> dict:
-    """submission.pdf, תמונה לכל עמוד (בדיוק מה שהמערכת שולחת ל-Claude), ו-pages.json."""
+def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT, guard: bool = False) -> dict:
+    """submission.pdf, תמונה לכל עמוד (בדיוק מה שהמערכת שולחת ל-Claude), ו-pages.json.
+    guard: הגנת הדיו, כמו במערכת כשבמטלה grading_options.ink_guard (grade.submission_pdf)."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    pdf, skipped = grade.submission_pdf([Path(f) for f in files])
+    pdf, skipped = grade.submission_pdf([Path(f) for f in files], guard=guard)
     if not pdf:
         raise grade.GradingError("אין בהגשה קובץ PDF או תמונה שאפשר לבדוק.")
     for old in work.glob("page_*.*"):  # עמודים של הגשה קודמת באותה תיקייה
@@ -201,6 +202,8 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     g = grade.parse_answer(Path(answer_file).read_text(encoding="utf-8-sig"), ctx, len(images))
     if ctx.options["long_page"] == "not_graded" and float(info.get("flattest_page") or 0) > ctx.options["long_page_ratio"]:
         grade.set_not_graded(g, ctx, options.NOT_GRADED_LONG_PAGE)  # דף אחד ארוך: לא נבדקת, כמו במערכת (grade_one)
+    elif ctx.options["one_page"] and len(images) == 1 and not g.not_graded and sum(map(bool, g.submitted)) > 1:
+        grade.set_not_graded(g, ctx, options.NOT_GRADED_ONE_PAGE)  # כל העבודה בעמוד אחד, כמו במערכת (grade_one)
     if not g.not_graded:
         unseen_pages(g, len(images), all_read)
     g.marks = grade.marks_to_page(g.marks, images)
@@ -216,6 +219,8 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
     asked = Counter((m.page, m.text) for m in g.marks if m.text)
+    if ctx.options["note_style"]:
+        grade.note_style(g)
     pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
     grade.flag_unexplained(g, ctx)  # נקודות שירדו בלי סימון על העבודה, גם אחרי התיקון של auto: לאדם
     moved = asked - Counter((m.page, m.text) for m in g.marks if m.text)

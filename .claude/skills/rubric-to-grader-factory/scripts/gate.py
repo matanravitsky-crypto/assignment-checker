@@ -15,8 +15,14 @@ rubric (`~/.claude/skills/<name>/assignment`), and reports per work, by number o
   2  a note that found no place on its page and went to the grade page
   1  a note that does not open with its label ("שגוי:", "חסר:", "הערה:", "נכון:")
 
-Writes `<round>/gate.json` and prints one line per work and the totals. Exit code 1 when a finding of severity 2 or
-more is left: fix and grade again only the works it names. Every fault a person finds in a shown work that a rule
+and, from `safety.py` (stage A, 2026-12-07, no API): the student's file against the marked PDF (ink lost, a grade of 0
+or sections "not found" on a file with writing: the work is BLOCKED), what in the file can break the pipeline
+(ink only in annotations, inline /Annots, /Rotate, CropBox, one long page), a box on blank paper, math the student
+would see raw, a person asked for a doubt of 3 points or less (or not asked above 3), and identical files or pages
+between works of the round.
+
+Writes `<round>/gate.json` and prints one line per work and the totals. Exit code 3 when a work is blocked (grade it
+again from a flattened copy: the command is printed), 1 when a finding of severity 2 or more is left: fix and grade again only the works it names. Every fault a person finds in a shown work that a rule
 could have caught becomes a rule here.
 """
 from __future__ import annotations
@@ -31,6 +37,9 @@ REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO))
 
 from grading import grade  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import safety  # noqa: E402
 
 LABELS = ("שגוי:", "חסר:", "הערה:", "נכון:", "צריך")
 FIRST_TIME = re.compile(r"(?:[−\-]\s*1|מינוס 1)\s+בפעם הראשונה|מונה לכל המטלה")
@@ -125,7 +134,8 @@ WRITTEN = 100  # dark pixels on a page shown 320 px on its longer side: handwrit
 def written_pages(folder: Path) -> int:
     """How many pages of the student's own PDFs carry writing, as the files were handed in. A work graded "nothing
     found in any part" whose file is not empty is a fault of the pipeline until shown otherwise (LA3 0595,
-    2026-12-01: handwriting stored as ink annotations reached the grader as blank squared paper and got 0)."""
+    2026-12-01: handwriting stored as ink annotations reached the grader as blank squared paper and got 0).
+    The gate itself now asks safety.work_findings; this stays for whoever counts written pages."""
     import pymupdf
     n = 0
     for f in sorted(Path(folder).glob("*.pdf")) if Path(folder).is_dir() else []:
@@ -155,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     rnd = a.bench / a.id / a.round
     report: dict = {"skill": a.skill, "rows_with_id": len(ids), "counter_rows": counter_rows, "works": {}}
     worst = 0
+    prints: dict[str, dict] = {}
     for run in sorted((rnd / "runs").iterdir()):
         if a.numbers and run.name not in a.numbers:
             continue
@@ -166,9 +177,11 @@ def main(argv: list[str] | None = None) -> int:
             continue
         work = json.loads(files[-1].read_text(encoding="utf-8"))
         found = check(work, ctx, ids, counter_rows)
-        if len(work.get("not_submitted") or []) == len(work["questions"]) and written_pages(run / "in"):
-            found.append({"severity": 3, "kind": "empty_but_written", "section": "",
-                          "what": f"אף סעיף לא נמצא, ובקובץ שהוגש יש כתב ב-{written_pages(run / 'in')} עמודים"})
+        # the student's own files: `original\` when the round graded a flattened copy (bench.py run --flatten)
+        source = run / "original" if (run / "original").is_dir() else run / "in"
+        pdfs = sorted((run / "out").glob("*graded*.pdf"))
+        found += safety.work_findings(source, pdfs[-1] if pdfs else None, work)
+        prints[run.name] = safety.fingerprints(source)
         marks = work.get("marks") or []
         report["works"][run.name] = {"grade": work.get("grade"), "review": bool(work.get("review")), "marks": len(marks),
                                      "notes_without_deduction": sum(1 for m in marks if not float(m.get("deduct") or 0)),
@@ -179,10 +192,30 @@ def main(argv: list[str] | None = None) -> int:
             kinds[f["kind"]] = kinds.get(f["kind"], 0) + 1
         print(f"{run.name}: ציון {work.get('grade')}, {len(marks)} סימונים, "
               + ("נקי" if not found else ", ".join(f"{k} ×{n}" for k, n in sorted(kinds.items()))))
+    for number, dups in safety.duplicate_findings(prints).items():
+        if dups:
+            report["works"][number]["findings"] += dups
+            worst = max([worst, *[f["severity"] for f in dups]])
+            print(f"{number}: " + "; ".join(f["what"] for f in dups))
+    report["blocked"] = sorted(n for n, w in report["works"].items() if safety.blocked(w.get("findings", [])))
+    report["doubt_limit"] = safety.DOUBT_LIMIT
+    graded = {n: json.loads(sorted((rnd / "runs" / n / "out").glob("*graded*.json"))[-1].read_text(encoding="utf-8"))
+              for n, w in report["works"].items() if "error" not in w}
+    report["review_rate"] = rr = safety.review_rate(graded)
+    print(f"לבדיקה ידנית: {rr['sent']} מתוך {rr['works']} ({rr['rate']:.0%}; היעד עד {rr['target']:.0%})"
+          + (f"; סיבות: {rr['by_reason']}" if rr["sent"] else "")
+          + (f"; סעיפי הספק: {rr['doubt_sections']}" if rr["doubt_sections"] else ""))
+    if rr["over"]:
+        worst = max(worst, 2)
     (rnd / "gate.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     total = [f for w in report["works"].values() for f in w.get("findings", [])]
     print(f"סך הכול: {len(total)} ממצאים ב-{len(report['works'])} עבודות; חמורים (3): "
           f"{sum(1 for f in total if f['severity'] == 3)}, בינוניים (2): {sum(1 for f in total if f['severity'] == 2)}")
+    if report["blocked"]:
+        nums = " ".join(report["blocked"])
+        print(f"חסומות (לא מציגים לאף אחד): {nums}. בדיקה חוזרת מעותק שטוח:\n"
+              f"  python scripts/bench.py run {a.id} --skill {a.skill} --round {a.round}-flat --numbers {nums} --flatten")
+        return 3
     return 1 if worst >= 2 else 0
 
 

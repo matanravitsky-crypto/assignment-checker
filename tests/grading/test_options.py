@@ -579,8 +579,9 @@ def test_the_bar_on_the_right_stays_inside_the_notes_place():
 
 
 # ---------- הכרעות 3.12.2026 (grade-linear-4 v47) ----------
-def test_the_standard_doubt_is_five_points_and_typed_is_only_a_solution_not_written():
-    assert options.STANDARD["doubt_points"] == 5 and options.STANDARD["typed_rule"] == "not_written"
+def test_the_standard_doubt_is_three_points_and_typed_is_only_a_solution_not_written():
+    # doubt 5 (3.12) became 3, final (the team, 7.12)
+    assert options.STANDARD["doubt_points"] == 3 and options.STANDARD["typed_rule"] == "not_written"
     assert options.DEFAULTS["typed_rule"] == "typed_answer"  # assignments 0, 1, 3 stay as they were
     s = grading.system_for(ctx({"typed_rule": "not_written"}))
     assert "צילום ודאי של פתרון שהסטודנט לא כתב" in s and "הקליד בעצמו" in s

@@ -4,6 +4,8 @@
     python bench.py run ... --arm generic          the same works through exercise-grader, the rubric given as Rubric.md
     python bench.py baseline <moodle id> --round R the system's engine on the round's works (when it has no grades)
     python bench.py summary <moodle id> --round R
+    ... run/prepare --flatten                       grade a flattened copy (safety.flatten); the student's files stay in
+                                                   runs/NNNN/original/ and the gate compares against them
 
 `run` grades each work the way a teammate would: one headless `claude -p` that is asked, in Hebrew, to grade that work
 with the skill, in a fresh folder outside OneDrive with only that work's files, and to save the marked PDF there. It
@@ -36,6 +38,10 @@ REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO))
 
 from moodle import claude_code, grades, paths, shared_folder  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ink_guard  # noqa: E402
+import safety  # noqa: E402
 
 BENCH = Path.home() / ".skill-bench"
 # The skill's operator, as a teammate runs it (tools/assignment_skill.OPERATOR_MODEL). Without it the run took the
@@ -86,7 +92,23 @@ def _usage_file(f: Path) -> list[dict]:
     return out
 
 
-def run_one(assignment: Path, number: str, skill: str, rnd: Path, model: str | None, arm: str = "skill") -> dict:
+def flatten_inputs(work: Path) -> None:
+    """The fallback path of a blocked work: the student's files move to `original/`, and `in/` gets them through
+    `ink_guard.normalize` (a page with annotations, /Rotate or a CropBox drawn flat; every page's ink measured)."""
+    inp, orig = work / "in", work / "original"
+    if orig.exists():
+        shutil.rmtree(orig)
+    inp.rename(orig)
+    inp.mkdir()
+    for f in sorted(orig.iterdir()):
+        if f.suffix.lower() in safety.IMAGE_SUFFIXES | {".pdf"}:
+            ink_guard.normalize([f], inp / (f.stem + ".pdf"))  # the same guard the system will use
+        else:
+            shutil.copyfile(f, inp / f.name)
+
+
+def run_one(assignment: Path, number: str, skill: str, rnd: Path, model: str | None, arm: str = "skill",
+            flat: bool = False) -> dict:
     work = rnd / "runs" / number
     if work.exists():
         shutil.rmtree(work)
@@ -95,6 +117,8 @@ def run_one(assignment: Path, number: str, skill: str, rnd: Path, model: str | N
     out.mkdir()
     for f in paths.files_by_number(assignment / paths.TO_GRADE).get(number, []):
         shutil.copyfile(f, inp / f.name)
+    if flat:
+        flatten_inputs(work)
     rubric = work / "rubric" / "Rubric.md"
     if arm == "generic":
         src = next((assignment / d / "Rubric.md" for d in paths.PEDAGOGY if (assignment / d / "Rubric.md").is_file()), None)
@@ -126,7 +150,7 @@ def run_one(assignment: Path, number: str, skill: str, rnd: Path, model: str | N
     marked = sorted(out.glob("*.json"))
     summary = json.loads(marked[-1].read_text(encoding="utf-8")) if marked else None
     zoom = [u for u in _usage(work) if u.get("purpose") == "locate"]
-    row = {"number": number, "arm": arm, "ok": bool(summary) and not res.get("is_error"), "exit": code, "seconds": seconds,
+    row = {"number": number, "arm": arm, "flat": flat, "ok": bool(summary) and not res.get("is_error"), "exit": code, "seconds": seconds,
            "cost_usd": res.get("total_cost_usd"), "turns": res.get("num_turns"),
            "input": usage.get("input_tokens"), "cache_write": usage.get("cache_creation_input_tokens"),
            "cache_read": usage.get("cache_read_input_tokens"), "output": usage.get("output_tokens"),
@@ -143,7 +167,7 @@ def run_one(assignment: Path, number: str, skill: str, rnd: Path, model: str | N
 
 
 def run(assignment_id: str, skill: str, name: str, numbers: list[str] | None, n: int | None, parallel: int,
-        model: str | None, seed: int, arm: str = "skill") -> None:
+        model: str | None, seed: int, arm: str = "skill", flat: bool = False) -> None:
     assignment = paths.assignment_dir(assignment_id)
     rnd = round_dir(assignment_id, name)
     rnd.mkdir(parents=True, exist_ok=True)
@@ -152,15 +176,15 @@ def run(assignment_id: str, skill: str, name: str, numbers: list[str] | None, n:
         on_disk = paths.files_by_number(assignment / paths.TO_GRADE)  # one listing: the folder has ~1,100 files
         pool = sorted(n_ for n_ in (have or on_disk) if on_disk.get(n_))  # no grades yet (LA1): any submission
         numbers = sorted(random.Random(seed).sample(pool, min(n or 0, len(pool))))
-    (rnd / "plan.json").write_text(json.dumps({"skill": skill, "arm": arm, "numbers": numbers, "model": model}, indent=1),
+    (rnd / "plan.json").write_text(json.dumps({"skill": skill, "arm": arm, "numbers": numbers, "model": model, "flat": flat}, indent=1),
                                    encoding="utf-8")
     # The first work alone, then the rest side by side (like the system's own `first_alone`): the rules and the rubric
     # (about 40K tokens) are written to the prompt cache once and read by every work after it. Five works started
     # together each paid for that write: LA3 round r4a, 2026-12-02, three of five paid $0.32 more than the other two.
     if numbers:
-        run_one(assignment, numbers[0], skill, rnd, model, arm)
+        run_one(assignment, numbers[0], skill, rnd, model, arm, flat)
     with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool_:
-        list(pool_.map(lambda num: run_one(assignment, num, skill, rnd, model, arm), numbers[1:]))
+        list(pool_.map(lambda num: run_one(assignment, num, skill, rnd, model, arm, flat), numbers[1:]))
 
 
 def baseline(assignment_id: str, name: str, parallel: int) -> int:
@@ -282,7 +306,7 @@ def compare(assignment_id: str, rounds: list[str]) -> dict:
 
 
 def prepare(assignment_id: str, name: str, numbers: list[str] | None, n: int | None, seed: int,
-            exclude: list[str] | None = None) -> list[dict]:
+            exclude: list[str] | None = None, flat: bool = False) -> list[dict]:
     """The works of a round in their own folders (runs/NNNN/in, out), for grading by agents of a running session
     instead of headless `claude -p` (no sign-in of Claude Code needed). `collect` reads what they wrote."""
     assignment = paths.assignment_dir(assignment_id)
@@ -300,6 +324,8 @@ def prepare(assignment_id: str, name: str, numbers: list[str] | None, n: int | N
         (work / "out").mkdir(exist_ok=True)
         for f in on_disk.get(num, []):
             shutil.copyfile(f, work / "in" / f.name)
+        if flat:
+            flatten_inputs(work)
         out.append({"number": num, "in": str(work / "in"), "out": str(work / "out")})
     (rnd / "plan.json").write_text(json.dumps({"numbers": numbers, "via": "agents"}, indent=1), encoding="utf-8")
     return out
@@ -337,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--model", default=OPERATOR_MODEL)
     r.add_argument("--seed", type=int, default=7)
     r.add_argument("--arm", choices=sorted(PROMPTS), default="skill")
+    r.add_argument("--flatten", action="store_true", help="grade a flattened copy (the gate's fallback for blocked works)")
     bl = sub.add_parser("baseline")
     bl.add_argument("id")
     bl.add_argument("--round", required=True)
@@ -348,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--n", type=int)
     pr.add_argument("--seed", type=int, default=7)
     pr.add_argument("--exclude", nargs="*")
+    pr.add_argument("--flatten", action="store_true")
     co = sub.add_parser("collect")
     co.add_argument("id")
     co.add_argument("--round", required=True)
@@ -362,12 +390,12 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "run":
         if not a.numbers and not a.n:
             p.error("--numbers or --n (how many is the user's call)")
-        run(a.id, a.skill, a.round, a.numbers, a.n, a.parallel, a.model, a.seed, a.arm)
+        run(a.id, a.skill, a.round, a.numbers, a.n, a.parallel, a.model, a.seed, a.arm, a.flatten)
         return 0
     if a.cmd == "baseline":
         return baseline(a.id, a.round, a.parallel)
     if a.cmd == "prepare":
-        print(json.dumps(prepare(a.id, a.round, a.numbers, a.n, a.seed, a.exclude), indent=1))
+        print(json.dumps(prepare(a.id, a.round, a.numbers, a.n, a.seed, a.exclude, a.flatten), indent=1))
         return 0
     if a.cmd == "collect":
         print(f"{collect(a.id, a.round)} works graded")

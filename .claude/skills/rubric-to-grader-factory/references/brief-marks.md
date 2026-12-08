@@ -33,7 +33,13 @@ For every mark answer these, and write a finding for every "no":
    the grading fail? A work sent for less, or a work with a real doubt of more than the limit not sent: severity 2,
    `rules`. An unreadable part is judged by what the assignment's material says about it.
 
+7. **On the writing, not beside it.** Is the box on the student's writing, covering the whole expression its note
+   is about and not much more? A box on blank paper next to it, cutting the expression in half, or spanning three
+   lines for one sign: severity 2, `engine` when the anchor is right, `rules` when the grader gave a vague box.
+8. **The note does not hide the writing.** A note drawn over handwriting or over the printed question: severity 2,
+   `engine`. Count lines of the student's that you could not read because of a note.
+
 Count, per work, and write into your report next to the findings:
 `{"marks": <all>, "on_the_right_thing": <n>, "wrong_one_of_several": <n>, "mistakes_not_marked": <n>,
-"deducting_marks_without_row": <n>}`. These five numbers are the round's score for marking: the orchestrator
+"deducting_marks_without_row": <n>, "box_not_on_writing": <n>, "notes_over_writing": <n>}`. These seven numbers are the round's score for marking: the orchestrator
 compares them between rounds, so count the same way every time (a mark you could not judge counts in none).

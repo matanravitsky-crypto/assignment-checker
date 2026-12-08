@@ -1,0 +1,146 @@
+"""The grader factory's checks in the system (grading/factory, 7.12): ink guard, one page, note style, release
+checklist. Each is on only for an assignment whose grading_options say so; without them a work is graded as before."""
+from __future__ import annotations
+
+import pymupdf
+import pytest
+
+from grading import grade as grading
+from grading import options
+from tests.grading.test_options import LA4, NOTE, POINTS, _pdf, answer, ctx
+
+ON = {**LA4, "ink_guard": True, "release_check": True, "one_page": True, "note_style": True}
+
+
+def _inline_annot_pdf(tmp_path):
+    """A page whose writing is only in an ink annotation, which the grader does not see unless the page is drawn flat."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    annot = page.add_ink_annot([[(100 + i, 100 + (i % 40)) for i in range(0, 400, 2)]])
+    annot.set_border(width=4)
+    annot.set_colors(stroke=(0, 0, 0))
+    annot.update()
+    path = tmp_path / "inline.pdf"
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def _ink(pdf: bytes) -> int:
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        pix = doc[0].get_pixmap(dpi=50, annots=False, colorspace=pymupdf.csGRAY)
+        return sum(1 for v in pix.samples if v < 128)
+
+
+def test_options_are_off_unless_the_assignment_turns_them_on():
+    d = options.read({})
+    assert not any(d[k] for k in ("ink_guard", "release_check", "one_page", "note_style"))
+    s = options.read({options.KEY: options.STANDARD})
+    assert all(s[k] for k in ("ink_guard", "release_check", "one_page", "note_style")) and s["doubt_points"] == 3
+
+
+def test_the_guard_keeps_ink_that_lives_in_an_annotation(tmp_path):
+    f = _inline_annot_pdf(tmp_path)
+    plain, _ = grading.submission_pdf([f])
+    guarded, skipped = grading.submission_pdf([f], guard=True)
+    assert skipped == []
+    assert _ink(guarded) > 0 and _ink(guarded) > _ink(plain)
+
+
+def test_the_guard_leaves_a_clean_page_as_it_was(tmp_path):
+    f = _pdf(tmp_path, "pages.pdf", [(595, 842)] * 3)
+    guarded, _ = grading.submission_pdf([f], guard=True)
+    with pymupdf.open(stream=guarded, filetype="pdf") as doc:
+        assert doc.page_count == 3 and "x = 1" in doc[0].get_text()  # copied, not drawn flat
+
+
+def test_page_count():
+    assert grading.page_count([]) == 0
+
+
+def test_page_count_of_files(tmp_path):
+    assert grading.page_count([_pdf(tmp_path, "a.pdf", [(595, 842)] * 2), _pdf(tmp_path, "b.pdf", [(595, 842)])]) == 3
+
+
+def _ask(req):
+    return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                  marks=[{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי — חשוב לציין שזה לא נכון!",
+                          "part": "2ב", "deduct": 4}])
+
+
+def test_a_whole_work_on_one_page_is_not_graded(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "one.pdf", [(595, 842)])])
+    policy = {"basis": "submission", "per_question": "any"}
+    g, _ = grading.grade_one(pdf, ctx(ON, policy=policy), _ask, one_page=True)
+    assert g.not_graded == options.NOT_GRADED_ONE_PAGE and g.grade == 0
+    g, _ = grading.grade_one(pdf, ctx(LA4, policy=policy), _ask, one_page=True)  # not decided: graded as always
+    assert g.not_graded == "" and g.grade == 96
+
+
+def test_notes_are_written_as_a_person_writes(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "p.pdf", [(595, 842)] * 2)])
+    policy = {"basis": "submission", "per_question": "any"}
+    g, _ = grading.grade_one(pdf, ctx(ON, policy=policy), _ask)
+    text = g.marks[0].text
+    assert "—" not in text and "חשוב לציין" not in text and "!" not in text
+    g, _ = grading.grade_one(pdf, ctx(LA4, policy=policy), _ask)
+    assert "—" in g.marks[0].text  # an assignment without the option: the note as Claude wrote it
+
+
+def _tiny(req):
+    return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                  marks=[{"page": 1, "x0": 500, "y0": 500, "x1": 510, "y1": 510, "text": "שגוי: x = 2", "part": "2ב",
+                          "deduct": 4}])
+
+
+def test_the_checklist_fixes_and_never_holds_a_work_back(tmp_path):
+    f = _pdf(tmp_path, "p.pdf", [(595, 842)] * 2)
+    pdf, _ = grading.submission_pdf([f])
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(pdf, c, _tiny)
+    review = g.review
+    g, out2 = grading.release_check([f], pdf, out, g, c)
+    m = g.marks[0]
+    assert (m.x1 - m.x0) * 595 / 1000 >= 17.9 and (m.y1 - m.y0) * 842 / 1000 >= 17.9  # the tiny box was grown
+    assert g.review == review                    # not sent to a person
+    assert any(r.startswith("תוקן") for r in g.release) and out2 != out
+    assert grading.graded_notes(g, "m")["release_check"] == g.release
+
+
+def test_a_clean_work_leaves_no_release_note(tmp_path):
+    g = grading.Graded([1.0], [""], 100, "", [])
+    assert "release_check" not in grading.graded_notes(g, "m")
+
+
+def test_lost_ink_is_repaired_by_a_flat_copy_not_by_a_person(tmp_path, monkeypatch):
+    f = _inline_annot_pdf(tmp_path)                   # the writing lives only in an annotation
+    flat = grading.flat_submission([f])
+    assert _ink(flat) > 0                             # every page drawn flat: the ink is in the page itself
+    blank = pymupdf.open()
+    blank.new_page(width=595, height=842)
+    plain = blank.tobytes()                           # what reached the drawing lost the writing (LA3 0595)
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(plain, c, lambda req: answer(technical_note=NOTE, not_graded=False))
+    seen = []
+
+    def findings(files, marked, g_, ctx_):  # the first check finds the ink lost; the one after the repair, nothing
+        seen.append(marked)
+        return ({"ink_lost"} if len(seen) == 1 else set()), {}
+    monkeypatch.setattr(grading, "_release_findings", findings)
+    g, out2 = grading.release_check([f], plain, out, g, c)
+    assert len(seen) == 2 and out2 != out
+    assert "דיו" not in g.review and g.review_kind != "other"       # no person
+    assert any("עותק שטוח" in r for r in g.release)
+    with pymupdf.open(stream=out2, filetype="pdf") as doc:          # the ink is in what goes out
+        assert any(sum(1 for v in p.get_pixmap(dpi=50, annots=False, colorspace=pymupdf.csGRAY).samples if v < 100) > 50
+                   for p in doc)
+
+
+def test_only_ink_lost_twice_goes_to_a_person(tmp_path, monkeypatch):
+    f = _pdf(tmp_path, "p.pdf", [(595, 842)])
+    pdf, _ = grading.submission_pdf([f])
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(pdf, c, lambda req: answer(technical_note=NOTE, not_graded=False))
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: ({"ink_lost"}, {}))
+    g, _ = grading.release_check([f], pdf, out, g, c)
+    assert g.review_kind == "other" and "דיו" in g.review
