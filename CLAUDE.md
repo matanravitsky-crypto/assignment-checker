@@ -27,8 +27,9 @@ reach the OneDrive folder, Moodle, Chrome or the local server, so it cannot pull
 so plainly and send the user to Claude Code on their own computer: the Claude desktop app → Code → the
 `assignment-checker` folder they cloned (or `claude` in a terminal there).
 
-**GitHub**: every teammate has write access (orimes-source, ezraariel, noa-rodnizky, tikochin; Shazumi178 is
-Nadav). Work on a branch and open a PR. The first push from a new computer opens a GitHub sign-in in the browser
+**GitHub**: every teammate has write access (orimes-source, ezraariel, noa-rodnizky, tikochin, ratsonl is Liraz;
+Shazumi178 is Nadav). Work on a branch and open a PR, and merge it yourself once CI passes: no one's approval is
+needed, not Matan's and not Ori's (Matan, 2026-12-08; see "Working in git"). The first push from a new computer opens a GitHub sign-in in the browser
 (Git Credential Manager); `gh auth login` once for PRs from the command line.
 
 **Moodle uploads are open** (Matan, 2026-11-10; on hold from 2026-10-22 until then): the site's "העלה למודל" uploads
@@ -549,5 +550,9 @@ rebuilt by the next reader) does not stop an edit when it fails; it is logged as
 
 ## Working in git
 
-Work on a branch and open a Pull Request; `main` changes only through reviewed PRs.
+Work on a branch and open a Pull Request; `main` changes only through PRs.
 Run `python -m pytest` before pushing (CI runs it on every PR too).
+**Every teammate merges their own PR** once CI passes (Matan, 2026-12-08: "I want her to have permission to do
+whatever she wants"). No approval or review from anyone is needed: not Matan's, not Ori's, and `main` has no
+branch protection. Don't stop and ask the person to find a reviewer. A teammate who can't push or merge is missing
+write access: Matan adds their GitHub login, and they accept the invitation.
