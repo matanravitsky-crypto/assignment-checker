@@ -66,3 +66,14 @@ def test_every_converted_character_is_drawn_with_a_real_glyph():
     page = pymupdf.open().new_page(width=500, height=80)
     rtl.draw(page, pymupdf.Rect(10, 10, 490, 70), note, 20, shrink=False)
     assert " ".join(page.get_text().split()) == note
+
+
+def test_a_matrix_size_is_a_subscript_as_a_whole():
+    # hw5, 2026-12-08: "A∈M_3x3(ℝ)" was drawn "A∈M₃x3(ℝ)": only the first digit went down
+    from grading import mathtext
+    for raw in ("A∈M_3x3(ℝ)", "A∈M_{3x3}(ℝ)", "A∈M_3×3(ℝ)", "A∈M₃x3(ℝ)", "A∈M₃×3(ℝ)"):
+        assert mathtext.symbols(raw) == "A∈M₃ₓ₃(ℝ)", raw
+    assert mathtext.symbols("M_nxn") == "Mₙₓₙ"
+    assert mathtext.symbols("x₁x2") == "x₁x2"  # not a matrix space: left as written
+    assert mathtext.symbols("I_2 a_ij") == "I₂ aᵢⱼ"
+    assert mathtext.flat("M₃ₓ₃") == "M3x3"
