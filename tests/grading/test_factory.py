@@ -87,10 +87,26 @@ def test_notes_are_written_as_a_person_writes(tmp_path):
     assert "—" in g.marks[0].text  # an assignment without the option: the note as Claude wrote it
 
 
-def test_the_release_checklist_runs_on_a_marked_work(tmp_path):
+def _tiny(req):
+    return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                  marks=[{"page": 1, "x0": 500, "y0": 500, "x1": 510, "y1": 510, "text": "שגוי: x = 2", "part": "2ב",
+                          "deduct": 4}])
+
+
+def test_the_checklist_fixes_and_never_holds_a_work_back(tmp_path):
     f = _pdf(tmp_path, "p.pdf", [(595, 842)] * 2)
     pdf, _ = grading.submission_pdf([f])
     c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
-    g, out = grading.grade_one(pdf, c, _ask)
-    failed = grading.release_check([f], out, g, c)
-    assert isinstance(failed, list) and all(isinstance(x, str) for x in failed)
+    g, out = grading.grade_one(pdf, c, _tiny)
+    review = g.review
+    out2 = grading.release_check([f], pdf, out, g, c)
+    m = g.marks[0]
+    assert (m.x1 - m.x0) * 595 / 1000 >= 17.9 and (m.y1 - m.y0) * 842 / 1000 >= 17.9  # the tiny box was grown
+    assert g.review == review                    # not sent to a person
+    assert any(r.startswith("תוקן") for r in g.release) and out2 != out
+    assert grading.graded_notes(g, "m")["release_check"] == g.release
+
+
+def test_a_clean_work_leaves_no_release_note(tmp_path):
+    g = grading.Graded([1.0], [""], 100, "", [])
+    assert "release_check" not in grading.graded_notes(g, "m")

@@ -713,6 +713,7 @@ class Graded:
     course_why: str = ""                                     # למה 0 בציון הקורס (מוקלדת, זהה לעבודה אחרת)
     technical_note: str = ""                                 # ההערה הטכנית על הגשה לא תקינה, לעמוד הציון (options.technical_note)
     not_graded: str = ""                                     # למה העבודה לא נבדקה (דף אחד ארוך, ליקוי סריקה שיטתי); ריק = נבדקה
+    release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר, לתיעוד בלבד
 
 
 def _round_half_up(x: float) -> float:
@@ -2163,7 +2164,8 @@ def graded_notes(g: Graded, model: str) -> dict:
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
             **({"technical_note": g.technical_note} if g.technical_note else {}),
-            **({"not_graded": g.not_graded} if g.not_graded else {})}
+            **({"not_graded": g.not_graded} if g.not_graded else {}),
+            **({"release_check": g.release} if g.release else {})}
 
 
 def _now() -> str:
@@ -2473,9 +2475,9 @@ def note_style(g: Graded) -> None:
         g.feedback = notetext.style(g.feedback)
 
 
-def release_check(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> list[str]:
-    """The release checklist (the team, 7.12; grading/factory/checklist and ink_guard.final_check) on one marked
-    work: the lines it failed, in Hebrew, or [] when the work may go out. Runs on copies, in a temporary folder."""
+def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> tuple[bool, dict[str, list[dict]]]:
+    """One pass of the release checklist (grading/factory/checklist, ink_guard.final_check) on copies, in a temporary
+    folder: (ink blocked, failed line id -> its findings of severity 2 or more)."""
     import shutil
     import tempfile
     from .factory import checklist, ink_guard
@@ -2483,8 +2485,6 @@ def release_check(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> 
     work = {**graded_notes(g, ""), "grade": g.grade, "feedback": g.feedback,
             "questions": [{"label": q.label, "points": p, "of": q.points} for q, p in zip(ctx.questions, g.points)],
             "not_submitted": [lab for lab, sub in zip(labels, g.submitted) if not sub] if g.submitted else []}
-    if g.not_graded:
-        work["not_graded"] = g.not_graded
     with tempfile.TemporaryDirectory() as tmp:
         orig = Path(tmp) / "orig"
         orig.mkdir()
@@ -2492,13 +2492,75 @@ def release_check(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> 
             shutil.copy(f, orig / f"{i:02d}{f.suffix.lower()}")
         pdf = Path(tmp) / "marked.pdf"
         pdf.write_bytes(marked)
-        failed = []
-        ink = ink_guard.final_check(orig, pdf, work)
-        if ink["blocked"]:
-            failed.append("דיו: " + "; ".join(str(f.get("what", f)) for f in ink["findings"][:3]))
+        blocked = ink_guard.final_check(orig, pdf, work)["blocked"]
         res = checklist.run(orig, pdf, work)
-        failed += [x["title"] for x in res["auto"] if not x["ok"] and x["id"] != "ink"]
-    return failed
+    failed = {x["id"]: [f for f in x["findings"] if f["severity"] >= 2] for x in res["auto"] if not x["ok"]}
+    return blocked, failed
+
+
+TINY_SIDE = 18  # points: a box smaller than this is grown around its center (checklist.TINY_SIDE)
+
+
+def _release_fixes(pdf: bytes, g: Graded, ctx: Context, failed: dict[str, list[dict]]) -> list[str]:
+    """What the code can put right by itself, on g: a tiny box grown, a box off the page brought in, advice on a
+    full section dropped, the wording as a person writes it. Returns what it did, in Hebrew (empty = nothing)."""
+    from .factory import checklist, notetext
+    done = []
+    if "boxes" in failed:
+        with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+            sizes = [(p.rect.width, p.rect.height) for p in doc]
+        grown = 0
+        for m in g.marks:
+            if not 0 < m.page <= len(sizes):
+                continue
+            w, h = sizes[m.page - 1]
+            x0, x1 = sorted((max(0.0, min(1000.0, m.x0)), max(0.0, min(1000.0, m.x1))))
+            y0, y1 = sorted((max(0.0, min(1000.0, m.y0)), max(0.0, min(1000.0, m.y1))))
+            min_w, min_h = TINY_SIDE * 1000 / w, TINY_SIDE * 1000 / h
+            if x1 - x0 < min_w:
+                c = (x0 + x1) / 2
+                x0, x1 = max(0.0, c - min_w / 2), min(1000.0, c + min_w / 2)
+            if y1 - y0 < min_h:
+                c = (y0 + y1) / 2
+                y0, y1 = max(0.0, c - min_h / 2), min(1000.0, c + min_h / 2)
+            if (x0, y0, x1, y1) != (m.x0, m.y0, m.x1, m.y1):
+                m.x0, m.y0, m.x1, m.y1 = x0, y0, x1, y1
+                grown += 1
+        if grown:
+            done.append(f"{grown} מלבנים הוגדלו או הוכנסו לעמוד")
+    if "needed" in failed:
+        full = {q.label for q, p in zip(ctx.questions, g.points) if p >= q.points}
+        keep = [m for m in g.marks if not (m.part in full and not m.deduct and checklist.ADVICE.search(m.text or ""))]
+        if len(keep) < len(g.marks):
+            done.append(f"{len(g.marks) - len(keep)} הערות עצה על סעיף מלא הוסרו")
+            g.marks = keep
+    if "style" in failed or "math" in failed:
+        before = [m.text for m in g.marks]
+        note_style(g)
+        if [m.text for m in g.marks] != before:
+            done.append("ניסוח ההערות תוקן")
+    return done
+
+
+def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: Context) -> bytes:
+    """The release checklist (the team, 7.12), as the system runs it: it FIXES, it does not stop works. What failed
+    is put right on the work (_release_fixes) and drawn again, then checked once more; what is still left is written
+    in the work's notes (g.release, Grading notes "release_check") for the team, and the work goes out as graded.
+    Only lost ink sends it to a person (a student never gets an empty work). Returns the marked PDF to save."""
+    blocked, failed = _release_findings(files, marked, g, ctx)
+    if not blocked and failed:
+        done = _release_fixes(pdf, g, ctx, failed)
+        if done:
+            marked = mark_pdf(pdf, g, ctx)
+            g.release += ["תוקן: " + "; ".join(done)]
+            blocked, failed = _release_findings(files, marked, g, ctx)
+    if blocked:
+        g.review = " ".join(filter(None, [g.review, "דיו שנעלם בעבודה המסומנת: לא יוצאת לסטודנט עד שאדם יבדוק."]))
+        g.review_kind = g.review_kind or "other"
+    left = [f"{k}: " + "; ".join(f["what"] for f in v[:3]) for k, v in failed.items() if k != "ink" and v]
+    if left:
+        g.release += ["נשאר (לא עוצר): " + " | ".join(left)]
+    return marked
 
 
 class Stopped(Exception):
@@ -2609,12 +2671,9 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
         if ctx.options["release_check"]:
             try:
-                failed = release_check(files[n], out, g, ctx)
-            except Exception as e:  # noqa: BLE001 - a check that could not run is itself a reason for a person
-                failed = [f"הצ'קליסט לא רץ: {e}"]
-            if failed:
-                g.review = " ".join(filter(None, [g.review, "לא עברה את הצ'קליסט לפני שחרור: " + "; ".join(failed) + "."]))
-                g.review_kind = g.review_kind or "other"
+                out = release_check(files[n], pdf, out, g, ctx)
+            except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
+                g.release += [f"הצ'קליסט לא רץ: {e}"]
         return n, g, out
 
     def save(n: str, g: Graded, out: bytes) -> bool:
