@@ -1,4 +1,4 @@
-"""A work written as ink annotations inside the page's /Annots array (a tablet app, LA3 0595) keeps its writing."""
+﻿"""A work written as ink annotations inside the page's /Annots array (a tablet app, LA3 0595) keeps its writing."""
 import pymupdf
 
 from grading import grade
@@ -54,3 +54,28 @@ def test_an_ordinary_page_is_copied_as_it_is(tmp_path):
         out = pymupdf.open()
         grade._insert_repaired(out, src)
         assert out.page_count == 1 and not out[0].get_images() and "x = 3" in out[0].get_text()
+
+
+def test_a_thin_pen_on_squared_paper_is_kept_too(tmp_path):
+    """LA2 0585 (2026-12-06): a thin pen left too few dark pixels for the old look, and the lines of the squared paper
+    stay in the copy, so only the pixels that are in the source and not in the copy tell."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    for k in range(0, 842, 14):
+        page.draw_line((0, k), (595, k), color=(0.75, 0.75, 0.75), width=0.6)
+        page.draw_line((k, 0), (k, 842), color=(0.75, 0.75, 0.75), width=0.6)
+    annot = page.add_ink_annot([[(80 + 2 * i, 120 + (25 if i % 3 else 0)) for i in range(120)],
+                                [(90 + i, 300 + (i * 7) % 40) for i in range(200)]])
+    annot.set_border(width=0.6)
+    annot.set_colors(stroke=(0.1, 0.1, 0.1))
+    annot.update()
+    doc.xref_set_key(page.xref, "Annots", "[" + doc.xref_object(annot.xref, compressed=True) + "]")
+    doc.save(tmp_path / "0003.pdf")
+    doc.close()
+    with pymupdf.open(tmp_path / "0003.pdf") as src:
+        plain = pymupdf.open()
+        plain.insert_pdf(src)
+        if not grade._lost_writing(src[0], plain[0]):
+            return   # a PyMuPDF that copies these annotations: nothing to guard
+        assert grade._keep_what_is_written(plain, src, 0) == 1
+        assert plain[0].get_images() and grade._ink(plain[0]) >= grade.COPY_LOOK_KEPT * grade._ink(src[0])
