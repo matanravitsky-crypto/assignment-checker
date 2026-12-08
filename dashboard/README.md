@@ -50,9 +50,11 @@ python -m dashboard serve
 | `GET /api/grade` | מצב הבדיקה שרצה: כמה נבדקו, מה נכשל, וסיכום בסוף |
 | `POST /api/copying` | מתחיל בדיקת העתקות ברקע (`copying/check.py`, בלי Claude): `{course, assignment}`. 202 עם המצב, 409 אם כבר רצה אחת. התוצאה ב-`copying` של המטלה ב-`/api/state`: הזוגות החשודים (מספרים בלבד), העמודים שחוזרים אצל הרבה הגשות, ו-`stale` אם הגיעו קבצים מאז |
 | `GET /api/copying` | מצב בדיקת ההעתקות שרצה: `done` מתוך `total` קבצים, וסיכום בסוף |
-| `GET /api/pages?course=&assignment=&number=` | כמה עמודים יש בהגשה (כל הקבצים שלה יחד, כמו ש-Claude ראה אותם) |
+| `GET /api/pages?course=&assignment=&number=` | כמה עמודים יש בהגשה (כל הקבצים שלה יחד, כמו ש-Claude ראה אותם), ו-`sizes`: [רוחב, גובה] של כל עמוד |
+| `GET /api/reference?course=&assignment=` | לבדיקה הידנית: לכל שאלה במחוון נוסח השאלה, התשובה הסופית ופתרון המרצה (`report.reference`). בלי גיליון ובלי `rubric.json` השדות ריקים. `edits`: הנוסח שהצוות כתב במקום |
+| `POST /api/reference` | נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף: `{course, assignment, label, field: question/final/solution, text}`. `text` ריק מחזיר את נוסח המרצה. נשמר ב-`Reports/Reference edits.json`; מחזיר את כל השאלות מחדש. 422 לסעיף שלא במחוון או לשדה אחר |
 | `GET /api/page?course=&assignment=&number=&page=` | עמוד אחד של הגשה כתמונה (JPEG), לבדיקה הידנית |
-| `POST /api/review` | בדיקה ידנית: `{course, assignment, number, points[], comments[], feedback, mistakes[][]}`. שומר ב-Grades.csv כמאושר (מי ומתי) ומעדכן את עמוד הציון בעבודה המסומנת. 422 אם הניקוד לא לכל השאלות |
+| `POST /api/review` | בדיקה ידנית: `{course, assignment, number, points[], comments[], feedback, mistakes[][], marks[]}` (`marks`: סימונים שאדם הזיז, `{i, x0, y0, x1, y1}` באלפיות של העמוד; התשובה אומרת `marks_moved`). שומר ב-Grades.csv כמאושר (מי ומתי) ומעדכן את עמוד הציון בעבודה המסומנת. 422 אם הניקוד לא לכל השאלות |
 | `POST /api/return` | הכנת החזרה: `moodle upload` |
 | `POST /api/upload/prepare` | הכנת העלאה למודל: `{course, assignment}`. בונה אצווה של העבודות המסומנות שחדשות או השתנו ומחזירה סיכום וגם `id`. 422 עם הסבר אם אי אפשר (או אם מישהו מעלה עכשיו) |
 | `POST /api/upload/start` | מתחיל להעלות ברקע את האצווה: `{course, assignment, batchId}`. 202 עם המצב. 409 אם כבר רצה העלאה או אם האצווה כבר לא העדכנית |

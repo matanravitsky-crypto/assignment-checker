@@ -171,7 +171,8 @@ def test_server_review_and_downloads(root, server):
     q = f"course={quote(COURSE)}&assignment={quote(HW)}&number=0003"
     with pymupdf.open(a.submissions / "0003.pdf") as src:
         pages = src.page_count
-    assert call(server, "GET", f"/api/pages?{q}") == (200, {"pages": pages + 1})
+    st, out = call(server, "GET", f"/api/pages?{q}")
+    assert st == 200 and out["pages"] == pages + 1 == len(out["sizes"])  # the sizes keep each page's place on the screen
     conn = http.client.HTTPConnection("127.0.0.1", server, timeout=30)
     conn.request("GET", f"/api/page?{q}&page={pages + 1}", headers={"Host": f"localhost:{server}"})
     r = conn.getresponse()
