@@ -68,9 +68,11 @@ def test_every_converted_character_is_drawn_with_a_real_glyph():
     assert " ".join(page.get_text().split()) == note
 
 
-def test_a_matrix_size_is_a_subscript_as_a_whole():
-    # hw5, 2026-12-08: "A∈M_3x3(ℝ)" was drawn "A∈M₃x3(ℝ)": only the first digit went down
+def test_a_matrix_size_is_a_subscript_as_a_whole(monkeypatch):
+    # hw5, 2026-12-08: "A∈M_3x3(ℝ)" was drawn "A∈M₃x3(ℝ)": only the first digit went down. The fonts of a Mac runner
+    # have no ₙ, and there M_nxn rightly stays as written: what fonts a computer has is another test's question
     from grading import mathtext
+    monkeypatch.setattr(rtl, "drawable", lambda c: True)
     for raw in ("A∈M_3x3(ℝ)", "A∈M_{3x3}(ℝ)", "A∈M_3×3(ℝ)", "A∈M₃x3(ℝ)", "A∈M₃×3(ℝ)"):
         assert mathtext.symbols(raw) == "A∈M₃ₓ₃(ℝ)", raw
     assert mathtext.symbols("M_nxn") == "Mₙₓₙ"
