@@ -687,3 +687,17 @@ def test_a_note_with_no_clean_place_goes_to_the_grade_page_and_never_to_a_person
     assert grading._last_resort(g, failed) == 1
     assert g.lost == ["עמוד 1: שגוי: det A=4"] and g.marks[0].text == "" and g.marks[0].deduct == 1
     assert g.marks[1].text == "הערה: אחרת"
+
+
+def test_the_same_note_with_no_deduction_is_written_once_per_work():
+    g = grading.parse_answer(answer(marks=[
+        {"page": 2, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 0},
+        {"page": 1, "x0": 100, "y0": 400, "x1": 300, "y1": 430, "text": "הערה: הסבר מיותר, דוגמה מספיקה.", "part": "2א", "deduct": 0},
+        {"page": 2, "x0": 100, "y0": 500, "x1": 300, "y1": 530, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 1}]), ctx(LA4), 2)
+    grading.once_per_work(g, ctx(LA4))
+    assert [(m.part, m.deduct) for m in g.marks] == [("2א", 0), ("2ב", 1)]
+
+
+def test_a_fraction_ends_at_an_arrow():
+    from grading import rtl
+    assert [m.group(0) for m in rtl._FRACTION.finditer("R₂/3→R₂")] == ["R₂/3"]

@@ -224,8 +224,9 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         after = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
-    asked = Counter((m.page, m.text) for m in g.marks if m.text)
     grade.clean_text(g, ctx)  # the team's style, and in every assignment no long dash (9.12)
+    # counted after the clean-up: a note reworded by it, or written once per work, did not move to the summary (9.12)
+    asked = Counter((m.page, m.text) for m in g.marks if m.text)
     pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
     if ctx.options["release_check"]:
         # the release checklist as the system runs it (grade_all): it puts right what it can (a tiny box grows) and

@@ -960,14 +960,34 @@ def clean_text(g: Graded, ctx: Context) -> None:
     assignment no long dash (the final quality gate, 9.12: a comma instead)."""
     if ctx.options["note_style"]:
         note_style(g)
-        return
-    from .factory import notetext
-    for m in g.marks:
-        if m.text:
-            m.text = notetext.no_long_dash(m.text)
-    g.comments = [notetext.no_long_dash(c) if c else c for c in g.comments]
-    if g.feedback:
-        g.feedback = notetext.no_long_dash(g.feedback)
+    else:
+        from .factory import notetext
+        for m in g.marks:
+            if m.text:
+                m.text = notetext.no_long_dash(m.text)
+        g.comments = [notetext.no_long_dash(c) if c else c for c in g.comments]
+        if g.feedback:
+            g.feedback = notetext.no_long_dash(g.feedback)
+    once_per_work(g, ctx)
+
+
+def _same_note(text: str) -> str:
+    return re.sub(r"[\s.,;:!]+", " ", text).strip()
+
+
+def once_per_work(g: Graded, ctx: Context) -> None:
+    """A note with no deduction that says the same thing in several places is written once, at its first place by the
+    order of the questions (the user, 9.12, hw5: "הסבר מיותר, דוגמה מספיקה" three times in one work). A note with a
+    deduction always stays: every point taken off is marked where it was taken."""
+    order = {q.label: i for i, q in enumerate(ctx.questions)}
+    seen: set[str] = set()
+    for m in sorted(g.marks, key=lambda m: (order.get(m.part, len(order)), m.page, m.y0)):
+        if not m.text or m.deduct:
+            continue
+        key = _same_note(m.text)
+        if key in seen:
+            g.marks.remove(m)
+        seen.add(key)
 
 
 def flag_unexplained(g: Graded, ctx: Context) -> None:
@@ -2170,8 +2190,21 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         taken[mark.page].append(note)
         dark = bool(ink and getattr(ink, "dark", False))
         used: list = []
-        if not _write(page, note, _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"]), archive,
-                      backdrop=not dark, used=used):
+        html = _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"])
+        ok = _write(page, note, html, archive, backdrop=not dark, used=used)
+        own = _own_width(shown)
+        if not ok and own < shown.width - 1:
+            # the clean spot it found is too narrow for a long formula that cannot wrap: the margin this page got for
+            # the notes, at the box's height (the user, 9.12, hw5 0777 p15: the note went to the grade page beside an
+            # empty margin)
+            k = _big(shown)
+            col = pymupdf.Rect(own + 6 * k, max(box.y0 - 10 * k, 4 * k), shown.width - 4 * k,
+                               min(box.y0 + shown.height / 4, shown.height - 4 * k))
+            free = [col] if not any(col.intersects(t) for t in taken[mark.page][:-1]) else []
+            if free and _write(page, col, html, archive, backdrop=not dark, used=used):
+                taken[mark.page][-1] = note = used[-1] if used else col
+                ok = True
+        if not ok:
             unplaced.append(f"עמוד {mark.page}: {mark.text}")
             if over is not None:
                 over.add(mark.page)   # no room for it on the page: a margin gives it one
