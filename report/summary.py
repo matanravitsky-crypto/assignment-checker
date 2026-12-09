@@ -124,10 +124,22 @@ def _clip(text: str) -> str:
     return cut
 
 
+_TOKEN = r"\d{1,2}[א-ת](?![א-ת\w])"                       # "4ב": שאלה וסעיף
+_PLACES = rf"{_TOKEN}(?:\s*[/,]\s*{_TOKEN})*"                # "4ב/4ד"
+_LEADING = re.compile(rf"^\s*{_PLACES}\s*[:,]\s*")           # "4ב/4ד: אין תשובה ..."
+_PAREN = re.compile(rf"\s*\(\s*{_PLACES}\s*\)")             # "... בלי נימוק (4ב/4ד)"
+
+
+def strip_places(text: str) -> str:
+    """בלי ציון מקום שהבודק כתב בתחילת הניסוח או בסוגריים של מקום בלבד ("4ב/4ד: ...", "... (4ב/4ד)"): הסעיפים של ההערה כבר כתובים
+    לידה בסוגריים מרובעים (`where`), ולא רוצים אותם פעמיים (אריאל, 2026-12-09). אזכור באמצע משפט ("לא נדרש ב-2ב") נשאר."""
+    return _PAREN.sub("", _LEADING.sub("", text)).strip()
+
+
 def _name(text: str) -> str:
     """שם קצר לנושא: הפתיחה של הניסוח (עד הפסיק, הנקודתיים או ה"כמו"), אלא אם זה חותך נוסחה. פתיחה קצרה מדי ("שגיאת צורה",
     "טעות חשבון אחת") לא מספרת מה הטעות, ולכן נשאר איתה גם מה שבא אחריה, עד הפסיק או הנקודתיים הבאים."""
-    base = _m._display(text)
+    base = strip_places(_m._display(text))
     short = _m._CUT.sub("", base).strip()
     if len(short) < 6 or short.count("$") % 2:
         return base
@@ -146,6 +158,7 @@ def _example(variants: dict[str, set[str]]) -> str:
     for t in sorted(variants, key=lambda t: (-len(variants[t]), t)):
         m = re.search(r"(?:\sכמו\s|\sלמשל\s|:\s)(.+)$", _m._drop_internal(t), re.S)   # בלי הערות פנימיות של הבודק (אריאל, 2026-12-07)
         ex = re.sub(r"\s*:\s*הערה\b.*$", "", m.group(1), flags=re.S).strip() if m else ""   # "הערה בלבד" היא הערת הבודק, לא הדוגמה
+        ex = strip_places(ex)
         if ex and not ex.startswith("הערה") and len(ex) <= 120:
             return ex
     return ""
@@ -186,9 +199,10 @@ def themes(data: dict, canon: list[str], merges: dict[str, str] | None = None) -
     for t in clusters.values():
         count = len(t["students"])
         top = sorted(t["variants"], key=lambda x: (-len(t["variants"][x]), x))[:EXAMPLES]
-        out.append({"id": t["id"], "name": _name(t["rep"]), "count": count,
+        name, example = _name(t["rep"]), _example(t["variants"])
+        out.append({"id": t["id"], "name": name, "count": count,
                     "pct": _pct(count, n), "students": t["students"], "by": t["by"],
-                    "how": how(t, data["labels"]), "example": _example(t["variants"]),
+                    "how": how(t, data["labels"]), "example": "" if example == name else example,   # אחרי הורדת המקום הדוגמה יכולה להיות השם עצמו
                     "variants": [{"text": _m._display(x), "students": len(t["variants"][x])} for x in top],
                     "n_variants": len(t["variants"]), "canon": t["canon"], "merged": t["merged"]})
     out.sort(key=lambda t: (-t["count"], t["name"]))

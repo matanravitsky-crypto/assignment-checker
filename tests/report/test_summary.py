@@ -263,3 +263,10 @@ def test_where_lists_the_top_sections_above_the_threshold_in_section_order():
     html = summary_render._where({"where": out}, places)
     assert '<a href="#u1_1">2א</a>' in html and '<a href="#u2_1">4א</a>' in html
     assert ">4ב<" in html and "href" not in html.split("4ב")[0].split("4א")[-1]   # סעיף בלי יחידה בדוח: טקסט בלי קישור
+
+
+def test_places_written_by_the_grader_are_not_repeated_next_to_the_brackets():
+    from report import summary
+    assert summary.strip_places("4ב/4ד: אין תשובה לשאלת היחידות כלל") == "אין תשובה לשאלת היחידות כלל"
+    assert summary.strip_places('"כן" בלי נימוק (4ב/4ד)') == '"כן" בלי נימוק'
+    assert summary.strip_places("טעות בבלוק הימני (לא נדרש ב-2ב)") == "טעות בבלוק הימני (לא נדרש ב-2ב)"   # באמצע משפט נשאר
