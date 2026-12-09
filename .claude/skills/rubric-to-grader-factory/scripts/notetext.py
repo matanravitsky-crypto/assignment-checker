@@ -111,9 +111,25 @@ def arrows(s: str) -> str:
     return re.sub(r"(?<![<\-])->", "→", s)
 
 
+_HEB_CHAR = re.compile(r"[֐-׿]")
+
+
+def _dash(m: re.Match) -> str:
+    """A sentence dash: a short hyphen between Hebrew words; a comma when math stands on either side of it, where a
+    hyphen reads as a minus ("למה det A=0 - det A=det(−A)" read as det A = 0 − det A, hw5 0130, 2026-12-08)."""
+    left, right = m.string[:m.start()].split(), m.string[m.end():].split()
+    if not left or not right:
+        return " - "
+    def words(tok: str, last: bool) -> bool:   # a Hebrew word or a plain number ("הגשה 0 - קבוצות" stays a hyphen)
+        c = tok.rstrip(".,;:")[-1:] if last else tok[:1]
+        # the whole word, not its last letter: "(-1)³⁺¹·1 - צ"ל" ends in a digit and is math (hw5 0691, 2026-12-08)
+        return bool(_HEB_CHAR.match(c) or re.fullmatch(r"\d+[.,;:]?", tok))
+    return " - " if words(left[-1], True) and words(right[0], False) else ", "
+
+
 def style(s: str) -> str:
-    s = re.sub(r"\s*[—―]\s*", " - ", s)                       # the team (7.12): a short hyphen, never a long dash
-    s = re.sub(r"(?<=[^\d\s])\s+–\s+(?=[^\d\s])", " - ", s)   # an en dash between words; "3–5" (a range) stays
+    s = re.sub(r"\s*[—―]\s*", _dash, s)                       # the team (7.12): a short hyphen, never a long dash
+    s = re.sub(r"(?<=[^\d\s])\s+–\s+(?=[^\d\s])", _dash, s)   # an en dash between words; "3–5" (a range) stays
     s = re.sub(r"(?<=\S)–(?=\S)", "-", s)                    # a range of sections, "8ב–8ה" (hw5 0118, 7.12): a hyphen
     s = s.replace("–", " - ")
     s = s.replace("…", "...").replace("“", '"').replace("”", '"').replace("„", '"').replace("‘", "'").replace("’", "'")

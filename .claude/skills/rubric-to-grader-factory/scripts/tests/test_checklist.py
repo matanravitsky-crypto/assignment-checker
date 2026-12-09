@@ -79,5 +79,53 @@ class DrawnTests(unittest.TestCase):
         self.assertEqual(checklist.tiny_boxes(g, {"marks": [m]}, 1), [])
 
 
+class Hw5Tests(DrawnTests):
+    """The rows added after the team's remarks on hw5 (8.12)."""
+
+    def _mark(self, note, **kw):
+        m = {"page": 1, "part": "1", "text": "שגוי: x", "x0": 100 / 595 * 1000, "y0": 100 / 842 * 1000,
+             "x1": 300 / 595 * 1000, "y1": 140 / 842 * 1000, "note": note}
+        m.update(kw)
+        return m
+
+    def test_a_note_drawn_over_writing_stops_also_on_a_flattened_page(self):
+        # the place the grader recorded, no red text in the PDF at all
+        over = self._mark([170, 115, 500, 170])
+        beside = self._mark([170, 400, 500, 450])
+        kinds = [f["kind"] for f in checklist.note_cover(self.tmp / "in", {"marks": [over]})]
+        self.assertEqual(kinds, ["note_place_over_writing"])
+        self.assertEqual(checklist.note_cover(self.tmp / "in", {"marks": [beside]}), [])
+
+    def test_a_note_in_the_margin_is_not_over_writing(self):
+        # the page got a margin: the student's page is its left 70%, the note is beyond it
+        m = self._mark([720, 115, 990, 170])
+        self.assertEqual(checklist.note_cover(self.tmp / "in", {"marks": [m], "margins": {"1": 0.7}}), [])
+
+    def test_a_long_line_to_a_far_note_stops_and_a_number_does_not(self):
+        g = self._graded((110, 400), pymupdf.Rect(100, 100, 300, 140))
+        far = self._mark([170, 700, 500, 760], link="line")
+        self.assertEqual([f["kind"] for f in checklist.note_links(g, {"marks": [far]}, 1)], ["link_long"])
+        far["link"] = "number"
+        self.assertEqual(checklist.note_links(g, {"marks": [far]}, 1), [])
+
+    def test_a_narrow_note_is_a_warning(self):
+        g = self._graded((110, 400), pymupdf.Rect(100, 100, 300, 140))
+        f = checklist.note_links(g, {"marks": [self._mark([400, 400, 450, 600])]}, 1)
+        self.assertEqual([(x["kind"], x["severity"]) for x in f], [("note_narrow", 1)])
+
+    def test_a_box_the_zoom_moved_far_is_a_warning(self):
+        m = self._mark(None, before=[100, 600, 300, 700])
+        self.assertEqual([f["kind"] for f in checklist.zoom_moves({"marks": [m]})], ["zoom_moved_far"])
+        m["before"] = [m["x0"] - 5, m["y0"], m["x1"], m["y1"] + 5]
+        self.assertEqual(checklist.zoom_moves({"marks": [m]}), [])
+
+    def test_math_is_drawn_as_math(self):
+        good = ["שגוי: 2/t; צריך -2/t.", "שגוי: det(1 0; 0 1); צריך |1 0; 0 1|.", "הערה: R₂-R₁→R₂"]
+        for t in good:
+            self.assertEqual(checklist.drawn_math({"marks": [{"page": 1, "text": t}]}), [], t)
+        f = checklist.drawn_math({"marks": [{"page": 1, "text": "שגוי: הסדר R2 ו-R1"}]})
+        self.assertEqual([x["kind"] for x in f], ["row_op_plain"])
+
+
 if __name__ == "__main__":
     unittest.main()

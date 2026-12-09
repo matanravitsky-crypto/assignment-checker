@@ -26,7 +26,7 @@ SUB.update({"−": "₋", "–": "₋", "×": "ₓ"})  # M_3x3 and M_3×3 alike:
 _BASE = r"(?<=[A-Za-z0-9)\]}|'′ℝℂℕℤℚα-ωΑ-Ω∅])"
 # ^{...}, ^(-1), ^-1, ^2, ^T, ^n: a braced group, a (negative) number in brackets or not, or one letter not followed
 # by another letter. T and t (transpose) also before a letter: A^TA is AᵀA
-_SUP_RE = re.compile(_BASE + rf"\^(?:\{{([^{{}}\s]{{1,6}})\}}|\(([{_MINUS}]?\d{{1,3}}|[Tt])\)|([{_MINUS}]?\d{{1,3}})|([Tt])"
+_SUP_RE = re.compile(_BASE + rf"\^(?:\{{([^{{}}\s]{{1,6}})\}}|\(([{_MINUS}]?[\dni]{{1,3}}(?:[+{_MINUS}][\dni]{{1,3}})?|[Tt])\)|([{_MINUS}]?\d{{1,3}})|([Tt])"
                      r"|([ni])(?![A-Za-z]))")
 # _{...}, _3x3, _nxn, _2, _12, _ij: a braced group, a matrix size (the whole of it, not only its first digit:
 # M_3x3 was drawn M₃x3, 2026-12-08), a number, or one or two small letters not followed by another letter

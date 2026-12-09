@@ -21,6 +21,8 @@ GOOD = [
     r"$$\begin{pmatrix} 1 & 2 \\ 2 & 5 \end{pmatrix} \xrightarrow{\substack{R_2 - 2R_1 \to R_2 \\ R_3 + R_1 \to R_3}} \begin{pmatrix} 1 & 2 \\ 0 & 1 \end{pmatrix}$$",
     r"חסר: $$\begin{cases} x + 2y = 5 \\ 3x - y = 1 \end{cases}$$",
     r"נכון: $v \in \operatorname{Span}\{v_1, v_2\}$ ו-$\dim(V) = 3$, $A^{-1}$, $M_{m \times n}(\mathbb{R})$.",
+    r"הערה: הפעולה שבוצעה היא $5R_{1} \to R_{1}$ ו-$5R_{2} \to R_{2}$.",  # hw5 0632 15ב: scaling is not backwards
+    r"שגוי: $2R_1 + R_2 \to R_2$",
 ]
 
 

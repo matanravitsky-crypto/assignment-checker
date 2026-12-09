@@ -103,8 +103,10 @@ def test_the_checklist_fixes_and_never_holds_a_work_back(tmp_path):
     m = g.marks[0]
     assert (m.x1 - m.x0) * 595 / 1000 >= 17.9 and (m.y1 - m.y0) * 842 / 1000 >= 17.9  # the tiny box was grown
     assert g.review == review                    # not sent to a person
-    assert any(r.startswith("תוקן") for r in g.release) and out2 != out
-    assert grading.graded_notes(g, "m")["release_check"] == g.release
+    # since 2026-12-08 the drawing itself never draws a box under TINY_SIDE (hw5 0777), so nothing may be left to fix;
+    # whatever the check did, nothing is left that it could not put right
+    assert not any(r.startswith("נשאר") for r in g.release)
+    assert grading.graded_notes(g, "m").get("release_check", []) == g.release
 
 
 def test_a_clean_work_leaves_no_release_note(tmp_path):
@@ -176,3 +178,24 @@ def test_the_checklist_reads_a_tiny_note(tmp_path):
     f = tmp_path / "g.pdf"
     doc.save(f)
     assert [x["kind"] for x in checklist.note_sizes(f, 1)] == ["note_tiny"]
+
+
+def test_the_final_checklist_holds_a_work_drawn_without_zoom_long_pages_and_chatbot_notes():
+    """The user, 9.12: eight final questions on every graded work (the eighth: no work goes back without its ink). Boxes drawn without the zoom pass, a work not
+    graded that still got points, a work of long pages that was graded and a note that reads like a chatbot fail."""
+    from grading.factory import checklist
+    page = {"ratio": 1.4}
+    kinds = lambda pages, work: [f["kind"] for f in checklist.final_findings(pages, work)]
+    ok = {"grade": 90, "zoom": "3 of 20 boxes placed again", "marks": [{"part": "6א", "text": "שגוי: det(A)=4"}],
+          "questions": [{"label": "6א", "comment": ""}]}
+    assert kinds([page, page], ok) == []
+    assert kinds([page, page], {**ok, "zoom": "off"}) == ["zoom_off"]
+    assert kinds([page, page], {**ok, "not_graded": "כל העבודה בעמוד אחד"}) == ["not_graded_with_points"]
+    assert kinds([page, page], {**ok, "not_graded": "כל העבודה בעמוד אחד", "grade": 0}) == []
+    assert kinds([{"ratio": 5}, {"ratio": 6}], ok) == ["long_page_graded"]
+    chat = {**ok, "marks": [{"part": "6א", "text": "שגוי: ניתן לראות שהדטרמיננטה היא 4"}]}
+    assert kinds([page, page], chat) == ["ai_phrase"]
+    assert kinds([page, page], {**ok, "feedback": "נכון: עבודה יפה"}) == ["ai_phrase"]
+    # what the drawing fixes by itself (a long dash, a stock opening) never reaches the student, so it is not held
+    assert kinds([page, page], {**ok, "feedback": "שגוי: חשוב לציין — x=4"}) == []
+    assert len(checklist.FINAL) == 8 and checklist.FINAL[0][2] == ("ink",)   # the user, 9.12: no work goes back without its ink
