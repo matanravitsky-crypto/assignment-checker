@@ -84,7 +84,8 @@ def test_notes_are_written_as_a_person_writes(tmp_path):
     text = g.marks[0].text
     assert "—" not in text and "חשוב לציין" not in text and "!" not in text
     g, _ = grading.grade_one(pdf, ctx(LA4, policy=policy), _ask)
-    assert "—" in g.marks[0].text  # an assignment without the option: the note as Claude wrote it
+    # an assignment without the option: the note as Claude wrote it, but never a long dash (the final gate, 9.12)
+    assert "—" not in g.marks[0].text and "חשוב לציין" in g.marks[0].text
 
 
 def _tiny(req):
