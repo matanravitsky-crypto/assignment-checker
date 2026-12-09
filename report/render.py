@@ -59,6 +59,15 @@ tr.qrow td { font-weight: 700; background: #f1f5fa; }
 tr.urow td:first-child { padding-right: 7mm; }
 .bar { display: inline-block; width: 22mm; height: 2.6mm; background: #e8ecf2; border-radius: 1.3mm; vertical-align: middle; margin-left: 2mm; overflow: hidden; direction: ltr; }
 .bar i { display: block; height: 100%; }
+.mini-toc { margin: 0 0 4mm; padding: 0 0 2mm; border-bottom: 0.3mm solid #c9d1de; }
+nav.mini-toc h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
+.mini-toc ol { list-style: none; margin: 0; padding: 0; column-count: 2; column-gap: 12mm; font-size: 9.6pt; line-height: 1.5; }
+.mini-toc li { break-inside: avoid; }
+.mini-toc li.q { font-weight: 700; break-after: avoid; margin-top: 0.8mm; }
+.mini-toc li.u { padding-right: 4mm; font-size: 9pt; }
+.mini-toc a { display: flex; align-items: baseline; gap: 1.5mm; color: inherit; text-decoration: none; }
+.mini-toc i { flex: 1; border-bottom: 0.35mm dotted #667085; min-width: 4mm; transform: translateY(-0.6mm); }
+.mini-toc b { font-weight: 400; direction: ltr; }
 .toc { break-before: page; }
 .question { break-before: page; }
 .q-head { margin-bottom: 3mm; }
@@ -153,7 +162,7 @@ def _histogram(grade: dict, max_grade) -> str:
     return f'<h4>התפלגות הציונים</h4><div class="hist" role="img" aria-label="התפלגות ציונים">{bars}</div><div class="hist-l">{labels}</div>'
 
 
-def _cover(m: dict) -> str:
+def _cover(m: dict, mini_toc: str = "") -> str:
     c, g = m["counts"], m["grade"]
     tile = lambda label, value, sub="": f'<div class="tile"><span>{label}</span><b>{value}</b>{f"<small>{sub}</small>" if sub else ""}</div>'  # noqa: E731
     waiting = c["pending"] + c["needs_review"]
@@ -166,6 +175,7 @@ def _cover(m: dict) -> str:
 <dl class="meta">
 <div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
 </dl>
+{"" if summed else mini_toc}
 {"" if summed else f'<div class="tiles">{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f"מתוך {_num(m["max_grade"])}")}{tile("חציון", _num(g.get("median")))}</div>'}
 {basis}
 {"" if summed else _histogram(g, m["max_grade"])}
@@ -175,6 +185,20 @@ def _cover(m: dict) -> str:
 def _link(anchor: str, label: str) -> str:
     """קישור בתוכן העניינים אל הכותרת (מזהה `id` בגוף הדוח). Chrome שומר אותו כקישור פנימי ב-PDF."""
     return f'<a href="#{anchor}">{label}</a>'
+
+
+def _mini_toc(m: dict, pages: dict | None) -> str:
+    """תוכן עניינים קומפקטי לעמוד הראשון (אריאל, 2026-12-09): שאלה ומתחתיה הסעיפים שלה, כל שורה עם מקף מנוקד ומספר עמוד, בשתי עמודות (הימנית ראשונה).
+    כל שורה היא קישור אל השאלה. הפירוט לפי סעיף, עם ניקוד ואחוזי הצלחה, נשאר ב-`_toc` בעמוד נפרד."""
+    if not m["questions"]:
+        return ""
+    def row(cls: str, anchor: str, label: str, key: str) -> str:
+        return f'<li class="{cls}">{_link(anchor, f"<span>{esc(label)}</span><i></i><b>{_page(pages, key)}</b>")}</li>'
+
+    rows = "".join(
+        row("q", f"q{qi}", q["name"], f"Q{qi}") + "".join(row("u", f"u{qi}_{ui}", u["title"], f"U{qi}_{ui}") for ui, u in enumerate(q["units"], 1))
+        for qi, q in enumerate(m["questions"], 1))
+    return f'<nav class="mini-toc"><h2>תוכן העניינים</h2><ol>{rows}</ol></nav>'
 
 
 def _toc(m: dict, pages: dict | None) -> str:
@@ -287,12 +311,14 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
     opts = model["options"]
     body = []
-    body.append(summary_render.render(model, _rich, _histogram))
-    if opts.get("detail", True):   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
+    detail = opts.get("detail", True)
+    mini = _mini_toc(model, pages) if detail and opts["toc"] else ""   # בעמוד הראשון: מתחת לכותרת, אצל החלק הפותח או אצל העטיפה
+    body.append(summary_render.render(model, _rich, _histogram, mini))
+    if detail:   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
         if opts["cover"]:
-            body.append(_cover(model))
+            body.append(_cover(model, mini))
         if opts["toc"]:
             body.append(_toc(model, pages))
         body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
-    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}'
+    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}</script>'
     return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'

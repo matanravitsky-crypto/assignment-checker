@@ -265,6 +265,23 @@ def canon_of(st: dict, blocks: list[dict]) -> list[str]:
     return out
 
 
+WHERE_MIN_PCT = 0            # בלי סף: כל הערה מקבלת את הסעיפים שלה (אריאל, 2026-12-09; עד 5% נבדק ונדחה כי חלק מההערות נשארו בלי סעיפים)
+WHERE_MAX = 3                # ולכל היותר כמה סעיפים, אלה עם האחוז הגבוה ביותר
+
+
+def where(theme: dict, labels: list[str], denoms: dict[str, int], n: int) -> list[dict]:
+    """באילו סעיפים הנושא הופיע הכי הרבה: `[{"label", "pct"}]` בסדר הסעיפים. האחוז הוא מהנבדקים באותו סעיף. בנושא מאוחד
+    `by` כבר מאחד את כל הניסוחים שאוחדו, ולכן הסעיפים שייכים לשורה המאוחדת."""
+    rows = []
+    for i, ns in theme["by"].items():
+        if i < len(labels):
+            p = _pct(len(ns), denoms.get(labels[i]) or n)
+            if p >= WHERE_MIN_PCT:
+                rows.append((p, i))
+    top = sorted(rows, key=lambda r: (-r[0], r[1]))[:WHERE_MAX]
+    return [{"label": labels[i], "pct": p} for p, i in sorted(top, key=lambda r: r[1])]
+
+
 def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -> dict:
     """הדוח הפותח כמודל (בלי HTML): כותרת, גרף, בעיות מרכזיות ופחות נפוצות (בלי "שאלות פתוחות": הוסרו, אריאל 2026-12-03). `edits` = `read_edits`.
     ברירת המחדל שמישה בלי עריכה. הנושאים עצמם (`themes`) נשארים כולם, גם המוסתרים, כדי שהטיוטה תציג אותם."""
@@ -272,6 +289,9 @@ def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -
     n = data["graded"]
     merges = {tid: e["into"] for tid, e in edits["themes"].items() if e.get("into")}
     ths = themes(data, canon_of(st, blocks), merges)
+    denoms = {str(q.get("label")): q["graded"] for q in st.get("per_question") or [] if q.get("graded")}
+    for t in ths:
+        t["where"] = where(t, data["labels"], denoms, n)
     for i, t in enumerate(ths):
         e = edits["themes"].get(t["id"]) or {}
         default = (f"p{i + 1}" if i < PROBLEMS_MAX and t["pct"] >= PROBLEM_MIN_PCT
@@ -291,7 +311,7 @@ def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -
     chart = [t for t in ths if t["place"] != "hidden" and t["pct"] >= CHART_MIN_PCT][:CHART_MAX]
     less = [t for t in ths if t["place"] == "less"]
     top = problems[0] if problems else (ths[0] if ths else None)   # הבעיה הנפוצה ביותר (איחוד נושאים), אחרת הנושא
-    headline_auto = (f'הטעות הנפוצה ביותר: {top.get("title") or top["name"]}, {top["pct"]}% מהתלמידים ({top["count"]}).' if top else "")
+    headline_auto = (f'הטעות הנפוצה ביותר: {top.get("title") or top["name"]}, {top["pct"]}% מהסטודנטים ({top["count"]}).' if top else "")
     headline = edits.get("headline") or headline_auto
     pairs = (st.get("copying") or {}).get("pairs")
     return {"headline": headline, "headline_auto": headline_auto, "intro": edits.get("intro", ""), "themes": ths, "chart": chart, "problems": problems,
