@@ -250,3 +250,16 @@ def test_a_big_family_that_claude_left_out_becomes_one_central_problem():
     assert len(heads) == 1 and all(out["themes"][i].get("into") == heads[0] for i in ids if i != heads[0])
     kept = suggest.ensure_families({"themes": {ids[0]: {"place": "p2"}}, "problems": {}}, sm)   # כבר בבעיה מרכזית: לא נוגעים
     assert kept["themes"] == {ids[0]: {"place": "p2"}}
+
+
+def test_where_lists_the_top_sections_above_the_threshold_in_section_order():
+    from report import summary, summary_render
+    theme = {"by": {0: set(range(30)), 1: set(range(8)), 2: set(range(2)), 3: set(range(11)), 4: set(range(20))}}
+    labels = ["2א", "2ב", "2ג", "4א", "4ב"]
+    out = summary.where(theme, labels, {}, 100)
+    assert [w["label"] for w in out] == ["2א", "4א", "4ב"]          # שלושת הגבוהים בסדר הסעיפים; 11% ו-8% נשארים בחוץ בלי קשר לסף
+    assert [w["label"] for w in summary.where({"by": {0: {1}}}, labels, {}, 100)] == ["2א"]   # בלי סף: גם סעיף אחד קטן נכתב
+    places = {"2א": ("2א", "u1_1"), "4א": ("4א", "u2_1")}
+    html = summary_render._where({"where": out}, places)
+    assert '<a href="#u1_1">2א</a>' in html and '<a href="#u2_1">4א</a>' in html
+    assert ">4ב<" in html and "href" not in html.split("4ב")[0].split("4א")[-1]   # סעיף בלי יחידה בדוח: טקסט בלי קישור

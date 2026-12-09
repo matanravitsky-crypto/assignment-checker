@@ -380,7 +380,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                       "final": tex.final_answers(sheet["parts"][letter]["solutions"]) if final else []}
                      for letter in u["letters"] if sheet and letter in sheet["parts"]]
             units.append({
-                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"],
+                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"], "labels": u["labels"],
                 "points_each": u["qs"][0].get("points"), "mean": mean, "points": pts, "success_pct": pct,
                 "parts": parts, "solutions": (sheet["solutions"] if sheet and not sheet["parts"] and opts["solution"] else []),
                 "final": tex.final_answers(sheet["solutions"]) if final and sheet and not sheet["parts"] else [],
