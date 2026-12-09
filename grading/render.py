@@ -99,9 +99,10 @@ GRID_STEP = 100
 GRID_COLOR = (1, 0.45, 0)
 
 
-def _with_grid(pix: pymupdf.Pixmap, label: str = "") -> pymupdf.Pixmap:
+def _with_grid(pix: pymupdf.Pixmap, label: str = "", pixels: bool = False) -> pymupdf.Pixmap:
     """הרשת הכתומה, ובראש התמונה התווית (למשל "page 3"): מספר העמוד כתוב בתמונה עצמה, כדי שהמודל לא ייקח אותו
-    משם הקובץ או ממקום התמונה ברשימה."""
+    משם הקובץ או ממקום התמונה ברשימה. pixels: קו כל 100 פיקסלים והמספרים הם הפיקסלים של התמונה (החיתוכים של
+    locate), כך שמודל שעונה בפיקסלים ומודל שקורא את הרשת נותנים אותו מספר."""
     w, h = pix.width, pix.height
     with pymupdf.open() as tmp:
         page = tmp.new_page(width=w, height=h)
@@ -110,18 +111,25 @@ def _with_grid(pix: pymupdf.Pixmap, label: str = "") -> pymupdf.Pixmap:
         if label:
             big = size * 1.6
             page.insert_text((w / 2 - big * len(label) * 0.28, big + 1), label, fontsize=big, color=GRID_COLOR)
-        for v in range(0, 1001, GRID_STEP):
-            x, y = v / 1000 * w, v / 1000 * h
-            if 0 < v < 1000:
+        if pixels:
+            xs = [(v, v) for v in range(0, w, GRID_STEP)]
+            ys = [(v, v) for v in range(0, h, GRID_STEP)]
+        else:
+            xs = ys = [(v, None) for v in range(0, 1001, GRID_STEP)]
+        for v, at in xs:
+            x = at if at is not None else v / 1000 * w
+            if 0 < x < w - 1:
                 page.draw_line((x, 0), (x, h), color=GRID_COLOR, width=0.7, stroke_opacity=0.55)
+            dx = min(max(x + 2, 1), w - size * 0.6 * (len(str(v)) + 1))
+            page.insert_text((dx, size), str(v), fontsize=size, color=GRID_COLOR)
+            page.insert_text((dx, h - 3), str(v), fontsize=size, color=GRID_COLOR)
+        for v, at in ys:
+            y = at if at is not None else v / 1000 * h
+            if 0 < y < h - 1:
                 page.draw_line((0, y), (w, y), color=GRID_COLOR, width=0.7, stroke_opacity=0.55)
-            label = str(v)
-            dx = min(max(x + 2, 1), w - size * 1.8)
             dy = min(max(y + size, size), h - 2)
-            page.insert_text((dx, size), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((dx, h - 3), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((2, dy), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((w - size * 1.9, dy), label, fontsize=size, color=GRID_COLOR)
+            page.insert_text((2, dy), str(v), fontsize=size, color=GRID_COLOR)
+            page.insert_text((w - size * 0.6 * (len(str(v)) + 1), dy), str(v), fontsize=size, color=GRID_COLOR)
         return page.get_pixmap(alpha=False)
 
 

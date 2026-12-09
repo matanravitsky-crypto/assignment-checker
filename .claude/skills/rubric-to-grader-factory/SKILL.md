@@ -151,7 +151,10 @@ of severity 3 left in the skeleton.
    **Release checklist (the team, 7.12): no work is shown to anyone until it passes.** Per work:
    `py -3 scripts/checklist.py <original folder> "<n> - graded.pdf" "<n> - graded.json"` (exit 3 = not released).
    It checks the marked PDF itself: ink, improper submission, boxes (off page, on blank, tiny), notes over the
-   writing or over each other, every lost point marked, needless notes, math notation, style. The judges answer
+   writing or over each other, every lost point marked, needless notes, math notation, style. Then the **final
+   checklist** (the user, 9.12), eight questions every work must pass: no work back without its ink, boxes exact
+   after the zoom pass, notes true and sized and placed by their box, math notation, the zoom ran, a work off the
+   submission rules 0, a work of one long page 0, nothing that reads like AI. The judges answer
    its three questions (every deduction true by the rubric and the page, the lenient reading when the rubric gives
    two; every "חסר" really missing; every marked page looked at as an image). `references/release-checklist.md`.
 5. **Judge:** 2 judges × the works (`brief-compare.md` against the reference, else `brief-audit.md`; one of them

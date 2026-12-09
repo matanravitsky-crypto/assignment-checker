@@ -36,6 +36,8 @@ def segments(note: str) -> list[tuple[str, str]]:
 # changed row first) is the same operation written backwards: the row on the left of the arrow appears again on its
 # right. The right side ends at a row break (\\), a closing brace or the end of the math.
 ROW = r"R_\{?(\d)\}?"
+# Only a row alone on the left: "5R_1 → R_1" (scaling) and "2R_1+R_2 → R_2" point at the changed row already (hw5
+# 0632 15ב and 0691 8א, 2026-12-08: both were reported as written backwards)
 REVERSED = re.compile(r"(" + ROW + r")\s*(?:\\to|\\rightarrow|\\leftarrow|\\gets)\s*((?:\\frac\{[^{}]*\}\{[^{}]*\}|R_\{\d+\}|[^\\{}$])+)")
 
 
@@ -63,6 +65,8 @@ def flat_matrices(s: str) -> list[tuple[re.Match, list[list[str]]]]:
 def reversed_row_ops(math: str) -> list[re.Match]:
     out = []
     for m in REVERSED.finditer(math):
+        if re.search(r"[\w}.)+\-−·*/]$", math[:m.start()].rstrip()):  # a coefficient or another row before it
+            continue
         right = m.group(3)
         if re.search(r"R_\{?" + m.group(2) + r"\}?(?!\d)", right):
             out.append(m)

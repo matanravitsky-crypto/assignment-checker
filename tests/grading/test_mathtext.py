@@ -93,3 +93,9 @@ def test_a_row_operation_gets_its_subscripts():
 
 def test_a_row_operation_at_the_end_of_a_sentence():
     assert mathtext.symbols("כותבים עם חץ: R3+R1→R3.") == "כותבים עם חץ: R₃+R₁→R₃."
+
+
+def test_a_sum_in_an_exponent():
+    # hw5 0480 (8.12): "(-1)^(3+2)" stayed as written on a note
+    assert mathtext.symbols("(-1)^(3+2)=-1") == "(-1)³⁺²=-1"
+    assert mathtext.symbols("A^(-1)") == "A⁻¹"

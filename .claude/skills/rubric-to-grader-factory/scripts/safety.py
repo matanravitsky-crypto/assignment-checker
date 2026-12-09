@@ -296,8 +296,10 @@ def box_findings(graded_pdf: Path | None, work: dict, n_student: int) -> list[di
             # a mark's box is in thousandths of the student's page (checked on three graded works, 7.12: read as
             # PDF points, 6 of 11 boxes of hw2 0299 fell "off the page"; as thousandths each sits on its writing)
             unit = 1.0 if max(box) <= 1.0 else 1000.0
-            rect = pymupdf.Rect(box[0] * page.rect.width / unit, box[1] * page.rect.height / unit,
-                                box[2] * page.rect.width / unit, box[3] * page.rect.height / unit)
+            # a page the grader widened for its notes: the student's page is its left part (`margins`, hw5 8.12)
+            pw = page.rect.width * float((work.get("margins") or {}).get(str(m["page"])) or 1.0)
+            rect = pymupdf.Rect(box[0] * pw / unit, box[1] * page.rect.height / unit,
+                                box[2] * pw / unit, box[3] * page.rect.height / unit)
             if not page.rect.intersects(rect):
                 found.append(finding(2, "box_off_page", f"המלבן {tuple(round(v) for v in rect)} מחוץ לעמוד",
                                      str(m.get("part") or "")))

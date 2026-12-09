@@ -64,7 +64,7 @@ def model() -> str:
 SYSTEM = """אתה מקבל חיתוכים מוגדלים מעבודה בכתב יד של סטודנט במתמטיקה. לכל חיתוך יש הערה של בודק על טעות או על משהו חסר.
 המשימה: למצוא בכתב היד את המקום המדויק שההערה מדברת עליו, ולהחזיר מלבן צמוד סביבו. לא בודקים את העבודה מחדש.
 
-- בכל תמונה רשת כתומה, ובקצוות מספרים מ-0 עד 1000: אלה הקואורדינטות של החיתוך הזה (לא של העמוד). (0, 0) היא הפינה השמאלית העליונה. קוראים את המספרים מהרשת, לא מנחשים.
+- בכל תמונה רשת כתומה, קו כל 100 פיקסלים, ובקצוות מספרי הפיקסלים: אלה הקואורדינטות, בפיקסלים של התמונה הזאת (לא של העמוד). (0, 0) היא הפינה השמאלית העליונה, x עד רוחב התמונה ו-y עד גובהה (הגודל כתוב בכותרת של כל חיתוך). קוראים את המספרים מהרשת, לא מנחשים.
 - המלבן הכחול הדק הוא ניחוש גס של המקום. הוא בדרך כלל בסביבה הנכונה, אבל רחב מדי או שורה למעלה או למטה. לא מעתיקים אותו.
 - המלבן הכחול יכול גם לטעות לגמרי. קודם קוראים את ההערה ומחפשים בכל החיתוך את הביטוי שהיא מתארת (למשל "חסר סוגר של הזוג" = הביטוי שבו כתוב הזוג, לא שורת חישוב לידו). רק כשיש כמה מקומות שמתאימים באותה מידה, בוחרים את הקרוב למלבן הכחול.
 - המלבן מקיף רק את הביטוי שההערה מדברת עליו: בדרך כלל חלק משורה אחת (משוואה, קבוצה, תשובה סופית), לפעמים שורה שלמה, לכל היותר 2-3 שורות כשהטעות באמת נמשכת עליהן. אף פעם לא שורות נכונות מעל או מתחת, ואף פעם לא סעיף שלם.
@@ -157,7 +157,7 @@ def crops(pdf: bytes, marks: list, wide: bool = False, only: set[int] | None = N
                     pg.draw_rect(pymupdf.Rect(fx(m.x0), fy(m.y0), fx(m.x1), fy(m.y1)), color=HINT, width=1.2,
                                  stroke_opacity=0.7)
                 piece = pg.get_pixmap(alpha=False)
-            piece = _with_grid(piece, f"crop {len(out) + 1}")
+            piece = _with_grid(piece, f"crop {len(out) + 1}", pixels=True)
             out.append(Crop(len(out) + 1, k, m.page, (x0, y0, x1, y1), piece.tobytes("png"), (piece.width, piece.height)))
     return out
 
@@ -182,7 +182,8 @@ def build_request(items: list[Crop], marks: list, model_id: str, intro: str = ""
     content: list[dict] = [{"type": "text", "text": (intro + "\n" if intro else "") + f"{len(items)} חיתוכים, לפי הסדר."}]
     for c in items:
         anchor = getattr(marks[c.mark], "anchor", "")
-        content.append({"type": "text", "text": f"חיתוך {c.i} (מעמוד {c.page}). ההערה: \"{marks[c.mark].text}\""
+        size = f", {c.size[0]}x{c.size[1]} פיקסלים" if c.size[0] and c.size[1] else ""
+        content.append({"type": "text", "text": f"חיתוך {c.i} (מעמוד {c.page}{size}). ההערה: \"{marks[c.mark].text}\""
                                                 + (f" במקום כתוב: «{anchor}»" if anchor else "")})
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                     "data": base64.b64encode(c.png).decode("ascii")}})
@@ -207,10 +208,12 @@ def apply(answer: str, items: list[Crop], marks: list, make) -> tuple[list, int]
             xs, ys = [float(b[k]) for k in ("x0", "x1")], [float(b[k]) for k in ("y0", "y1")]
         except (TypeError, ValueError, KeyError):
             continue
-        # beyond 1000 = the image's pixels, not the grid's thousandths (2026-11-16: a tall view answered 1070-1128 on an
-        # image 1568 pixels tall, and the box was dropped)
+        # the crop's own pixels, as its grid is labelled. Until 2026-12-08 the grid ran 0-1000 and the answer was taken as
+        # thousandths unless a number passed 1000, but the model often answers in pixels: a box at pixels 590-950 of a
+        # crop 1568 wide was read as 59-95% of it, and moved right and grew by half onto other writing (hw5 0480 14א/ב,
+        # 0632 9, 0691 7ג; the same work landed right on one run and wrong on the next)
         w, h = c.size
-        if w and h and max(xs + ys) > 1000.5 and max(xs) <= w + 1 and max(ys) <= h + 1:
+        if w and h:
             xs, ys = [v / w * 1000 for v in xs], [v / h * 1000 for v in ys]
         bx = sorted(min(max(v, 0), 1000) for v in xs)
         by = sorted(min(max(v, 0), 1000) for v in ys)
@@ -277,7 +280,7 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
         c = by_i[int(b["i"])]
         x0, y0, x1, y1 = c.area
         try:
-            cy = y0 + (float(b["y0"]) + float(b["y1"])) / 2 / (c.size[1] if max(float(b["y0"]), float(b["y1"])) > 1000.5 and c.size[1] else 1000) * (y1 - y0)
+            cy = y0 + (float(b["y0"]) + float(b["y1"])) / 2 / (c.size[1] or 1000) * (y1 - y0)
         except (TypeError, ValueError, KeyError):
             return False
         fy0, fy1 = first[c.mark][1], first[c.mark][3]
@@ -314,13 +317,45 @@ def suspicious(marks: list, places: list, tol: float = 10) -> set[int]:
     return out
 
 
+DRAGGED = 80  # thousandths: a box the zoom moved this far took its part's start along, when they were put together
+
+
+def dragged(before: list, after: list, places: list, tol: float = 15) -> dict[int, float]:
+    """The parts' starts the grader put at the same rough spot as one of the part's own boxes that the zoom then moved
+    far: the same misreading put both there (hw5 0691 7ג, 8.12: box and start on 7ב's lines; the zoom moved the box
+    19% of the page down to 7ג's header and the "1/3" stayed inside 7ב). By index: how far that box moved (down +)."""
+    label = {p.text: k for k, p in enumerate(places) if p is not None}
+    out: dict[int, float] = {}
+    for o, n in zip(before, after):
+        k = label.get(getattr(o, "part", ""), -1)
+        if k < 0 or n is o:
+            continue
+        p = places[k]
+        if p.page != o.page or n.page != o.page:
+            continue
+        moved = (n.y0 + n.y1) / 2 - (o.y0 + o.y1) / 2
+        together = o.y0 < p.y1 + tol and p.y0 < o.y1 + tol
+        if abs(moved) > DRAGGED and together and abs(moved) > abs(out.get(k, 0)):
+            out[k] = moved
+    return out
+
+
 def relocate_all(pdf: bytes, marks: list, places: list, firsts: list[str], ask, make,
                  model_id: str | None = None) -> tuple[list, list]:
     """The marks, each placed again on a close-up (as always), and then only the parts' starts they contradict
     (suspicious), in a second, small request. A place keeps its label as its text."""
+    before = list(marks)
     marks = stay_in_part(relocate(pdf, marks, ask, make, model_id), marks, places) if marks else marks
     firsts = list(firsts) + [""] * (len(places) - len(firsts))
-    starts = sorted(suspicious(marks, places))
+    drag = dragged(before, marks, places)
+    # a start that went with its box: moved by exactly what the box moved, no close-up of its own. The box was found
+    # by what is written in it; the start's first line looks like the part before it ("A²=-Iₙ, A∈M…"), and a close-up
+    # put 7ג's "1/3" by 7ב's header (hw5 0691, 8.12)
+    places = list(places)
+    for k, dy in drag.items():
+        old = places[k]
+        places[k] = make(old.page, old.x0, max(old.y0 + dy, 0), old.x1, min(old.y1 + dy, 1000), old.text)
+    starts = sorted(suspicious(marks, places) - set(drag))
     if not starts:
         return marks, places
     probes = [make(places[k].page, places[k].x0, places[k].y0, places[k].x1, places[k].y1,

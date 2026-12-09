@@ -75,7 +75,7 @@ Per work, in its own work folder outside OneDrive (`%TEMP%\exercise-grader\<rand
 1. `PY "<skill>\scripts\run.py" prepare <work folder> <submission files in order>`
 2. `PY "<skill>\scripts\run.py" grade <work folder> <the rubric of step 2> "<output.pdf>"` (output as in step 5).
    It prints the same summary as `mark` and leaves `answer.json` in the work folder. Exit code 2 = no points for some
-   question (step 0.2); 3 = a part "not found" on a page with no mark: read that page, and if it really holds nothing of
+   question (step 0.2); 4 = drawn without the zoom pass, not for sending (step 5); 3 = a part "not found" on a page with no mark: read that page, and if it really holds nothing of
    it run `mark` with `--all-pages-read`.
 3. `preview` of the pages with marks (step 5), in one message. A mark on the wrong spot: fix it in `answer.json` and
    run `mark` (never `grade` again: that pays for the whole work a second time).
@@ -213,8 +213,10 @@ the start of the section ("המטריצה השלישית בסעיף, שורה 2:
   part's start that the placed marks contradict, by Sonnet through the Claude Code signed in on this computer (under a
   minute, a few cents). On graph paper
   the boxes from a whole page were off by up to a fifth of the page; this is what fixes them. `"zoom"` in the output
-  says how many boxes moved, or `off` when there is no signed-in Claude Code (or `LOCATE=off`): then check every page
-  with marks in the preview below. `--no-zoom` at the end skips it.
+  says how many boxes moved, or `off` when there is no signed-in Claude Code (or `LOCATE=off`). **A work drawn with
+  `zoom: off` is never sent to a student**: the output has `hold` and the exit code is 4 (hw5, 8.12: without it a box
+  of 7ג landed on 7ב's correct header, and one of 9 grew over the separator into 8ה). Sign in (`claude auth login`)
+  and run `mark` again; `--no-zoom` is only for trying the drawing, never for a work that goes out.
 - It prints (and writes next to the PDF as `.json`) the grade, the points per question, the review reason, the marks
   actually drawn, and notes it moved to the summary page (a box with no handwriting near it). Points above the rubric
   are cut to the rubric. Only a part that cannot be read even after zooming is flagged for a person, like in the

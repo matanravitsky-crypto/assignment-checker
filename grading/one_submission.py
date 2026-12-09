@@ -46,6 +46,8 @@ from moodle import paths
 from . import grade, options, render
 
 COMMANDS = ("prepare", "rules", "rubric", "grade", "mark", "preview", "zoom")
+NO_ZOOM_HOLD = ("לא לשליחה: מעבר הזום לא רץ, והמלבנים לא הוצמדו לכתב מקרוב (על נייר משבצות הם נופלים על השורה "
+                "או הסעיף הסמוך). להתחבר ל-Claude Code ולהריץ mark שוב, בלי --no-zoom.")
 SUBMISSION = "submission.pdf"
 PAGES = "pages.json"
 UNTITLED = "מטלה"
@@ -222,6 +224,13 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     if ctx.options["note_style"]:
         grade.note_style(g)
     pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    if ctx.options["release_check"]:
+        # the release checklist as the system runs it (grade_all): it puts right what it can (a tiny box grows) and
+        # draws again. Until 2026-12-08 only the system ran it, so the skill sent out hw5 0777's 16x21 box
+        try:
+            g, pdf = grade.release_check([work / SUBMISSION], submission, pdf, g, ctx)
+        except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
+            g.release += [f"הצ'קליסט לא רץ: {e}"]
     grade.flag_unexplained(g, ctx)  # נקודות שירדו בלי סימון על העבודה, גם אחרי התיקון של auto: לאדם
     moved = asked - Counter((m.page, m.text) for m in g.marks if m.text)
     out = _free(Path(output))
@@ -234,9 +243,15 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
                "course_grade": g.course, "course_why": g.course_why, "typed": g.typed,
                "technical_note": g.technical_note, "not_graded": g.not_graded,
                "not_submitted": [q.label for q, d in zip(ctx.questions, g.submitted) if not d],
-               "marks": [{k: v for k, v in m.__dict__.items() if v not in ("", None) or k not in ("row", "anchor", "before")} for m in g.marks],
+               "marks": [{k: v for k, v in m.__dict__.items() if v not in ("", None) or k not in ("row", "anchor", "before", "note", "link")} for m in g.marks],
+               **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),
                "notes_moved_to_summary": [f"עמוד {page}: {text}" for (page, text), k in moved.items() for _ in range(k)],
                "zoom": zoom,
+               **({"release_check": g.release} if g.release else {}),
+               # without the zoom pass the boxes are the rough ones from the whole page, and on graph paper they land on
+               # the next line or section (hw5 0691 7ג on 7ב's header, 0480 9 over the separator into 8ה, 8.12):
+               # such a work is never sent to a student. Exit code 4; sign in to Claude Code and run mark again
+               **({"hold": NO_ZOOM_HOLD} if zoom == "off" and g.marks and not g.not_graded else {}),
                "output": str(out.resolve()), "size_kb": round(len(pdf) / 1024)}
     out.with_suffix(".json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
@@ -348,4 +363,7 @@ def main(argv: list[str]) -> int:
     print(json.dumps(out, ensure_ascii=False, indent=1))
     if cmd in ("prepare", "mark") and grade._archive() is None:
         print("warning: no Hebrew font found on this computer; the notes may not show", file=sys.stderr)
+    if cmd in ("mark", "grade") and isinstance(out, dict) and out.get("hold"):
+        print(out["hold"], file=sys.stderr)
+        return 4
     return 0

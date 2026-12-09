@@ -342,7 +342,10 @@ def test_a_note_far_from_its_box_gets_a_line_to_it():
         lines = [d for d in out[1].get_drawings() if d.get("color") and d["color"][0] > 0.8 and d["color"][1] < 0.1
                  and len(d["items"]) == 1 and d["items"][0][0] == "l"]
         assert "הערה בשוליים" in text(out[1])
-    assert lines  # ההערה לא ליד המלבן (הכול כתוב סביבו), אז קו מוביל אליו
+        numbers = [w[4] for w in out[1].get_text("words") if w[4] == "1"]
+    # ההערה לא ליד המלבן (הכול כתוב סביבו): קו קצר מוביל אליו, או (רחוק, או קו דרך הכתב) אותו מספר על שניהם
+    assert g.marks[0].link in ("line", "number")
+    assert (lines if g.marks[0].link == "line" else len(numbers) == 2)
 
 
 def test_names_are_removed_even_if_claude_copies_them(root):
@@ -1003,3 +1006,20 @@ def test_on_a_crowded_page_the_note_is_smaller_and_on_free_paper_not_on_the_writ
     assert ink.density(*norm) < 0.02
     assert note.height < grading._note_size(text, 17, page.rect, box)[1]  # measured for a smaller size
     assert grading._gap(note, box) < 80
+
+
+def test_box_on_blank_paper_moves_to_the_nearest_line_and_never_over_a_separator():
+    # hw5 0480 9 (8.12): the box fell on the blank strip under the separator; it took all the ink around and grew
+    # over the separator into the question above. Now it moves to the one line nearest it, on its side of the rule
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for y in range(250, 272, 3):   # the last line of the question above
+        page.draw_line((100, y), (300, y), color=(0, 0, 0.3), width=1.2)
+    page.draw_line((20, 290), (575, 290), color=(0, 0, 0), width=1.5)   # the separator, across the page
+    for y in range(318, 338, 3):   # the first line of the next question
+        page.draw_line((120, y), (330, y), color=(0, 0, 0.3), width=1.2)
+    ink = grading.Ink(page)
+    box = (150 / 595 * 1000, 296 / 842 * 1000, 300 / 595 * 1000, 312 / 842 * 1000)   # blank, just under the rule
+    x0, y0, x1, y1 = grading.refine_box(ink, box)
+    assert y0 / 1000 * 842 > 300 and abs(y1 / 1000 * 842 - 338) < 15
+    assert abs(x0 / 1000 * 595 - 120) < 15
