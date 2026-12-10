@@ -86,7 +86,7 @@ class NoteTextTests(unittest.TestCase):
 
     def test_ai_style_becomes_plain(self):
         cases = {
-            "שגוי: הדטרמיננטה — לא 0": "שגוי: הדטרמיננטה - לא 0",
+            "שגוי: הדטרמיננטה — לא 0": "שגוי: הדטרמיננטה, לא 0",
             "הערה: A – לא הפיכה": "הערה: A, לא הפיכה",
             "הערה: (-1)³⁺¹·1 — צ\"ל (-1)³⁺¹·(-1)": "הערה: (-1)³⁺¹·1, צ\"ל (-1)³⁺¹·(-1)",  # math ending in a digit (hw5 0691)  # math beside a sentence dash: a comma, a hyphen reads as minus (hw5 8.12)
             "הערה: חשוב לציין שהמטריצה הפיכה": "הערה: המטריצה הפיכה",

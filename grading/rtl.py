@@ -69,6 +69,9 @@ _FALLBACKS = [
 ]
 
 
+_HEB_ANY = re.compile(r"[֐-׿]")
+
+
 def _heb(c: str) -> bool:
     return bool(_HEB.match(c))
 
@@ -171,6 +174,9 @@ class Matrix:
         return len(self.rows) * MAT_PITCH * MAT_ENTRY + 0.2
 
 
+# a single row with an augmented bar, numbers and letters only: "(0 -1 5 | 4)"
+_ROW = re.compile(r"(\()\s*((?:-?[\w.²]+\s+)*-?[\w.²]+\s*\|\s*-?[\w.²]+)\s*(\))")
+
 _MAT_BY_SRC: dict[str, str] = {}
 _MAT: dict[str, Matrix] = {}
 _MAT_LOCK = threading.Lock()
@@ -178,7 +184,8 @@ _MAT_LOCK = threading.Lock()
 
 def _parse_matrix(open_: str, body: str, close: str) -> Matrix | None:
     if open_ == "|" or open_.startswith("det"):   # a determinant: no augmented bar inside it
-        if "|" in body:
+        # |...| or det(...), never "|3; 2)" cut out of a bracket (the user, 9.12: "(1 0; 0 1 | 3; 2)" drew a determinant)
+        if "|" in body or (open_ == "|") != (close == "|"):
             return None
         mat = _parse_matrix("(", body, ")")
         if mat is not None:
@@ -196,7 +203,9 @@ def _parse_matrix(open_: str, body: str, close: str) -> Matrix | None:
     if bar is not None:
         rows = [[c for c in r if c != "|"] for r in rows]
     n = len(rows[0])
-    if len(rows) < 2 or n < 1 or any(len(r) != n for r in rows) or len(rows) * n > 36:
+    # one row is a matrix only with its augmented bar: "(0 -1 5 | 4)", a row of an augmented matrix (the user, 9.12,
+    # hw5 0390 15ב: drawn as words, the row read backwards, "(4 | 5 -1 0)")
+    if (len(rows) < 2 and bar is None) or n < 1 or any(len(r) != n for r in rows) or len(rows) * n > 36:
         return None
     if any(len(c) > 8 or "|" in c or not all(drawable(ch) for ch in c) for r in rows for c in r):
         return None
@@ -211,7 +220,8 @@ _DET = re.compile(r"(det\s*\(|\|)\s*([^()\[\]|\u0590-\u05FF;\n]+(?:;[^()\[\]|\u0
 # "α/(α-1)", "(t²-2)/t", "1/(ad-bc)" are drawn as fractions: the numerator over a bar over the denominator (the team,
 # 2026-12-08, hw5 0777 15א: "α/(α-1), צריך α/(1-α)" read as one run of slashes and brackets). A side is a group in
 # round brackets (drawn without them) or one run of letters and digits; "-" and "+" end it, so "-2/t" is minus 2/t.
-_SIDE = r"(?:\(([^()\u0590-\u05FF/\n]{1,16})\)|([^\s/()\[\]{}|\u0590-\u05FF.,;:=+\-−<>≠≤≥·*\U000F0000-\U000FFFFF]{1,10}))"
+# An arrow or ~ ends it too (the user, 9.12, hw5 0962 15ב: "R₂/3→R₂" was drawn as R₂ over "3→R₂").
+_SIDE = r"(?:\(([^()\u0590-\u05FF/\n]{1,16})\)|([^\s/()\[\]{}|\u0590-\u05FF.,;:=+\-−<>≠≤≥·*→←⇒⇔↔~\U000F0000-\U000FFFFF]{1,10}))"
 # a minus right before it (not after a number: "0-2/t") goes with it, or it shows on the fraction's far side in Hebrew
 _FRACTION = re.compile(r"(?:(?<![\w)\]])([-−]))?(?<![/\w)])" + _SIDE + r"/" + _SIDE + r"(?![\w(/])")
 FRAC_SIZE = 0.78   # the numerator and the denominator, of the note's size
@@ -264,6 +274,8 @@ def _with_matrices(text: str) -> str:
     if ";" in text:
         text = _DET.sub(sub, text)
         text = _MATRIX.sub(sub, text)
+    if "|" in text:
+        text = _ROW.sub(sub, text)
     if "/" in text:
         text = _FRACTION.sub(lambda m: _register(m.group(0), lambda: _parse_fraction(m)), text)
     return text
@@ -356,24 +368,50 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
     def piece(s: str, ltr: bool, run: int = -1) -> None:
         cur.append(Piece(s, ltr, F.width(s, bold), run))
 
-    for i, (seg, is_math) in enumerate(segments(par, math)):
+    segs = segments(par, math)
+    for i, (seg, is_math) in enumerate(segs):
         if is_math:
-            piece(seg, True, i)
+            # a sign at the formula's end, right before Hebrew, belongs between them in the sentence: "A=(מורחבת)" is
+            # read A, =, (מורחבת), and drawn "=A" before this (the user, 9.12, hw5 0856 15א: "the notes get mixed up")
+            nxt = segs[i + 1][0] if i + 1 < len(segs) else ""
+            tail = re.search(r"[=+·≠≤≥<>]+$", seg) if _HEB_ANY.search(nxt[:3]) and not nxt[:1].isspace() else None
+            if tail and tail.start() > 0:
+                piece(seg[:tail.start()], True, i)
+                piece(tail.group(0), False)
+            else:
+                piece(seg, True, i)
             continue
+        depth = 0  # a space inside a formula's open bracket, "det(Aᵗ A)", does not end the word (the user, 9.12, hw5 0856 8ד)
         for tok in re.split(r"(\s+)", seg):
             if not tok:
                 continue
             if tok.isspace():
+                if depth > 0 and cur and cur[-1].ltr and "\n" not in tok:
+                    piece(" ", True)
+                    continue
                 if cur:
                     words.append(cur)
                     cur = []
                 continue
+            # only a bracket of letters ("det(", "(det"): a row of numbers "(0 -1 5 | 4)" stays words, as before
+            depth = (max(depth + tok.count("(") - tok.count(")"), 0)
+                     if not _HEB_ANY.search(tok) and "|" not in tok and (depth or re.search(r"[A-Za-z]\(|\([A-Za-z]", tok))
+                     else 0)
             pos = 0
             for m in _ISLAND.finditer(tok):
                 if m.start() > pos:
                     piece(tok[pos:m.start()], False)
                 island = m.group(0)
-                piece(_flow_arrow(island, bold) if _ARROWS_ONLY.fullmatch(island) else island, True)
+                # a sign at the island's end, right before Hebrew in the same word, is the sentence's ("A=(מורחבת)":
+                # the "=" goes between A and the Hebrew, not on A's far side; the user, 9.12, hw5 0856 15א)
+                rest = tok[m.end():]
+                tail = re.search(r"[=+·≠≤≥<>]+$", island) if rest and _HEB_ANY.search(rest[:3]) else None
+                if tail and tail.start() > 0:
+                    head = island[:tail.start()]
+                    piece(_flow_arrow(head, bold) if _ARROWS_ONLY.fullmatch(head) else head, True)
+                    piece(tail.group(0), False)
+                else:
+                    piece(_flow_arrow(island, bold) if _ARROWS_ONLY.fullmatch(island) else island, True)
                 pos = m.end()
             if pos < len(tok):
                 piece(tok[pos:], False)
@@ -382,13 +420,31 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
     return words
 
 
+def _math_breaks(s: str) -> list[str]:
+    """A formula's pieces for wrapping: at its spaces and after its "=" signs, never inside a bracket (the user, 9.12,
+    hw5 0856 8ד: "det(AᵗA)=det(Aᵗ)det(A)=(det A)²" wrapped as "(det" / "A)²")."""
+    out, cur, depth = [], "", 0
+    for c in s:
+        depth = max(depth + (c in "([{") - (c in ")]}"), 0)
+        if c == " " and depth == 0:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += c
+        if c == "=" and depth == 0:
+            out.append(cur)
+            cur = ""
+    out.append(cur)
+    return [x for x in out if x]
+
+
 def _split(word: list[Piece], bold: bool) -> list[list[Piece]]:
     """מילה רחבה מהשורה: נשברת ברווחים שבתוך הביטויים המתמטיים שלה."""
     F = _fonts()
     out: list[list[Piece]] = []
     cur: list[Piece] = []
     for p in word:
-        parts = [s for s in p.text.split(" ") if s] if p.ltr and p.run >= 0 else [p.text]
+        parts = _math_breaks(p.text) if p.ltr and p.run >= 0 else [p.text]
         for j, s in enumerate(parts):
             if j:
                 out.append(cur)

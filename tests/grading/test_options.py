@@ -21,7 +21,7 @@ LA4 = {"repeat_notes": "full", "manual_review": "doubt", "doubt_points": 3, "tec
        "long_page": "not_graded", "exam_word": False, "invert_dark": True}
 # SYSTEM as it was on main before its sentences became options (3d7a409), and since 2026-12-05 with the sentence on
 # math in notes: ^ and _ allowed, shown as A⁻¹, I₂ (grading/mathtext.py; was cb77f9a6...)
-SYSTEM_SHA256 = "9851e6d99a8b059b77c837b56e982e3d951d5c4fff7b9c296841b89b57302cb7"
+SYSTEM_SHA256 = "89b08881fdb3182c19b1ca21d138b4b1952cc9c8f9e492776f9a2fd1ac898df0"  # 9.12: the lecturer, a typed cover page or title is not typed
 
 
 def ctx(opts: dict | None = None, policy: dict | None = None) -> grading.Context:
@@ -619,3 +619,85 @@ def test_a_doubt_with_no_reason_shows_each_parts_comment():
     assert g.review.endswith("2א: לא ברור אם ההופכית חושבה") and g.review_kind == "uncertain"
     g = grading.parse_answer(answer(low=low), c, 1)
     assert g.review.endswith("(הבודק לא כתב מה הספק.)")
+
+
+# ---------- the final quality gate (the user, 9.12) ----------
+def test_a_single_page_twice_as_tall_as_a4_is_one_long_page(tmp_path):
+    single = _pdf(tmp_path, "single.pdf", [(600, 1800)])      # 3.0: more than 2 x 1.414
+    photo = _pdf(tmp_path, "photo.pdf", [(600, 1500)])       # 2.5: a tall phone photo, graded as always
+    two = _pdf(tmp_path, "two.pdf", [(600, 1800)] * 2)        # two such pages: a page per question, not one long page
+    assert grading.one_long_page([single], 4.0)
+    assert not grading.one_long_page([photo], 4.0) and not grading.one_long_page([two], 4.0)
+    assert options.NOT_GRADED_LONG_PAGE == "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה, ולכן הציון הוא 0."
+
+
+def test_a_part_the_grader_could_not_read_is_read_again_on_a_close_up(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "w.pdf", [(595, 842)] * 2)])
+    c = ctx(LA4)
+    seen = []
+
+    def ask(req):
+        seen.append(req)
+        if len(seen) == 1:  # the first answer could not read 2ב
+            a = json.loads(answer(points=[8, 0, *POINTS[2:]]))
+            a["questions"][1].update(comment="הכתב מטושטש ולא קריא", page=2, y0=300)
+            return json.dumps(a, ensure_ascii=False)
+        return answer(points=[8, 9, *POINTS[2:]])
+
+    g, _ = grading.grade_one(pdf, c, ask)
+    assert len(seen) == 2 and g.points[1] == 9
+    extra = seen[1]["messages"][0]["content"]
+    assert any(b.get("type") == "text" and "תקריב של עמוד 2, סעיף 2ב" in b["text"] for b in extra)
+    assert "2ב" in extra[-1]["text"] and "זום" in extra[-1]["text"]
+    seen.clear()
+    grading.grade_one(pdf, c, lambda req: seen.append(req) or answer())  # nothing unclear: one request only
+    assert len(seen) == 1
+
+
+def test_a_long_dash_never_reaches_the_page():
+    from grading.factory import notetext
+    assert notetext.no_long_dash("עבודה טובה — כמעט הכול נכון") == "עבודה טובה, כמעט הכול נכון"
+    assert notetext.no_long_dash("נכון – אבל חסר נימוק") == "נכון, אבל חסר נימוק"
+    assert notetext.no_long_dash("סעיפים 8ב–8ה, שאלות 3–5") == "סעיפים 8ב-8ה, שאלות 3-5"
+    g = grading.parse_answer(answer(feedback="נכון — כמעט הכול", marks=[
+        {"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: x — נכון: y", "part": "2א", "deduct": 0}]), ctx(), 1)
+    grading.clean_text(g, ctx())  # an assignment without note_style gets it too
+    assert "—" not in g.feedback and all("—" not in m.text for m in g.marks)
+
+
+def test_what_the_checklist_could_not_put_right_blocks_the_work(monkeypatch):
+    # the final quality gate (9.12): until then a line left after the fixes was written down and the work went out
+    g = grading.parse_answer(answer(), ctx(LA4), 1)
+    left = {"boxes": [{"kind": "box_off_page", "what": "מלבן מחוץ לעמוד 2", "severity": 2, "section": "2א"}]}
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: (set(), left))
+    monkeypatch.setattr(grading, "_release_fixes", lambda *a: [])
+    g, _ = grading.release_check([], b"", b"", g, ctx(LA4))
+    assert g.blocked == ["boxes: מלבן מחוץ לעמוד 2"]
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: (set(), {}))
+    g, _ = grading.release_check([], b"", b"", grading.parse_answer(answer(), ctx(LA4), 1), ctx(LA4))
+    assert g.blocked == []
+
+
+def test_a_note_with_no_clean_place_goes_to_the_grade_page_and_never_to_a_person():
+    g = grading.parse_answer(answer(marks=[
+        {"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: det A=4", "part": "2א", "deduct": 1},
+        {"page": 1, "x0": 100, "y0": 400, "x1": 300, "y1": 430, "text": "הערה: אחרת", "part": "2ב", "deduct": 0}]), ctx(LA4), 1)
+    failed = {"notes_place": [{"kind": "note_place_over_writing", "what": "עמ' 1: הערה על כתב היד (9% כתב מתחתיה)",
+                               "severity": 2, "section": "2א"}]}
+    assert grading._last_resort(g, failed) == 1
+    assert g.lost == ["עמוד 1: שגוי: det A=4"] and g.marks[0].text == "" and g.marks[0].deduct == 1
+    assert g.marks[1].text == "הערה: אחרת"
+
+
+def test_the_same_note_with_no_deduction_is_written_once_per_work():
+    g = grading.parse_answer(answer(marks=[
+        {"page": 2, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 0},
+        {"page": 1, "x0": 100, "y0": 400, "x1": 300, "y1": 430, "text": "הערה: הסבר מיותר, דוגמה מספיקה.", "part": "2א", "deduct": 0},
+        {"page": 2, "x0": 100, "y0": 500, "x1": 300, "y1": 530, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 1}]), ctx(LA4), 2)
+    grading.once_per_work(g, ctx(LA4))
+    assert [(m.part, m.deduct) for m in g.marks] == [("2א", 0), ("2ב", 1)]
+
+
+def test_a_fraction_ends_at_an_arrow():
+    from grading import rtl
+    assert [m.group(0) for m in rtl._FRACTION.finditer("R₂/3→R₂")] == ["R₂/3"]

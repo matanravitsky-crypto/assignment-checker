@@ -63,7 +63,7 @@ class NormalizeTests(unittest.TestCase):
             "שגוי: $a != b$ ו-$a <= c$": r"שגוי: $a \neq b$ ו-$a \le c$",
             "שגוי: $2 * 3$": r"שגוי: $2 \cdot 3$",
             r"$$\begin{bmatrix} 1 \end{bmatrix}$$": r"$$\begin{pmatrix} 1 \end{pmatrix}$$",
-            "שגוי: הדטרמיננטה — לא 0": "שגוי: הדטרמיננטה - לא 0",
+            "שגוי: הדטרמיננטה — לא 0": "שגוי: הדטרמיננטה, לא 0",
             r"שגוי: $R_2 \to R_2 - 2R_1$": r"שגוי: $R_2 - 2R_1 \to R_2$",
             r"שגוי: $R_{3} \to \frac{1}{2}R_{3}$": r"שגוי: $\frac{1}{2}R_{3} \to R_{3}$",
             r"$$\xrightarrow{\substack{R_2 \to R_2 - 2R_1 \\ R_3 \to R_3 + R_1}}$$": r"$$\xrightarrow{\substack{R_2 - 2R_1 \to R_2 \\ R_3 + R_1 \to R_3}}$$",

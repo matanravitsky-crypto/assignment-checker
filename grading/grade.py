@@ -716,7 +716,8 @@ class Graded:
     technical_note: str = ""                                 # ההערה הטכנית על הגשה לא תקינה, לעמוד הציון (options.technical_note)
     not_graded: str = ""                                     # למה העבודה לא נבדקה (דף אחד ארוך, ליקוי סריקה שיטתי); ריק = נבדקה
     margins: dict = field(default_factory=dict)  # page -> the share of the marked page's width the work takes (a margin was added on its right for the notes)
-    release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר, לתיעוד בלבד
+    release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר
+    blocked: list[str] = field(default_factory=list)         # מה שהצ'קליסט לא הצליח לתקן: העבודה לא יוצאת (9.12)
 
 
 def _round_half_up(x: float) -> float:
@@ -881,6 +882,112 @@ def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, mod
             raise
         return raw
     return again if len(unexplained(g2, ctx)) < len(bad) else raw
+
+
+# the final quality gate (the user, 9.12): a part the grader could not make out is read again on a close-up before it
+# is priced or called unreadable; until then the rules only told the grader to "magnify", with no way to do it
+UNCLEAR = re.compile(r"לא קריא|לא ניתן לקרוא|אי אפשר לקרוא|לא ניתן לפענח|לא ברור מה כתוב|מטושטש|כתב זעיר|קטן מדי")
+ZOOM_SIDE = 1568      # the close-up's long side, as a page image (render.MAX_SIDE)
+ZOOM_SPAN = 500       # thousandths of the page image a close-up covers from the part's start: twice the page's scale
+
+
+def unclear_parts(raw: str, ctx: Context) -> list[tuple[str, int, float]]:
+    """The parts the answer could not read: marked `unsure`, or with a comment or review reason that says so.
+    (label, page, y0 of its start in thousandths of the page image)."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    got = _answers_by_label(data, ctx)
+    why = str(data.get("review_reason") or "") if str(data.get("review_kind") or "") == "unreadable" else ""
+    out = []
+    for q, a in zip(ctx.questions, got):
+        said = f"{a.get('comment') or ''} {' '.join(map(str, a.get('mistakes') or []))}"
+        if a.get("unsure") is True or UNCLEAR.search(said) or (why and q.label in why):
+            page = int(_num(a.get("page")))
+            if page >= 1:
+                out.append((q.label, page, max(0.0, _num(a.get("y0")))))
+    return out
+
+
+def closeups(pdf: bytes, images: list[PageImage], parts: list[tuple[str, int, float]]) -> list[dict]:
+    """A close-up of each unclear part, from the submission itself at twice the page image's scale, no grid."""
+    blocks: list[dict] = []
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for label, page, y0 in parts:
+            if not 1 <= page <= len(images) or page > doc.page_count:
+                continue
+            img = images[page - 1]
+            top = max(0.0, y0 - 30)
+            (a, b), (c, d) = img.to_page(0, top), img.to_page(1000, min(1000.0, top + ZOOM_SPAN))
+            r = doc[page - 1].rect
+            clip = pymupdf.Rect(r.x0 + a / 1000 * r.width, r.y0 + b / 1000 * r.height,
+                                r.x0 + c / 1000 * r.width, r.y0 + d / 1000 * r.height) & r
+            if clip.is_empty:
+                continue
+            scale = ZOOM_SIDE / max(clip.width, clip.height)
+            pix = doc[page - 1].get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+            blocks += [{"type": "text", "text": f"תקריב של עמוד {page}, סעיף {label} (מתחילת הסעיף, בהגדלה כפולה, בלי הרשת):"},
+                       {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                    "data": base64.b64encode(pix.tobytes("png")).decode("ascii")}}]
+    return blocks
+
+
+def zoomed_answer(raw: str, pdf: bytes, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
+    """When the answer could not read some part, Claude gets close-ups of those parts and answers again: one more
+    request, only for a work that needs it. The new answer is taken unless it fails; the old one otherwise."""
+    parts = unclear_parts(raw, ctx)
+    if not parts:
+        return raw
+    shots = closeups(pdf, images, parts)
+    if not shots:
+        return raw
+    req = build_request(ctx, images, model)
+    req["messages"][0]["content"] += shots + [{"type": "text", "text": _options.ZOOM_ASK.format(
+        parts=", ".join(label for label, _, _ in parts), answer=raw)}]
+    try:
+        again = ask(req)
+        parse_answer(again, ctx, len(images))
+    except GradingError as e:
+        if is_limit(str(e)):
+            raise
+        return raw
+    return again
+
+
+def clean_text(g: Graded, ctx: Context) -> None:
+    """What the student reads, before it is drawn: the team's style when the assignment asks for it, and in every
+    assignment no long dash (the final quality gate, 9.12: a comma instead)."""
+    if ctx.options["note_style"]:
+        note_style(g)
+    else:
+        from .factory import notetext
+        for m in g.marks:
+            if m.text:
+                m.text = notetext.no_long_dash(m.text)
+        g.comments = [notetext.no_long_dash(c) if c else c for c in g.comments]
+        if g.feedback:
+            g.feedback = notetext.no_long_dash(g.feedback)
+    once_per_work(g, ctx)
+
+
+def _same_note(text: str) -> str:
+    return re.sub(r"[\s.,;:!]+", " ", text).strip()
+
+
+def once_per_work(g: Graded, ctx: Context) -> None:
+    """A note with no deduction that says the same thing in several places is written once, at its first place by the
+    order of the questions (the user, 9.12, hw5: "הסבר מיותר, דוגמה מספיקה" three times in one work). A note with a
+    deduction always stays: every point taken off is marked where it was taken."""
+    order = {q.label: i for i, q in enumerate(ctx.questions)}
+    seen: set[str] = set()
+    for m in sorted(g.marks, key=lambda m: (order.get(m.part, len(order)), m.page, m.y0)):
+        if not m.text or m.deduct:
+            continue
+        key = _same_note(m.text)
+        if key in seen:
+            g.marks.remove(m)
+        seen.add(key)
 
 
 def flag_unexplained(g: Graded, ctx: Context) -> None:
@@ -2078,13 +2185,27 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         boxes = [b for m, b in placed if m.page == mark.page]
         # מודגש רחב בכ-6%: המקום נמדד בגודל הזה, כדי שההערה לא תוקטן אחר כך
         room = size * (1.06 if style["bold"] else 1)
+        band = _part_band(g.places, mark, shown)
         note = _note_rect(box, shown, text, room, ink, taken.setdefault(mark.page, []), boxes, lines.get(mark.page),
-                          band=_part_band(g.places, mark, shown))
+                          band=band)
         taken[mark.page].append(note)
         dark = bool(ink and getattr(ink, "dark", False))
         used: list = []
-        if not _write(page, note, _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"]), archive,
-                      backdrop=not dark, used=used):
+        html = _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"])
+        ok = _write(page, note, html, archive, backdrop=not dark, used=used)
+        own = _own_width(shown)
+        if not ok and own < shown.width - 1:
+            # the clean spot it found is too narrow for a long formula that cannot wrap: the margin this page got for
+            # the notes, at the box's height (the user, 9.12, hw5 0777 p15: the note went to the grade page beside an
+            # empty margin)
+            k = _big(shown)
+            col = pymupdf.Rect(own + 6 * k, max(box.y0 - 10 * k, 4 * k), shown.width - 4 * k,
+                               min(box.y0 + shown.height / 4, shown.height - 4 * k))
+            free = [col] if not any(col.intersects(t) for t in taken[mark.page][:-1]) else []
+            if free and _write(page, col, html, archive, backdrop=not dark, used=used):
+                taken[mark.page][-1] = note = used[-1] if used else col
+                ok = True
+        if not ok:
             unplaced.append(f"עמוד {mark.page}: {mark.text}")
             if over is not None:
                 over.add(mark.page)   # no room for it on the page: a margin gives it one
@@ -2094,8 +2215,11 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
                                            note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
         if over is not None and ink is not None and ink.usable and (_covers(ink, note, shown) > NOTE_OVER
-                                                                    or _vgap(note, box) > NOTE_FAR * shown.height):
-            over.add(mark.page)       # the note covers the student's writing, or found room only far from its box
+                                                                    or _vgap(note, box) > NOTE_FAR * shown.height
+                                                                    or (band is not None and not _in_band(note, band))):
+            # the note covers the student's writing, found room only far from its box, or only in another part's
+            # place: a margin at its box's height is clearer (hw5 0632 p2, 9.12: both notes of 7ג sat beside 7א and 7ב)
+            over.add(mark.page)
         if not (note + (-6, -6, 6, 6)).intersects(box):  # ההערה רחוקה מהמלבן: קו דק, הקצר ביותר, ממנה אליו
             a, b = _link(note, box)
             m_ = page.derotation_matrix
@@ -2655,10 +2779,16 @@ def page_count(files: list[Path]) -> int:
     return n
 
 
+A4_RATIO = 2 ** 0.5        # height / width of an A4 page
+LONG_SINGLE = 2 * A4_RATIO  # the final quality gate (the user, 9.12): one page over twice an A4 page's height is long
+
+
 def one_long_page(files: list[Path], ratio: float) -> bool:
     """Is the whole work one long page (a tablet's endless page, or photos stitched together), and not a page per
-    question: every page of every file is more than `ratio` times taller than wide."""
-    return flattest_page(files) > ratio
+    question: every page of every file is more than `ratio` times taller than wide, or the work is a single page
+    more than twice as tall as an A4 page (LONG_SINGLE, 9.12)."""
+    flattest = flattest_page(files)
+    return flattest > ratio or (page_count(files) == 1 and flattest > LONG_SINGLE)
 
 
 TALL_RATIO = 2.0    # גובה חלקי רוחב: מעל זה העמוד נחתך לכמה עמודים
@@ -2778,6 +2908,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if not images:
         raise GradingError("אין עמודים בקובץ.")
     raw = synced_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
@@ -2793,8 +2924,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
-    if ctx.options["note_style"]:
-        note_style(g)
+    clean_text(g, ctx)
     marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
@@ -2841,6 +2971,26 @@ def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context)
 
 
 TINY_SIDE = 18  # points: a box smaller than this is grown around its center (checklist.TINY_SIDE)
+LAST_RESORT = ("notes_place", "links", "notes_size")  # a note with no clean place on its page: to the grade page
+
+
+def _last_resort(g: Graded, failed: dict[str, list[dict]]) -> int:
+    """The last fix, after the notes were drawn again and still sit on the writing, on each other, far from their box
+    or too small (the final quality gate, 9.12): the note goes to the grade page ("עמוד N: ..."), the box stays where
+    the mistake is. So the checklist never needs a person. Returns how many notes moved."""
+    moved = 0
+    for kind in LAST_RESORT:
+        for f in failed.get(kind) or []:
+            page = re.search(r"עמ' (\d+)", f.get("what") or "")
+            quote = re.search(r"'([^']{4,})'", f.get("what") or "")
+            on_page = [m for m in g.marks if m.text and (not page or m.page == int(page.group(1)))
+                       and (not f.get("section") or m.part == f["section"])]
+            hit = [m for m in on_page if quote and m.text.startswith(quote.group(1)[:30])] or on_page[:1]
+            for m in hit:
+                g.lost.append(f"עמוד {m.page}: {m.text}")
+                m.text = ""
+                moved += 1
+    return moved
 
 
 def _release_fixes(pdf: bytes, g: Graded, ctx: Context, failed: dict[str, list[dict]], marked: bytes | None = None) -> list[str]:
@@ -2943,9 +3093,18 @@ def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: 
         g.review_kind = g.review_kind or "other"
     elif blocked:  # graded twice from flat pages and still 0 / not found: Claude saw the ink twice, the grade stands
         g.release += ["אחרי בדיקה חוזרת מעותק שטוח: " + ", ".join(sorted(blocked)) + " (לא עוצר)"]
+    if any(k in failed for k in LAST_RESORT):
+        moved = _last_resort(g, failed)
+        if moved:
+            marked = mark_pdf(pdf, g, ctx)
+            g.release += [f"{moved} הערות שלא נמצא להן מקום נקי עברו לעמוד הציון"]
+            blocked, failed = _release_findings(files, marked, g, ctx)
     left = [f"{k}: " + "; ".join(f["what"] for f in v[:3]) for k, v in failed.items() if k != "ink" and v]
     if left:
-        g.release += ["נשאר (לא עוצר): " + " | ".join(left)]
+        g.release += ["נשאר: " + " | ".join(left)]
+    # the final quality gate (the user, 9.12): what is left after the fixes blocks the work, with the exact reason;
+    # until 9.12 it was only written down and the work went out
+    g.blocked = left + (["דיו: חסר דיו בעבודה המסומנת גם אחרי העתקה שטוחה"] if "ink_lost" in blocked else [])
     return g, marked
 
 
@@ -3063,6 +3222,9 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
+        # what is still left (g.blocked) is written in the work's notes and the work goes out: the user (9.12) wants
+        # fewer manual reviews, and every line of the checklist is one the code puts right (_last_resort). Only ink
+        # lost even after a flat copy goes to a person (release_check)
         return n, g, out
 
     def save(n: str, g: Graded, out: bytes) -> bool:
