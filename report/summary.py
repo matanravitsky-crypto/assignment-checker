@@ -124,10 +124,22 @@ def _clip(text: str) -> str:
     return cut
 
 
+_TOKEN = r"\d{1,2}[א-ת](?![א-ת\w])"                       # "4ב": שאלה וסעיף
+_PLACES = rf"{_TOKEN}(?:\s*[/,]\s*{_TOKEN})*"                # "4ב/4ד"
+_LEADING = re.compile(rf"^\s*{_PLACES}\s*[:,]\s*")           # "4ב/4ד: אין תשובה ..."
+_PAREN = re.compile(rf"\s*\(\s*{_PLACES}\s*\)")             # "... בלי נימוק (4ב/4ד)"
+
+
+def strip_places(text: str) -> str:
+    """בלי ציון מקום שהבודק כתב בתחילת הניסוח או בסוגריים של מקום בלבד ("4ב/4ד: ...", "... (4ב/4ד)"): הסעיפים של ההערה כבר כתובים
+    לידה בסוגריים מרובעים (`where`), ולא רוצים אותם פעמיים (אריאל, 2026-12-09). אזכור באמצע משפט ("לא נדרש ב-2ב") נשאר."""
+    return _PAREN.sub("", _LEADING.sub("", text)).strip()
+
+
 def _name(text: str) -> str:
     """שם קצר לנושא: הפתיחה של הניסוח (עד הפסיק, הנקודתיים או ה"כמו"), אלא אם זה חותך נוסחה. פתיחה קצרה מדי ("שגיאת צורה",
     "טעות חשבון אחת") לא מספרת מה הטעות, ולכן נשאר איתה גם מה שבא אחריה, עד הפסיק או הנקודתיים הבאים."""
-    base = _m._display(text)
+    base = strip_places(_m._display(text))
     short = _m._CUT.sub("", base).strip()
     if len(short) < 6 or short.count("$") % 2:
         return base
@@ -146,6 +158,7 @@ def _example(variants: dict[str, set[str]]) -> str:
     for t in sorted(variants, key=lambda t: (-len(variants[t]), t)):
         m = re.search(r"(?:\sכמו\s|\sלמשל\s|:\s)(.+)$", _m._drop_internal(t), re.S)   # בלי הערות פנימיות של הבודק (אריאל, 2026-12-07)
         ex = re.sub(r"\s*:\s*הערה\b.*$", "", m.group(1), flags=re.S).strip() if m else ""   # "הערה בלבד" היא הערת הבודק, לא הדוגמה
+        ex = strip_places(ex)
         if ex and not ex.startswith("הערה") and len(ex) <= 120:
             return ex
     return ""
@@ -186,9 +199,10 @@ def themes(data: dict, canon: list[str], merges: dict[str, str] | None = None) -
     for t in clusters.values():
         count = len(t["students"])
         top = sorted(t["variants"], key=lambda x: (-len(t["variants"][x]), x))[:EXAMPLES]
-        out.append({"id": t["id"], "name": _name(t["rep"]), "count": count,
+        name, example = _name(t["rep"]), _example(t["variants"])
+        out.append({"id": t["id"], "name": name, "count": count,
                     "pct": _pct(count, n), "students": t["students"], "by": t["by"],
-                    "how": how(t, data["labels"]), "example": _example(t["variants"]),
+                    "how": how(t, data["labels"]), "example": "" if example == name else example,   # אחרי הורדת המקום הדוגמה יכולה להיות השם עצמו
                     "variants": [{"text": _m._display(x), "students": len(t["variants"][x])} for x in top],
                     "n_variants": len(t["variants"]), "canon": t["canon"], "merged": t["merged"]})
     out.sort(key=lambda t: (-t["count"], t["name"]))
@@ -265,6 +279,23 @@ def canon_of(st: dict, blocks: list[dict]) -> list[str]:
     return out
 
 
+WHERE_MIN_PCT = 0            # בלי סף: כל הערה מקבלת את הסעיפים שלה (אריאל, 2026-12-09; עד 5% נבדק ונדחה כי חלק מההערות נשארו בלי סעיפים)
+WHERE_MAX = 3                # ולכל היותר כמה סעיפים, אלה עם האחוז הגבוה ביותר
+
+
+def where(theme: dict, labels: list[str], denoms: dict[str, int], n: int) -> list[dict]:
+    """באילו סעיפים הנושא הופיע הכי הרבה: `[{"label", "pct"}]` בסדר הסעיפים. האחוז הוא מהנבדקים באותו סעיף. בנושא מאוחד
+    `by` כבר מאחד את כל הניסוחים שאוחדו, ולכן הסעיפים שייכים לשורה המאוחדת."""
+    rows = []
+    for i, ns in theme["by"].items():
+        if i < len(labels):
+            p = _pct(len(ns), denoms.get(labels[i]) or n)
+            if p >= WHERE_MIN_PCT:
+                rows.append((p, i))
+    top = sorted(rows, key=lambda r: (-r[0], r[1]))[:WHERE_MAX]
+    return [{"label": labels[i], "pct": p} for p, i in sorted(top, key=lambda r: r[1])]
+
+
 def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -> dict:
     """הדוח הפותח כמודל (בלי HTML): כותרת, גרף, בעיות מרכזיות ופחות נפוצות (בלי "שאלות פתוחות": הוסרו, אריאל 2026-12-03). `edits` = `read_edits`.
     ברירת המחדל שמישה בלי עריכה. הנושאים עצמם (`themes`) נשארים כולם, גם המוסתרים, כדי שהטיוטה תציג אותם."""
@@ -272,6 +303,9 @@ def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -
     n = data["graded"]
     merges = {tid: e["into"] for tid, e in edits["themes"].items() if e.get("into")}
     ths = themes(data, canon_of(st, blocks), merges)
+    denoms = {str(q.get("label")): q["graded"] for q in st.get("per_question") or [] if q.get("graded")}
+    for t in ths:
+        t["where"] = where(t, data["labels"], denoms, n)
     for i, t in enumerate(ths):
         e = edits["themes"].get(t["id"]) or {}
         default = (f"p{i + 1}" if i < PROBLEMS_MAX and t["pct"] >= PROBLEM_MIN_PCT
@@ -291,7 +325,7 @@ def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -
     chart = [t for t in ths if t["place"] != "hidden" and t["pct"] >= CHART_MIN_PCT][:CHART_MAX]
     less = [t for t in ths if t["place"] == "less"]
     top = problems[0] if problems else (ths[0] if ths else None)   # הבעיה הנפוצה ביותר (איחוד נושאים), אחרת הנושא
-    headline_auto = (f'הטעות הנפוצה ביותר: {top.get("title") or top["name"]}, {top["pct"]}% מהתלמידים ({top["count"]}).' if top else "")
+    headline_auto = (f'הטעות הנפוצה ביותר: {top.get("title") or top["name"]}, {top["pct"]}% מהסטודנטים ({top["count"]}).' if top else "")
     headline = edits.get("headline") or headline_auto
     pairs = (st.get("copying") or {}).get("pairs")
     return {"headline": headline, "headline_auto": headline_auto, "intro": edits.get("intro", ""), "themes": ths, "chart": chart, "problems": problems,

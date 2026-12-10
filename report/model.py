@@ -228,12 +228,17 @@ def _drop_internal(text: str) -> str:
     return _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text)
 
 
+_EXAMPLE = re.compile(r"(?<=[.;])\s*(?:לדוגמה|דוגמה|למשל)\s+ב-?\s*\d+[א-ת]?\s*[:,].*$")   # ". דוגמה ב-2ג: טעות אחת 8/10…"
+
+
 def _display(text: str) -> str:
     """הניסוח כפי שמוצג בדוח: בלי "הערה בלבד" ו"כותבים הערה ולא מורידים": שאין ניכוי רואים בעמודת "נקודות שנוכו" (אריאל, 2-12-2026),
     ובלי מספר השורה במחוון בתחילתו ("H.13: כתיב פעולות שורה"): הוא עוזר לבודק ולא לסגל (אריאל, 2026-12-07),
     ובלי הערות פנימיות של הבודק בסוגריים ("הוכרע 3.12", "מונה לכל המטלה", הפניות כמו "G.7" או "ד16א", מספרי עבודות): בדוח רק
-    התיאור של הטעות עצמה (אריאל, 2026-12-07)."""
-    shown = _NOTE_ONLY.sub("", _drop_internal(_RULE_PREFIX.sub("", text, count=1))).strip()
+    התיאור של הטעות עצמה (אריאל, 2026-12-07).
+    בלי משפט הדוגמה שבסוף שורה של המחוון (". דוגמה ב-2ג: טעות אחת שנגררה: 8/10; …"): הוא מסביר לבודק איך לנקד, והתגית של
+    הטעות נחתכת באמצעו, כך שבדוח נשאר "8/10…" בלי הקשר (הצוות, 2026-12-10, הגשה 4 שורה 2.4). ההערות עצמן לא משתנות."""
+    shown = _NOTE_ONLY.sub("", _drop_internal(_EXAMPLE.sub("", _RULE_PREFIX.sub("", text, count=1)))).strip()
     return shown or _NOTE_ONLY.sub("", text).strip() or text
 
 
@@ -380,7 +385,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                       "final": tex.final_answers(sheet["parts"][letter]["solutions"]) if final else []}
                      for letter in u["letters"] if sheet and letter in sheet["parts"]]
             units.append({
-                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"],
+                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"], "labels": u["labels"],
                 "points_each": u["qs"][0].get("points"), "mean": mean, "points": pts, "success_pct": pct,
                 "parts": parts, "solutions": (sheet["solutions"] if sheet and not sheet["parts"] and opts["solution"] else []),
                 "final": tex.final_answers(sheet["solutions"]) if final and sheet and not sheet["parts"] else [],
