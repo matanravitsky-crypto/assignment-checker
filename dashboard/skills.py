@@ -55,11 +55,22 @@ def refresh(skills: Path | None = None, backups: Path | None = None) -> list[dic
 
 def assignment_skills(skills: Path | None = None) -> list[dict]:
     """סקילי הבדיקה של המטלות (סקיל לכל מטלה, tools/assignment_skill.py): מועתקים מהתיקייה המשותפת
-    (<קורס>/Grading skills/) לתיקיית הסקילים, רק סקיל חדש או שהשתנה. סקיל באותו שם שהכלי לא בנה לא נוגעים בו."""
+    (<קורס>/Grading skills/) לתיקיית הסקילים, רק סקיל חדש או שהשתנה. סקיל באותו שם שהכלי לא בנה לא נוגעים בו.
+
+    התיקייה: ASSIGNMENT_DATA כשהוגדר (השרת מגדיר אותו בהפעלה לתיקייה שהאתר מצא; ביד הוא קודם, כמו בפקודות),
+    ואחרת התיקייה המשותפת כמו שהאתר מוצא אותה (shared_folder.find_root), אף פעם לא ברירת המחדל
+    ~/Exercise Checking System: עד 2026-12-10 ההתקנה חיפשה שם, לא מצאה אף חבילה ולא אמרה כלום, ובכל מחשב
+    שמסנכרן רק את OneDrive סקילי המטלות לא הותקנו. תיקייה שלא נמצאה היא שגיאה שנאמרת, לא רשימה ריקה."""
+    import os
+
+    from moodle import shared_folder
     from tools import assignment_skill
 
     try:
-        return assignment_skill.install_all(skills)
+        data = os.environ.get("ASSIGNMENT_DATA") or shared_folder.find_root()
+        return assignment_skill.install_all(skills, Path(data))
+    except shared_folder.FolderNotFound as e:
+        return [_error("assignment skills", RuntimeError(f"לא נמצאה התיקייה המשותפת, אז סקילי המטלות לא הותקנו: {e}"))]
     except (Exception, SystemExit) as e:  # noqa: BLE001
         return [_error("assignment skills", e)]
 

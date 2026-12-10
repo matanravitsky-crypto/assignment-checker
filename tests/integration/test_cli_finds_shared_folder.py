@@ -85,3 +85,74 @@ def test_the_root_in_env_file_counts_for_the_commands_too(synced, tmp_path, monk
                         SimpleNamespace(summary=lambda: "", pairs=[], repeated=[]))
     assert copying_cli.main([MID]) == 0
     assert seen == [local]
+
+
+# ---------- the server's start (2026-12-10) ----------
+# The same mistake came back through the server: at its start it found the synced folder for the site but left
+# ASSIGNMENT_DATA unset until the first pull, so what it ran in the background read ~/Exercise Checking System. The
+# assignment skills (grade-linear-N) found no package there, said nothing, and were never installed on any computer
+# that only syncs OneDrive. These tests start the server as such a computer does.
+
+class _NoServer:
+    """The HTTP server in these tests: starts nothing and ends at once, as Ctrl+C would."""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def shutdown(self):
+        pass
+
+    def server_close(self):
+        pass
+
+
+def _no_data_variable(monkeypatch):
+    monkeypatch.setenv("ASSIGNMENT_DATA", "")  # recorded, so the server's own setting is undone after the test
+    monkeypatch.delenv("ASSIGNMENT_DATA")
+
+
+def test_everything_the_server_starts_works_in_the_synced_folder(synced, monkeypatch):
+    from dashboard import web_server
+
+    _no_data_variable(monkeypatch)
+    seen = {}
+
+    def record(name):
+        return lambda *a, **k: seen.setdefault(name, paths.data_dir())
+
+    # every job the server starts at its start: each must already see the folder the site found
+    for module in (web_server.scheduler, web_server.updater, web_server.public_status, web_server.skills):
+        monkeypatch.setattr(module, "start", record(module.__name__))
+    monkeypatch.setattr(web_server.actions, "refresh_status_soon", record("refresh_status_soon"))
+    monkeypatch.setattr(web_server, "connect_stores", lambda: None)
+    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    web_server.serve(port=0, open_browser=False)
+    assert len(seen) == 5
+    assert set(seen.values()) == {synced.parent.parent}, seen
+
+
+def test_the_assignment_skills_install_from_the_synced_folder(synced, tmp_path, monkeypatch):
+    from dashboard import skills
+    from tools import assignment_skill
+
+    _no_data_variable(monkeypatch)
+    seen = []
+    monkeypatch.setattr(assignment_skill, "install_all", lambda home, data=None: seen.append(data) or [])
+    assert skills.assignment_skills(tmp_path / "skills") == []
+    assert seen == [synced.parent.parent]
+
+
+def test_no_shared_folder_is_said_not_silent(tmp_path, monkeypatch):
+    from dashboard import skills
+
+    _no_data_variable(monkeypatch)
+    monkeypatch.delenv("ASSIGNMENT_CHECKER_ROOT", raising=False)
+    monkeypatch.setattr(settings, "REPO_DIR", tmp_path / "repo")
+    monkeypatch.setattr(shared_folder, "onedrive_roots", lambda: [])
+    monkeypatch.setattr(shared_folder.Path, "home", staticmethod(lambda: tmp_path))
+    out = skills.assignment_skills(tmp_path / "skills")
+    assert [r["action"] for r in out] == ["error"]
+    assert "סקילי המטלות לא הותקנו" in out[0]["error"]
