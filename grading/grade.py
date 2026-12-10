@@ -2185,8 +2185,9 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         boxes = [b for m, b in placed if m.page == mark.page]
         # מודגש רחב בכ-6%: המקום נמדד בגודל הזה, כדי שההערה לא תוקטן אחר כך
         room = size * (1.06 if style["bold"] else 1)
+        band = _part_band(g.places, mark, shown)
         note = _note_rect(box, shown, text, room, ink, taken.setdefault(mark.page, []), boxes, lines.get(mark.page),
-                          band=_part_band(g.places, mark, shown))
+                          band=band)
         taken[mark.page].append(note)
         dark = bool(ink and getattr(ink, "dark", False))
         used: list = []
@@ -2214,8 +2215,11 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
                                            note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
         if over is not None and ink is not None and ink.usable and (_covers(ink, note, shown) > NOTE_OVER
-                                                                    or _vgap(note, box) > NOTE_FAR * shown.height):
-            over.add(mark.page)       # the note covers the student's writing, or found room only far from its box
+                                                                    or _vgap(note, box) > NOTE_FAR * shown.height
+                                                                    or (band is not None and not _in_band(note, band))):
+            # the note covers the student's writing, found room only far from its box, or only in another part's
+            # place: a margin at its box's height is clearer (hw5 0632 p2, 9.12: both notes of 7ג sat beside 7א and 7ב)
+            over.add(mark.page)
         if not (note + (-6, -6, 6, 6)).intersects(box):  # ההערה רחוקה מהמלבן: קו דק, הקצר ביותר, ממנה אליו
             a, b = _link(note, box)
             m_ = page.derotation_matrix
