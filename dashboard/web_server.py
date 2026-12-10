@@ -644,6 +644,10 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     root, err = actions.root_info()
     if root:
         print(f"תיקיית המערכת: {root}")
+        # מכאן כל מה שהשרת מריץ ברקע (התקנת הסקילים, המשיכה הלילית, לוח המספרים, הסנכרון) קורא את התיקייה הזאת
+        # דרך paths.data_dir(). עד 2026-12-10 זה קרה רק במשיכה או בהכנת החזרה, ולכן בהפעלה הן חיפשו ב-
+        # ~/Exercise Checking System, ובכל מחשב שמסנכרן רק את OneDrive סקילי המטלות לא הותקנו לעולם.
+        actions._use_root(root)
     else:
         print(err)
         print("\nהאתר יעלה בכל זאת, ויציג את ההסבר הזה עד שהתיקייה תסתנכרן.")
