@@ -51,3 +51,22 @@ def test_the_opening_part_example_has_no_internal_notes():
     from report import summary
     ex = summary._example({"טעות כמו הדוגמה הזו (0038, 0040, 0044–0047), וגם (G.7)": {1, 2}})
     assert ex and "0038" not in ex and "G.7" not in ex and "הדוגמה הזו" in ex
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("2.4: תיאור הטעות, בלי קשר למספר האיברים: 2 לכל טעות; עד גובה השלב (ד17, ד18). דוגמה ב-2ג: טעות אחת שנגררה: 8/10…",
+     "תיאור הטעות, בלי קשר למספר האיברים: 2 לכל טעות; עד גובה השלב."),
+    ("תיאור הטעות. למשל ב-6ג: טעות אחת 3/4", "תיאור הטעות."),
+    ("תיאור הטעות; לדוגמה ב-10, שתי טעויות", "תיאור הטעות;"),
+])
+def test_the_scoring_example_at_the_end_of_a_rubric_row_is_dropped(text, shown):
+    assert model._display(text) == shown
+
+
+@pytest.mark.parametrize("text", [
+    "דוגמה ב-2ג שאינה הפיכה",                 # בתחילת הניסוח: זו הטעות עצמה
+    "הדוגמה ב-8ג היא בגודל שגוי",             # בלי סוף משפט לפניה
+    "תיאור. דוגמה נגדית חסרה",                # "דוגמה" בלי "ב-<סעיף>:"
+])
+def test_a_mistake_about_an_example_stays(text):
+    assert model._display(text) == text
