@@ -2942,9 +2942,13 @@ def note_style(g: Graded) -> None:
         g.feedback = notetext.style(g.feedback)
 
 
-def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context) -> tuple[set[str], dict[str, list[dict]]]:
+def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context,
+                      reference: bytes | None = None) -> tuple[set[str], dict[str, list[dict]]]:
     """One pass of the release checklist (grading/factory/checklist, ink_guard.final_check) on copies, in a temporary
-    folder: (the ink kinds that block it: ink_lost, zero_with_ink..., failed line id -> its findings of severity 2+)."""
+    folder: (the ink kinds that block it: ink_lost, zero_with_ink..., failed line id -> its findings of severity 2+).
+    `reference`: the flat copy the marked PDF was drawn from (flat_submission). Its ink is then measured against that
+    copy, picture against picture, so a page drawn as vectors in the student's file (a tablet's squared paper) is not
+    read as ink lost; the flat copy is drawn with the annotations, so ink that really went missing still shows."""
     import shutil
     import tempfile
     from .factory import checklist, ink_guard
@@ -2959,7 +2963,11 @@ def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context)
             shutil.copy(f, orig / f"{i:02d}{f.suffix.lower()}")
         pdf = Path(tmp) / "marked.pdf"
         pdf.write_bytes(marked)
-        ink = ink_guard.final_check(orig, pdf, work)
+        if reference is not None:
+            ref = Path(tmp) / "reference"
+            ref.mkdir()
+            (ref / "00.pdf").write_bytes(reference)
+        ink = ink_guard.final_check(ref if reference is not None else orig, pdf, work)
         blocked = {f["kind"] for f in ink["findings"] if f["kind"] in ink_guard.safety.BLOCKING} if ink["blocked"] else set()
         res = checklist.run(orig, pdf, work)
     failed = {x["id"]: [f for f in x["findings"] if f["severity"] >= 2] for x in res["auto"] if not x["ok"]}
@@ -3071,6 +3079,7 @@ def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: 
     - Every other line: put right on the work (_release_fixes), drawn again, checked once more; what is left is
       written in the work's notes (g.release, Grading notes "release_check") and the work goes out.
     Returns the work and the marked PDF to save."""
+    reference = None  # the flat copy, once the work is drawn from it
     blocked, failed = _release_findings(files, marked, g, ctx)
     if blocked:
         flat = flat_submission(files)
@@ -3080,25 +3089,26 @@ def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: 
         else:
             marked = mark_pdf(flat, g, ctx)
             g.release += ["דיו: צוירה שוב מעותק שטוח של כל העמודים"]
-        pdf = flat
-        blocked, failed = _release_findings(files, marked, g, ctx)
+        pdf = reference = flat
+        blocked, failed = _release_findings(files, marked, g, ctx, reference)
     if failed:
         done = _release_fixes(pdf, g, ctx, failed, marked)
         if done:
             marked = mark_pdf(pdf, g, ctx)
             g.release += ["תוקן: " + "; ".join(done)]
-            blocked, failed = _release_findings(files, marked, g, ctx)
-    if "ink_lost" in blocked:  # both lines of the guard failed: the only case a person sees
-        g.review = " ".join(filter(None, [g.review, "דיו שנעלם גם אחרי העתקה שטוחה: לא יוצאת לסטודנט עד שאדם יבדוק."]))
-        g.review_kind = g.review_kind or "other"
-    elif blocked:  # graded twice from flat pages and still 0 / not found: Claude saw the ink twice, the grade stands
-        g.release += ["אחרי בדיקה חוזרת מעותק שטוח: " + ", ".join(sorted(blocked)) + " (לא עוצר)"]
+            blocked, failed = _release_findings(files, marked, g, ctx, reference)
     if any(k in failed for k in LAST_RESORT):
         moved = _last_resort(g, failed)
         if moved:
             marked = mark_pdf(pdf, g, ctx)
             g.release += [f"{moved} הערות שלא נמצא להן מקום נקי עברו לעמוד הציון"]
-            blocked, failed = _release_findings(files, marked, g, ctx)
+            blocked, failed = _release_findings(files, marked, g, ctx, reference)
+    # decided on the last measurement, of the PDF that goes out
+    if "ink_lost" in blocked:  # both lines of the guard failed: the only case a person sees
+        g.review = " ".join(filter(None, [g.review, "דיו שנעלם גם אחרי העתקה שטוחה: לא יוצאת לסטודנט עד שאדם יבדוק."]))
+        g.review_kind = g.review_kind or "other"
+    elif blocked:  # graded twice from flat pages and still 0 / not found: Claude saw the ink twice, the grade stands
+        g.release += ["אחרי בדיקה חוזרת מעותק שטוח: " + ", ".join(sorted(blocked)) + " (לא עוצר)"]
     left = [f"{k}: " + "; ".join(f["what"] for f in v[:3]) for k, v in failed.items() if k != "ink" and v]
     if left:
         g.release += ["נשאר: " + " | ".join(left)]

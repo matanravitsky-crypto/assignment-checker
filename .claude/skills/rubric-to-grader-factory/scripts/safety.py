@@ -44,6 +44,12 @@ DARK = 200                 # mean of r, g, b under this is ink (squared paper an
 WRITTEN = 300              # dark pixels at SCALE that make a page "written" (blank squared paper gives 0)
 ANNOT_ONLY = 0.5           # more than half of a page's ink appears only when annotations are drawn: ink in annotations
 INK_KEPT = 0.4             # the marked PDF keeps less than 40% of the original's ink: ink lost on the way
+# What "kept" is measured with (ink_findings): only pen-dark pixels, and red left out on BOTH sides. Until 2026-12-11 the
+# marked side dropped red and the original did not, and both counted everything under 200: a tablet's squared paper
+# (its grid lines are drawn dark as vectors, lighter in the marked picture), a blank squared page and a student's red
+# pen or colored cover page all read as "ink lost" on works whose ink was all there (hw5: 9 works sent to a person,
+# 0077 0099 0203 0239 0394 0450 0541 0572 0648, every one fine). Under 150 the grid is out and the pen stays in.
+INK_DARK = 150
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".bmp", ".tif", ".tiff"}
 REVIEW_TARGET = 0.05       # at most 5% of a round's works to a person (LA0, 2026-11-28: 3% of 1,099, all approved)
 LEGIT_REVIEW = ("העתק", "זהה", "נכשל", "סריקה", "לא נבדק", "copy", "failed", "scan")
@@ -55,20 +61,25 @@ def finding(severity: int, kind: str, what: str, section: str = "") -> dict:
 
 # ---------------------------------------------------------------- ink
 
-def _dark(pix: pymupdf.Pixmap, drop_red: bool = False) -> int:
+def _dark(pix: pymupdf.Pixmap, drop_red: bool = False, dark_under: int = DARK) -> int:
     """Dark pixels of a pixmap. With `drop_red`, red and orange ink (the grader's boxes and notes) is not counted."""
     a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3].astype(np.int16)
-    dark = a.mean(axis=2) < DARK
+    dark = a.mean(axis=2) < dark_under
     if drop_red:
         red = (a[:, :, 0] - np.maximum(a[:, :, 1], a[:, :, 2])) > 60
         dark &= ~red
     return int(dark.sum())
 
 
-def page_ink(page: pymupdf.Page, annots: bool = True, drop_red: bool = False) -> int:
+def page_ink(page: pymupdf.Page, annots: bool = True, drop_red: bool = False, dark_under: int = DARK) -> int:
     """Dark pixels of a page as it is displayed (rotation and CropBox applied), with or without its annotations."""
     pix = page.get_pixmap(matrix=pymupdf.Matrix(SCALE, SCALE), annots=annots, alpha=False, colorspace=pymupdf.csRGB)
-    return _dark(pix, drop_red)
+    return _dark(pix, drop_red, dark_under)
+
+
+def pen_ink(page: pymupdf.Page) -> int:
+    """The ink compared between the student's page and the marked one (ink_findings): pen-dark, red left out."""
+    return page_ink(page, True, drop_red=True, dark_under=INK_DARK)
 
 
 def page_paper(page: pymupdf.Page) -> dict:
@@ -120,7 +131,7 @@ def student_pages(folder: Path) -> list[dict]:
                 with_a, without_a = page_ink(page, True), page_ink(page, False)
                 rect = page.rect
                 out.append({
-                    "file": f.name, "page": i + 1, "ink": with_a, "ink_without_annots": without_a,
+                    "file": f.name, "page": i + 1, "ink": with_a, "ink_without_annots": without_a, "pen": pen_ink(page),
                     "annots": {t: n for t, n in _annot_types(page).items()},
                     "inline_annots": suffix == ".pdf" and inline_annots(pdf, page),
                     "rotate": page.rotation,
@@ -220,7 +231,7 @@ def graded_pages_ink(graded_pdf: Path, n_student: int) -> list[int]:
         pages = list(doc)
         summary = [i for i, p in enumerate(pages) if "לפי המחוון" in p.get_text()]
         skip = set(summary) if summary else ({0} if len(pages) == n_student + 1 else set())
-        return [page_ink(p, True, drop_red=True) for i, p in enumerate(pages) if i not in skip]
+        return [pen_ink(p) for i, p in enumerate(pages) if i not in skip]
 
 
 def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list[dict]:
@@ -231,13 +242,14 @@ def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list
     written = [p for p in real if p["ink"] >= WRITTEN]
     if not written:
         return found
-    original = sum(p["ink"] for p in real)
+    pen = [p.get("pen", p["ink"]) for p in real]  # measured alike on both sides (INK_DARK)
+    original = sum(pen)
     if graded_pdf and Path(graded_pdf).is_file():
         kept = graded_pages_ink(Path(graded_pdf), len(real))
         if len(kept) == len(real):  # page by page when the pages line up (no long page was cut)
-            for p, k in zip(real, kept):
-                if p["ink"] >= WRITTEN and k < INK_KEPT * p["ink"]:
-                    found.append(finding(3, "ink_lost", f"{p['file']} עמ' {p['page']}: במקור {p['ink']} פיקסלי כתב, "
+            for p, o, k in zip(real, pen, kept):
+                if p["ink"] >= WRITTEN and o >= WRITTEN and k < INK_KEPT * o:
+                    found.append(finding(3, "ink_lost", f"{p['file']} עמ' {p['page']}: במקור {o} פיקסלי כתב, "
                                                         f"בעבודה הבדוקה {k}"))
         elif sum(kept) < INK_KEPT * original:
             found.append(finding(3, "ink_lost", f"במקור {original} פיקסלי כתב, בעבודה הבדוקה {sum(kept)}"))

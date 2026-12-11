@@ -126,7 +126,7 @@ def test_lost_ink_is_repaired_by_a_flat_copy_not_by_a_person(tmp_path, monkeypat
     g, out = grading.grade_one(plain, c, lambda req: answer(technical_note=NOTE, not_graded=False))
     seen = []
 
-    def findings(files, marked, g_, ctx_):  # the first check finds the ink lost; the one after the repair, nothing
+    def findings(files, marked, g_, ctx_, reference=None):  # the first check finds the ink lost; after the repair, nothing
         seen.append(marked)
         return ({"ink_lost"} if len(seen) == 1 else set()), {}
     monkeypatch.setattr(grading, "_release_findings", findings)
@@ -200,3 +200,95 @@ def test_the_final_checklist_holds_a_work_drawn_without_zoom_long_pages_and_chat
     # what the drawing fixes by itself (a long dash, a stock opening) never reaches the student, so it is not held
     assert kinds([page, page], {**ok, "feedback": "שגוי: חשוב לציין — x=4"}) == []
     assert len(checklist.FINAL) == 8 and checklist.FINAL[0][2] == ("ink",)   # the user, 9.12: no work goes back without its ink
+
+
+# ---------- the ink measurement (2026-12-11) ----------
+# hw5: 9 works whose ink was all there went to a person as "ink lost even after a flat copy". The check counted every
+# pixel under 200 as ink, and the marked side left red out while the student's side did not: a tablet's squared paper
+# drawn as vectors (dark grid lines that are lighter in the marked picture), a blank squared page, a student's red pen
+# or a colored cover page all read as lost ink. Now both sides count only pen-dark ink, red left out on both, and
+# after the flat redraw the marked PDF is measured against that flat copy.
+
+from grading.factory import safety  # noqa: E402
+
+
+def _page(doc, grid: float | None = None, pen=(0, 0, 0), writing: bool = True):
+    page = doc.new_page(width=595, height=842)
+    if grid is not None:  # squared paper drawn as vectors, gray `grid` (0 black, 1 white)
+        for x in range(0, 595, 14):
+            page.draw_line((x, 0), (x, 842), color=(grid,) * 3, width=1.2)
+        for y in range(0, 842, 14):
+            page.draw_line((0, y), (595, y), color=(grid,) * 3, width=1.2)
+    if writing:
+        for row in range(8):
+            page.insert_text((60, 120 + 40 * row), "det(A) = 3*5 - 2*4 = 7  " * 2, fontsize=16, color=pen)
+    return page
+
+
+def _student(tmp_path, build) -> list[dict]:
+    folder = tmp_path / "student"
+    folder.mkdir()
+    doc = pymupdf.open()
+    build(doc)
+    doc.save(folder / "00.pdf")
+    return safety.student_pages(folder)
+
+
+def _marked(tmp_path, build) -> "object":
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842).insert_text((100, 100), "לפי המחוון")  # the grade page
+    build(doc)
+    path = tmp_path / "marked.pdf"
+    doc.save(path)
+    return path
+
+
+WORK = {"grade": 80, "questions": [{"label": "1", "points": 8, "of": 10}]}
+
+
+def test_squared_paper_is_not_read_as_lost_ink(tmp_path):
+    # the student's grid is dark as vectors; in the marked picture it came out lighter: the writing is all there
+    pages = _student(tmp_path, lambda d: _page(d, grid=0.6))
+    assert pages[0]["ink"] > 3 * pages[0]["pen"]                    # the old measure was mostly grid
+    found = safety.ink_findings(pages, _marked(tmp_path, lambda d: _page(d, grid=0.85)), WORK)
+    assert "ink_lost" not in [f["kind"] for f in found]
+
+
+def test_a_blank_squared_page_is_not_read_as_lost_ink(tmp_path):
+    # hw5 0099 p12: no writing at all, only the grid, which the old measure counted as 9,770 pixels of ink
+    pages = _student(tmp_path, lambda d: (_page(d, grid=0.6, writing=False), _page(d)))
+    marked = _marked(tmp_path, lambda d: (_page(d, grid=0.85, writing=False), _page(d)))
+    assert "ink_lost" not in [f["kind"] for f in safety.ink_findings(pages, marked, WORK)]
+
+
+def test_red_pen_is_left_out_on_both_sides(tmp_path):
+    pages = _student(tmp_path, lambda d: _page(d, pen=(0.9, 0.1, 0.1)))   # the student wrote in red
+    assert pages[0]["ink"] >= safety.WRITTEN
+    found = safety.ink_findings(pages, _marked(tmp_path, lambda d: _page(d, pen=(0.9, 0.1, 0.1))), WORK)
+    assert "ink_lost" not in [f["kind"] for f in found]
+
+
+def test_ink_that_really_went_missing_still_blocks(tmp_path):
+    pages = _student(tmp_path, lambda d: _page(d, grid=0.6))
+    found = safety.ink_findings(pages, _marked(tmp_path, lambda d: _page(d, grid=0.85, writing=False)), WORK)
+    assert "ink_lost" in [f["kind"] for f in found] and safety.blocked(found)
+
+
+def test_after_the_flat_redraw_the_work_is_measured_against_the_flat_copy(tmp_path, monkeypatch):
+    from grading.factory import ink_guard
+    f = _inline_annot_pdf(tmp_path)
+    pdf, _ = grading.submission_pdf([f])
+    c = ctx(ON, policy={"basis": "submission", "per_question": "any"})
+    g, out = grading.grade_one(pdf, c, lambda req: answer(technical_note=NOTE, not_graded=False))
+    seen = []
+    real = ink_guard.final_check
+
+    def final_check(original, graded_pdf, work):
+        seen.append(original.name)
+        return {"blocked": True, "findings": [safety.finding(3, "ink_lost", "x")]} if len(seen) == 1 else \
+            real(original, graded_pdf, work)
+    monkeypatch.setattr(ink_guard, "final_check", final_check)
+    g, out2 = grading.release_check([f], pdf, out, g, c)
+    assert seen[0] == "orig" and set(seen[1:]) == {"reference"}     # after the redraw: only the flat copy
+    assert any("עותק שטוח" in r for r in g.release)
+    assert "דיו" not in g.review                                     # measured against the flat copy: nothing lost
