@@ -47,6 +47,47 @@ def test_the_guard_keeps_ink_that_lives_in_an_annotation(tmp_path):
     assert _ink(guarded) > 0 and _ink(guarded) > _ink(plain)
 
 
+def _grid_page(tmp_path, pen: bool = True):
+    """Squared paper drawn as pale vector lines, with the writing in an ink annotation (a tablet app's export)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    for x in range(20, 595, 14):
+        page.draw_line((x, 0), (x, 842), color=(0.72, 0.72, 0.72), width=0.6)
+    for y in range(20, 842, 14):
+        page.draw_line((0, y), (595, y), color=(0.72, 0.72, 0.72), width=0.6)
+    if pen:
+        for row in range(6):
+            annot = page.add_ink_annot([[(60 + i, 100 + 60 * row + (i % 30)) for i in range(0, 460, 2)]])
+            annot.set_border(width=1.2)
+            annot.set_colors(stroke=(0, 0, 0))
+            annot.update()
+    path = tmp_path / "grid.pdf"
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_a_paler_grid_in_the_flat_copy_is_not_lost_ink(tmp_path, monkeypatch):
+    from grading.factory import ink_guard, safety
+    path = _grid_page(tmp_path)
+    real = safety.page_ink
+    # the first look as it came out on LA5 0042: the flat copy shows 76% of the dark pixels, all of the loss in the grid
+    monkeypatch.setattr(safety, "page_ink", lambda page, annots=True, drop_red=False:
+                        real(page, annots, drop_red) if annots else int(real(page, True, drop_red) * 0.76))
+    report = ink_guard.normalize([path], tmp_path / "out.pdf")
+    assert report[0]["done"] == "flattened"
+    with pymupdf.open(tmp_path / "out.pdf") as out:
+        assert ink_guard._pen(out[0], annots=False) > 0
+
+
+def test_a_page_whose_pen_is_gone_still_goes_to_a_person(tmp_path, monkeypatch):
+    from grading.factory import ink_guard
+    path = _grid_page(tmp_path)
+    monkeypatch.setattr(ink_guard, "_flat_page", lambda out, page, dpi: out.new_page(width=595, height=842))
+    with pytest.raises(ink_guard.InkLost):
+        ink_guard.normalize([path], tmp_path / "out.pdf")
+
+
 def test_the_guard_leaves_a_clean_page_as_it_was(tmp_path):
     f = _pdf(tmp_path, "pages.pdf", [(595, 842)] * 3)
     guarded, _ = grading.submission_pdf([f], guard=True)
