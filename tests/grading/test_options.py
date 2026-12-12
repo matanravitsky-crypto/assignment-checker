@@ -510,6 +510,26 @@ def test_a_work_it_could_not_see_is_asked_again_with_the_tiles():
     assert sum(b["type"] == "image" for b in content) > 1 and "2ד" in content[-1]["text"]
 
 
+def test_a_missing_note_the_drawing_could_not_place_goes_on_the_heading_with_its_own_words():
+    # the grader put its "חסר" box where the missing step should have been, an empty spot (hw5 0554, 12.12)
+    blank_spot = [{"page": 1, "x0": 300, "y0": 930, "x1": 600, "y1": 960, "text": "חסר: הכיוון ההפוך", "part": "2ד",
+                   "deduct": 3}]
+    raw = answer(LOST_3_IN_2D, marks=blank_spot)
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i in range(5):  # writing only at the top: nothing near the empty spot to tie the box to
+        page.insert_text((80, (100 + 40 * i + 25) / 1000 * page.rect.height), f"line {i}: x = 2y + 3", fontsize=14)
+    g, _ = grading.grade_one(doc.tobytes(), ctx(SYNC), lambda req: raw)
+    assert g.review == "" and grading.unexplained(g, ctx(SYNC)) == []
+    got = [m for m in g.marks if m.part == "2ד"]
+    assert [(m.text, m.deduct) for m in got] == [("חסר: הכיוון ההפוך", 3.0)]
+    assert got[0].y0 < 300  # on the part's heading, not the empty spot
+
+
+def test_the_zoom_may_fix_a_part_it_now_sees_written():
+    assert "שהוא כתוב: בודקים אותו מחדש" in options.ZOOM_ASK
+
+
 def _blank_pdf() -> bytes:
     doc = pymupdf.open()
     page = doc.new_page()

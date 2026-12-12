@@ -225,10 +225,10 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
     grade.clean_text(g, ctx)  # the team's style, and in every assignment no long dash (9.12)
-    grade.mark_missing(g, ctx, len(images))  # a missing step with no mark: a "חסר" mark on the part's heading
     # counted after the clean-up: a note reworded by it, or written once per work, did not move to the summary (9.12)
     asked = Counter((m.page, m.text) for m in g.marks if m.text)
-    pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    # a missing step with no mark gets a "חסר" mark on the part's heading, also when the grader's own had no place
+    pdf = grade.draw_marked(submission, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
     if ctx.options["release_check"]:
         # the release checklist as the system runs it (grade_all): it puts right what it can (a tiny box grows) and
         # draws again. Until 2026-12-08 only the system ran it, so the skill sent out hw5 0777's 16x21 box
