@@ -1001,6 +1001,53 @@ def flag_unexplained(g: Graded, ctx: Context) -> None:
         g.review_kind = g.review_kind or "other"
 
 
+# a step the student did not write ("חסר הכיוון ההפוך") has nowhere on the page for a box, and the grader often gave
+# it no mark at all (hw5, 12.12: 0244, 0447, 0554, question 9, 6-7 points each); a part it could not read is not this
+MISSING = re.compile(r"(?<![א-ת])(חסר|חסרה|חסרים|חסרות|לא הוכח|לא הוכחה|רק כיוון|רק הכיוון)(?![א-ת])")
+NOT_SEEN = re.compile(r"לא נראה|לא נראית|לא נראים|לא מופיע|לא נמצא|לא נקרא|חתוך|נחתך")
+
+
+def _missing_text(comment: str) -> str:
+    """The sentence of the part's comment that says what is missing, as the note on the page."""
+    sentences = [x.strip() for x in re.split(r"(?<=[.;])\s+", comment) if x.strip()]
+    lacks = re.compile(r"(?<![א-ת])חסר(ה|ים|ות)?(?![א-ת])")  # "חסר..." says it best; "רק הכיוון" only if none does
+    said = next((x for x in sentences if lacks.search(x)), None) or next((x for x in sentences if MISSING.search(x)), comment.strip())
+    said = said.rstrip(" ;,")
+    said = said if said.endswith((".", "?", "!")) else said + "."
+    return said if lacks.search(said) else f"חסר: {said}"
+
+
+def mark_missing(g: Graded, ctx: Context, pages: int) -> None:
+    """Under `sync_marks`: points deducted for a step the student did not write, with no mark for them, get a mark of
+    the code's own on the part's heading, next to its score, with the sentence of the comment that says what is missing
+    and the points no mark explains (Noa, 12.12: "אם חסר כיוון אז פשוט לרשום בסוף השאלה שחסר כיוון הוכחה ועל זה
+    מורידים"). On the heading and not after the last line: the ink mask does not see a light pen, and on hw5 0447 and
+    0554 "the last written line" was the scan's bottom edge and the printed question. Only when the comment says
+    something is missing and does not say a part could not be seen: a deduction for a wrong step needs the grader's own
+    box, and an unread one needs a person. Runs before the drawing, so the mark is drawn, kept in the notes and redrawn
+    on an approval like any other."""
+    if not ctx.options["sync_marks"] or g.not_graded:
+        return
+    bad = unexplained(g, ctx)
+    if not bad:
+        return
+    labels = [" ".join(q.label.split()) for q in ctx.questions]
+    for label, lost, marked in bad:
+        i = labels.index(" ".join(label.split()))
+        comment = g.comments[i] if i < len(g.comments) else ""
+        place = g.places[i] if i < len(g.places) else None
+        gap = round(lost - marked, 2)
+        if gap <= 0 or not place or not 1 <= place.page <= pages:
+            continue
+        if not MISSING.search(comment) or NOT_SEEN.search(comment) or UNCLEAR.search(comment):
+            continue
+        rows = {m.row for m in g.marks if " ".join(m.part.split()) == labels[i]}
+        mistakes = g.mistakes[i] if i < len(g.mistakes) else []
+        row = next((r for r in (str(x).split(":")[0].strip() for x in mistakes) if r and r not in rows), "")
+        g.marks.append(Mark(place.page, place.x0, place.y0, place.x1, place.y1, text=_missing_text(comment),
+                            part=ctx.questions[i].label, deduct=gap, row=row))
+
+
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     """The work is not graded (one long page, or a scan too poor all through): 0 by the rubric, nothing drawn on the
     pages, and `why` on the grade page. What was handed in (`submitted`, `typed`) stays as read: the course grade
@@ -2925,6 +2972,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
     clean_text(g, ctx)
+    mark_missing(g, ctx, len(images))  # ניכוי על צעד שחסר ואין לו סימון: סימון "חסר" בכותרת הסעיף
     marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
