@@ -1056,7 +1056,7 @@ def _missing_text(comment: str) -> str:
     return said if lacks.search(said) else f"חסר: {said}"
 
 
-def mark_missing(g: Graded, ctx: Context, pages: int) -> None:
+def mark_missing(g: Graded, ctx: Context, pages: int, said: dict[str, str] | None = None) -> None:
     """Under `sync_marks`: points deducted for a step the student did not write, with no mark for them, get a mark of
     the code's own on the part's heading, next to its score, with the sentence of the comment that says what is missing
     and the points no mark explains (Noa, 12.12: "אם חסר כיוון אז פשוט לרשום בסוף השאלה שחסר כיוון הוכחה ועל זה
@@ -1078,13 +1078,35 @@ def mark_missing(g: Graded, ctx: Context, pages: int) -> None:
         gap = round(lost - marked, 2)
         if gap <= 0 or not place or not 1 <= place.page <= pages:
             continue
-        if not MISSING.search(comment) or NOT_SEEN.search(comment) or UNCLEAR.search(comment):
+        own = (said or {}).get(labels[i], "")  # the grader's own note for it, when the drawing found no place for it
+        if not own and (not MISSING.search(comment) or NOT_SEEN.search(comment) or UNCLEAR.search(comment)):
             continue
         rows = {m.row for m in g.marks if " ".join(m.part.split()) == labels[i]}
         mistakes = g.mistakes[i] if i < len(g.mistakes) else []
         row = next((r for r in (str(x).split(":")[0].strip() for x in mistakes) if r and r not in rows), "")
-        g.marks.append(Mark(place.page, place.x0, place.y0, place.x1, place.y1, text=_missing_text(comment),
+        g.marks.append(Mark(place.page, place.x0, place.y0, place.x1, place.y1, text=own or _missing_text(comment),
                             part=ctx.questions[i].label, deduct=gap, row=row))
+
+
+def draw_marked(pdf: bytes, g: Graded, ctx: Context, pages: int) -> bytes:
+    """mark_missing, the drawing, and once more if the drawing left points with no mark. A "חסר" note the grader put
+    where the missing step should have been is on an empty spot, and the drawing (which ties every box to writing)
+    moves it to the grade page; the points it explained are then explained by nothing (hw5 0447 and 0554 question 9,
+    12.12, the night after mark_missing came in). Then the part gets the mark on its heading, with the grader's own
+    words, and the work is drawn again."""
+    mark_missing(g, ctx, pages)
+    before = [(" ".join(m.part.split()), m.text, m.deduct) for m in g.marks]
+    marked = mark_pdf(pdf, g, ctx)  # g.marks = what was really drawn
+    if not ctx.options["sync_marks"] or g.not_graded or not unexplained(g, ctx):
+        return marked
+    drawn = {(" ".join(m.part.split()), m.text) for m in g.marks}
+    said: dict[str, str] = {}
+    for part, text, deduct in before:
+        if deduct > 0 and text and (part, text) not in drawn:
+            said[part] = f"{said[part]} {text}" if part in said else text
+    n = len(g.marks)
+    mark_missing(g, ctx, pages, said)
+    return mark_pdf(pdf, g, ctx) if len(g.marks) > n else marked
 
 
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
@@ -3011,8 +3033,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
         # העתקה ודאית (אותו קובץ, אותו מסמך, אותם עמודים) נשלחת לאדם; חשד בלבד לא מגיע לכאן בכלל (grades.identical)
         g.review, g.review_kind = f"העבודה זהה לעבודה {', '.join(copies)} (לפי בדיקת ההעתקות).", "other"
     clean_text(g, ctx)
-    mark_missing(g, ctx, len(images))  # ניכוי על צעד שחסר ואין לו סימון: סימון "חסר" בכותרת הסעיף
-    marked = mark_pdf(pdf, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    # ניכוי על צעד שחסר ואין לו סימון: סימון "חסר" בכותרת הסעיף, גם כשהסימון של הבודק לא נמצא לו מקום בציור
+    marked = draw_marked(pdf, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
 
