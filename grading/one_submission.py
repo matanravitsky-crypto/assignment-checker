@@ -225,6 +225,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
     grade.clean_text(g, ctx)  # the team's style, and in every assignment no long dash (9.12)
+    grade.mark_missing(g, ctx, len(images))  # a missing step with no mark: a "חסר" mark on the part's heading
     # counted after the clean-up: a note reworded by it, or written once per work, did not move to the summary (9.12)
     asked = Counter((m.page, m.text) for m in g.marks if m.text)
     pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה

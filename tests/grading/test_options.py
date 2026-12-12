@@ -383,6 +383,71 @@ def test_a_failed_second_request_keeps_the_first_grading():
     assert grading.synced_answer(first, ctx(SYNC), _images(), ask, "m") == first
 
 
+# ---------- צעד שחסר ואין לו סימון: הקוד מסמן "חסר" בכותרת הסעיף (נועה, 12.12) ----------
+def _with_comment(raw: str, label: str, comment: str, mistakes: list[str] | None = None) -> str:
+    data = json.loads(raw)
+    for q in data["questions"]:
+        if q["label"] == label:
+            q["comment"], q["mistakes"] = comment, mistakes or []
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _written_pdf() -> bytes:
+    """A page with a line of writing in every part's place (the parts start 40 thousandths apart, from 100)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i in range(len(LABELS)):
+        y = (100 + 40 * i + 25) / 1000 * page.rect.height
+        page.insert_text((80, y), f"line {i}: x = 2y + 3", fontsize=14)
+    return doc.tobytes()
+
+
+MISSING_9 = "הוכח רק הכיוון ⇒. חסרים הכיוון ההפוך והמקרה v=0."
+
+
+def test_points_lost_for_a_missing_step_get_a_missing_mark_on_the_part_heading():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9, ["2ד.1: det", "2ד.4: רק כיוון אחד"])
+    g, _ = grading.grade_one(_written_pdf(), ctx(SYNC), lambda req: raw)
+    assert g.review == "" and grading.unexplained(g, ctx(SYNC)) == []
+    added = [m for m in g.marks if m.text.startswith("חסר")]
+    assert len(added) == 1
+    m = added[0]
+    assert (m.part, m.deduct, m.page, m.text) == ("2ד", 2.0, 1, "חסרים הכיוון ההפוך והמקרה v=0.")
+    assert 220 - 1 <= m.y0 and m.y1 <= 260  # on the part's heading, above the next part
+
+
+def test_the_missing_mark_rests_on_the_rubric_row_no_other_mark_of_the_part_has():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9, ["2ד.1: det", "2ד.4: רק כיוון אחד"])
+    g = grading.parse_answer(raw, ctx(SYNC), 1)
+    g.marks[0].row = "2ד.1"
+    grading.mark_missing(g, ctx(SYNC), 1)
+    assert [(m.row, m.deduct) for m in g.marks] == [("2ד.1", 1.0), ("2ד.4", 2.0)]
+
+
+def test_a_part_that_could_not_be_seen_or_a_wrong_step_still_goes_to_a_person():
+    for comment in ("סוף החישוב והתשובה לא נראים בקובץ. חסרה התשובה.",   # unread: a person reads it (0383)
+                    "שגוי: det חושב לפי שורה 2 עם סימן הפוך.",              # a wrong step needs the grader's own box
+                    ""):
+        raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", comment)
+        g, _ = grading.grade_one(_written_pdf(), ctx(SYNC), lambda req: raw)
+        assert "2ד: ירדו 3, הסימונים מסבירים 1" in g.review, comment
+        assert not any(m.text.startswith("חסר") for m in g.marks), comment
+
+
+def test_an_assignment_without_sync_marks_gets_no_missing_mark():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9)
+    g, _ = grading.grade_one(_written_pdf(), ctx(), lambda req: raw)
+    assert [m.text for m in g.marks] == ["שגוי: det"]
+
+
+def test_the_missing_note_is_the_sentence_that_says_what_is_missing():
+    assert grading._missing_text("הכיוון ⇒ מלא. בכיוון ⇐ טופל רק u=0; חסר המקרה הכללי, למשל a≠0.") == "חסר המקרה הכללי, למשל a≠0."
+    assert grading._missing_text("הוכח רק הכיוון ⇒") == "חסר: הוכח רק הכיוון ⇒."
+    # the sentence says it already (0513), or ends at a ";" (0941)
+    assert grading._missing_text("אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר.") == "אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר."
+    assert grading._missing_text("התנאי t≠±2 נכון. חסרה ההופכית; יש למצוא אותה.") == "חסרה ההופכית."
+
+
 def _blank_pdf() -> bytes:
     doc = pymupdf.open()
     page = doc.new_page()
