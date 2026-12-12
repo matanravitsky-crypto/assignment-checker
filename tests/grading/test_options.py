@@ -2,6 +2,7 @@
 שסותרות את ברירת המחדל של השלד (הגשה 4, 2026-12-01). מטלה בלי אפשרויות נבדקת בדיוק כמו קודם."""
 from __future__ import annotations
 
+import base64
 import hashlib
 from pathlib import Path
 import json
@@ -446,6 +447,67 @@ def test_the_missing_note_is_the_sentence_that_says_what_is_missing():
     # the sentence says it already (0513), or ends at a ";" (0941)
     assert grading._missing_text("אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר.") == "אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר."
     assert grading._missing_text("התנאי t≠±2 נכון. חסרה ההופכית; יש למצוא אותה.") == "חסרה ההופכית."
+# ---------- תקריבים של עמוד צפוף: "לא נראה בקובץ" מפעיל אותם, והעמוד נקרא בחלקים (נועה, 12.12, hw5 0383) ----------
+def _tiny_page_pdf() -> bytes:
+    """A small tablet page (455 x 588 points, as 0383) full of lines in a tiny hand, each ending on the left edge."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=455, height=588)
+    for i in range(40):
+        page.insert_text((8, 20 + 14 * i), f"det(A) = (2-a)(3-a) = 0  =>  a = {i}", fontsize=5)
+    return doc.tobytes()
+
+
+def test_not_seen_in_the_file_counts_as_unclear():
+    for said in ("סוף חישוב det והתשובה לא נראים בקובץ.", "ההופכית לא נראית בקובץ.", "השורה חתוכה בצד."):
+        assert grading.UNCLEAR.search(said), said
+    assert not grading.UNCLEAR.search("נכון: הוכחו שני הכיוונים.")
+
+
+def test_a_dense_page_is_sent_in_overlapping_tiles_that_magnify_it():
+    from grading.render import render_pdf
+    pdf = _tiny_page_pdf()
+    images = render_pdf(pdf, grid=True)
+    shots = grading.closeups(pdf, images, [("14א", 1, 100.0), ("15א", 1, 600.0)])
+    tiles = [b for b in shots if b["type"] == "image"]
+    texts = [b["text"] for b in shots if b["type"] == "text"]
+    assert 2 <= len(tiles) <= grading.ZOOM_TILES and len(texts) == len(tiles)
+    assert any("שמאל" in t for t in texts) and any("ימין" in t for t in texts)
+    assert all("14א, 15א" in t for t in texts)
+    scale_page = images[0].width / 455
+    for b in tiles:
+        side = pymupdf.Pixmap(base64.b64decode(b["source"]["data"]))
+        assert side.width * side.height <= grading.ZOOM_PIXELS * 1.02
+        # every tile shows the page bigger than the page image did: a line end in a tiny hand can be read
+        assert side.width / (455 * 0.55) > 1.5 * scale_page
+
+
+def test_the_tiles_of_one_work_are_capped():
+    from grading.render import render_pdf
+    doc = pymupdf.open()
+    for _ in range(8):
+        doc.new_page(width=455, height=588).insert_text((10, 30), "x", fontsize=5)
+    pdf = doc.tobytes()
+    images = render_pdf(pdf, grid=True)
+    shots = grading.closeups(pdf, images, [(f"{n}א", n, 0.0) for n in range(1, 9)])
+    assert len([b for b in shots if b["type"] == "image"]) == grading.ZOOM_TILES
+
+
+def test_a_work_it_could_not_see_is_asked_again_with_the_tiles():
+    from grading.render import render_pdf
+    pdf = _tiny_page_pdf()
+    data = json.loads(answer(LOST_3_IN_2D))
+    data["questions"][3]["comment"] = "סוף חישוב det והתשובה לא נראים בקובץ."
+    first = json.dumps(data, ensure_ascii=False)
+    asked = []
+
+    def ask(req):
+        asked.append(req)
+        return answer()
+
+    got = grading.zoomed_answer(first, pdf, ctx(), render_pdf(pdf, grid=True), ask, "claude-opus-5-5")
+    assert got == answer() and len(asked) == 1
+    content = asked[0]["messages"][0]["content"]
+    assert sum(b["type"] == "image" for b in content) > 1 and "2ד" in content[-1]["text"]
 
 
 def _blank_pdf() -> bytes:
@@ -712,7 +774,7 @@ def test_a_part_the_grader_could_not_read_is_read_again_on_a_close_up(tmp_path):
     g, _ = grading.grade_one(pdf, c, ask)
     assert len(seen) == 2 and g.points[1] == 9
     extra = seen[1]["messages"][0]["content"]
-    assert any(b.get("type") == "text" and "תקריב של עמוד 2, סעיף 2ב" in b["text"] for b in extra)
+    assert any(b.get("type") == "text" and "תקריב של עמוד 2, סעיפים 2ב:" in b["text"] for b in extra)
     assert "2ב" in extra[-1]["text"] and "זום" in extra[-1]["text"]
     seen.clear()
     grading.grade_one(pdf, c, lambda req: seen.append(req) or answer())  # nothing unclear: one request only

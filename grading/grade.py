@@ -886,9 +886,16 @@ def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, mod
 
 # the final quality gate (the user, 9.12): a part the grader could not make out is read again on a close-up before it
 # is priced or called unreadable; until then the rules only told the grader to "magnify", with no way to do it
-UNCLEAR = re.compile(r"לא קריא|לא ניתן לקרוא|אי אפשר לקרוא|לא ניתן לפענח|לא ברור מה כתוב|מטושטש|כתב זעיר|קטן מדי")
-ZOOM_SIDE = 1568      # the close-up's long side, as a page image (render.MAX_SIDE)
-ZOOM_SPAN = 500       # thousandths of the page image a close-up covers from the part's start: twice the page's scale
+# "לא נראה בקובץ" too (hw5 0383, 12.12: a page of tiny tablet writing, the ends of the lines "not seen", 30 points
+# lost, and the close-ups never ran because the grader did not say "לא קריא")
+UNCLEAR = re.compile(r"לא קריא|לא ניתן לקרוא|אי אפשר לקרוא|לא ניתן לפענח|לא ברור מה כתוב|מטושטש|כתב זעיר|קטן מדי"
+                     r"|לא נראה|לא נראית|לא נראים|לא נראות|לא מופיע|לא רואים|חתוך|חתוכה|נחתך|נחתכה")
+ZOOM_SPAN = 500       # thousandths of the page image the close-ups cover from the part's start
+ZOOM_COLS = ((0.0, 0.4), (0.3, 0.7), (0.6, 1.0))  # a band's tiles across the page, overlapping, so no line end is cut
+ZOOM_WIDE = ((0.0, 0.55), (0.45, 1.0))            # when three would be too many tiles for one work
+ZOOM_ASPECT = 0.7     # a tile's height over its width
+ZOOM_PIXELS = 1_150_000  # a tile's pixels: what the API reads before it scales an image down
+ZOOM_TILES = 18       # tiles in one work at most (about 1,600 tokens each): the tiny pages of 0383 take 18
 
 
 def unclear_parts(raw: str, ctx: Context) -> list[tuple[str, int, float]]:
@@ -910,26 +917,58 @@ def unclear_parts(raw: str, ctx: Context) -> list[tuple[str, int, float]]:
     return out
 
 
+def _tiles(rect: pymupdf.Rect, top: float, bottom: float, cols) -> list[pymupdf.Rect]:
+    """Tiles that cover the page from `top` to `bottom` (points): bands down the page, each split into `cols` that
+    overlap, and bands that overlap too, so a line's end is whole in at least one tile."""
+    out = []
+    width = (cols[0][1] - cols[0][0]) * rect.width
+    band = width * ZOOM_ASPECT
+    y = top
+    while True:
+        y1 = min(y + band, bottom)
+        out += [pymupdf.Rect(rect.x0 + a * rect.width, y, rect.x0 + b * rect.width, y1) for a, b in cols]
+        if y1 >= bottom - 1:
+            return out
+        y = y1 - band * 0.15
+
+
 def closeups(pdf: bytes, images: list[PageImage], parts: list[tuple[str, int, float]]) -> list[dict]:
-    """A close-up of each unclear part, from the submission itself at twice the page image's scale, no grid."""
+    """Close-ups of the unclear parts, from the submission itself, no grid: on each page, from the first unclear part
+    to ZOOM_SPAN below the last, in tiles of about a third of the page's width, so a page of small, dense writing is
+    read at about three times its page image's scale. Until 12.12 a close-up was the page's whole width, which for a
+    page of tablet writing (hw5 0383) was hardly bigger than the page image, and the line ends stayed "not seen"."""
+    by_page: dict[int, list[tuple[str, float]]] = {}
+    for label, page, y0 in parts:
+        if 1 <= page <= len(images):
+            by_page.setdefault(page, []).append((label, y0))
     blocks: list[dict] = []
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-        for label, page, y0 in parts:
-            if not 1 <= page <= len(images) or page > doc.page_count:
+        spans = {}
+        for page, got in sorted(by_page.items()):
+            if page > doc.page_count:
                 continue
-            img = images[page - 1]
-            top = max(0.0, y0 - 30)
-            (a, b), (c, d) = img.to_page(0, top), img.to_page(1000, min(1000.0, top + ZOOM_SPAN))
-            r = doc[page - 1].rect
-            clip = pymupdf.Rect(r.x0 + a / 1000 * r.width, r.y0 + b / 1000 * r.height,
-                                r.x0 + c / 1000 * r.width, r.y0 + d / 1000 * r.height) & r
-            if clip.is_empty:
-                continue
-            scale = ZOOM_SIDE / max(clip.width, clip.height)
-            pix = doc[page - 1].get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
-            blocks += [{"type": "text", "text": f"תקריב של עמוד {page}, סעיף {label} (מתחילת הסעיף, בהגדלה כפולה, בלי הרשת):"},
-                       {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                    "data": base64.b64encode(pix.tobytes("png")).decode("ascii")}}]
+            img, r = images[page - 1], doc[page - 1].rect
+            first, last = min(y for _, y in got), max(y for _, y in got)
+            (_, b), (_, d) = img.to_page(0, max(0.0, first - 30)), img.to_page(0, min(1000.0, last + ZOOM_SPAN))
+            spans[page] = (r, r.y0 + b / 1000 * r.height, r.y0 + d / 1000 * r.height, got)
+        cols = ZOOM_COLS
+        if sum(len(_tiles(r, t, bt, ZOOM_COLS)) for r, t, bt, _ in spans.values()) > ZOOM_TILES:
+            cols = ZOOM_WIDE
+        left = ZOOM_TILES
+        for page, (r, top, bottom, got) in spans.items():
+            tiles = [t & r for t in _tiles(r, top, bottom, cols)][:max(left, 0)]
+            left -= len(tiles)
+            labels = ", ".join(dict.fromkeys(label for label, _ in got))
+            for k, clip in enumerate(tiles, 1):
+                if clip.is_empty:
+                    continue
+                scale = (ZOOM_PIXELS / (clip.width * clip.height)) ** 0.5
+                pix = doc[page - 1].get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+                where = "ימין" if clip.x1 >= r.x1 - 1 else "שמאל" if clip.x0 <= r.x0 + 1 else "אמצע"
+                blocks += [{"type": "text", "text": f"תקריב של עמוד {page}, סעיפים {labels}: חלק {k} מתוך {len(tiles)}, "
+                                                    f"צד {where} של הרצועה (בהגדלה, בלי הרשת):"},
+                           {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                        "data": base64.b64encode(pix.tobytes("png")).decode("ascii")}}]
     return blocks
 
 
