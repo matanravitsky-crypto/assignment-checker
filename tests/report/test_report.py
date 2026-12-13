@@ -427,3 +427,8 @@ def test_plain_numbers_and_hebrew_are_left_alone():
 
 def test_reference_to_another_rubric_row_is_not_shown():
     assert model._display("חוליה פגומה בהסבר [מ-10ה]") == "חוליה פגומה בהסבר"
+
+
+def test_long_dashes_become_short_in_the_whole_report():
+    out = render._short_dashes("טעות — דוגמה, 0–10, ו-−1 ו—")
+    assert "—" not in out and "–" not in out and "0-10" in out and "−1" in out

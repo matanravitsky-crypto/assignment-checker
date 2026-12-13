@@ -82,3 +82,13 @@ def test_a_mistake_about_an_example_stays(text):
 ])
 def test_markdown_marks_are_dropped(text, shown):
     assert model._display(text) == shown
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("תיאור הטעות (הכרעה 5)", "תיאור הטעות"),
+    ("תיאור הטעות (הכרעה 5; עם הכרעה 8 — הורדה אחת)", "תיאור הטעות"),
+    ("זו דרך, לא טענה — בלי הכרעה 5. אם כתוב", "זו דרך, לא טענה. אם כתוב"),
+    ('הכרעה "לא נכון" כתובה בסעיף', 'הכרעה "לא נכון" כתובה בסעיף'),   # "הכרעה" במשמעות מסקנה נשארת
+])
+def test_numbered_decisions_are_internal(text, shown):
+    assert model._display(text) == shown

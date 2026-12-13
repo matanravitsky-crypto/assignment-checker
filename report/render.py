@@ -347,6 +347,12 @@ def _question(q: dict, qi: int, opts: dict) -> str:
     return f'<section class="question" id="q{qi}">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
 
 
+def _short_dashes(html: str) -> str:
+    """מקף ארוך (—) ובינוני (–) הופכים תמיד למקף קצר (אריאל, 2026-12-13): בדוח הם נראים רע, והמקף הקצר גם לא מסדר מחדש מספרים בשורה עברית.
+    מינוס של נוסחה (−, U+2212) לא משתנה."""
+    return html.replace("—", "-").replace("–", "-")
+
+
 def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
     opts = model["options"]
@@ -361,4 +367,4 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
             body.append(_toc(model, pages))
         body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
     head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}</script>'
-    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'
+    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{_short_dashes("".join(body))}</body></html>'
