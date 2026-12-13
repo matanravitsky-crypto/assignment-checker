@@ -454,7 +454,10 @@ numbers, prepares, verifies and records. `python -m moodle list` (which data fol
 once; `Pull report.txt`), `upload` (a batch of new or changed marked work in ZIPs of Moodle's size, the grades filled
 into a hand-downloaded worksheet by participant id, then `moodle/return_check.py` re-reads every ZIP from the disk and
 checks every file against the key, the marked file and the grade, or removes the batch; `Return check.txt`,
-`Upload steps.txt`), `record` after each ZIP a person uploaded. The skill `.claude/skills/moodle-manual` runs it, the
+`Upload steps.txt`), `grades` (Moodle's worksheet a person downloaded, filled on its own without touching the ZIPs, in
+the one format BGU Moodle read, checked again, written to Downloads because it has names; Moodle's form needs "update grades
+even if more recent" ticked, since Hebrew Moodle cannot read its own dates; `--done` deletes the sheets; LA5, 2026-12-13),
+`record` after each ZIP a person uploaded. The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.
 
