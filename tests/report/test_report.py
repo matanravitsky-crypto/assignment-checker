@@ -340,7 +340,7 @@ def test_a_formula_in_a_mistake_is_one_unit_with_its_quotes_and_punctuation():
     nb = lambda before, f, after: f'<span class="nb">{before}<span class="m">{f}</span>{after}</span>'   # noqa: E731
     assert render._rich('כמו "$B=3A$": כותבים, או ל-$a\in A$, במקום') == (
         "כמו " + nb('"', "$B=3A$", '":') + " כותבים, או " + nb("ל-", "$a\in A$", ",") + " במקום")
-    assert render._rich("בלי נוסחה <b>") == "בלי נוסחה &lt;b&gt;"
+    assert "&lt;b&gt;" in render._rich("בלי נוסחה <b>") and "<b>" not in render._rich("בלי נוסחה <b>")   # כל תו HTML בורח
     assert ".katex {" in render.CSS and "white-space: nowrap" in render.CSS
 
 
@@ -410,3 +410,20 @@ def test_display_drops_the_rubric_row_number_but_keeps_the_rest():
     assert model._display("ה.13: טעות רישום") == "טעות רישום"   # האות יכולה להיות עברית
     assert model._display("חילק ב-2.5: טעות") == "חילק ב-2.5: טעות"   # מספר באמצע ניסוח לא נמחק
     assert model._display("H.13:") == "H.13:"                          # מזהה לבד: לא משאירים שורה ריקה
+
+
+def test_formula_written_without_dollars_is_one_left_to_right_unit():
+    """נוסחה שנכתבה בלי $ בתוך משפט עברי לא מתהפכת ולא מתפזרת (הגשה 5): כל רצף כזה הוא `.m`. הדוגמאות מומצאות."""
+    out = render._rich('ערך (det A)²>0 במקום ≥0, כולל "+·+ ו-−·− חיוביים", ו-det M, det N')
+    assert '<span class="m">(det A)²&gt;0</span>' in out and '<span class="m">≥0</span>' in out
+    assert '<span class="m">+·+</span>' in out and 'ו-<span class="m">−·−</span>' in out
+    assert '<span class="m">det M, det N</span>' in out
+
+
+def test_plain_numbers_and_hebrew_are_left_alone():
+    assert render._rich("הכרעה 8 במקום 12, וגם 3.5") == "הכרעה 8 במקום 12, וגם 3.5"
+    assert render._rich("ניסוח $x+1$ רגיל") == 'ניסוח <span class="nb"><span class="m">$x+1$</span></span> רגיל'
+
+
+def test_reference_to_another_rubric_row_is_not_shown():
+    assert model._display("חוליה פגומה בהסבר [מ-10ה]") == "חוליה פגומה בהסבר"

@@ -224,8 +224,11 @@ def _internal(content: str) -> bool:
             or bool(re.fullmatch(r"\s*[01]\d{3}\s*", content)) or bool(re.search(r",\s*[01]\d{3}\s*$", content)))
 
 
+_REF = re.compile(r"\s*\[מ-?\d+[א-ת]?\]")   # "[מ-10ה]": הפניה לשורה אחרת במחוון, לא חלק מהתיאור
+
+
 def _drop_internal(text: str) -> str:
-    return _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text)
+    return _REF.sub("", _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text))
 
 
 _EXAMPLE = re.compile(r"(?<=[.;])\s*(?:לדוגמה|דוגמה|למשל)\s+ב-?\s*\d+[א-ת]?\s*[:,].*$")   # ". דוגמה ב-2ג: טעות אחת 8/10…"
