@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+from difflib import SequenceMatcher
 from datetime import datetime
 from pathlib import Path
 
@@ -153,15 +154,30 @@ def _name(text: str) -> str:
     return short
 
 
+_SCORING = re.compile(rf"הערה|ניכוי|הורדה|נקודות|{_m._RID}|[−-]\s?\d+(?:\.\d+)?\s*$|…$")   # הוראות ניקוד של המחוון ("בלי הערה", "−1", "לפי 8.5") או ניסוח שנחתך: לא דוגמה לסגל
+
+
 def _example(variants: dict[str, set[str]]) -> str:
-    """דוגמה מתוך הניסוחים עצמם: מה שאחרי "כמו" / "למשל", בניסוח הנפוץ ביותר שיש בו דוגמה. ריק כשאין."""
+    """דוגמה מתוך הניסוחים עצמם: מה שאחרי "כמו" / "למשל", בניסוח הנפוץ ביותר שיש בו דוגמה. ריק כשאין.
+    לא מה שאחרי נקודתיים (אריאל, 2026-12-13, הגשה 5): בניסוח של שורה במחוון הנקודתיים פותחות הסבר לבודק ("כשאין בדיקה: הורדה אחת…",
+    "9.3: ..." שחוזר על שם הנושא), ובדוח הוא נראה כהערות מאחורי הקלעים. הוראות ניקוד ו-ניסוח שנחתך אינם דוגמה."""
     for t in sorted(variants, key=lambda t: (-len(variants[t]), t)):
-        m = re.search(r"(?:\sכמו\s|\sלמשל\s|:\s)(.+)$", _m._drop_internal(_m.plain(t)), re.S)   # בלי הערות פנימיות של הבודק (אריאל, 2026-12-07)
+        body = _m._RULE_PREFIX.sub("", _m._drop_internal(_m.plain(t)), count=1)
+        m = re.search(r"(?:\sכמו\s|\sלמשל\s)(.+)$", body, re.S)
         ex = re.sub(r"\s*:\s*הערה\b.*$", "", m.group(1), flags=re.S).strip() if m else ""   # "הערה בלבד" היא הערת הבודק, לא הדוגמה
         ex = strip_places(ex)
-        if ex and not ex.startswith("הערה") and len(ex) <= 120:
+        if ex and not ex.startswith("הערה") and len(ex) <= 120 and not _SCORING.search(ex):
             return ex
     return ""
+
+
+def repeats(name: str, example: str) -> bool:
+    """הדוגמה חוזרת על שם הנושא (אותה פתיחה, או הפתיחה של אחד מוכלת בשנייה): לא מציגים אותה, כדי שלא ייראה "שם: אותו שם בניסוח אחר"."""
+    a, b = _m._head(name), _m._head(example)
+    if not a or not b:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return a == b or (len(short) >= 6 and (short in long_ or SequenceMatcher(None, a, b).ratio() >= 0.7))
 
 
 def how(theme: dict, labels: list[str]) -> str:
@@ -202,7 +218,7 @@ def themes(data: dict, canon: list[str], merges: dict[str, str] | None = None) -
         name, example = _name(t["rep"]), _example(t["variants"])
         out.append({"id": t["id"], "name": name, "count": count,
                     "pct": _pct(count, n), "students": t["students"], "by": t["by"],
-                    "how": how(t, data["labels"]), "example": "" if example == name else example,   # אחרי הורדת המקום הדוגמה יכולה להיות השם עצמו
+                    "how": how(t, data["labels"]), "example": "" if repeats(name, example) else example,   # אחרי הורדת המקום הדוגמה יכולה להיות השם עצמו
                     "variants": [{"text": _m._display(x), "students": len(t["variants"][x])} for x in top],
                     "n_variants": len(t["variants"]), "canon": t["canon"], "merged": t["merged"]})
     out.sort(key=lambda t: (-t["count"], t["name"]))
@@ -313,6 +329,8 @@ def build(st: dict, data: dict, blocks: list[dict], edits: dict | None = None) -
         t["auto_place"], t["auto_name"] = default, t["name"]
         t["place"] = e.get("place") or default
         t["name"] = e.get("name") or t["name"]
+        if t["example"] and repeats(t["name"], t["example"]):   # השם שהצוות כתב עשוי לחזור על הדוגמה
+            t["example"] = ""
     # בעיות: כל מי ששובץ ל-pN; אחוז הבעיה הוא איחוד התלמידים של נושאיה
     problems = []
     for pid in sorted({t["place"] for t in ths if t["place"].startswith("p")}):

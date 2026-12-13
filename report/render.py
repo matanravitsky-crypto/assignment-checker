@@ -91,6 +91,18 @@ h3, h4 { break-after: avoid; }
 .nb { display: inline-block; white-space: nowrap; }
 .m { display: inline-block; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }   /* נוסחה (עם המירכאות שסביבה) כיחידה אחת */
 .katex-display { margin: 1.5mm 0; }
+.cover.after-sum h1 { font-size: 18pt; margin: 0 0 2mm; }   /* עמוד הפירוט: כותרת ותוכן עניינים קומפקטיים, כדי שהתוכן לא יתפוס עמוד וחצי (אריאל, 2026-12-13) */
+.cover.after-sum .kicker { margin: 0 0 1.5mm; font-size: 10pt; }
+.cover.after-sum .meta { margin: 0 0 3mm; }
+.cover.after-sum .meta dt { display: inline; margin-left: 2mm; }
+.cover.after-sum .meta dd { display: inline; font-weight: 600; font-size: 10pt; }
+.cover.after-sum .meta div { display: block; }
+.toc h2 { font-size: 13pt; margin: 0 0 1mm; }
+.toc .small { margin: 0 0 1.5mm; }
+.toc table { font-size: 9.5pt; margin: 0 0 2mm; }
+.toc th, .toc td { padding: 0.7mm 2mm; line-height: 1.3; }
+.toc .bar { width: 18mm; height: 2.2mm; }
+.toc tr.urow td:first-child { padding-right: 6mm; }
 .after-sum { break-before: page; }
 .after-sum + .toc { break-before: auto; }
 """
@@ -217,7 +229,7 @@ def _toc(m: dict, pages: dict | None) -> str:
 _FORMULA = re.compile(r'((?:[א-ת]-)?[("“]*)(\$[^$\n]+\$)([)"”]*[,.:;]*)')
 
 
-_C = "A-Za-z0-9₀-₉⁰¹²³⁴-⁹ᵗ′()=<>≠≤≥+\\-−–·×/∈∉⊆⊂∪∩⇒⇔→|^"      # תווים של נוסחה שנכתבה בלי $...$
+_C = "A-Za-z0-9₀-₉⁰¹²³⁴-⁹⁺⁻ᵗ′()=<>≠≤≥+\\-−–·×/∈∉⊆⊂∪∩⇒⇔→|^"      # תווים של נוסחה שנכתבה בלי $...$
 _RUN = re.compile(rf"((?:[א-ת]-)?)([{_C}]+(?:(?:\s*[,;]\s*|\s+)[{_C}]+)*)")
 _RUN_END = re.compile(r"(?:\s+[\-−–]+)?[\s/,;(]*$")
 
@@ -246,6 +258,11 @@ def _auto_runs(text: str) -> tuple[str, list[tuple[str, str]]]:
     return _RUN.sub(take, text), found
 
 
+_DIRECTION = re.compile(r"(?<=כיוון) ([⇒⇐⇔]) (?=[א-ת\"“(])")        # "כיוון ⇒ עם מקרה": החץ מסמן איזה כיוון, בסוגריים
+_IMPLIES = re.compile(r"(?<=[א-ת]) (⇒) (?=[א-ת])")   # "הפיכה ⇒ מתחלפת" בין מילים עבריות: הקורא מימין לשמאל, ולכן החץ מוחלף כדי שיצביע מהמילה הראשונה אל השנייה (אריאל, 2026-12-13)
+_FLIP = {"⇒": "⇐"}   # רק ⇒: בניסוחים שבדקתי (הגשות 4-5) כל חץ בין שתי מילים עבריות הוא ⇒ עם ההנחה ראשונה; ⇐ כזה לא קיים, ולכן נשאר כמו שהוא
+
+
 def _rich(text: str) -> str:
     """טקסט עברי עם נוסחאות (`$...$`, לפעמים בין מירכאות או סוגריים, לפעמים עם פסיק או נקודתיים אחריהן): הנוסחה עצמה היא יחידה
     שמאלית שאינה נחתכת (`.m`), ומה שצמוד אליה (מירכאות, סוגריים, "ל-", פסיק, נקודתיים) נשאר עברי ונשאר איתה באותה שורה (`.nb`),
@@ -260,6 +277,13 @@ def _rich(text: str) -> str:
             t, found = _auto_runs(seg)
             plain += re.sub(r"\x00(\d+)\x00", lambda m: f"\x00{len(runs) + int(m.group(1))}\x00", t)
             runs += found
+    def arrow(m: re.Match) -> str:   # "כיוון ⇒ עם מקרה" → "כיוון (⇒) עם מקרה": חץ לבד בין מילים נראה כמצביע על המילה שליד, בלי הקשר (אריאל, 2026-12-13)
+        runs.append(("", f"({m.group(1)})"))
+        return f" \x00{len(runs) - 1}\x00 "
+
+    def implies(m: re.Match) -> str:   # הטקסט נשאר באותו סדר מילים; רק כיוון החץ מתהפך
+        return f" {_FLIP[m.group(1)]} "
+    plain = _IMPLIES.sub(implies, _DIRECTION.sub(arrow, plain))
     out = _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(plain))
     return re.sub(r"\x00(\d+)\x00", lambda m: f'<span class="nb">{esc(runs[int(m.group(1))][0])}<span class="m">{esc(runs[int(m.group(1))][1])}</span></span>', out)
 

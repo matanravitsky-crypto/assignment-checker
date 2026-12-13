@@ -210,9 +210,12 @@ _RULE_PREFIX = re.compile(r"^\s*(?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?\s*:\s
 
 _PAREN = re.compile(r"\s*\(([^()]*)\)")
 _MARKER = re.compile(                                  # סימן ודאי שהסוגריים הם הערה פנימית של הבודק
-    r"(?:הוכרע|עודכן|אושר)\s*\d+\.\d+|אושר שוב|מונה לכל המטלה|מונה נפרד|הערת המרצה|במספור התיקייה"
+    r"(?:הוכרע|עודכן|אושר|נוסח)(?:\s+ברוחבית)?\s*\d+\.\d+|אושר שוב|מונה לכל המטלה|מונה נפרד|הערת המרצה|במספור התיקייה"
     r"|~\s*\d+\s*/\s*\d+|הטעות הנפוצה ביותר|הכרעה\s*\d+|#\d+|(?<![A-Za-z])[A-Z]\.\d{1,2}(?!\d)|(?<![א-ת\d])ד\d+[א-ת]?(?![א-ת\d])")
 _WORK = re.compile(r"(?<!\d)[01]\d{3}(?!\d)")          # מספר עבודה (0032, 1024)
+
+
+_RID = r"(?:[A-Za-z]\.\d+[א-ת]?|\d+[א-ת]\.\d+[א-ת]?|\d+\.\d+[א-ת])"   # מספר שורה במחוון: "H.14", "8ג.1", "10.6ב" (לא "1.5": זה מספר)
 
 
 def _internal(content: str) -> bool:
@@ -220,15 +223,36 @@ def _internal(content: str) -> bool:
     עבודה ויותר, או מספר עבודה עם הפניה לסעיף ("0664 6ח"), או מספר עבודה לבד או בסופם אחרי פסיק ("1039", "סתירה, 0022").
     "(1.5)", "(2, 3)" ו"(x+1)" הם חלק מהטקסט ונשארים."""
     works = _WORK.findall(content)
-    return (bool(_MARKER.search(content)) or len(works) >= 2 or (bool(works) and bool(re.search(r"\d\s*[א-ת]", content)))
+    return (bool(_MARKER.search(content)) or bool(re.match(r"\s*[01]\d{3}\s*(?:[:,;]|\d*\s*[א-ת]|$)", content))
+            or bool(re.fullmatch(r"\s*כמו\s+\d+\.\d+[א-ת]?(?:\s*/\s*\d+\.\d+[א-ת]?)*\s*", content)) or bool(re.search(r"(?:^|[,;]\s*)\d{1,2}\.(?:11|12)\s*$", content)) or bool(re.fullmatch(rf"\s*{_RID}(?:\s*[,/]\s*{_RID})*\s*", content)) or len(works) >= 2 or (bool(works) and bool(re.search(r"\d\s*[א-ת]", content)))
             or bool(re.fullmatch(r"\s*[01]\d{3}\s*", content)) or bool(re.search(r",\s*[01]\d{3}\s*$", content)))
 
 
-_REF = re.compile(r"\s*\[מ-?\d+[א-ת]?\]|\s*[—–-]\s*בלי הכרעה \d+")   # "[מ-10ה]", "— בלי הכרעה 5": הפניה למחוון, לא חלק מהתיאור (ו"(הכרעה 5)" בסוגריים נמחק ב-_MARKER)
+_REF = re.compile(r"\s*\[מ-?\d+[א-ת]?(?:\s*,\s*מ-?\d+[א-ת]?)*\]|\s*[—–-]\s*בלי הכרעה \d+")   # "[מ-10ה]", "[מ-10ו, מ-10מ]", "— בלי הכרעה 5": הפניה למחוון, לא חלק מהתיאור (ו"(הכרעה 5)" בסוגריים נמחק ב-_MARKER)
+_RULE_REFS = re.compile(rf"\s*[,;]?\s*(?:חוץ\s+מ|כמו\s+ב)-?\s*{_RID}(?:\s*(?:,|ו-?|או)\s*{_RID})*")   # "חוץ מ-9.1א ו-9.2א", "כמו ב-10.6ב": שורות של המחוון, לא של הסגל
+_PAREN_NESTED = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)")
+
+
+def _strip_paren(text: str) -> str:
+    """סוגריים של הערה פנימית נמחקים, גם כשיש בתוכם סוגריים ("(A=(a b;c d), 0145 8ה)"); סוגריים רגילים נשארים, והערה פנימית שבתוכם נמחקת."""
+    def one(m: re.Match) -> str:
+        if _internal(m.group(1)):
+            return ""
+        lead = m.group(0)[:m.group(0).index("(")]
+        return f"{lead}({_strip_paren(m.group(1))})"
+    return _PAREN_NESTED.sub(one, text)
+
+
+_LATIN_RULE = re.compile(rf"(?:\s*[,;—–-]\s*|\s+)(?:(?:כמו\s+)?החריג של\s+|לא\s+(?:גם\s+)?)?(?:[A-Z]\.\d{{1,2}}|{_RID})(?![\d])(?:\s*,\s*לא\s+(?:גם\s+)?(?:[A-Z]\.\d{{1,2}}|{_RID}))*")   # "— H.11, לא H.9", "החריג של H.4", "לא גם 6ג.6א"
+_WORK_TAIL = re.compile(r"\s*,\s*[01]\d{3}(?=\s*(?:[:.;]|$))")        # ", 1026:" מספר עבודה שהבודק רשם כדוגמה
+_SCORE_TAIL = re.compile(r"\s*[:—–]\s*\u200f?[−-]\d+(?:\.\d+)?\b.*$", re.S)   # ": −1 (משפחה) ועוד −1 (תת-שלב חסר)…": הוראת ניקוד לבודק, עד סוף הניסוח
 
 
 def _drop_internal(text: str) -> str:
-    return _REF.sub("", _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text))
+    t = _RULE_REFS.sub("", _REF.sub("", _strip_paren(text)))
+    t = _LATIN_RULE.sub("", t)
+    t = _SCORE_TAIL.sub("", _WORK_TAIL.sub("", t))
+    return re.sub(r"\s+([.,;:])", r"\1", t).strip()
 
 
 _EXAMPLE = re.compile(r"(?<=[.;])\s*(?:לדוגמה|דוגמה|למשל)\s+ב-?\s*\d+[א-ת]?\s*[:,].*$")   # ". דוגמה ב-2ג: טעות אחת 8/10…"
@@ -246,6 +270,50 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+_COLON = re.compile(r":\s")
+_SENTENCE = re.compile(r";\s|(?<=\.)\s(?=[01]\d{3}\b)|(?<=[א-ת\"”)]) / (?=[א-ת\"“(])")   # נקודה-פסיק, או " / " בין מילים בעברית (לא "A / B" של נוסחה)
+CONDENSE_OVERLAP = 0.5
+CONDENSE_MIN = 12
+
+
+def _balanced(head: str) -> bool:
+    return (head.count("(") == head.count(")") and head.count('"') % 2 == 0 and head.count("$") % 2 == 0 and head.count("[") == head.count("]"))
+
+
+def _quoted_share(text: str) -> float:
+    return sum(len(q) for q in re.findall(r'"[^"]*"', text)) / len(text) if text else 0
+
+
+_POINTS_TAIL = re.compile(r"(?:\s*[:,]\s*\u200f?[−-]?\d+(?:\.\d+)?)?(?:\s*,\s*בלי הערה)?\s*$")   # ": 0", ", 0, בלי הערה": הניקוד שנשאר בסוף
+
+
+def condense(text: str) -> str:
+    """שורה במחוון מונה לפעמים כמה צורות של אותה טעות, בשורה אחת ארוכה שחוזרת על עצמה ("נאמר ש… בלי הסיבה. חזרה על הטענה בלבד / נימוק
+    מעגלי"). בטבלת הטעויות נשאר התיאור הראשי שלה, בכללים קבועים (אריאל, 2026-12-13):
+    1. התיאור נגמר בנקודה-פסיק הראשונה, או ב-" / " הראשון שבין מילים בעברית (לא "/" של נוסחה), מחוץ לסוגריים, למירכאות ולנוסחה; מה שאחריהם
+       הוא צורות נוספות והסברים לבודק. נקודה לא מסיימת: היא באה גם אחרי משפט שהוא עדיין התיאור.
+    2. "טעות: פירוט" - הפירוט נחתך כשהוא חוזר על מילות הטעות (חצי ממילות התוכן שלו כבר בפתיחה) או כשהוא בעיקר ציטוטים של חלופות
+       אחרי פתיחה שלמה; אחרת הוא התיאור עצמו ונשאר.
+    פתיחה קצרה מ-CONDENSE_MIN נשארת שלמה, וניסוח בלי נקודה או נקודתיים לא משתנה."""
+    for m in _SENTENCE.finditer(text):
+        if m.start() >= CONDENSE_MIN and _balanced(text[:m.start()]):
+            text = text[:m.start()].strip()
+            break
+    for m in _COLON.finditer(text):
+        head, rest = text[:m.start()].strip(), text[m.end():].strip()
+        if len(head) < CONDENSE_MIN or not rest or not _balanced(head):
+            continue
+        hw, rw = _words(head), _words(rest)
+        repeats = ((bool(rw) and len(rw & hw) / len(rw) >= CONDENSE_OVERLAP) or _norm(rest).startswith(_norm(head))
+                   or SequenceMatcher(None, _head(head), _head(rest)).ratio() >= 0.75)   # הפירוט פותח בפתיחה עצמה, או כמעט כמוה
+        alternatives = _quoted_share(rest) >= 0.5 and " / " not in head and len(hw) >= 3
+        if repeats or alternatives:
+            text = head
+        break
+    cut = _POINTS_TAIL.sub("", text)
+    return cut if len(cut) >= CONDENSE_MIN else text
+
+
 def _display(text: str) -> str:
     """הניסוח כפי שמוצג בדוח: בלי "הערה בלבד" ו"כותבים הערה ולא מורידים": שאין ניכוי רואים בעמודת "נקודות שנוכו" (אריאל, 2-12-2026),
     ובלי מספר השורה במחוון בתחילתו ("H.13: כתיב פעולות שורה"): הוא עוזר לבודק ולא לסגל (אריאל, 2026-12-07),
@@ -254,7 +322,7 @@ def _display(text: str) -> str:
     בלי משפט הדוגמה שבסוף שורה של המחוון (". דוגמה ב-2ג: טעות אחת שנגררה: 8/10; …"): הוא מסביר לבודק איך לנקד, והתגית של
     הטעות נחתכת באמצעו, כך שבדוח נשאר "8/10…" בלי הקשר (הצוות, 2026-12-10, הגשה 4 שורה 2.4). ההערות עצמן לא משתנות."""
     text = plain(text)
-    shown = _NOTE_ONLY.sub("", _drop_internal(_EXAMPLE.sub("", _RULE_PREFIX.sub("", text, count=1)))).strip()
+    shown = _NOTE_ONLY.sub("", _drop_internal(_EXAMPLE.sub("", _BRACKET_ID.sub("", _RULE_PREFIX.sub("", text, count=1))))).strip()
     return shown or _NOTE_ONLY.sub("", text).strip() or text
 
 
@@ -348,10 +416,11 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
         r["wordings"] = list(variants)   # כל הניסוחים שנספרו בשורה (merge.py שולח אותם ל-Claude)
         r["merged"] = len({_norm(re.sub(r"[${}\\]", "", t)) for t in variants}) > 1   # כמה ניסוחים נספרו יחד (לא רק כתיבה אחרת של הנוסחה)
         pool = [t for t in variants if t in canon] or list(variants)   # מהמחוון נשאר ניסוח שלו; אחרת הניסוח שהכי הרבה עבודות כתבו
-        best = max(pool, key=lambda t: (variants[t], len(t)))
+        in_canon = [t for t in pool if t in canon]
+        best = min(in_canon, key=canon.index) if in_canon else max(pool, key=lambda t: (variants[t], len(t)))   # ניסוח של המחוון: לפי סדר המחוון, לא לפי כמה כתבו אותו, כדי שלא יתחלף בין הפקות (אריאל, 2026-12-13)
         if _rule_id(best) and re.sub(r"[:：\s]+$", "", best).strip() == _rule_id(best):   # שורה של מזהה בלבד ("4א.2"): הניסוח המלא שלו ממקום אחר במטלה, אם יש
             best = (texts_by_id or {}).get(_rule_id(best), best)
-        r["text"] = _display(best)
+        r["text"] = condense(_display(best))
         r["in_sections"] = ([{"letter": letters[i], "pct": _pct(c, qs[i].get("graded") or 0)} for i, c in sorted(by.items()) if c]
                             if letters and len(qs) > 1 and len(letters) == len(qs) else [])
         rows.append(r)
