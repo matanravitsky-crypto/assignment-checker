@@ -70,3 +70,15 @@ def test_the_scoring_example_at_the_end_of_a_rubric_row_is_dropped(text, shown):
 ])
 def test_a_mistake_about_an_example_stays(text):
     assert model._display(text) == text
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("**[רוחבית 4.12]** הנימוק **מונה רק חלק מסוגי פעולות השורה**", "הנימוק מונה רק חלק מסוגי פעולות השורה"),
+    ("**** חושבו det M", "חושבו det M"),
+    ('"לא נכון" בלי דוגמה נגדית. ** גם מטריצות כלליות', '"לא נכון" בלי דוגמה נגדית. גם מטריצות כלליות'),
+    ("**[H.11] תיאור הטעות:**", "תיאור הטעות"),
+    ("תיאור **מודגש** באמצע", "תיאור מודגש באמצע"),
+    ("הקטע [0, 1] נכתב לא נכון", "הקטע [0, 1] נכתב לא נכון"),   # סוגריים מרובעים של מתמטיקה נשארים
+])
+def test_markdown_marks_are_dropped(text, shown):
+    assert model._display(text) == shown
