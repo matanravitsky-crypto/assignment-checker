@@ -10,8 +10,15 @@
 
     python -m moodle upload <assignment id> [--worksheet PATH] [--max-mb N] [--per-zip N]
         The return by hand: marked files that are new or changed since their last upload -> ZIPs of Moodle's size in
-        "3 - Ready to upload to Moodle/Upload batch <id>/", the batch list (so `record` works), the grades filled into
-        Moodle's worksheet when one was downloaded, and "Upload steps.txt". Nothing here touches Moodle.
+        "3 - Ready to upload to Moodle/Upload batch <id>/", the batch list (so `record` works) and "Upload steps.txt".
+        When Moodle's grading worksheet waits in Downloads, the grades too, exactly as `grades` below does.
+        Nothing here touches Moodle.
+
+    python -m moodle grades <assignment id> [--worksheet PATH] [--feedback] [--done]
+        The grades by hand, on their own (never touches the ZIPs): Moodle's grading worksheet in Downloads, filled by
+        participant id in the format Moodle read (moodle/grades_sheet.py), checked again from the disk, written next to
+        it in Downloads (it has names), with the steps and the number of changes Moodle must show. --done after the
+        upload deletes both sheets from Downloads.
 
     python -m moodle send <assignment id> [--dry-run] [--yes]
         Marked files -> Moodle, through Claude in Chrome. Prepares the batch (new or changed work only), prints
@@ -176,6 +183,12 @@ def main() -> None:
     grades_cmd.add_argument("--dry-run", action="store_true", help="stop at Moodle's preview and cancel: nothing changes")
     grades_cmd.add_argument("--yes", action="store_true", help="don't ask before uploading")
 
+    sheet_cmd = commands.add_parser("grades", help="fill Moodle's grading worksheet for an upload by hand")
+    sheet_cmd.add_argument("assignment_id")
+    sheet_cmd.add_argument("--worksheet", type=Path, help="default: newest matching CSV in Downloads")
+    sheet_cmd.add_argument("--feedback", action="store_true", help="also the short summary in Moodle's feedback column")
+    sheet_cmd.add_argument("--done", action="store_true", help="after the upload: delete the sheets with names from Downloads")
+
     record_cmd = commands.add_parser("record", help="log a ZIP that was uploaded by hand")
     record_cmd.add_argument("assignment_id")
     record_cmd.add_argument("zip_name")
@@ -213,6 +226,9 @@ def main() -> None:
         return
 
     target = paths.assignment_dir(args.assignment_id)
+
+    if args.command == "grades":
+        raise SystemExit(run_grades(target, args.assignment_id, args.worksheet, args.feedback, args.done))
 
     if args.command == "send":
         raise SystemExit(run_send(target, args))
@@ -260,7 +276,7 @@ def main() -> None:
     # upload, a batch list so `record` works), in ZIPs of Moodle's size, plus the grades in Moodle's worksheet
     worksheet = args.worksheet or upload.find_worksheet(args.assignment_id)
     try:
-        summary = send.prepare_batch(target, args.max_mb * 1_000_000, worksheet=worksheet, per_zip=args.per_zip)
+        summary = send.prepare_batch(target, args.max_mb * 1_000_000, per_zip=args.per_zip)
     except ValueError as blocked:  # includes BatchBlocked
         print(blocked)
         raise SystemExit(1)
@@ -272,15 +288,33 @@ def main() -> None:
               f"כל קובץ מול טבלת המפתח והעבודה המסומנת ({paths.RETURN_REPORT})")
     if worksheet is None:
         print(f"לא נמצא גיליון ציונים של מודל בהורדות: הציונים לא מולאו. מורידים אותו במודל (פעולות ← הורדת גיליון ציונים; "
-              f"צריך ש\"גיליון ציונים לא מקוון\" יהיה דלוק) ומריצים שוב, או נותנים --worksheet")
-    else:
-        print(f"{upload.GRADES_FOR_MOODLE}: {summary.grades_filled} ציונים מולאו מתוך {summary.worksheet_students} בגיליון "
-              f"({worksheet.name})")
+              f"צריך ש\"גיליון ציונים לא מקוון\" יהיה דלוק) ואז: python -m moodle grades {args.assignment_id}")
     print(f"-> {target / paths.UPLOAD} (השלבים ב-'{upload.INSTRUCTIONS_FILE}')")
     if summary.zips:
         print(f"דף ההעלאה במודל (לגרור לשם כל ZIP, לפי הסדר): {paths.MOODLE_UPLOAD_ZIP_PAGE.format(id=summary.assignment_id)}")
-    if summary.grades_filled:
-        print(f"דף העלאת הציונים (אחרי ה-ZIP-ים): {paths.MOODLE_UPLOAD_GRADES_PAGE.format(id=summary.assignment_id)}")
+    if worksheet is not None:
+        print("\nהציונים (אחרי שכל ה-ZIP-ים עלו):")
+        raise SystemExit(run_grades(target, args.assignment_id, worksheet, False, False))
+
+
+def run_grades(target: Path, assignment_id: str, worksheet: Path | None, feedback: bool, done: bool) -> int:
+    from moodle import grades_sheet
+    if done:
+        gone = grades_sheet.done(assignment_id)
+        print("נמחקו מ-Downloads: " + (", ".join(gone) if gone else "שום דבר (לא נמצא גיליון של המטלה)"))
+        return 0
+    worksheet = worksheet or upload.find_worksheet(assignment_id)
+    if worksheet is None:
+        print("לא נמצא ב-Downloads גיליון ציונים של המטלה. במודל: הגשות ← פעולות ← \"הורדת גיליון ציונים\" "
+              "(מופיע רק כש\"גיליון ציונים לא מקוון\" דלוק בהגדרות המטלה, תחת \"סוגי משוב\"), ואז מריצים שוב.")
+        return 1
+    try:
+        report = grades_sheet.prepare(target, worksheet, feedback=feedback)
+    except ValueError as broken:  # SheetBroken too: nothing was left ready
+        print(f"הגיליון לא מוכן ({broken}). לא להעלות.")
+        return 1
+    print("\n".join(grades_sheet.steps(report, assignment_id)))
+    return 0
 
 
 if __name__ == "__main__":
