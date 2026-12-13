@@ -211,7 +211,7 @@ _RULE_PREFIX = re.compile(r"^\s*(?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?\s*:\s
 _PAREN = re.compile(r"\s*\(([^()]*)\)")
 _MARKER = re.compile(                                  # סימן ודאי שהסוגריים הם הערה פנימית של הבודק
     r"(?:הוכרע|עודכן|אושר)\s*\d+\.\d+|אושר שוב|מונה לכל המטלה|מונה נפרד|הערת המרצה|במספור התיקייה"
-    r"|~\s*\d+\s*/\s*\d+|הטעות הנפוצה ביותר|#\d+|(?<![A-Za-z])[A-Z]\.\d{1,2}(?!\d)|(?<![א-ת\d])ד\d+[א-ת]?(?![א-ת\d])")
+    r"|~\s*\d+\s*/\s*\d+|הטעות הנפוצה ביותר|הכרעה\s*\d+|#\d+|(?<![A-Za-z])[A-Z]\.\d{1,2}(?!\d)|(?<![א-ת\d])ד\d+[א-ת]?(?![א-ת\d])")
 _WORK = re.compile(r"(?<!\d)[01]\d{3}(?!\d)")          # מספר עבודה (0032, 1024)
 
 
@@ -224,8 +224,11 @@ def _internal(content: str) -> bool:
             or bool(re.fullmatch(r"\s*[01]\d{3}\s*", content)) or bool(re.search(r",\s*[01]\d{3}\s*$", content)))
 
 
+_REF = re.compile(r"\s*\[מ-?\d+[א-ת]?\]|\s*[—–-]\s*בלי הכרעה \d+")   # "[מ-10ה]", "— בלי הכרעה 5": הפניה למחוון, לא חלק מהתיאור (ו"(הכרעה 5)" בסוגריים נמחק ב-_MARKER)
+
+
 def _drop_internal(text: str) -> str:
-    return _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text)
+    return _REF.sub("", _PAREN.sub(lambda m: "" if _internal(m.group(1)) else m.group(0), text))
 
 
 _EXAMPLE = re.compile(r"(?<=[.;])\s*(?:לדוגמה|דוגמה|למשל)\s+ב-?\s*\d+[א-ת]?\s*[:,].*$")   # ". דוגמה ב-2ג: טעות אחת 8/10…"

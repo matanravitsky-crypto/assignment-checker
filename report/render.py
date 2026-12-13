@@ -217,11 +217,51 @@ def _toc(m: dict, pages: dict | None) -> str:
 _FORMULA = re.compile(r'((?:[א-ת]-)?[("“]*)(\$[^$\n]+\$)([)"”]*[,.:;]*)')
 
 
+_C = "A-Za-z0-9₀-₉⁰¹²³⁴-⁹ᵗ′()=<>≠≤≥+\\-−–·×/∈∉⊆⊂∪∩⇒⇔→|^"      # תווים של נוסחה שנכתבה בלי $...$
+_RUN = re.compile(rf"((?:[א-ת]-)?)([{_C}]+(?:(?:\s*[,;]\s*|\s+)[{_C}]+)*)")
+_RUN_END = re.compile(r"(?:\s+[\-−–]+)?[\s/,;(]*$")
+
+
+def _auto_runs(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """נוסחה שהבודק כתב בלי `$...$` ("det A=0", "(det A)²>0", "+·+", "diag(−1,1)") בתוך משפט עברי: בלי בידוד היא מתהפכת ומתפזרת
+    ("0<²(det A)", "+·+" הופך ל-"–·–" ו"+" בשני צדי המשפט). כל רצף כזה הופך ליחידה שמאלית (`.m`), בדיוק כמו נוסחה עם `$`.
+    רק רצף שיש בו אות לטינית או ספרה ליד סימן (או סימנים בלבד, "+·+"); מספר לבד ("הכרעה 8") נשאר כמו שהוא (אריאל, 2026-12-13, הגשה 5)."""
+    found: list[tuple[str, str]] = []
+
+    def take(m: re.Match) -> str:
+        head, run = m.group(1), m.group(2)
+        lead = len(run) - len(run.lstrip(" /,;)"))
+        run = _RUN_END.sub("", run[lead:]) if lead < len(run) else ""
+        while run.endswith(")") and run.count(")") > run.count("("):   # סוגר שסוגר סוגר עברי שמחוץ לנוסחה נשאר בחוץ, כדי שיתהפך נכון
+            run = run[:-1]
+        stripped = m.group(2)[:lead] + run
+        tail = m.group(2)[len(stripped):]
+        if lead and head:   # "ל-" שלפני סימן שנחתך: לא צמוד לנוסחה
+            return m.group(0)
+        if not run or not (re.search(r"[A-Za-z]", run) or (re.search(r"\d", run) and re.search(r"[^\d\s.,()]", run)) or re.fullmatch(r"[+\-−–·×]{3,}", run)):
+            return m.group(0)
+        found.append((head, run))
+        return f"{m.group(2)[:lead]}\x00{len(found) - 1}\x00{tail}"
+
+    return _RUN.sub(take, text), found
+
+
 def _rich(text: str) -> str:
     """טקסט עברי עם נוסחאות (`$...$`, לפעמים בין מירכאות או סוגריים, לפעמים עם פסיק או נקודתיים אחריהן): הנוסחה עצמה היא יחידה
     שמאלית שאינה נחתכת (`.m`), ומה שצמוד אליה (מירכאות, סוגריים, "ל-", פסיק, נקודתיים) נשאר עברי ונשאר איתה באותה שורה (`.nb`),
-    כך שהפסיק לא נתלש לתחילת השורה הבאה והמירכאות לא מתהפכות (אריאל, 2-12-2026)."""
-    return _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(text))
+    כך שהפסיק לא נתלש לתחילת השורה הבאה והמירכאות לא מתהפכות (אריאל, 2-12-2026). נוסחה בלי `$` מטופלת אותו דבר (`_auto_runs`)."""
+    parts = re.split(r"(\$[^$\n]+\$)", str(text))
+    runs: list[tuple[str, str]] = []
+    plain = ""
+    for i, seg in enumerate(parts):
+        if i % 2:
+            plain += seg
+        else:
+            t, found = _auto_runs(seg)
+            plain += re.sub(r"\x00(\d+)\x00", lambda m: f"\x00{len(runs) + int(m.group(1))}\x00", t)
+            runs += found
+    out = _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(plain))
+    return re.sub(r"\x00(\d+)\x00", lambda m: f'<span class="nb">{esc(runs[int(m.group(1))][0])}<span class="m">{esc(runs[int(m.group(1))][1])}</span></span>', out)
 
 
 def _deducted(r: dict) -> str:
@@ -307,6 +347,12 @@ def _question(q: dict, qi: int, opts: dict) -> str:
     return f'<section class="question" id="q{qi}">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
 
 
+def _short_dashes(html: str) -> str:
+    """מקף ארוך (—) ובינוני (–) הופכים תמיד למקף קצר (אריאל, 2026-12-13): בדוח הם נראים רע, והמקף הקצר גם לא מסדר מחדש מספרים בשורה עברית.
+    מינוס של נוסחה (−, U+2212) לא משתנה."""
+    return html.replace("—", "-").replace("–", "-")
+
+
 def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
     opts = model["options"]
@@ -321,4 +367,4 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
             body.append(_toc(model, pages))
         body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
     head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}</script>'
-    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'
+    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{_short_dashes("".join(body))}</body></html>'
