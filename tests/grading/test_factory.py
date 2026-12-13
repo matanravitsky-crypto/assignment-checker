@@ -88,6 +88,62 @@ def test_a_page_whose_pen_is_gone_still_goes_to_a_person(tmp_path, monkeypatch):
         ink_guard.normalize([path], tmp_path / "out.pdf")
 
 
+def _written(tmp_path, name, grid=(0.72, 0.72, 0.72), pen=(0, 0, 0), lines=6, width=0.6):
+    """A squared page with `lines` rows of writing drawn in the page itself, saved in a folder of its own."""
+    folder = tmp_path / name
+    folder.mkdir()
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    for x in range(20, 595, 14):
+        page.draw_line((x, 0), (x, 842), color=grid, width=width)
+    for y in range(20, 842, 14):
+        page.draw_line((0, y), (595, y), color=grid, width=width)
+    for row in range(lines):
+        page.draw_polyline([(60 + i, 100 + 60 * row + (i % 30)) for i in range(0, 460, 2)], color=pen, width=1.2)
+    doc.save(folder / "0001.pdf")
+    doc.close()
+    return folder
+
+
+def _lost(tmp_path, original, marked):
+    from grading.factory import safety
+    pages = safety.student_pages(original)
+    found = safety.ink_findings(pages, marked / "0001.pdf", {"grade": 50, "questions": []})
+    return [f for f in found if f["kind"] == "ink_lost"]
+
+
+def test_a_paler_grid_in_the_marked_file_is_not_lost_ink(tmp_path):
+    # LA5, 12.12: the grid is most of the page's dark pixels, and the marked JPEG shows it paler
+    original = _written(tmp_path, "orig")
+    marked = _written(tmp_path, "marked", grid=(0.82, 0.82, 0.82))
+    assert _lost(tmp_path, original, marked) == []
+
+
+def test_red_writing_kept_in_the_marked_file_is_not_lost_ink(tmp_path):
+    original = _written(tmp_path, "orig", pen=(0.92, 0.2, 0.2))
+    marked = _written(tmp_path, "marked", grid=(0.82, 0.82, 0.82), pen=(0.92, 0.2, 0.2))
+    assert _lost(tmp_path, original, marked) == []
+
+
+def test_an_empty_squared_page_is_not_lost_ink(tmp_path):
+    original = _written(tmp_path, "orig", grid=(0.6, 0.6, 0.6), lines=0, width=2)  # lines that count as ink, no pen
+    marked = _written(tmp_path, "marked", grid=(0.82, 0.82, 0.82), lines=0, width=2)
+    assert _lost(tmp_path, original, marked) == []
+
+
+@pytest.mark.parametrize("pen", [(0, 0, 0), (0.92, 0.2, 0.2)])
+def test_writing_that_is_gone_from_the_marked_file_is_lost_ink(tmp_path, pen):
+    original = _written(tmp_path, "orig", pen=pen)
+    marked = _written(tmp_path, "marked", grid=(0.82, 0.82, 0.82), lines=0)  # the grid is there, the writing is not
+    assert len(_lost(tmp_path, original, marked)) == 1
+
+
+def test_a_page_that_came_out_blank_is_lost_ink(tmp_path):
+    original = _written(tmp_path, "orig", grid=(0.3, 0.3, 0.3), lines=0)  # dark enough lines to count as written
+    marked = _written(tmp_path, "marked", grid=(1, 1, 1), lines=0)
+    assert len(_lost(tmp_path, original, marked)) == 1
+
+
 def test_the_guard_leaves_a_clean_page_as_it_was(tmp_path):
     f = _pdf(tmp_path, "pages.pdf", [(595, 842)] * 3)
     guarded, _ = grading.submission_pdf([f], guard=True)

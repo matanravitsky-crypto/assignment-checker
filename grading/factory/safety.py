@@ -65,6 +65,36 @@ def _dark(pix: pymupdf.Pixmap, drop_red: bool = False) -> int:
     return int(dark.sum())
 
 
+PEN_DARK = 128             # the second look of ink_findings: only what is clearly dark (a pen, not a grid line)
+PALE = 225                 # and, in the marked page, a grid line that the JPEG made paler than DARK
+
+
+def page_pen(page: pymupdf.Page) -> dict:
+    """The second look at a page's ink, for one that failed the first (ink_findings): what is clearly dark and not
+    red ("pen"), what is red ("red"), what is clearly dark in any colour ("strong"), everything dark ("all", the
+    first look's count) and everything down to a pale line ("pale")."""
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(SCALE, SCALE), annots=True, alpha=False, colorspace=pymupdf.csRGB)
+    a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3].astype(np.int16)
+    gray = a.mean(axis=2)
+    red = (a[:, :, 0] - np.maximum(a[:, :, 1], a[:, :, 2])) > 60
+    return {"pen": int(((gray < PEN_DARK) & ~red).sum()), "red": int(red.sum()),
+            "strong": int((gray < PEN_DARK).sum()), "all": int((gray < DARK).sum()), "pale": int((gray < PALE).sum())}
+
+
+def pen_kept(original: dict, marked: dict) -> bool:
+    """Is what the student wrote in the marked page after all? The first count (dark pixels, the grader's red left
+    out of the marked side only) calls ink lost on pages where nothing is missing (LA5, 12.12: 16 works stopped,
+    every page whole): squared paper, whose grid lines come out paler in the marked JPEG and are most of the page's
+    "ink"; a student who writes in red; a coloured cover page; an empty squared page. So like is compared with like:
+    the page is whole when the marked page keeps any kind of writing the original has enough of: the dark pen
+    without red, the red (the grader's own red adds to the marked side, so this one is weaker), or everything
+    clearly dark. A page with none of these has no pen on it, only pale lines: they are looked for down to PALE."""
+    kinds = [k for k in ("pen", "red", "strong") if original[k] >= WRITTEN]
+    if kinds:
+        return any(marked[k] >= INK_KEPT * original[k] for k in kinds)
+    return marked["pale"] >= INK_KEPT * original["all"]
+
+
 def page_ink(page: pymupdf.Page, annots: bool = True, drop_red: bool = False) -> int:
     """Dark pixels of a page as it is displayed (rotation and CropBox applied), with or without its annotations."""
     pix = page.get_pixmap(matrix=pymupdf.Matrix(SCALE, SCALE), annots=annots, alpha=False, colorspace=pymupdf.csRGB)
@@ -126,7 +156,7 @@ def student_pages(folder: Path) -> list[dict]:
                     "rotate": page.rotation,
                     "cropbox_differs": suffix == ".pdf" and not _same(page.cropbox, page.mediabox),
                     "ratio": round(rect.height / rect.width, 2) if rect.width else 0,
-                    **page_paper(page),
+                    **page_paper(page), "second_look": page_pen(page),
                 })
     return out
 
@@ -223,6 +253,15 @@ def graded_pages_ink(graded_pdf: Path, n_student: int) -> list[int]:
         return [page_ink(p, True, drop_red=True) for i, p in enumerate(pages) if i not in skip]
 
 
+def graded_pages_pen(graded_pdf: Path, n_student: int) -> list[dict]:
+    """page_pen of the marked PDF's student pages (the same pages as graded_pages_ink)."""
+    with pymupdf.open(graded_pdf) as doc:
+        pages = list(doc)
+        summary = [i for i, p in enumerate(pages) if "לפי המחוון" in p.get_text()]
+        skip = set(summary) if summary else ({0} if len(pages) == n_student + 1 else set())
+        return [page_pen(p) for i, p in enumerate(pages) if i not in skip]
+
+
 def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list[dict]:
     """Severity 3 here blocks the work. A grade of 0 or "not found" on a file that has writing is a fault of the
     pipeline until shown otherwise (lessons.md, 2026-12-02)."""
@@ -235,8 +274,13 @@ def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list
     if graded_pdf and Path(graded_pdf).is_file():
         kept = graded_pages_ink(Path(graded_pdf), len(real))
         if len(kept) == len(real):  # page by page when the pages line up (no long page was cut)
-            for p, k in zip(real, kept):
+            pens = None
+            for i, (p, k) in enumerate(zip(real, kept)):
                 if p["ink"] >= WRITTEN and k < INK_KEPT * p["ink"]:
+                    if p.get("second_look"):  # a second look before a person is called: is the pen itself there?
+                        pens = pens or graded_pages_pen(Path(graded_pdf), len(real))
+                        if pen_kept(p["second_look"], pens[i]):
+                            continue
                     found.append(finding(3, "ink_lost", f"{p['file']} עמ' {p['page']}: במקור {p['ink']} פיקסלי כתב, "
                                                         f"בעבודה הבדוקה {k}"))
         elif sum(kept) < INK_KEPT * original:
