@@ -73,6 +73,14 @@ def find_column(header: list[str], names: set[str]) -> int:
     raise ValueError(f"Worksheet has none of {sorted(names)}; its columns are {header}")
 
 
+def for_moodle(text: str) -> str:
+    """Feedback as Moodle can read it back from the worksheet. Moodle reads the CSV with PHP's fgetcsv, where a
+    backslash right before a double quote escapes it; Python's csv writes the quote doubled and leaves the backslash,
+    so one feedback with \\" (or ending in a backslash) broke the row and Moodle refused the whole worksheet
+    ("Moodle could not read the worksheet", LA Assignment 2, 2026-12-06). Only those backslashes are dropped."""
+    return re.sub(r'\\+(?="|$)', "", text or "")
+
+
 def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max_grade: float | None = None,
                    skipped: list | None = None, table: list[dict] | None = None) -> int:
     """Write the worksheet with grades filled in. Returns how many rows were filled. A result whose grade is not a
@@ -103,7 +111,7 @@ def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max
             continue
         row[grade_col] = result["grade"]
         if feedback_col is not None:
-            row[feedback_col] = result.get("feedback", "")
+            row[feedback_col] = for_moodle(result.get("feedback", ""))
         filled += 1
 
     with open(out, "w", encoding="utf-8-sig", newline="") as f:
@@ -158,7 +166,7 @@ def fill_for_upload(worksheet: Path, out: Path, results: dict, mapping: dict, ma
         row[grade_col] = new_grade
         feedback_changed = False
         if feedback_col is not None:
-            new_feedback = (result.get("feedback") or "").strip()
+            new_feedback = for_moodle((result.get("feedback") or "").strip()).strip()
             feedback_changed = row[feedback_col].strip() != new_feedback
             row[feedback_col] = new_feedback
         filled.append(number)
