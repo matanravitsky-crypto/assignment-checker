@@ -12,7 +12,9 @@ Two calls, both free (no API):
      CropBox = MediaBox);
    - any other page is copied as it is (a scan keeps its own resolution);
    - then every page is checked the way the rest of the pipeline will see it (content only, no annotations):
-     a page that kept less than `KEEP` of the ink the student sees is drawn flat; a page still short is an error.
+     a page that kept less than `KEEP` of the ink the student sees is drawn flat; a page still short is an error,
+     unless a closer look at the clearly dark ink only (`_pen_kept`) shows the pen is all there and what went
+     paler is the paper's grid.
    So a cause nobody has met yet (a hidden layer, a transparency group) is caught by the measure, not by a list.
 
 2. `final_check(original_folder, graded_pdf, graded_json)`: at the end of every run, for every work (it costs
@@ -30,12 +32,17 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pymupdf
 
 from . import safety
 
 DPI = 200      # a flat page: A4 at 200 dpi is 1654 x 2339 px, above what the grader reads (1568 on the long side)
 KEEP = 0.9     # a page must keep 90% of the ink the student sees; drawing it flat gives 100-108% (anti-aliasing)
+PEN_SCALE = 2.0   # the second look, only at a page that failed the first: twice the size, and
+PEN_DARK = 128    # only what is clearly dark. A pen is; the pale grid of squared paper is not (it sits near
+                  # safety.DARK, and a flat copy turns part of it lighter: LA5 0042, 0090, 0823, 1017 on 2026-12-11
+                  # failed at 76-90% with every stroke in place, and keep 93-99% of the pen by this look)
 
 
 class InkLost(RuntimeError):
@@ -53,6 +60,20 @@ def _risky(page: pymupdf.Page) -> str:
     if not safety._same(page.cropbox, page.mediabox):
         return "cropbox"
     return ""
+
+
+def _pen(page: pymupdf.Page, annots: bool) -> int:
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(PEN_SCALE, PEN_SCALE), annots=annots, alpha=False,
+                          colorspace=pymupdf.csRGB)
+    a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3].astype(np.int16)
+    return int((a.mean(axis=2) < PEN_DARK).sum())
+
+
+def _pen_kept(page: pymupdf.Page, copy: pymupdf.Page) -> bool:
+    """The copy holds the student's pen, though it lost pale pixels (a grid). A page with too little clearly dark
+    ink to judge by (a pale pencil) is not cleared here: it stays an error and goes to a person."""
+    seen = _pen(page, annots=True)
+    return seen >= safety.WRITTEN * PEN_SCALE ** 2 and _pen(copy, annots=False) >= KEEP * seen
 
 
 def _flat_page(out: pymupdf.Document, page: pymupdf.Page, dpi: int) -> None:
@@ -86,7 +107,7 @@ def normalize(files: list[Path], out_pdf: Path, dpi: int = DPI) -> list[dict]:
                 line = {"file": f.name, "page": i + 1, "done": "flattened" if why else "kept", "why": why,
                         "ink_seen": seen, "ink_kept": kept}
                 report.append(line)
-                if seen >= safety.WRITTEN and kept < KEEP * seen:
+                if seen >= safety.WRITTEN and kept < KEEP * seen and not _pen_kept(page, out[-1]):
                     raise InkLost(f"{f.name} page {i + 1}: the student sees {seen} pixels of ink, only {kept} kept")
     Path(out_pdf).parent.mkdir(parents=True, exist_ok=True)
     out.save(out_pdf, garbage=3, deflate=True)
