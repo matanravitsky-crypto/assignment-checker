@@ -78,7 +78,7 @@ def imports(path: Path) -> list[Use]:
     in moodle.grades. Names of the standard library and of packages from pip come back too; callers keep what is ours.
     """
     here = module_name(path)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"))  # a BOM, as Python itself reads source
     out: list[Use] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -103,7 +103,7 @@ def uses(path: Path) -> list[Use]:
     (or `alias.sub.name`) where alias came from an import. That is what the modularity test compares to the
     INTERFACE that each part declares."""
     here = module_name(path)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"))  # a BOM, as Python itself reads source
     alias: dict[str, str] = {}
     out: list[Use] = []
     for node in ast.walk(tree):
