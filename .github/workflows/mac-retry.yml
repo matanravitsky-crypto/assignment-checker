@@ -1,0 +1,29 @@
+# GitHub sometimes has no free Mac machine: from 2026-12-07 to 12-09 six runs of "Mac" waited 15 minutes and were
+# cancelled ("The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice that
+# macOS arm64 runners are short). Nothing in the code failed, but the PR showed a red Mac check and teammates went
+# looking for a bug. When a run of "Mac" ends that way, this runs those jobs again, up to the run's third attempt.
+# A job that ran and failed (a test, connect.sh) is never run again: .github/mac-retry.sh tells them apart.
+name: Mac retry
+
+on:
+  workflow_run:
+    workflows: [Mac]
+    types: [completed]
+
+permissions:
+  actions: write   # run the jobs again
+  checks: read     # GitHub's note on a job that got no machine
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.run_attempt < 3 &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the Mac jobs again that GitHub had no Mac for
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/mac-retry.sh "${{ github.repository }}" "${{ github.event.workflow_run.id }}"
