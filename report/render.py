@@ -244,6 +244,9 @@ def _auto_runs(text: str) -> tuple[str, list[tuple[str, str]]]:
         head, run = m.group(1), m.group(2)
         lead = len(run) - len(run.lstrip(" /,;)"))
         run = _RUN_END.sub("", run[lead:]) if lead < len(run) else ""
+        while run.startswith("(") and run.count("(") > run.count(")"):   # סוגר פותח שהסוגר שלו מחוץ לנוסחה נשאר בטקסט העברי, כדי ששני הסוגריים יפנו זה אל זה (אריאל, 2026-12-13)
+            run = run[1:]
+            lead += 1
         while run.endswith(")") and run.count(")") > run.count("("):   # סוגר שסוגר סוגר עברי שמחוץ לנוסחה נשאר בחוץ, כדי שיתהפך נכון
             run = run[:-1]
         stripped = m.group(2)[:lead] + run

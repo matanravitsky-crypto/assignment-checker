@@ -223,7 +223,7 @@ def _internal(content: str) -> bool:
     עבודה ויותר, או מספר עבודה עם הפניה לסעיף ("0664 6ח"), או מספר עבודה לבד או בסופם אחרי פסיק ("1039", "סתירה, 0022").
     "(1.5)", "(2, 3)" ו"(x+1)" הם חלק מהטקסט ונשארים."""
     works = _WORK.findall(content)
-    return (bool(_MARKER.search(content)) or bool(re.match(r"\s*[01]\d{3}\s*(?:[:,;]|\d*\s*[א-ת]|$)", content))
+    return (bool(_MARKER.search(content)) or bool(re.match(r"\s*[01]\d{3}\s*(?:[:,;]|$|\d*\s+[A-Za-zα-ωא-ת])", content))
             or bool(re.fullmatch(r"\s*כמו\s+\d+\.\d+[א-ת]?(?:\s*/\s*\d+\.\d+[א-ת]?)*\s*", content)) or bool(re.search(r"(?:^|[,;]\s*)\d{1,2}\.(?:11|12)\s*$", content)) or bool(re.fullmatch(rf"\s*{_RID}(?:\s*[,/]\s*{_RID})*\s*", content)) or len(works) >= 2 or (bool(works) and bool(re.search(r"\d\s*[א-ת]", content)))
             or bool(re.fullmatch(r"\s*[01]\d{3}\s*", content)) or bool(re.search(r",\s*[01]\d{3}\s*$", content)))
 
@@ -271,7 +271,11 @@ def plain(text: str) -> str:
 
 
 _COLON = re.compile(r":\s")
-_SENTENCE = re.compile(r";\s|(?<=\.)\s(?=[01]\d{3}\b)|(?<=[א-ת\"”)]) / (?=[א-ת\"“(])")   # נקודה-פסיק, או " / " בין מילים בעברית (לא "A / B" של נוסחה)
+_SENTENCE = re.compile(r";\s|(?<=[א-ת\"”)]) / (?=[א-ת\"“(])|(?<=\.)\s(?=[01]\d{3}\b)")   # נקודה-פסיק, " / " בין מילים בעברית (לא "A / B" של נוסחה), הערת עבודה אחרי נקודה
+_PERIOD = re.compile(r"\.\s+(?=[א-ת\"“])")                  # נקודה שאחריה רווח ומשפט עברי חדש: לא "2.5", לא "ג.1" ולא נקודה בתוך נוסחה
+_LIST_MARK = re.compile(r"(?:^|\s)\d{1,2}$")                   # "1. טענה": מספור, לא סוף משפט
+_SECTION_REF = re.compile(r"\s*(?<![\w.\-−])(?:[בלמו]-?)?\d{1,2}[א-ת](?![א-ת\w.])")   # "ב-7ד", "מ-6א", "(8א, 8ה)": הפניה לסעיף, לא חלק מהתיאור
+_BRACKET_NOTE = re.compile(r"\s*\[[א-ת ]{1,12}\s*\d+\.\d+\]")      # "[רוחבית 4.12]" באמצע הניסוח
 CONDENSE_OVERLAP = 0.5
 CONDENSE_MIN = 12
 
@@ -287,15 +291,32 @@ def _quoted_share(text: str) -> float:
 _POINTS_TAIL = re.compile(r"(?:\s*[:,]\s*\u200f?[−-]?\d+(?:\.\d+)?)?(?:\s*,\s*בלי הערה)?\s*$")   # ": 0", ", 0, בלי הערה": הניקוד שנשאר בסוף
 
 
+_FORMULA_RUN = re.compile(r'[^=א-ת"“”,;:]*[^=א-ת"“”,;:\s](?:=[^=א-ת"“”,;:]*[^=א-ת"“”,;:\s])+')
+
+
+def _sides(text: str) -> list[set[str]]:
+    """צדדי השוויון של כל נוסחה בטקסט ("det A=det Aᵗ" -> {"det A", "det Aᵗ"}): אותה נוסחה בסדר הפוך היא אותה נוסחה."""
+    return [{x.strip() for x in m.group(0).split("=")} for m in _FORMULA_RUN.finditer(text)]
+
+
+def _repeats_formula(head: str, rest: str) -> bool:
+    """הפירוט אחרי הנקודתיים חוזר על הנוסחה שבפתיחה ("חסר det Aᵗ=det A: השוויון det A=det Aᵗ לא מופיע")."""
+    rest_sides = _sides(rest)
+    return any(h and any(h <= r for r in rest_sides) for h in _sides(head))
+
+
 def condense(text: str) -> str:
     """שורה במחוון מונה לפעמים כמה צורות של אותה טעות, בשורה אחת ארוכה שחוזרת על עצמה ("נאמר ש… בלי הסיבה. חזרה על הטענה בלבד / נימוק
     מעגלי"). בטבלת הטעויות נשאר התיאור הראשי שלה, בכללים קבועים (אריאל, 2026-12-13):
-    1. התיאור נגמר בנקודה-פסיק הראשונה, או ב-" / " הראשון שבין מילים בעברית (לא "/" של נוסחה), מחוץ לסוגריים, למירכאות ולנוסחה; מה שאחריהם
-       הוא צורות נוספות והסברים לבודק. נקודה לא מסיימת: היא באה גם אחרי משפט שהוא עדיין התיאור.
+    1. התיאור נגמר בנקודה-פסיק הראשונה, בנקודה שאחריה משפט עברי חדש (לא "2.5", "ג.1" או נקודה בנוסחה) או ב-" / " הראשון שבין מילים בעברית, מחוץ
+       לסוגריים, למירכאות ולנוסחה; מה שאחריהם הוא צורות נוספות והסברים לבודק. בלי "…", בלי הפניות לסעיפים ("ב-7ד") ובלי "[רוחבית 4.12]".
     2. "טעות: פירוט" - הפירוט נחתך כשהוא חוזר על מילות הטעות (חצי ממילות התוכן שלו כבר בפתיחה) או כשהוא בעיקר ציטוטים של חלופות
        אחרי פתיחה שלמה; אחרת הוא התיאור עצמו ונשאר.
     פתיחה קצרה מ-CONDENSE_MIN נשארת שלמה, וניסוח בלי נקודה או נקודתיים לא משתנה."""
-    for m in _SENTENCE.finditer(text):
+    text = re.sub(r"\.\s*:\s+", ". ", text)   # ".: " נשאר אחרי שהערה פנימית בסוגריים נמחקה בין הנקודה לנקודתיים
+    cuts = sorted([m for m in _SENTENCE.finditer(text)] + [m for m in _PERIOD.finditer(text) if not _LIST_MARK.search(text[:m.start()])],
+                  key=lambda m: m.start())
+    for m in cuts:
         if m.start() >= CONDENSE_MIN and _balanced(text[:m.start()]):
             text = text[:m.start()].strip()
             break
@@ -305,13 +326,28 @@ def condense(text: str) -> str:
             continue
         hw, rw = _words(head), _words(rest)
         repeats = ((bool(rw) and len(rw & hw) / len(rw) >= CONDENSE_OVERLAP) or _norm(rest).startswith(_norm(head))
-                   or SequenceMatcher(None, _head(head), _head(rest)).ratio() >= 0.75)   # הפירוט פותח בפתיחה עצמה, או כמעט כמוה
+                   or SequenceMatcher(None, _head(head), _head(rest)).ratio() >= 0.75 or _repeats_formula(head, rest))   # הפירוט פותח בפתיחה עצמה, או כמעט כמוה
         alternatives = _quoted_share(rest) >= 0.5 and " / " not in head and len(hw) >= 3
         if repeats or alternatives:
             text = head
         break
-    cut = _POINTS_TAIL.sub("", text)
-    return cut if len(cut) >= CONDENSE_MIN else text
+    cleaned = _tidy(_BRACKET_NOTE.sub("", _SECTION_REF.sub("", text)))
+    cut = _POINTS_TAIL.sub("", cleaned)
+    return cut if len(cut) >= CONDENSE_MIN else _tidy(text)
+
+
+def _tidy(text: str) -> str:
+    """בלי "…" (הניסוח נחתך בשמירה: אריאל, 2026-12-13), בלי סוגר או מירכאות שנשארו פתוחים בגללו, בלי סוגריים ריקים ופסיקים יתומים."""
+    t = re.sub(r"\s*(?:…|\.\.\.)\s*$", "", text.strip())
+    while t.count("(") > t.count(")") and "(" in t:
+        t = t[:t.rindex("(")].rstrip(" ,;:-—–")
+    if t.count('"') % 2:
+        t = t[:t.rindex('"')].rstrip(" ,;:-—–")
+    t = re.sub(r"\(\s*[,;]?\s*\)", "", t)
+    t = re.sub(r"\(\s*[,;]\s*", "(", t)
+    t = re.sub(r"\s*[,;]\s*\)", ")", t)
+    t = re.sub(r"\s+([,.;:)])", r"\1", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" ,;:")
 
 
 def _display(text: str) -> str:
