@@ -340,7 +340,7 @@ def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded) -> float:
     """Right under the two grades, bold and large: why the work was not graded, and the technical note on a
     submission that is not in order. Once, here, and not as a small note on the work. Returns where it ends (`top`
     when there is nothing to say)."""
-    lines = [t for t in (g.not_graded, g.technical_note) if t]
+    lines = [t for t in (g.not_graded, g.technical_note, getattr(g, "pasted_note", "")) if t]
     if not lines:
         return top
     pad, gap, lh = 10.0, 6.0, 1.3

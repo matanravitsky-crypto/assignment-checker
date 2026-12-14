@@ -313,6 +313,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")
         graded.technical_note = str(note.get("technical_note") or "")  # the note on the grade page stays through an edit
+        graded.pasted_note = str(note.get("pasted_note") or "")
         g_.scrub_graded(graded, names)
         # graded_at עד המיקרו-שנייה: שתי עריכות באותה שנייה (שני אנשים, או אחד שתיקן מיד) - האחרונה גוברת במיזוג
         at = datetime.now().isoformat(timespec="microseconds")
