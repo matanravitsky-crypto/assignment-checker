@@ -732,6 +732,7 @@ def test_the_standard_doubt_is_three_points_and_typed_is_only_a_solution_not_wri
     assert options.DEFAULTS["typed_rule"] == "typed_answer"  # assignments 0, 1, 3 stay as they were
     s = grading.system_for(ctx({"typed_rule": "not_written"}))
     assert "צילום ודאי של פתרון שהסטודנט לא כתב" in s and "הקליד בעצמו" in s
+    assert "ולו בסעיף אחד" not in s and "מתעלמים" in s and "רובה צילומים" in s  # המרצה, 14.12
     assert "typed: true כשתשובה של הסטודנט" not in s
     assert "typed: true כשתשובה של הסטודנט" in grading.system_for(ctx())
     with pytest.raises(options.BadOptions):
@@ -755,6 +756,20 @@ def test_a_solution_the_student_did_not_write_is_not_graded():
     assert not g.not_graded and g.grade == 100
     grading.course_grade(g, c_old)
     assert g.course == 0 and g.course_why == "העבודה מוקלדת, וההגשה צריכה להיות בכתב יד"
+
+
+def test_a_photo_of_the_whole_solution_gets_one_note_on_the_grade_page():
+    # the lecturer, 14.12.2026: a work with photos is graded by its handwriting; pasted whole pages: the note on the grade page
+    policy = {"basis": "submission", "per_question": "share"}
+    c = ctx({**LA4, "typed_rule": "not_written"}, policy=policy)
+    assert "pasted" in grading.schema_for(c)["required"]
+    assert "pasted" not in grading.schema_for(ctx(LA4))["properties"]
+    g = grading.parse_answer(answer(typed=False, pasted=True, technical_note="", not_graded=False), c, 1)
+    assert g.pasted_note == options.PASTED_NOTE and not g.not_graded and g.grade == 100
+    g = grading.parse_answer(answer(typed=False, pasted=False, technical_note="", not_graded=False), c, 1)
+    assert g.pasted_note == ""
+    g = grading.parse_answer(answer(typed=True, pasted=True, technical_note="", not_graded=False), c, 1)
+    assert g.not_graded == options.NOT_GRADED_TYPED and g.pasted_note == ""  # not graded: the reason says it all
 
 
 def test_a_doubt_with_no_reason_shows_each_parts_comment():

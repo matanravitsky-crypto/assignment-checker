@@ -247,7 +247,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
                              for q, p, c, m, u in zip(ctx.questions, g.points, g.comments, g.mistakes, g.unsure)],
                "feedback": g.feedback, "review": g.review, "review_kind": g.review_kind,
                "course_grade": g.course, "course_why": g.course_why, "typed": g.typed,
-               "technical_note": g.technical_note, "not_graded": g.not_graded,
+               "technical_note": g.technical_note, "pasted_note": g.pasted_note, "not_graded": g.not_graded,
                "not_submitted": [q.label for q, d in zip(ctx.questions, g.submitted) if not d],
                "marks": [{k: v for k, v in m.__dict__.items() if v not in ("", None) or k not in ("row", "anchor", "before", "note", "link")} for m in g.marks],
                **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),

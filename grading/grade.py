@@ -714,6 +714,7 @@ class Graded:
     course: float | None = None                              # מה נכנס לציון הקורס (course_grade), כשלמטלה יש policy
     course_why: str = ""                                     # למה 0 בציון הקורס (מוקלדת, זהה לעבודה אחרת)
     technical_note: str = ""                                 # ההערה הטכנית על הגשה לא תקינה, לעמוד הציון (options.technical_note)
+    pasted_note: str = ""                                    # צילום של פתרון בעבודה שנבדקה: ההערה לעמוד הציון (14.12)
     not_graded: str = ""                                     # למה העבודה לא נבדקה (דף אחד ארוך, ליקוי סריקה שיטתי); ריק = נבדקה
     margins: dict = field(default_factory=dict)  # page -> the share of the marked page's width the work takes (a margin was added on its right for the notes)
     release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר
@@ -802,6 +803,8 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
                marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
     if ctx.options["typed_rule"] == "not_written" and g.typed:  # G.12 (3.12.2026): a solution the student did not write
         set_not_graded(g, ctx, _options.NOT_GRADED_TYPED)
+    elif ctx.options["typed_rule"] == "not_written" and data.get("pasted") is True:
+        g.pasted_note = _options.PASTED_NOTE
     if ctx.options["technical_note"]:
         g.technical_note = plain(" ".join(str(data.get("technical_note") or "").split()))
         if data.get("not_graded") is True and not g.not_graded:
@@ -1609,6 +1612,8 @@ class Ink:
         # הכתב עדיין מזוהה. קווי משבצות ורקע בהירים לא נחשבים. כתב יד וקווים כהים כן
         r = max(int(self.SIDE * 0.02), 4)
         self.dark = float(np.median(gray)) < 110  # נייר כהה (מצב כהה בטאבלט): הערה בהירה, בלי רקע לבן
+        if self.dark:  # הכתב בהיר על רקע כהה: מחפשים דיו בעמוד ההפוך, אחרת הכתב "לא קיים" וההערות נכתבות עליו
+            gray = 255 - gray  # (הגשה 5, 1034 עמ' 11, 14.12)
         g = gray.astype(np.float64)
         c = np.pad(g.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
         h, w = g.shape
@@ -2733,6 +2738,7 @@ def graded_notes(g: Graded, model: str) -> dict:
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
             **({"technical_note": g.technical_note} if g.technical_note else {}),
+            **({"pasted_note": g.pasted_note} if g.pasted_note else {}),
             **({"not_graded": g.not_graded} if g.not_graded else {}),
             **({"release_check": g.release} if g.release else {})}
 
