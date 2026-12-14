@@ -79,3 +79,18 @@ def test_a_thin_pen_on_squared_paper_is_kept_too(tmp_path):
             return   # a PyMuPDF that copies these annotations: nothing to guard
         assert grade._keep_what_is_written(plain, src, 0) == 1
         assert plain[0].get_images() and grade._ink(plain[0]) >= grade.COPY_LOOK_KEPT * grade._ink(src[0])
+
+
+def test_a_page_of_plain_thin_strokes_that_the_copy_lost_goes_in_as_a_picture():
+    # hw5 0643 (8.12): a tablet saved the writing as thin vector strokes, no annotations; the copy kept only the grid
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(60):   # thin handwriting-like strokes, 0.8 points wide
+        page.draw_line((80 + (k % 10) * 40, 100 + (k // 10) * 60), (100 + (k % 10) * 40, 120 + (k // 10) * 60),
+                       color=(0, 0, 0), width=0.8)
+    assert "/Annots" not in doc.xref_object(page.xref) and grade._ink(page) > grade.COPY_LOOK_MIN
+    lost = pymupdf.open()
+    lost.new_page(width=page.rect.width, height=page.rect.height)   # what the copy kept: nothing
+    assert grade._keep_what_is_written(lost, doc, 0) == 1
+    assert grade._ink(lost[0]) > 0.15 * grade._ink(page)   # the writing is there (a JPEG of thin lines is lighter)

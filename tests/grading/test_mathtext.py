@@ -16,6 +16,10 @@ from grading import grade, locate, mathtext, rtl
     ("R_2-R_1→R_2", "R₂-R₁→R₂"),
     ("R_{12}", "R₁₂"),
     ("λ_1 ≤ λ_2", "λ₁ ≤ λ₂"),
+    # 2026-12-06: the grader wrote the math minus (U+2212), and "A^−1" stayed on the page
+    ("הערה: A^−1 אינו שווה למכפלה A^−1·A", "הערה: A⁻¹ אינו שווה למכפלה A⁻¹·A"),
+    ("A^–1, A^{−1}", "A⁻¹, A⁻¹"),
+    ("A^(-1), (AB)^(−1), A^(T)", "A⁻¹, (AB)⁻¹, Aᵀ"),
 ])
 def test_exponents_and_indices_become_math(before, after, monkeypatch):
     # the table itself, whatever fonts this machine has (a Mac's fonts have no ᵢ or ⱼ: see the test below)
@@ -48,7 +52,7 @@ def test_plain_converts_the_notes_comments_and_feedback():
 
 
 def test_the_close_up_reads_both_forms_as_the_same():
-    assert mathtext.flat("A⁻¹ I₂ A^{-1} I_2") == "A-1 I2 A-1 I2"
+    assert mathtext.flat("A⁻¹ I₂ A^{-1} I_2 A^−1") == "A-1 I2 A-1 I2 A-1"
     assert locate.matches('שגוי: "A⁻¹B"', "A^-1B", least=0.95)
 
 
@@ -62,3 +66,36 @@ def test_every_converted_character_is_drawn_with_a_real_glyph():
     page = pymupdf.open().new_page(width=500, height=80)
     rtl.draw(page, pymupdf.Rect(10, 10, 490, 70), note, 20, shrink=False)
     assert " ".join(page.get_text().split()) == note
+
+
+def test_a_matrix_size_is_a_subscript_as_a_whole(monkeypatch):
+    # hw5, 2026-12-08: "A∈M_3x3(ℝ)" was drawn "A∈M₃x3(ℝ)": only the first digit went down. The fonts of a Mac runner
+    # have no ₙ, and there M_nxn rightly stays as written: what fonts a computer has is another test's question
+    from grading import mathtext
+    monkeypatch.setattr(rtl, "drawable", lambda c: True)
+    for raw in ("A∈M_3x3(ℝ)", "A∈M_{3x3}(ℝ)", "A∈M_3×3(ℝ)", "A∈M₃x3(ℝ)", "A∈M₃×3(ℝ)"):
+        assert mathtext.symbols(raw) == "A∈M₃ₓ₃(ℝ)", raw
+    assert mathtext.symbols("M_nxn") == "Mₙₓₙ"
+    assert mathtext.symbols("x₁x2") == "x₁x2"  # not a matrix space: left as written
+    assert mathtext.symbols("I_2 a_ij") == "I₂ aᵢⱼ"
+    assert mathtext.flat("M₃ₓ₃") == "M3x3"
+
+
+def test_a_row_operation_gets_its_subscripts():
+    # hw5 0250, 2026-12-08: "למשל R3-R2→R3" was drawn as written
+    from grading import mathtext
+    assert mathtext.symbols("למשל R3-R2→R3") == "למשל R₃-R₂→R₃"
+    assert mathtext.symbols("R2-2R1→R2") == "R₂-2R₁→R₂"
+    assert mathtext.symbols("R3←R3-R2") == "R₃←R₃-R₂"
+    for text in ("ב-ℝ3 ובשאלה 3", "R3 לבד", "R2+R1"):  # no arrow, no row operation: left as written
+        assert mathtext.symbols(text) == text
+
+
+def test_a_row_operation_at_the_end_of_a_sentence():
+    assert mathtext.symbols("כותבים עם חץ: R3+R1→R3.") == "כותבים עם חץ: R₃+R₁→R₃."
+
+
+def test_a_sum_in_an_exponent():
+    # hw5 0480 (8.12): "(-1)^(3+2)" stayed as written on a note
+    assert mathtext.symbols("(-1)^(3+2)=-1") == "(-1)³⁺²=-1"
+    assert mathtext.symbols("A^(-1)") == "A⁻¹"

@@ -171,7 +171,7 @@ def expand_gauss(math: str) -> str:
         math = math[:i] + new + math[j:]
 
 
-_MATH = re.compile(r"(\$\$.*?\$\$|\$.*?\$|\\\[.*?\\\]|\\\(.*?\\\)|\\begin\{(?:align|equation|gather|cases)\*?\}.*?\\end\{(?:align|equation|gather|cases)\*?\})", re.S)
+_MATH = re.compile(r"(\$\$.*?\$\$|\$.*?\$|(?<!\\)\\\[.*?\\\]|(?<!\\)\\\(.*?\\\)|\\begin\{(?:align|equation|gather|cases)\*?\}.*?\\end\{(?:align|equation|gather|cases)\*?\})", re.S)
 _BOXED = re.compile(r"\\boxed\{\\text\{(\$[^$]*\$)\}\}")
 _ENV = re.compile(r"^\\begin\{(align|equation|gather|cases)(\*?)\}(.*)\\end\{\1\*?\}$", re.S)
 _TIKZ = re.compile(r"\\begin\{tikzpicture\}.*?\\end\{tikzpicture\}", re.S)
@@ -196,14 +196,16 @@ def _math(seg: str) -> str:
 
 def _text(seg: str) -> str:
     seg = escape(seg, quote=False)
-    seg = re.sub(r"\\\\(?:\[[^\]]*\])?", "<br>", seg)
+    seg = re.sub(r"\\\\\*?(?:\[[^\]]*\])?", "<br>", seg)   # ירידת שורה, גם "\\*[4pt]"; "\\[4pt]" אינו פתיחת נוסחה (ראו _MATH)
     for cmd, tag in (("textbf", "b"), ("emph", "i"), ("textit", "i"), ("underline", "u")):
         seg = re.sub(rf"\\{cmd}\{{([^{{}}]*)\}}", rf"<{tag}>\1</{tag}>", seg)
-    seg = re.sub(r"\\begin\{itemize\}", "<ul>", seg)
+    seg = re.sub(r"\\begin\{itemize\}(?:\[[^\]]*\])?", "<ul>", seg)   # גם "[nosep]", "[leftmargin=*]": אפשרויות של הרשימה, לא טקסט
     seg = re.sub(r"\\end\{itemize\}", "</ul>", seg)
-    seg = re.sub(r"\\begin\{enumerate\}", "<ol>", seg)
+    seg = re.sub(r"\\begin\{enumerate\}(?:\[[^\]]*\])?", "<ol>", seg)
     seg = re.sub(r"\\end\{enumerate\}", "</ol>", seg)
     seg = re.sub(r"\\item(?:\[[^\]]*\])?", "<li>", seg)
+    seg = re.sub(r"\\begin\{(?:minipage|multicols|tabular|adjustbox|parbox)\*?\}(?:\[[^\]]*\])?(?:\{[^{}]*\})?", "", seg)   # סביבת פריסה: בלי השם ובלי הארגומנט
+    seg = re.sub(r"\\(?:begin|end)\{[A-Za-z]+\*?\}", "", seg)   # שאר הסביבות שלא מוכרות: בלי המילה האנגלית ("minipage")
     seg = re.sub(r"\\(?:qquad|quad|hspace\*?\{[^{}]*\}|,|;|:|!| )", " ", seg)
     seg = seg.replace("~", "&nbsp;").replace("\\%", "%").replace("\\&", "&amp;").replace("\\_", "_")
     seg = re.sub(r"\\(?:noindent|medskip|bigskip|smallskip|par)\b", "", seg)

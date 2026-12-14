@@ -2,6 +2,7 @@
 שסותרות את ברירת המחדל של השלד (הגשה 4, 2026-12-01). מטלה בלי אפשרויות נבדקת בדיוק כמו קודם."""
 from __future__ import annotations
 
+import base64
 import hashlib
 from pathlib import Path
 import json
@@ -21,7 +22,7 @@ LA4 = {"repeat_notes": "full", "manual_review": "doubt", "doubt_points": 3, "tec
        "long_page": "not_graded", "exam_word": False, "invert_dark": True}
 # SYSTEM as it was on main before its sentences became options (3d7a409), and since 2026-12-05 with the sentence on
 # math in notes: ^ and _ allowed, shown as A⁻¹, I₂ (grading/mathtext.py; was cb77f9a6...)
-SYSTEM_SHA256 = "9851e6d99a8b059b77c837b56e982e3d951d5c4fff7b9c296841b89b57302cb7"
+SYSTEM_SHA256 = "89b08881fdb3182c19b1ca21d138b4b1952cc9c8f9e492776f9a2fd1ac898df0"  # 9.12: the lecturer, a typed cover page or title is not typed
 
 
 def ctx(opts: dict | None = None, policy: dict | None = None) -> grading.Context:
@@ -383,6 +384,152 @@ def test_a_failed_second_request_keeps_the_first_grading():
     assert grading.synced_answer(first, ctx(SYNC), _images(), ask, "m") == first
 
 
+# ---------- צעד שחסר ואין לו סימון: הקוד מסמן "חסר" בכותרת הסעיף (נועה, 12.12) ----------
+def _with_comment(raw: str, label: str, comment: str, mistakes: list[str] | None = None) -> str:
+    data = json.loads(raw)
+    for q in data["questions"]:
+        if q["label"] == label:
+            q["comment"], q["mistakes"] = comment, mistakes or []
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _written_pdf() -> bytes:
+    """A page with a line of writing in every part's place (the parts start 40 thousandths apart, from 100)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i in range(len(LABELS)):
+        y = (100 + 40 * i + 25) / 1000 * page.rect.height
+        page.insert_text((80, y), f"line {i}: x = 2y + 3", fontsize=14)
+    return doc.tobytes()
+
+
+MISSING_9 = "הוכח רק הכיוון ⇒. חסרים הכיוון ההפוך והמקרה v=0."
+
+
+def test_points_lost_for_a_missing_step_get_a_missing_mark_on_the_part_heading():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9, ["2ד.1: det", "2ד.4: רק כיוון אחד"])
+    g, _ = grading.grade_one(_written_pdf(), ctx(SYNC), lambda req: raw)
+    assert g.review == "" and grading.unexplained(g, ctx(SYNC)) == []
+    added = [m for m in g.marks if m.text.startswith("חסר")]
+    assert len(added) == 1
+    m = added[0]
+    assert (m.part, m.deduct, m.page, m.text) == ("2ד", 2.0, 1, "חסרים הכיוון ההפוך והמקרה v=0.")
+    assert 220 - 1 <= m.y0 and m.y1 <= 260  # on the part's heading, above the next part
+
+
+def test_the_missing_mark_rests_on_the_rubric_row_no_other_mark_of_the_part_has():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9, ["2ד.1: det", "2ד.4: רק כיוון אחד"])
+    g = grading.parse_answer(raw, ctx(SYNC), 1)
+    g.marks[0].row = "2ד.1"
+    grading.mark_missing(g, ctx(SYNC), 1)
+    assert [(m.row, m.deduct) for m in g.marks] == [("2ד.1", 1.0), ("2ד.4", 2.0)]
+
+
+def test_a_part_that_could_not_be_seen_or_a_wrong_step_still_goes_to_a_person():
+    for comment in ("סוף החישוב והתשובה לא נראים בקובץ. חסרה התשובה.",   # unread: a person reads it (0383)
+                    "שגוי: det חושב לפי שורה 2 עם סימן הפוך.",              # a wrong step needs the grader's own box
+                    ""):
+        raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", comment)
+        g, _ = grading.grade_one(_written_pdf(), ctx(SYNC), lambda req: raw)
+        assert "2ד: ירדו 3, הסימונים מסבירים 1" in g.review, comment
+        assert not any(m.text.startswith("חסר") for m in g.marks), comment
+
+
+def test_an_assignment_without_sync_marks_gets_no_missing_mark():
+    raw = _with_comment(answer(LOST_3_IN_2D, marks=TWO_OF_THREE), "2ד", MISSING_9)
+    g, _ = grading.grade_one(_written_pdf(), ctx(), lambda req: raw)
+    assert [m.text for m in g.marks] == ["שגוי: det"]
+
+
+def test_the_missing_note_is_the_sentence_that_says_what_is_missing():
+    assert grading._missing_text("הכיוון ⇒ מלא. בכיוון ⇐ טופל רק u=0; חסר המקרה הכללי, למשל a≠0.") == "חסר המקרה הכללי, למשל a≠0."
+    assert grading._missing_text("הוכח רק הכיוון ⇒") == "חסר: הוכח רק הכיוון ⇒."
+    # the sentence says it already (0513), or ends at a ";" (0941)
+    assert grading._missing_text("אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר.") == "אין הוכחה: הכיוון ⇒ נטען, והכיוון ההפוך חסר."
+    assert grading._missing_text("התנאי t≠±2 נכון. חסרה ההופכית; יש למצוא אותה.") == "חסרה ההופכית."
+# ---------- תקריבים של עמוד צפוף: "לא נראה בקובץ" מפעיל אותם, והעמוד נקרא בחלקים (נועה, 12.12, hw5 0383) ----------
+def _tiny_page_pdf() -> bytes:
+    """A small tablet page (455 x 588 points, as 0383) full of lines in a tiny hand, each ending on the left edge."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=455, height=588)
+    for i in range(40):
+        page.insert_text((8, 20 + 14 * i), f"det(A) = (2-a)(3-a) = 0  =>  a = {i}", fontsize=5)
+    return doc.tobytes()
+
+
+def test_not_seen_in_the_file_counts_as_unclear():
+    for said in ("סוף חישוב det והתשובה לא נראים בקובץ.", "ההופכית לא נראית בקובץ.", "השורה חתוכה בצד."):
+        assert grading.UNCLEAR.search(said), said
+    assert not grading.UNCLEAR.search("נכון: הוכחו שני הכיוונים.")
+
+
+def test_a_dense_page_is_sent_in_overlapping_tiles_that_magnify_it():
+    from grading.render import render_pdf
+    pdf = _tiny_page_pdf()
+    images = render_pdf(pdf, grid=True)
+    shots = grading.closeups(pdf, images, [("14א", 1, 100.0), ("15א", 1, 600.0)])
+    tiles = [b for b in shots if b["type"] == "image"]
+    texts = [b["text"] for b in shots if b["type"] == "text"]
+    assert 2 <= len(tiles) <= grading.ZOOM_TILES and len(texts) == len(tiles)
+    assert any("שמאל" in t for t in texts) and any("ימין" in t for t in texts)
+    assert all("14א, 15א" in t for t in texts)
+    scale_page = images[0].width / 455
+    for b in tiles:
+        side = pymupdf.Pixmap(base64.b64decode(b["source"]["data"]))
+        assert side.width * side.height <= grading.ZOOM_PIXELS * 1.02
+        # every tile shows the page bigger than the page image did: a line end in a tiny hand can be read
+        assert side.width / (455 * 0.55) > 1.5 * scale_page
+
+
+def test_the_tiles_of_one_work_are_capped():
+    from grading.render import render_pdf
+    doc = pymupdf.open()
+    for _ in range(8):
+        doc.new_page(width=455, height=588).insert_text((10, 30), "x", fontsize=5)
+    pdf = doc.tobytes()
+    images = render_pdf(pdf, grid=True)
+    shots = grading.closeups(pdf, images, [(f"{n}א", n, 0.0) for n in range(1, 9)])
+    assert len([b for b in shots if b["type"] == "image"]) == grading.ZOOM_TILES
+
+
+def test_a_work_it_could_not_see_is_asked_again_with_the_tiles():
+    from grading.render import render_pdf
+    pdf = _tiny_page_pdf()
+    data = json.loads(answer(LOST_3_IN_2D))
+    data["questions"][3]["comment"] = "סוף חישוב det והתשובה לא נראים בקובץ."
+    first = json.dumps(data, ensure_ascii=False)
+    asked = []
+
+    def ask(req):
+        asked.append(req)
+        return answer()
+
+    got = grading.zoomed_answer(first, pdf, ctx(), render_pdf(pdf, grid=True), ask, "claude-opus-5-5")
+    assert got == answer() and len(asked) == 1
+    content = asked[0]["messages"][0]["content"]
+    assert sum(b["type"] == "image" for b in content) > 1 and "2ד" in content[-1]["text"]
+
+
+def test_a_missing_note_the_drawing_could_not_place_goes_on_the_heading_with_its_own_words():
+    # the grader put its "חסר" box where the missing step should have been, an empty spot (hw5 0554, 12.12)
+    blank_spot = [{"page": 1, "x0": 300, "y0": 930, "x1": 600, "y1": 960, "text": "חסר: הכיוון ההפוך", "part": "2ד",
+                   "deduct": 3}]
+    raw = answer(LOST_3_IN_2D, marks=blank_spot)
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i in range(5):  # writing only at the top: nothing near the empty spot to tie the box to
+        page.insert_text((80, (100 + 40 * i + 25) / 1000 * page.rect.height), f"line {i}: x = 2y + 3", fontsize=14)
+    g, _ = grading.grade_one(doc.tobytes(), ctx(SYNC), lambda req: raw)
+    assert g.review == "" and grading.unexplained(g, ctx(SYNC)) == []
+    got = [m for m in g.marks if m.part == "2ד"]
+    assert [(m.text, m.deduct) for m in got] == [("חסר: הכיוון ההפוך", 3.0)]
+    assert got[0].y0 < 300  # on the part's heading, not the empty spot
+
+
+def test_the_zoom_may_fix_a_part_it_now_sees_written():
+    assert "שהוא כתוב: בודקים אותו מחדש" in options.ZOOM_ASK
+
+
 def _blank_pdf() -> bytes:
     doc = pymupdf.open()
     page = doc.new_page()
@@ -579,8 +726,9 @@ def test_the_bar_on_the_right_stays_inside_the_notes_place():
 
 
 # ---------- הכרעות 3.12.2026 (grade-linear-4 v47) ----------
-def test_the_standard_doubt_is_five_points_and_typed_is_only_a_solution_not_written():
-    assert options.STANDARD["doubt_points"] == 5 and options.STANDARD["typed_rule"] == "not_written"
+def test_the_standard_doubt_is_three_points_and_typed_is_only_a_solution_not_written():
+    # doubt 5 (3.12) became 3, final (the team, 7.12)
+    assert options.STANDARD["doubt_points"] == 3 and options.STANDARD["typed_rule"] == "not_written"
     assert options.DEFAULTS["typed_rule"] == "typed_answer"  # assignments 0, 1, 3 stay as they were
     s = grading.system_for(ctx({"typed_rule": "not_written"}))
     assert "צילום ודאי של פתרון שהסטודנט לא כתב" in s and "הקליד בעצמו" in s
@@ -618,3 +766,85 @@ def test_a_doubt_with_no_reason_shows_each_parts_comment():
     assert g.review.endswith("2א: לא ברור אם ההופכית חושבה") and g.review_kind == "uncertain"
     g = grading.parse_answer(answer(low=low), c, 1)
     assert g.review.endswith("(הבודק לא כתב מה הספק.)")
+
+
+# ---------- the final quality gate (the user, 9.12) ----------
+def test_a_single_page_twice_as_tall_as_a4_is_one_long_page(tmp_path):
+    single = _pdf(tmp_path, "single.pdf", [(600, 1800)])      # 3.0: more than 2 x 1.414
+    photo = _pdf(tmp_path, "photo.pdf", [(600, 1500)])       # 2.5: a tall phone photo, graded as always
+    two = _pdf(tmp_path, "two.pdf", [(600, 1800)] * 2)        # two such pages: a page per question, not one long page
+    assert grading.one_long_page([single], 4.0)
+    assert not grading.one_long_page([photo], 4.0) and not grading.one_long_page([two], 4.0)
+    assert options.NOT_GRADED_LONG_PAGE == "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה, ולכן הציון הוא 0."
+
+
+def test_a_part_the_grader_could_not_read_is_read_again_on_a_close_up(tmp_path):
+    pdf, _ = grading.submission_pdf([_pdf(tmp_path, "w.pdf", [(595, 842)] * 2)])
+    c = ctx(LA4)
+    seen = []
+
+    def ask(req):
+        seen.append(req)
+        if len(seen) == 1:  # the first answer could not read 2ב
+            a = json.loads(answer(points=[8, 0, *POINTS[2:]]))
+            a["questions"][1].update(comment="הכתב מטושטש ולא קריא", page=2, y0=300)
+            return json.dumps(a, ensure_ascii=False)
+        return answer(points=[8, 9, *POINTS[2:]])
+
+    g, _ = grading.grade_one(pdf, c, ask)
+    assert len(seen) == 2 and g.points[1] == 9
+    extra = seen[1]["messages"][0]["content"]
+    assert any(b.get("type") == "text" and "תקריב של עמוד 2, סעיפים 2ב:" in b["text"] for b in extra)
+    assert "2ב" in extra[-1]["text"] and "זום" in extra[-1]["text"]
+    seen.clear()
+    grading.grade_one(pdf, c, lambda req: seen.append(req) or answer())  # nothing unclear: one request only
+    assert len(seen) == 1
+
+
+def test_a_long_dash_never_reaches_the_page():
+    from grading.factory import notetext
+    assert notetext.no_long_dash("עבודה טובה — כמעט הכול נכון") == "עבודה טובה, כמעט הכול נכון"
+    assert notetext.no_long_dash("נכון – אבל חסר נימוק") == "נכון, אבל חסר נימוק"
+    assert notetext.no_long_dash("סעיפים 8ב–8ה, שאלות 3–5") == "סעיפים 8ב-8ה, שאלות 3-5"
+    g = grading.parse_answer(answer(feedback="נכון — כמעט הכול", marks=[
+        {"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: x — נכון: y", "part": "2א", "deduct": 0}]), ctx(), 1)
+    grading.clean_text(g, ctx())  # an assignment without note_style gets it too
+    assert "—" not in g.feedback and all("—" not in m.text for m in g.marks)
+
+
+def test_what_the_checklist_could_not_put_right_blocks_the_work(monkeypatch):
+    # the final quality gate (9.12): until then a line left after the fixes was written down and the work went out
+    g = grading.parse_answer(answer(), ctx(LA4), 1)
+    left = {"boxes": [{"kind": "box_off_page", "what": "מלבן מחוץ לעמוד 2", "severity": 2, "section": "2א"}]}
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: (set(), left))
+    monkeypatch.setattr(grading, "_release_fixes", lambda *a: [])
+    g, _ = grading.release_check([], b"", b"", g, ctx(LA4))
+    assert g.blocked == ["boxes: מלבן מחוץ לעמוד 2"]
+    monkeypatch.setattr(grading, "_release_findings", lambda *a: (set(), {}))
+    g, _ = grading.release_check([], b"", b"", grading.parse_answer(answer(), ctx(LA4), 1), ctx(LA4))
+    assert g.blocked == []
+
+
+def test_a_note_with_no_clean_place_goes_to_the_grade_page_and_never_to_a_person():
+    g = grading.parse_answer(answer(marks=[
+        {"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי: det A=4", "part": "2א", "deduct": 1},
+        {"page": 1, "x0": 100, "y0": 400, "x1": 300, "y1": 430, "text": "הערה: אחרת", "part": "2ב", "deduct": 0}]), ctx(LA4), 1)
+    failed = {"notes_place": [{"kind": "note_place_over_writing", "what": "עמ' 1: הערה על כתב היד (9% כתב מתחתיה)",
+                               "severity": 2, "section": "2א"}]}
+    assert grading._last_resort(g, failed) == 1
+    assert g.lost == ["עמוד 1: שגוי: det A=4"] and g.marks[0].text == "" and g.marks[0].deduct == 1
+    assert g.marks[1].text == "הערה: אחרת"
+
+
+def test_the_same_note_with_no_deduction_is_written_once_per_work():
+    g = grading.parse_answer(answer(marks=[
+        {"page": 2, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 0},
+        {"page": 1, "x0": 100, "y0": 400, "x1": 300, "y1": 430, "text": "הערה: הסבר מיותר, דוגמה מספיקה.", "part": "2א", "deduct": 0},
+        {"page": 2, "x0": 100, "y0": 500, "x1": 300, "y1": 530, "text": "הערה: הסבר מיותר, דוגמה מספיקה", "part": "2ב", "deduct": 1}]), ctx(LA4), 2)
+    grading.once_per_work(g, ctx(LA4))
+    assert [(m.part, m.deduct) for m in g.marks] == [("2א", 0), ("2ב", 1)]
+
+
+def test_a_fraction_ends_at_an_arrow():
+    from grading import rtl
+    assert [m.group(0) for m in rtl._FRACTION.finditer("R₂/3→R₂")] == ["R₂/3"]

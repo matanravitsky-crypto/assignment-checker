@@ -1,7 +1,7 @@
 """הדוח כ-HTML מוכן להדפסה ל-PDF (Chrome): מודל (`model.build`) פנימה, מחרוזת אחת החוצה. בלי קבצים ובלי Chrome.
 
-עברית מימין לשמאל, מספר עמוד בתחתית כל עמוד (`@page`), שאלה חדשה בעמוד חדש, וסעיף שלא נכנס בשארית העמוד עובר
-כולו לבא (`break-inside: avoid`), כך שכמה סעיפים קצרים יושבים יחד עם קו הפרדה. נוסחאות LaTeX (`$...$`) מצוירות
+עברית מימין לשמאל, מספר עמוד בתחתית כל עמוד (`@page`), שאלה חדשה בעמוד חדש (המעבר היחיד בין עמודים), וסעיפים רצופים באותו עמוד
+עם קו הפרדה ורווח קטן; סעיף יכול להימשך לעמוד הבא (רק נוסח השאלה ושורה בטבלה לא נחתכים), בלי חצי עמוד ריק (אריאל, 2026-12-07). נוסחאות LaTeX (`$...$`) מצוירות
 ב-KaTeX שנשמר בריפו (`assets/katex`), כך שאין צורך באינטרנט.
 
 תוכן העניינים צריך מספרי עמודים, שידועים רק אחרי ההדפסה: לכל כותרת יש סימון בלתי נראה (`@@Q1@@`, `@@U1_2@@`)
@@ -30,7 +30,7 @@ h2 { font-size: 17pt; margin: 0 0 3mm; }
 h3 { font-size: 13.5pt; margin: 0 0 2mm; }
 h4 { font-size: 10.5pt; margin: 4mm 0 1.5mm; color: #3b4a5e; }
 p { margin: 0 0 2mm; }
-.mk { display: block; height: 0; overflow: visible; font-size: 1px; line-height: 1px; color: #fff; direction: ltr; unicode-bidi: isolate; }
+.mk { break-after: avoid; display: block; height: 0; overflow: visible; font-size: 1px; line-height: 1px; color: #fff; direction: ltr; unicode-bidi: isolate; }
 .muted { color: #667085; }
 .kicker { color: #3b6ea8; font-weight: 600; margin: 0 0 3mm; }
 .meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2mm 8mm; margin: 0 0 6mm; }
@@ -59,28 +59,50 @@ tr.qrow td { font-weight: 700; background: #f1f5fa; }
 tr.urow td:first-child { padding-right: 7mm; }
 .bar { display: inline-block; width: 22mm; height: 2.6mm; background: #e8ecf2; border-radius: 1.3mm; vertical-align: middle; margin-left: 2mm; overflow: hidden; direction: ltr; }
 .bar i { display: block; height: 100%; }
+.mini-toc { margin: 0 0 4mm; padding: 0 0 2mm; border-bottom: 0.3mm solid #c9d1de; }
+nav.mini-toc h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
+.mini-toc ol { list-style: none; margin: 0; padding: 0; column-count: 2; column-gap: 12mm; font-size: 9.6pt; line-height: 1.5; }
+.mini-toc li { break-inside: avoid; }
+.mini-toc li.q { font-weight: 700; break-after: avoid; margin-top: 0.8mm; }
+.mini-toc li.u { padding-right: 4mm; font-size: 9pt; }
+.mini-toc a { display: flex; align-items: baseline; gap: 1.5mm; color: inherit; text-decoration: none; }
+.mini-toc i { flex: 1; border-bottom: 0.35mm dotted #667085; min-width: 4mm; transform: translateY(-0.6mm); }
+.mini-toc b { font-weight: 400; direction: ltr; }
 .toc { break-before: page; }
 .question { break-before: page; }
 .q-head { margin-bottom: 3mm; }
 .q-succ { margin: 0 0 3mm; }
 .unit { padding: 0 0 3mm; }
-.mk-block { break-inside: avoid; }
+tr { break-inside: avoid; }   /* שורה בטבלה לא נחתכת, אבל הטבלה כולה יכולה להימשך לעמוד הבא (בלי חצי עמוד ריק) */
 h3, h4 { break-after: avoid; }
+.unit > h3 + .muted { break-after: avoid; }   /* כותרת הסעיף וניקוד שלו לא נשארים לבדם בתחתית עמוד */
 .unit + .unit { border-top: 0.4mm solid #aab4c4; padding-top: 4mm; margin-top: 0; }
 .box { border: 1px solid #d5dbe5; border-radius: 2mm; padding: 2.5mm 3.5mm; margin: 0 0 2.5mm; }
 .box h4 { margin: 0 0 1mm; }
 .box p { margin: 0; }
 .small { font-size: 9pt; color: #667085; }
 .boxed { display: inline-block; border: 1px solid #1c2430; padding: 0 1.2mm; margin: 0 0.6mm; }
-.part { break-inside: avoid; margin: 0 0 3mm; }
+.part { margin: 0 0 3mm; }
 .part > h4 { margin: 2mm 0 1mm; }
-.qtext { margin: 0 0 1.5mm; }
+.qtext { margin: 0 0 1.5mm; break-inside: avoid; }   /* נוסח השאלה נשאר שלם; פתרון המרצה יכול להימשך בין עמודים */
 .sol { font-size: 10pt; }
 .sol ul, .sol ol { margin: 1mm 0; padding-right: 5mm; }
 .katex { font-size: 1.04em; direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }   /* נוסחה לא נחתכת בירידת שורה */
 .nb { display: inline-block; white-space: nowrap; }
 .m { display: inline-block; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }   /* נוסחה (עם המירכאות שסביבה) כיחידה אחת */
 .katex-display { margin: 1.5mm 0; }
+.cover.after-sum h1 { font-size: 18pt; margin: 0 0 2mm; }   /* עמוד הפירוט: כותרת ותוכן עניינים קומפקטיים, כדי שהתוכן לא יתפוס עמוד וחצי (אריאל, 2026-12-13) */
+.cover.after-sum .kicker { margin: 0 0 1.5mm; font-size: 10pt; }
+.cover.after-sum .meta { margin: 0 0 3mm; }
+.cover.after-sum .meta dt { display: inline; margin-left: 2mm; }
+.cover.after-sum .meta dd { display: inline; font-weight: 600; font-size: 10pt; }
+.cover.after-sum .meta div { display: block; }
+.toc h2 { font-size: 13pt; margin: 0 0 1mm; }
+.toc .small { margin: 0 0 1.5mm; }
+.toc table { font-size: 9.5pt; margin: 0 0 2mm; }
+.toc th, .toc td { padding: 0.7mm 2mm; line-height: 1.3; }
+.toc .bar { width: 18mm; height: 2.2mm; }
+.toc tr.urow td:first-child { padding-right: 6mm; }
 .after-sum { break-before: page; }
 .after-sum + .toc { break-before: auto; }
 """
@@ -152,7 +174,7 @@ def _histogram(grade: dict, max_grade) -> str:
     return f'<h4>התפלגות הציונים</h4><div class="hist" role="img" aria-label="התפלגות ציונים">{bars}</div><div class="hist-l">{labels}</div>'
 
 
-def _cover(m: dict) -> str:
+def _cover(m: dict, mini_toc: str = "") -> str:
     c, g = m["counts"], m["grade"]
     tile = lambda label, value, sub="": f'<div class="tile"><span>{label}</span><b>{value}</b>{f"<small>{sub}</small>" if sub else ""}</div>'  # noqa: E731
     waiting = c["pending"] + c["needs_review"]
@@ -165,6 +187,7 @@ def _cover(m: dict) -> str:
 <dl class="meta">
 <div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
 </dl>
+{"" if summed else mini_toc}
 {"" if summed else f'<div class="tiles">{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f"מתוך {_num(m["max_grade"])}")}{tile("חציון", _num(g.get("median")))}</div>'}
 {basis}
 {"" if summed else _histogram(g, m["max_grade"])}
@@ -174,6 +197,20 @@ def _cover(m: dict) -> str:
 def _link(anchor: str, label: str) -> str:
     """קישור בתוכן העניינים אל הכותרת (מזהה `id` בגוף הדוח). Chrome שומר אותו כקישור פנימי ב-PDF."""
     return f'<a href="#{anchor}">{label}</a>'
+
+
+def _mini_toc(m: dict, pages: dict | None) -> str:
+    """תוכן עניינים קומפקטי לעמוד הראשון (אריאל, 2026-12-09): שאלה ומתחתיה הסעיפים שלה, כל שורה עם מקף מנוקד ומספר עמוד, בשתי עמודות (הימנית ראשונה).
+    כל שורה היא קישור אל השאלה. הפירוט לפי סעיף, עם ניקוד ואחוזי הצלחה, נשאר ב-`_toc` בעמוד נפרד."""
+    if not m["questions"]:
+        return ""
+    def row(cls: str, anchor: str, label: str, key: str) -> str:
+        return f'<li class="{cls}">{_link(anchor, f"<span>{esc(label)}</span><i></i><b>{_page(pages, key)}</b>")}</li>'
+
+    rows = "".join(
+        row("q", f"q{qi}", q["name"], f"Q{qi}") + "".join(row("u", f"u{qi}_{ui}", u["title"], f"U{qi}_{ui}") for ui, u in enumerate(q["units"], 1))
+        for qi, q in enumerate(m["questions"], 1))
+    return f'<nav class="mini-toc"><h2>תוכן העניינים</h2><ol>{rows}</ol></nav>'
 
 
 def _toc(m: dict, pages: dict | None) -> str:
@@ -192,11 +229,63 @@ def _toc(m: dict, pages: dict | None) -> str:
 _FORMULA = re.compile(r'((?:[א-ת]-)?[("“]*)(\$[^$\n]+\$)([)"”]*[,.:;]*)')
 
 
+_C = "A-Za-z0-9₀-₉⁰¹²³⁴-⁹⁺⁻ᵗ′()=<>≠≤≥+\\-−–·×/∈∉⊆⊂∪∩⇒⇔→|^"      # תווים של נוסחה שנכתבה בלי $...$
+_RUN = re.compile(rf"((?:[א-ת]-)?)([{_C}]+(?:(?:\s*[,;]\s*|\s+)[{_C}]+)*)")
+_RUN_END = re.compile(r"(?:\s+[\-−–]+)?[\s/,;(]*$")
+
+
+def _auto_runs(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """נוסחה שהבודק כתב בלי `$...$` ("det A=0", "(det A)²>0", "+·+", "diag(−1,1)") בתוך משפט עברי: בלי בידוד היא מתהפכת ומתפזרת
+    ("0<²(det A)", "+·+" הופך ל-"–·–" ו"+" בשני צדי המשפט). כל רצף כזה הופך ליחידה שמאלית (`.m`), בדיוק כמו נוסחה עם `$`.
+    רק רצף שיש בו אות לטינית או ספרה ליד סימן (או סימנים בלבד, "+·+"); מספר לבד ("הכרעה 8") נשאר כמו שהוא (אריאל, 2026-12-13, הגשה 5)."""
+    found: list[tuple[str, str]] = []
+
+    def take(m: re.Match) -> str:
+        head, run = m.group(1), m.group(2)
+        lead = len(run) - len(run.lstrip(" /,;)"))
+        run = _RUN_END.sub("", run[lead:]) if lead < len(run) else ""
+        while run.endswith(")") and run.count(")") > run.count("("):   # סוגר שסוגר סוגר עברי שמחוץ לנוסחה נשאר בחוץ, כדי שיתהפך נכון
+            run = run[:-1]
+        stripped = m.group(2)[:lead] + run
+        tail = m.group(2)[len(stripped):]
+        if lead and head:   # "ל-" שלפני סימן שנחתך: לא צמוד לנוסחה
+            return m.group(0)
+        if not run or not (re.search(r"[A-Za-z]", run) or (re.search(r"\d", run) and re.search(r"[^\d\s.,()]", run)) or re.fullmatch(r"[+\-−–·×]{3,}", run)):
+            return m.group(0)
+        found.append((head, run))
+        return f"{m.group(2)[:lead]}\x00{len(found) - 1}\x00{tail}"
+
+    return _RUN.sub(take, text), found
+
+
+_DIRECTION = re.compile(r"(?<=כיוון) ([⇒⇐⇔]) (?=[א-ת\"“(])")        # "כיוון ⇒ עם מקרה": החץ מסמן איזה כיוון, בסוגריים
+_IMPLIES = re.compile(r"(?<=[א-ת]) (⇒) (?=[א-ת])")   # "הפיכה ⇒ מתחלפת" בין מילים עבריות: הקורא מימין לשמאל, ולכן החץ מוחלף כדי שיצביע מהמילה הראשונה אל השנייה (אריאל, 2026-12-13)
+_FLIP = {"⇒": "⇐"}   # רק ⇒: בניסוחים שבדקתי (הגשות 4-5) כל חץ בין שתי מילים עבריות הוא ⇒ עם ההנחה ראשונה; ⇐ כזה לא קיים, ולכן נשאר כמו שהוא
+
+
 def _rich(text: str) -> str:
     """טקסט עברי עם נוסחאות (`$...$`, לפעמים בין מירכאות או סוגריים, לפעמים עם פסיק או נקודתיים אחריהן): הנוסחה עצמה היא יחידה
     שמאלית שאינה נחתכת (`.m`), ומה שצמוד אליה (מירכאות, סוגריים, "ל-", פסיק, נקודתיים) נשאר עברי ונשאר איתה באותה שורה (`.nb`),
-    כך שהפסיק לא נתלש לתחילת השורה הבאה והמירכאות לא מתהפכות (אריאל, 2-12-2026)."""
-    return _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(text))
+    כך שהפסיק לא נתלש לתחילת השורה הבאה והמירכאות לא מתהפכות (אריאל, 2-12-2026). נוסחה בלי `$` מטופלת אותו דבר (`_auto_runs`)."""
+    parts = re.split(r"(\$[^$\n]+\$)", str(text))
+    runs: list[tuple[str, str]] = []
+    plain = ""
+    for i, seg in enumerate(parts):
+        if i % 2:
+            plain += seg
+        else:
+            t, found = _auto_runs(seg)
+            plain += re.sub(r"\x00(\d+)\x00", lambda m: f"\x00{len(runs) + int(m.group(1))}\x00", t)
+            runs += found
+    def arrow(m: re.Match) -> str:   # "כיוון ⇒ עם מקרה" → "כיוון (⇒) עם מקרה": חץ לבד בין מילים נראה כמצביע על המילה שליד, בלי הקשר (אריאל, 2026-12-13)
+        runs.append(("", f"({m.group(1)})"))
+        return f" \x00{len(runs) - 1}\x00 "
+
+    def implies(m: re.Match) -> str:   # הטקסט נשאר באותו סדר מילים; רק כיוון החץ מתהפך
+        return f" {_FLIP[m.group(1)]} "
+    plain = _IMPLIES.sub(implies, _DIRECTION.sub(arrow, plain))
+    out = _FORMULA.sub(lambda m: f'<span class="nb">{m.group(1)}<span class="m">{m.group(2)}</span>{m.group(3)}</span>', esc(plain))
+    return re.sub(r"\x00(\d+)\x00", lambda m: f'<span class="nb">{esc(runs[int(m.group(1))][0])}<span class="m">{esc(runs[int(m.group(1))][1])}</span></span>', out)
 
 
 def _deducted(r: dict) -> str:
@@ -282,16 +371,24 @@ def _question(q: dict, qi: int, opts: dict) -> str:
     return f'<section class="question" id="q{qi}">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
 
 
+def _short_dashes(html: str) -> str:
+    """מקף ארוך (—) ובינוני (–) הופכים תמיד למקף קצר (אריאל, 2026-12-13): בדוח הם נראים רע, והמקף הקצר גם לא מסדר מחדש מספרים בשורה עברית.
+    מינוס של נוסחה (−, U+2212) לא משתנה."""
+    return html.replace("—", "-").replace("–", "-")
+
+
 def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     """ה-HTML של הדוח. pages: מספרי העמודים של הכותרות (מ-`pdf.find_pages`), או None להדפסה הראשונה."""
     opts = model["options"]
     body = []
-    body.append(summary_render.render(model, _rich, _histogram))
-    if opts.get("detail", True):   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
+    detail = opts.get("detail", True)
+    mini = _mini_toc(model, pages) if detail and opts["toc"] else ""   # בעמוד הראשון: מתחת לכותרת, אצל החלק הפותח או אצל העטיפה
+    body.append(summary_render.render(model, _rich, _histogram, mini))
+    if detail:   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
         if opts["cover"]:
-            body.append(_cover(model))
+            body.append(_cover(model, mini))
         if opts["toc"]:
             body.append(_toc(model, pages))
         body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
-    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}'
-    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{"".join(body)}</body></html>'
+    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}</script>'
+    return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{_short_dashes("".join(body))}</body></html>'

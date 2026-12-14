@@ -267,3 +267,118 @@ its part. Never a student's name; works by number only.
   minus signs in Hebrew lines before (`rtl.py`, 2026-11-13).
 - **Judges:** A⁻¹ against A^-1 is the same note, not a wording difference. The close-up (`locate.matches`) compares
   both through `mathtext.flat`.
+
+## 2026-12-07: stage A, the safety net in the gate (no API)
+- **The team's decisions:** the doubt limit is 3 points over the whole work, final; fewer works to a person than
+  today all the same (target 5% of a round); notes must not read as AI (no long dash, stock phrases, emoji).
+- **A grade of 0 on a written file blocks the work.** `safety.py` compares the student's ink (annotations drawn)
+  with the ink on the marked page (red marks left out). Before, the gate caught only a work where every section was
+  "not found"; a work with one page lost, or a grade of 0 with some sections found, went through.
+- **The fallback is a flat copy**, not a fix in place: every page drawn as displayed into a PDF of pictures,
+  /Rotate 0, CropBox = MediaBox (`safety.flatten`, `bench.py --flatten`). When the flat copy grades right, the
+  skeleton needs the same at its input: a finding of layer `engine`.
+- **Calibrated on one real work** (an LA2 tablet work the team had seen go out empty, made by PDFium): every
+  page's writing and the pasted question sit in inline `/Stamp` and `/Ink` annotations (`/Annots [<<...>>]`);
+  without them the page is bare squared paper. `page.annots()` does not see inline annotations at all, so they are
+  now read from `/Annots` itself. The first thresholds missed it: at 36 dpi and a cut at 110 the 0.9 pt pen gave
+  35-74 pixels a page, under `WRITTEN`. Now 72 dpi and a cut at 200: 4,000-10,000 pixels a written page, 0 on the
+  squared paper. On this work the gate gives: `inline_annots` and `ink_in_annots` on all 4 pages; a copy made with
+  `insert_pdf` (the system's way) keeps 0 pixels on every page, so `ink_lost` ×4 and `zero_with_ink`: blocked. The
+  flat copy keeps 105-108% of the ink in the page itself (anti-aliasing at 200 dpi), no annotations, no finding, and
+  grows 868 KB → 1,070 KB.
+- **Still not calibrated:** `INK_KEPT` 40% against a pale phone photo, and the unit and page of a mark's box (no
+  real `graded.json` seen yet). Check them on the first real round.
+- Two saves of the same PDF are not the same bytes (the ID and the date change): identical files mean a copy of
+  the student's own file, and an identical page hash may only be the printed question every student pasted.
+
+## 2026-12-07: stage B, the long rubric (prompts and briefs, no API)
+- **Why details slip in a long rubric:** the grader reads the rules, the course rules, the whole rubric (LA3: 22
+  sections, 153 rows) and every page in one request, and the general rules had no stated rank against a section's
+  own row (G.15 used as a deduction row, 2.12). The factory cannot split the grader's request without the system;
+  it can rank (precedence in `course-decisions.md`), point (the checklist of easy-to-miss rows), and split the
+  judges by section groups so the check does not have the same blind spot.
+- **Not measured yet:** whether the checklist in `הערות לבדיקה.md` lowers the misses of 0-point rows and fixed notes
+  (4 of 5 works on LA1, 27.11). Measure it on the first long rubric: the same works with and without it, the
+  judges counting only those rows. Splitting the grader's own request per question is a work order for the
+  skeleton only if this is not enough (it multiplies the page tokens).
+- **Words and math together (the team, 7.12).** A student who computes right and concludes wrong in words (or the
+  other way round) did not understand; a grader that reads only the math gives full points, and one that misses a
+  "לא" deducts for a right answer. Now in `course-decisions.md` for the grader and in both judges' briefs as a
+  severity 3 question. Not checkable by a rule: count such findings per round and write the number here.
+
+## 2026-12-07: the team's math notation, and drawing it
+- The team decided every expression in a note is KaTeX LaTeX (`math-notation.md`), with matrices as matrices. The
+  system draws notes as plain text on one line (`rtl.write`), so LaTeX would reach the student raw: the standard is
+  useless without a renderer. Nothing here renders LaTeX (no LaTeX, no KaTeX, no matplotlib), and installing one on
+  every teammate's computer is a cost, so `mathrender.py` draws the standard's own subset with PyMuPDF: boxes for
+  text, scripts, fractions, grids (pmatrix, vmatrix, array with bars, cases), arrows with a stacked label.
+- Found while drawing it: a Bezier drawn with `Shape.finish()` is closed by default (`closePath=True`): every
+  parenthesis came out doubled. And `"" in "()"` is True in Python: an array with no delimiters got parentheses.
+- Read direction on the pieces, not on the picture (again): "-3, לא 3" looked like "3-," in the image and was
+  drawn right; the list of pieces showed it.
+- Before: `notetext.clean` flattened LaTeX to Unicode on one line (a_{i,j} broke, \frac{1}{2}x read as 1/(2x), a
+  one-backslash row separator after JSON decoding kept the matrix raw). Now `normalize` keeps the LaTeX and fixes
+  only what needs no guess; `plain` is the fallback.
+- The team also asked for a short hyphen where a dash is needed, never a long one.
+
+## 2026-12-07: the row operation points at the row that changes
+- The first version of the notation standard wrote `R_2 \to R_2 - 2R_1`; the team corrected it (7.12): the course
+  writes R2−2R1→R2, the arrow pointing at the row that changes. The gate reports the other way (`reversed_row_op`)
+  and `notetext.normalize` turns it round (the row on the left of the arrow appears again on its right: no guess).
+- The renderer drew a minus in math as a hyphen, too short next to a plus: it is now a minus sign (U+2212).
+
+## 2026-12-07: seven hw2 works the team flagged, through the ink guard
+- 0585, 0718, 0808: the real ink bug. Every stroke in inline `/Ink` and `/Stamp` annotations, none in the page's
+  content. They were graded again (the upload batch's "3 re-graded works only"), and the marked PDFs now hold the ink.
+  A copy made the old way (`insert_pdf`) has 0 ink on every page, and `final_check` blocks all three
+  (`ink_lost`, `zero_with_ink`); `normalize` keeps 4,141-14,589 dark pixels a page.
+- 0120, 0710, 0851, 0899: no ink lost (the original's ink is all in the marked PDF, and the files in the upload ZIPs
+  are byte for byte the folder's). Each is the whole work on one page; the system did not grade them, by the
+  course's rule. But the gate skipped not-graded works altogether: lost ink called "a poor scan" would have passed.
+  Now the ink of a not-graded work is checked, and its reason against the file: 0120 (a vector tablet page, ratio
+  1.92) and 0710 (an app's export, 1.78) read "scan quality", 0899 (dark mode, fine by the course) "scan with an app".
+  The team then decided: the whole work on one page is not graded, however tall the page (0120 and 0710 rightly so).
+- Twelve ordinary works of the round: no finding, except 0900, whose writing is in inline `/Ink` too, and whose marked
+  PDF kept it: the same risk, met by the re-pull.
+- `rubric_lint` on the installed rubrics: dates (1.12, 4.12) and ids defined in running text are not references; a
+  cell holding only a work number ("0160") was read as the row's points, now not.
+
+## 2026-12-07: three random works graded, and our layer on them
+- hw2 0299, hw2 0229, hw4 0884 through `ink_guard.normalize` (clean files: every page kept as it was), then the
+  installed graders (the fast way, one request a work), then the gate, `normalize`, `mathrender` and `tighten`.
+- Grades: two works matched the system's grades section by section; the third differed by 2 points in one
+  section (4ב). 0884 answered only questions 2 and 4; its page 3 (question 4's general derivation) had no mark, so the
+  grader asked for `--all-pages-read`, as its procedure says.
+- What it found in our layer, all fixed:
+  - A mark's box is in thousandths of the page, not PDF points: the gate called 6 of 11 boxes of 0299 "off the page".
+  - `not_found_with_ink` blocked 0884, a work that answered 5 of 17 sections: now only when most written pages carry
+    no mark too (what a grader that saw blank pages leaves).
+  - `tighten` shrank boxes in dense writing to a fragment (a whole fraction became "1-α"): the expression joins its
+    neighbours into one blob running out of the box. Now the box stays when the ink dropped inside it outweighs the
+    ink kept. On these works the zoom pass's boxes were good already; `tighten` is a net for loose boxes, not more.
+  - `mathrender` scrambled notes in plain Unicode (the old rules): only numbers and Latin words were left-to-right
+    islands, so "R1-R2/α→R1" came out "R1→α/R2-R1". Now a stretch with no Hebrew letter between strong signs is one
+    island, as in Unicode's bidi rules.
+  - `normalize` put a $ around a negative inside brackets ("(1 0 | 3 -1)") and cut the expression: now only a
+    negative standing alone in the sentence. And "A^-1" outside $ becomes $A^{-1}$.
+- Notes that break the standard: 10 of 81 before `normalize` (bare negatives; row operations outside $), 4 after,
+  all row operations in plain text that are now drawn correctly. The grader still writes the old way: the rules are
+  not connected.
+
+## 7.12 - hw2 0389 and 0131 redrawn (notelayout + notetext + mathrender)
+- "Still not math notation" (A^-1 raw): it came from the system's current drawing, not from the grader's text.
+  `normalize` now upgrades plain math to LaTeX, including Unicode indices (R₂, A⁻¹; ¹²³ are Latin-1, not U+207x).
+- Two direction bugs found only by reading character positions, not by eye: "R₂−R₁→R₂" lost its last ₂ to
+  the left (subscripts missing from the island's end class), and "(המטריצה ללא ...)" kept an unmirrored bracket
+  (a bracket alone was taken as a left-to-right island). Both fixed and tested.
+- Many notes on one page: placed together with `notelayout`, numbered list at the foot when there is no room.
+
+## 7.12 - hw5 0034 (one point too many off in 15א)
+- 15א: ‏-1 on "criterion missing" for a full row reduction with "ולכן ... קיים פתרון יחיד". The rubric names the
+  criterion twice ("או דירוג מלא" in the steps, "מוביל בכל עמודה" for the reduction route and 15א.0); the grader took
+  the strict one. Team decision: a full reduction with a conclusion is the criterion (course-decisions.md).
+- 6א: the "חסר" dashed box was a tiny box on blank paper next to the student's frame; the rubric places it right
+  after the section's last line, or on the example itself.
+- New drawing: an arrow at the edge of an island next to Hebrew ("det(A)=0 ⇒ קולינאריים") pointed away from the
+  conclusion. Islands now start and end on a letter, digit or bracket; the arrow is mirrored with the Hebrew.
+

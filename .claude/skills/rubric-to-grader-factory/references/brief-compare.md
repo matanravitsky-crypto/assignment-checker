@@ -32,6 +32,19 @@ the rubric lets two readings through or lacks a row; P = team policy. The layer 
 engine, procedure; R is rubric or material; P is course. Severity 3 = a grade wrong by ≥ 2 points or a
 false statement to the student; 2 = a wrong spot, tag or wording the student sees; 1 = cosmetic.
 
+**Words and math together.** In every section where the student wrote both, read both. Check that the
+conclusion in words matches the computation before it, and that no "לא", "אין", "לא בהכרח" was missed. A grading that
+gave full points to a right computation with a conclusion in words that contradicts it (det(A)=0, then "A הפיכה"),
+or to right words with a computation that does not support them, is a finding of severity 3, layer `rules`; quote
+both lines. So is a deduction for a "wrong" conclusion that the grader misread because it missed a negation.
+
+**A long rubric** (the orchestrator gives you `<QUESTIONS>`, a part of the sections, and `<CHECKLIST>`): judge only
+those sections, in every work. Read the rubric's general rules (G, H) and its course and team notes, then only the
+rows of your sections; you are one of several judges, each with its own part, so that no section is judged by
+someone who read 150 rows before reaching it. Before writing, go over `<CHECKLIST>` for your sections once more:
+every row there (0 points, a fixed note, the first time only, an exception) that fits something on the page and is
+not in the grading is a finding.
+
 **Privacy:** 4-digit numbers only; never a name or ID number.
 
 **Write** `<OUT>\judge-<LETTER>.json`: `{"works": [...], "sections": <all>, "X_points_right": n, "Y_points_right": n,

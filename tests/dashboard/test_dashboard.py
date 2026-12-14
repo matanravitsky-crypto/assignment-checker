@@ -86,6 +86,24 @@ def test_state_groups_files_by_number_and_hides_names(root):
     assert not any(name in raw for name in NAMES.values())
 
 
+def test_folders_that_are_not_courses_stay_out_of_the_picker_only(root):
+    """שאריות בדיקה ותיקיות בלי מטלות לא מופיעות בבחירת הקורס, אבל נשארות בדיסק, ו-courses() (שהמשיכה,
+    הבדיקה והסנכרון משתמשים בו) עדיין רואה אותן. מזהה הקורס הוא המקום בין כל התיקיות, אז הסתרה לא מזיזה אותו."""
+    (root / "A leftover (sync test)" / "Linear Algebra").mkdir(parents=True)
+    (root / "A leftover (sync test)" / "README.txt").write_text("x", encoding="utf-8")
+    (root / "from someone" / "grading skills").mkdir(parents=True)
+    st = actions.state(root)
+    every = [p.name for p in folder_view.courses(root)]
+    assert [c["folder"] for c in st["courses"]] == ["Discrete Mathematics", COURSE]
+    assert all(c["id"] == f"c{every.index(c['folder'])}" for c in st["courses"])
+    assert {"A leftover (sync test)", "from someone"} <= {p.name for p in folder_view.courses(root)}
+    assert (root / "A leftover (sync test)" / "README.txt").exists()
+    new = root / "Statistics Course"  # קורס אמיתי חדש: יש בו מטלה, ולכן מוצג
+    (new / "Assignment 0").mkdir(parents=True)
+    (new / "Assignment 0" / paths.INFO).write_text("{}", encoding="utf-8")
+    assert "Statistics Course" in {c["folder"] for c in actions.state(root)["courses"]}
+
+
 def test_every_course_has_ten_assignments(root):
     """עשר הגשות בכל קורס, גם בקורס שעוד אין בו אף מטלה. מה שעוד לא נמשך הוא מקום ריק בלי מזהה מודל."""
     st = actions.state(root)
