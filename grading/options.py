@@ -198,16 +198,22 @@ _DOUBT = {
 
 _TECHNICAL = {
     "scan_note": "- הגשה שאינה תקינה מבחינה טכנית (סריקה עקומה, מסובבת, הפוכה או שוכבת; חשוכה או עם צללים כבדים; "
-                 "מטושטשת; דפים חתוכים; רקע מלוכלך; כתב שנראה מהצד השני של הדף; כל העבודה בעמוד אחד) שאפשר לקרוא: "
+                 "מטושטשת; דפים חתוכים; רקע מלוכלך; כתב שנראה מהצד השני של הדף) שאפשר לקרוא: "
                  "בודקים כרגיל, ולא כותבים על זה שום סימון ושום הערה על העבודה עצמה. את ההערה הטכנית כותבים פעם אחת, "
-                 "בשדה technical_note, בנוסח שחומר הבדיקה של המטלה קובע לה, מילה במילה. הקוד מדפיס אותה בעמוד הציון.",
+                 "בשדה technical_note, בנוסח שחומר הבדיקה של המטלה קובע לה, מילה במילה. הקוד מדפיס אותה בעמוד הציון. "
+                 "technical_note רק לליקוי סריקה אמיתי מהרשימה: קובץ דיגיטלי נקי (ייצוא מטאבלט או מאפליקציה) אינו "
+                 "ליקוי סריקה, גם כשהכתב צפוף, קטן או בעמוד אחד, ולא כותבים עליו technical_note (הגשה 2, 15.12).",
     "extra_fields": "technical_note: ההערה הטכנית על הגשה לא תקינה (ראו למעלה), פעם אחת לכל ההגשה ובלי ניכוי. מחרוזת ריקה "
                     "כשההגשה תקינה. כתב יד על טאבלט, גם כתב בהיר על רקע כהה, הוא הגשה תקינה.\n"
                     "not_graded: true רק כשהליקוי הטכני שיטתי, ברוב העמודים, עד שהעבודה לא ניתנת לבדיקה הוגנת (לפי מה "
                     "שחומר הבדיקה של המטלה קובע). אז עדיין עוברים על כל העמודים וקובעים submitted לכל סעיף ו-typed, אבל "
                     "לא מנקדים ולא מסמנים: points 0 בכל הסעיפים ו-annotations ריק. עמוד אחד גרוע בעבודה שהושקעה: "
                     "not_graded=false, בודקים כרגיל, עם technical_note. מקרה גבולי: not_graded=false, בודקים כרגיל, "
-                    "ו-needs_review=true עם review_kind \"format\".\n\n",
+                    "ו-needs_review=true עם review_kind \"format\".\n"
+                    "not_graded_why: למה העבודה לא נבדקה, כש-not_graded=true; מחרוזת ריקה כשלא. \"illegible\": כתב היד "
+                    "אינו קריא ברוב העבודה, גם בהגדלה. \"too_small\": העבודה מסודרת, אבל הכתוב זעיר ביחס לעמוד ותופס "
+                    "חלק קטן ממנו, כך שאי אפשר לקרוא אותו בביטחון. \"scan\": ליקוי סריקה שיטתי (חשוכה, מטושטשת, עקומה, "
+                    "חתוכה). ב-illegible וב-too_small אין ליקוי סריקה: technical_note ריק.\n\n",
 }
 # without the manual-review option nobody reads "format": a borderline case is graded as usual, with the note
 _TECHNICAL_NO_REVIEW = ("ו-needs_review=true עם review_kind \"format\".", "עם technical_note.")
@@ -308,8 +314,9 @@ def schema(base: dict, opts: dict | None = None) -> dict:
     out = base
     if o["technical_note"]:
         out = {**out,
-               "properties": {**out["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"}},
-               "required": [*out["required"], "technical_note", "not_graded"]}
+               "properties": {**out["properties"], "technical_note": {"type": "string"}, "not_graded": {"type": "boolean"},
+                              "not_graded_why": {"type": "string", "enum": list(NOT_GRADED_WHY)}},
+               "required": [*out["required"], "technical_note", "not_graded", "not_graded_why"]}
     if o["typed_rule"] == "not_written":  # צילום של פתרון: ההערה בעמוד הציון (המרצה, 14.12)
         out = {**out, "properties": {**out["properties"], "pasted": {"type": "boolean"}},
                "required": [*out["required"], "pasted"]}
@@ -372,3 +379,9 @@ NOT_GRADED_TYPED = ("רוב הפתרון הוגש כצילום של פתרון �
 # בעבודה שיש בה צילום של פתרון ונבדקה (המרצה, 14.12): פעם אחת, בעמוד הציון ולא על סעיף
 PASTED_NOTE = "פעם הבאה כדאי לנסות לבד כדי לקבל תשובה אמיתית: בעבודה הודבקו צילומים של פתרון, ונבדק רק מה שנכתב בכתב יד."
 NOT_GRADED_QUALITY = "העבודה לא נבדקה כי איכות הסריקה וצורת ההגשה אינן מאפשרות בדיקה."
+# the reason on the grade page says what is wrong, not always "the scan" (הגשה 2, 0899 and 0345; the team, 15.12)
+NOT_GRADED_ILLEGIBLE = "העבודה לא נבדקה כי כתב היד אינו קריא, גם בהגדלה."
+NOT_GRADED_TOO_SMALL = ("העבודה לא נבדקה כי כתב היד קטן מדי לבדיקה. העבודה מסודרת, אבל הכתוב תופס חלק קטן מאוד "
+                        "מהעמוד. יש לכתוב בגודל רגיל, כך שיהיה קריא בלי הגדלה.")
+NOT_GRADED_WHY = {"": NOT_GRADED_QUALITY, "scan": NOT_GRADED_QUALITY, "illegible": NOT_GRADED_ILLEGIBLE,
+                  "too_small": NOT_GRADED_TOO_SMALL}

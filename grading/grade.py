@@ -808,7 +808,10 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     if ctx.options["technical_note"]:
         g.technical_note = plain(" ".join(str(data.get("technical_note") or "").split()))
         if data.get("not_graded") is True and not g.not_graded:
-            set_not_graded(g, ctx, _options.NOT_GRADED_QUALITY)
+            why = str(data.get("not_graded_why") or "")
+            set_not_graded(g, ctx, _options.NOT_GRADED_WHY.get(why, _options.NOT_GRADED_QUALITY))
+            if why in ("illegible", "too_small"):  # not a scan problem: no note about the scan (הגשה 2, 15.12)
+                g.technical_note = ""
     return g
 
 
