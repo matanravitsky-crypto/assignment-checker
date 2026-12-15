@@ -41,11 +41,31 @@ ZIP_PREFIX = "Graded - part"
 ZIP_NAME = re.compile(rf"{re.escape(ZIP_PREFIX)} \d{{2,}}\.zip")
 
 
-def find_worksheet(assignment_id: str, downloads: Path | None = None) -> Path | None:
-    """Return the newest grading worksheet for this assignment in Downloads, if any."""
+# BGU Moodle's grading worksheet, as it read it on 2026-12-13 (LA5 3488631, three tries): UTF-8 with BOM, CRLF, quotes
+# only where a cell needs them (Python's csv default; a quoted first header, '"מזהה"' after the BOM, was read but no row
+# matched), and no cell over two lines (feedback written as several lines: "Moodle could not read the worksheet").
+def one_line(text) -> str:
+    """A cell on one line: Moodle's worksheet reader does not take a cell that spans lines."""
+    return re.sub(r"\s*[\r\n]+\s*", " ", str(text or "")).strip()
+
+
+def write_sheet(path: Path, rows: list[list[str]]) -> None:
+    """Write a worksheet the way Moodle reads it (see above): every cell on one line, Moodle's own cells as it gave them."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        csv.writer(f).writerows([[one_line(c) if re.search(r"[\r\n]", str(c)) else c for c in r] for r in rows])
+
+
+def worksheets(assignment_id: str, downloads: Path | None = None) -> list[Path]:
+    """Every grading worksheet of this assignment waiting in Downloads."""
     downloads = downloads or paths.downloads_dir()
     # Moodle names it "<...>-<assignment name>-<id>.csv"; Chrome adds " (1)" when that name is already there
-    sheets = [p for p in downloads.glob("*.csv") if re.sub(r" \(\d+\)$", "", p.stem).endswith(f"-{assignment_id}")]
+    return [p for p in downloads.glob("*.csv") if re.sub(r" \(\d+\)$", "", p.stem).endswith(f"-{assignment_id}")]
+
+
+def find_worksheet(assignment_id: str, downloads: Path | None = None) -> Path | None:
+    """Return the newest grading worksheet for this assignment in Downloads, if any."""
+    sheets = worksheets(assignment_id, downloads)
     return max(sheets, key=lambda p: p.stat().st_mtime) if sheets else None
 
 
@@ -74,10 +94,12 @@ def find_column(header: list[str], names: set[str]) -> int:
 
 
 def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max_grade: float | None = None,
-                   skipped: list | None = None, table: list[dict] | None = None) -> int:
+                   skipped: list | None = None, table: list[dict] | None = None, feedback: bool = False) -> int:
     """Write the worksheet with grades filled in. Returns how many rows were filled. A result whose grade is not a
     valid number (or is out of 0..max_grade) is left empty and its number goes to `skipped`: never a bad grade in Moodle.
-    With `table` (the rows of Grades for Moodle.csv, moodle_table.py) the grades come from it, by participant id."""
+    With `table` (the rows of Grades for Moodle.csv, moodle_table.py) the grades come from it, by participant id.
+    `feedback`: also the short summary into Moodle's feedback column, on one line. Off by default (Noa, 2026-12-13):
+    only grades-only worksheets have gone up (LA0, LA1, LA5), and the comments are in the marked file anyway."""
     if table is not None:
         by_participant = moodle_table.by_participant(table)
     else:
@@ -102,12 +124,11 @@ def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max
                 skipped.append(str(result.get("number") or ""))
             continue
         row[grade_col] = result["grade"]
-        if feedback_col is not None:
-            row[feedback_col] = result.get("feedback", "")
+        if feedback and feedback_col is not None:
+            row[feedback_col] = one_line(result.get("feedback", ""))
         filled += 1
 
-    with open(out, "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f).writerows([header, *body])
+    write_sheet(out, [header, *body])
     return filled
 
 
@@ -158,16 +179,14 @@ def fill_for_upload(worksheet: Path, out: Path, results: dict, mapping: dict, ma
         row[grade_col] = new_grade
         feedback_changed = False
         if feedback_col is not None:
-            new_feedback = (result.get("feedback") or "").strip()
+            new_feedback = one_line(result.get("feedback"))
             feedback_changed = row[feedback_col].strip() != new_feedback
             row[feedback_col] = new_feedback
         filled.append(number)
         grade_changes += grade_changed
         changed_rows += grade_changed or feedback_changed
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f).writerows([header, *body])
+    write_sheet(out, [header, *body])
     return {"filled": filled, "grade_changes": grade_changes, "changed_rows": changed_rows}
 
 
@@ -296,9 +315,10 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
     lines.append("שלב 2: ציונים (אחרי שכל ה-ZIP-ים עלו)")
     if report["grades_filled"] is None:
         lines += [
-            "עוד לא מוכן: צריך להוריד ממודל את גיליון הציונים ולהריץ שוב את ההכנה:",
-            "במודל: הגשות ← פעולות ← \"הורדת גיליון ציונים\" (מופיע רק כש\"גיליון ציונים לא מקוון\" דלוק בהגדרות המטלה; המרצה מדליק).",
-            f"הקובץ יורד ל-Downloads, ואז: python -m moodle upload {report.get('assignment_id', '<מזהה>')}",
+            "במודל: הגשות ← פעולות ← \"הורדת גיליון ציונים\" (מופיע רק כש\"גיליון ציונים לא מקוון\" דלוק בהגדרות המטלה,",
+            "תחת \"סוגי משוב\"). הקובץ יורד ל-Downloads, ואז ממלאים אותו בלי לגעת ב-ZIP-ים:",
+            f"  python -m moodle grades {report.get('assignment_id', '<מזהה>')}",
+            "הפקודה ממלאת לפי מזהה המשתתף, בודקת, ומדפיסה את מספר השינויים שמודל צריך להציג.",
         ]
     else:
         lines += [
@@ -308,6 +328,8 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
             lines += [f"דף העלאת הציונים (קישור ישיר, או לחיצה כפולה על \"{paths.GRADES_SHORTCUT}\"):", f"  {grades_page}"]
         lines += [
             f"גוררים לשם את \"{GRADES_FOR_MOODLE}\" (מהתיקייה \"{paths.UPLOAD}\") ← מודל מציג רשימה של השינויים ←",
+            "בטופס מסמנים \"עדכון ציונים אשר הוזנו בגיליון האלקטרוני למרות שקיימים ציונים יותר עדכניים\": מודל עברי לא קורא את",
+            "התאריכים של עמודת \"עדכון אחרון (ציון)\", ובלי הסימון הוא מדלג על כל השורות (\"לא נמצאו ציונים שנערך בהם שינוי\", הגשה 5, 13.12).",
             f"מאשרים רק אם מספר הציונים ברשימה הוא {report['grades_filled']} (או פחות, אם חלק כבר היו במודל כפי שהם). אחרת מבטלים.",
             "הגיליון שהורד ממודל (ב-Downloads) מכיל שמות ומיילים: מוחקים אותו אחרי ההעלאה. העותק בתיקיית המטלה נשמר בלי שמות.",
         ]

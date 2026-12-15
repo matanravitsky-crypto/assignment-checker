@@ -89,3 +89,13 @@ def test_python_m_grading_runs_the_skills_commands_without_an_assignment(capsys,
     assert out.startswith(grade.SYSTEM) and '"review_kind"' in out
     assert grading_cli.main(["prepare"]) == 1  # not enough arguments: the usage, not an assignment id
     assert "python -m grading prepare" in capsys.readouterr().out
+
+
+def test_a_work_drawn_without_the_zoom_pass_is_held_back(monkeypatch, capsys, tmp_path):
+    # hw5 8.12: without the zoom the boxes land on the next line or section; such a work never goes to a student
+    monkeypatch.setattr(one, "mark", lambda *a, **k: {"grade": 90, "zoom": "off", "hold": one.NO_ZOOM_HOLD})
+    assert one.main(["mark", str(tmp_path), str(tmp_path), str(tmp_path / "a.json"), str(tmp_path / "o.pdf"),
+                     "--no-zoom"]) == 4
+    assert "לא לשליחה" in capsys.readouterr().err
+    monkeypatch.setattr(one, "mark", lambda *a, **k: {"grade": 90, "zoom": "3 of 9 boxes placed again"})
+    assert one.main(["mark", str(tmp_path), str(tmp_path), str(tmp_path / "a.json"), str(tmp_path / "o.pdf")]) == 0

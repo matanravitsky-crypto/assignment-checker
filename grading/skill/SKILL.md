@@ -75,7 +75,7 @@ Per work, in its own work folder outside OneDrive (`%TEMP%\exercise-grader\<rand
 1. `PY "<skill>\scripts\run.py" prepare <work folder> <submission files in order>`
 2. `PY "<skill>\scripts\run.py" grade <work folder> <the rubric of step 2> "<output.pdf>"` (output as in step 5).
    It prints the same summary as `mark` and leaves `answer.json` in the work folder. Exit code 2 = no points for some
-   question (step 0.2); 3 = a part "not found" on a page with no mark: read that page, and if it really holds nothing of
+   question (step 0.2); 4 = drawn without the zoom pass, not for sending (step 5); 3 = a part "not found" on a page with no mark: read that page, and if it really holds nothing of
    it run `mark` with `--all-pages-read`.
 3. `preview` of the pages with marks (step 5), in one message. A mark on the wrong spot: fix it in `answer.json` and
    run `mark` (never `grade` again: that pays for the whole work a second time).
@@ -213,8 +213,10 @@ the start of the section ("המטריצה השלישית בסעיף, שורה 2:
   part's start that the placed marks contradict, by Sonnet through the Claude Code signed in on this computer (under a
   minute, a few cents). On graph paper
   the boxes from a whole page were off by up to a fifth of the page; this is what fixes them. `"zoom"` in the output
-  says how many boxes moved, or `off` when there is no signed-in Claude Code (or `LOCATE=off`): then check every page
-  with marks in the preview below. `--no-zoom` at the end skips it.
+  says how many boxes moved, or `off` when there is no signed-in Claude Code (or `LOCATE=off`). **A work drawn with
+  `zoom: off` is never sent to a student**: the output has `hold` and the exit code is 4 (hw5, 8.12: without it a box
+  of 7ג landed on 7ב's correct header, and one of 9 grew over the separator into 8ה). Sign in (`claude auth login`)
+  and run `mark` again; `--no-zoom` is only for trying the drawing, never for a work that goes out.
 - It prints (and writes next to the PDF as `.json`) the grade, the points per question, the review reason, the marks
   actually drawn, and notes it moved to the summary page (a box with no handwriting near it). Points above the rubric
   are cut to the rubric. Only a part that cannot be read even after zooming is flagged for a person, like in the
@@ -252,3 +254,43 @@ after every update from GitHub), only when something changed (`dashboard/skills.
 off). By hand, in the repo: `python tools/extract_skill.py --stale <skill>` says whether it fell behind,
 `python tools/extract_skill.py grading --install` builds it again.
 <!-- /rubric-slot -->
+
+## צ'קליסט סופי מחייב לפני נעילת בדיקה והגשה (Final Quality Gate)
+
+עבור כל עבודה שנבדקת, חובה לעבור בסיום הבדיקה על כל סעיפי הצ'קליסט הבאים ולוודא עמידה מלאה של 100% בכל אחד מהם. חל איסור מוחלט לאשר או להגיש עבודה אם אפילו סעיף אחד אינו תקין ומדויק לחלוטין:
+
+### 1. בדיקת תקינות טכנית של צורת ההגשה (פסילה אוטומטית / ציון 0)
+**הבהרה קריטית:** סעיף זה בודק אך ורק את **צורת ההגשה הטכנית** של הקובץ, ולעולם לא את נכונות הפתרון המתמטי. תשובות שגויות, טעויות חישוב או דרך לא נכונה ייבדקו כרגיל לפי המחוון ולא ייפסלו כאן.
+
+ציון `0` אוטומטי יינתן באחד ממקרי ההגשה הלא-תקינים הבאים:
+* **דף אחד ארוך:** העבודה הוגשה כעמוד בודד ארוך ורציף שהכל דחוס בו ללא חלוקה לעמודים תקניים. במקרה כזה יש לכתוב: *"העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה, ולכן הציון הוא 0."*
+* **כתב זעיר או איכות סריקה שלא ניתנת לקריאה:** כתב היד קטן מדי ברמה לא סבירה, דחוס או מטושטש כך שגם לאחר כניסה לזום ברזולוציה גבוהה לא ניתן לקרוא או לנתח את הכתוב.
+* **הפרה טכנית של הוראות ההגשה:** הגשת פתרון מודפס או צילום מפתרון מוכן במקום כתב יד אישי של הסטודנט, או אי-עמידה בהוראה טכנית מפורשת של המטלה. *(צילום או העתקה של נוסח השאלה עצמה תקינים לחלוטין).*
+
+### 2. פענוח כתב יד ובדיקת זום (Zoom-In)
+* **כניסה לזום על כל אזור לא ברור:** בכל מקום שבו כתב היד קטן, מטושטש, צפוף או לא חד-משמעי במבט ראשון, חובה לבצע הגדלה (Zoom-In) ברזולוציה גבוהה ולפענח את הכוונה מתוך ההקשר המתמטי והשורות הסמוכות, בדיוק כפי שמוגדר בנוהל הבדיקה. אסור לדלג על סעיף או לקבוע שאינו קריא מבלי שבוצעה בדיקת זום מלאה.
+
+### 3. דיוק מקסימלי בסימונים, מלבנים והערות
+* **תיקון ודיוק סופי של מיקום המלבנים:** יש לבצע מעבר סופי על כל מלבן וסימון שנוצרו על הדף ולוודא שהם יושבים בדיוק מרבי על השורה, המשוואה או הטעות הרלוונטית בכתב היד. המלבנים חייבים להיות בגודל מותאם ומדויק (לא גדולים מדי ולא קטנים מדי), ללא סטייה למיקום שגוי וללא חיתוך או הסתרה של כתב היד.
+* **דיוק, גודל ותאימות של ההערות:** כל הערה חייבת להיות נכונה ומדויקת מתמטית, תואמת ב-100% למחוון, ממוקמת בצמוד למלבן ולסעיף שאליהם היא מתייחסת, בגודל גופן קריא ומתאים, בתוך גבולות העמוד וללא חפיפה עם הערות אחרות או עם פתרון הסטודנט.
+* **אימות חשבוני:** סכום הנקודות בכל הסעיפים חייב להתאים במדויק לציון הסופי של העבודה.
+
+### 4. כתיב מתמטי תקין וסגנון אנושי (ללא סימני AI)
+* **אכיפת תקן הכתיב המתמטי:** לוודא שכל ביטוי מתמטי כתוב לפי התקן המלא שהוגדר (מטריצות ב-`pmatrix` עם סוגריים עגולים וירידות שורה מסודרות, מטריצות מורחבות עם קו מפריד, חצי דירוג תקינים, והפרדה נקייה בין עברית ל-LaTeX ללא קוד גולמי או היפוך סימנים).
+* **ניסוח טבעי של בודק אנושי ואיסור מקפים ארוכים:** כל ההערות ינוסחו בעברית טבעית, עניינית וישירה של מתרגל/ת בקורס, ללא תבניות ניסוח רובוטיות שמסגירות AI. **חל איסור מוחלט להשתמש במקפים ארוכים (`—` או `–`)** בתוך ההערות. יש להשתמש בנקודה, פסיק, נקודתיים או סוגריים רגילים בלבד.
+
+### 5. מניעת הגשת עבודות שנעלם מהן כתב היד (אימות דיו מול קובץ המקור)
+* **איסור מוחלט להחזיר עבודה ריקה מדיו:** לפני נעילה או העלאה של עבודה לסטודנט (ובמיוחד בכל עבודה שקיבלה ציון `0` או נראית ריקה), חובה לוודא שכתב היד של הסטודנט מופיע במלואו בקובץ הסופי ושלא נעלמה שכבת דיו במהלך עיבוד הקובץ.
+* **חסימה אוטומטית במקרה של היעלמות דיו:** אם בקובץ המקורי שהעלה הסטודנט היה כתב יד שנעלם בתהליך העיבוד, חל איסור מוחלט להגיש את העבודה או לתת עליה ציון `0`. יש לעצור את העבודה מיידית ולהעביר אותה לעיבוד חוזר.
+
+### 6. אישור נעילה
+* רק לאחר אימות מלא של כל הסעיפים לעיל ללא יוצא מן הכלל, מותר לנעול את העבודה ולהעביר אותה להגשה. אם נמצא פער כלשהו במיקום המלבנים, בגודל ההערות, בכתיב המתמטי או בניסוח, יש לתקן אותו לפני הסיום.
+
+**What enforces it in the code (9.12).** The code puts right what it can (a box grown or brought into the page, a
+note with no clean place moved to the grade page, the wording); `mark` and `grade` hold a work that still fails: exit
+code 4 and `hold` in the summary, with the exact reason (`blocked`). The system never queues a work for this (fewer
+manual reviews): it writes what is left in the work's notes. The zoom pass places every box on a close-up; a work drawn without it
+is held. A part the grader marked unclear is sent again with a close-up before it is priced (`grade.zoomed_answer`).
+A single page more than twice as tall as A4 is one long page, 0 with the sentence above (`grade.LONG_SINGLE`). A long
+dash becomes a comma before anything is drawn (`notetext.no_long_dash`). Ink: every page with annotation layers is
+flattened on the way in and measured against the student's file, and ink missing on the way out holds the work.

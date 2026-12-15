@@ -103,8 +103,10 @@ def test_the_skill_runs_alone_and_grades_like_the_system(tmp_path, submission):
     assert rules.returncode == 0 and rules.stdout.startswith(grading.SYSTEM)
     (work / "answer.json").write_text(reply, encoding="utf-8")
     got = run_skill(skill, "mark", work, a.dir, work / "answer.json", out_pdf, cwd=tmp_path)
-    assert got.returncode == 0, got.stderr
+    # no Claude Code here, so no zoom pass: drawn as the system draws, but held back from sending (exit 4, 8.12)
+    assert got.returncode == 4, got.stderr
     summary = json.loads(got.stdout)
+    assert summary["zoom"] == "off" and summary["hold"].startswith("לא לשליחה")
 
     assert summary["grade"] == float(row["grade"]) == 85
     assert [q["points"] for q in summary["questions"]] == note["points"] == [20, 15, 20, 20, 10]

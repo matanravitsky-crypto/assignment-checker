@@ -171,7 +171,7 @@ def view(stats: dict, blocks: list[dict], edits: dict | None = None, merges: dic
             saved = mine.get(u["id"]) or {}
             rows = [{"key": r["text"], "pct": r["pct"], "text": (saved.get(r["text"]) or {}).get("text") or r["text"],
                      "hidden": bool((saved.get(r["text"]) or {}).get("hidden"))}
-                    for r in unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]))["shown"]]
+                    for r in unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]), id_texts(stats.get("per_question") or []))["shown"]]
             units.append({"id": u["id"], "title": u["title"], "mistakes": rows})
         out.append({"name": q["name"], "units": units})
     return out
@@ -205,22 +205,187 @@ def _success(qs: list[dict]) -> tuple[float | None, float, int | None]:
 _NOTE_ONLY = re.compile(r"\s*(?::\s*(?:כותבים\s+)?הערה\s+(?:בלבד|ולא\s+מורידים(?:\s+נקודות)?)|;\s*אחר\s+כך\s+הערה\s+בלבד)")
 
 
+_RULE_PREFIX = re.compile(r"^\s*(?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?\s*:\s*")   # "H.13:", "ה.13:", "2.4:", "2.30א:", "1א.1:" - מספר השורה במחוון
+
+
+_PAREN = re.compile(r"\s*\(([^()]*)\)")
+_MARKER = re.compile(                                  # סימן ודאי שהסוגריים הם הערה פנימית של הבודק
+    r"(?:הוכרע|עודכן|אושר|נוסח)(?:\s+ברוחבית)?\s*\d+\.\d+|אושר שוב|מונה לכל המטלה|מונה נפרד|הערת המרצה|במספור התיקייה"
+    r"|~\s*\d+\s*/\s*\d+|הטעות הנפוצה ביותר|הכרעה\s*\d+|#\d+|(?<![A-Za-z])[A-Z]\.\d{1,2}(?!\d)|(?<![א-ת\d])ד\d+[א-ת]?(?![א-ת\d])")
+_WORK = re.compile(r"(?<!\d)[01]\d{3}(?!\d)")          # מספר עבודה (0032, 1024)
+
+
+_RID = r"(?:[A-Za-z]\.\d+[א-ת]?|\d+[א-ת]\.\d+[א-ת]?|\d+\.\d+[א-ת])"   # מספר שורה במחוון: "H.14", "8ג.1", "10.6ב" (לא "1.5": זה מספר)
+
+
+def _internal(content: str) -> bool:
+    """סוגריים שהם הערה פנימית של הבודק ולא תיאור של הטעות: יש בהם סימן ודאי ("הוכרע 3.12", "#18", "G.7", "ד16א"), או שני מספרי
+    עבודה ויותר, או מספר עבודה עם הפניה לסעיף ("0664 6ח"), או מספר עבודה לבד או בסופם אחרי פסיק ("1039", "סתירה, 0022").
+    "(1.5)", "(2, 3)" ו"(x+1)" הם חלק מהטקסט ונשארים."""
+    works = _WORK.findall(content)
+    return (bool(_MARKER.search(content)) or bool(re.match(r"\s*[01]\d{3}\s*(?:[:,;]|$|\d*\s+[A-Za-zα-ωא-ת])", content))
+            or bool(re.fullmatch(r"\s*כמו\s+\d+\.\d+[א-ת]?(?:\s*/\s*\d+\.\d+[א-ת]?)*\s*", content)) or bool(re.search(r"(?:^|[,;]\s*)\d{1,2}\.(?:11|12)\s*$", content)) or bool(re.fullmatch(rf"\s*{_RID}(?:\s*[,/]\s*{_RID})*\s*", content)) or len(works) >= 2 or (bool(works) and bool(re.search(r"\d\s*[א-ת]", content)))
+            or bool(re.fullmatch(r"\s*[01]\d{3}\s*", content)) or bool(re.search(r",\s*[01]\d{3}\s*$", content)))
+
+
+_REF = re.compile(r"\s*\[מ-?\d+[א-ת]?(?:\s*,\s*מ-?\d+[א-ת]?)*\]|\s*[—–-]\s*בלי הכרעה \d+")   # "[מ-10ה]", "[מ-10ו, מ-10מ]", "— בלי הכרעה 5": הפניה למחוון, לא חלק מהתיאור (ו"(הכרעה 5)" בסוגריים נמחק ב-_MARKER)
+_RULE_REFS = re.compile(rf"\s*[,;]?\s*(?:חוץ\s+מ|כמו\s+ב)-?\s*{_RID}(?:\s*(?:,|ו-?|או)\s*{_RID})*")   # "חוץ מ-9.1א ו-9.2א", "כמו ב-10.6ב": שורות של המחוון, לא של הסגל
+_PAREN_NESTED = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)")
+
+
+def _strip_paren(text: str) -> str:
+    """סוגריים של הערה פנימית נמחקים, גם כשיש בתוכם סוגריים ("(A=(a b;c d), 0145 8ה)"); סוגריים רגילים נשארים, והערה פנימית שבתוכם נמחקת."""
+    def one(m: re.Match) -> str:
+        if _internal(m.group(1)):
+            return ""
+        lead = m.group(0)[:m.group(0).index("(")]
+        return f"{lead}({_strip_paren(m.group(1))})"
+    return _PAREN_NESTED.sub(one, text)
+
+
+_LATIN_RULE = re.compile(rf"(?:\s*[,;—–-]\s*|\s+)(?:(?:כמו\s+)?החריג של\s+|לא\s+(?:גם\s+)?)?(?:[A-Z]\.\d{{1,2}}|{_RID})(?![\d])(?:\s*,\s*לא\s+(?:גם\s+)?(?:[A-Z]\.\d{{1,2}}|{_RID}))*")   # "— H.11, לא H.9", "החריג של H.4", "לא גם 6ג.6א"
+_WORK_TAIL = re.compile(r"\s*,\s*[01]\d{3}(?=\s*(?:[:.;]|$))")        # ", 1026:" מספר עבודה שהבודק רשם כדוגמה
+_SCORE_TAIL = re.compile(r"\s*[:—–]\s*\u200f?[−-]\d+(?:\.\d+)?\b.*$", re.S)   # ": −1 (משפחה) ועוד −1 (תת-שלב חסר)…": הוראת ניקוד לבודק, עד סוף הניסוח
+
+
+def _drop_internal(text: str) -> str:
+    t = _RULE_REFS.sub("", _REF.sub("", _strip_paren(text)))
+    t = _LATIN_RULE.sub("", t)
+    t = _SCORE_TAIL.sub("", _WORK_TAIL.sub("", t))
+    return re.sub(r"\s+([.,;:])", r"\1", t).strip()
+
+
+_EXAMPLE = re.compile(r"(?<=[.;])\s*(?:לדוגמה|דוגמה|למשל)\s+ב-?\s*\d+[א-ת]?\s*[:,].*$")   # ". דוגמה ב-2ג: טעות אחת 8/10…"
+
+
+_BRACKET_ID = re.compile(r"^\s*\[[A-Za-zא-ת ]{0,12}\.?\d+(?:\.\d+)?[א-ת]?\]\s*:?\s*")   # "[רוחבית 4.12] ", "[H.11] ": מספר שורה במחוון בסוגריים מרובעים
+
+
+def plain(text: str) -> str:
+    """הניסוח בלי סימוני markdown של המחוון: "**" (הדגשה) נמחק, ומספר שורה בסוגריים מרובעים בתחילת הניסוח ("**[רוחבית 4.12]** הנימוק")
+    נמחק כמו מספר השורה ב-`_RULE_PREFIX` (אריאל, 2026-12-13, הגשה 5). הבודק מעתיק שורה של המחוון כמו שהיא."""
+    t = (text or "").replace("**", "")
+    if _BRACKET_ID.match(t) or t.rstrip().endswith(":") != (text or "").rstrip().endswith(":"):   # רק כשהסימון נמחק: ":" שנשאר בסוף הוא שלו
+        t = _BRACKET_ID.sub("", t).rstrip().rstrip(":")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+_COLON = re.compile(r":\s")
+_SENTENCE = re.compile(r";\s|(?<=[א-ת\"”)]) / (?=[א-ת\"“(])|(?<=\.)\s(?=[01]\d{3}\b)")   # נקודה-פסיק, " / " בין מילים בעברית (לא "A / B" של נוסחה), הערת עבודה אחרי נקודה
+_PERIOD = re.compile(r"\.\s+(?=[א-ת\"“])")                  # נקודה שאחריה רווח ומשפט עברי חדש: לא "2.5", לא "ג.1" ולא נקודה בתוך נוסחה
+_LIST_MARK = re.compile(r"(?:^|\s)\d{1,2}$")                   # "1. טענה": מספור, לא סוף משפט
+_SECTION_REF = re.compile(r"\s*(?<![\w.\-−])(?:[בלמו]-?)?\d{1,2}[א-ת](?![א-ת\w.])")   # "ב-7ד", "מ-6א", "(8א, 8ה)": הפניה לסעיף, לא חלק מהתיאור
+_BRACKET_NOTE = re.compile(r"\s*\[[א-ת ]{1,12}\s*\d+\.\d+\]")      # "[רוחבית 4.12]" באמצע הניסוח
+CONDENSE_OVERLAP = 0.5
+CONDENSE_MIN = 12
+
+
+def _balanced(head: str) -> bool:
+    return (head.count("(") == head.count(")") and head.count('"') % 2 == 0 and head.count("$") % 2 == 0 and head.count("[") == head.count("]"))
+
+
+def _quoted_share(text: str) -> float:
+    return sum(len(q) for q in re.findall(r'"[^"]*"', text)) / len(text) if text else 0
+
+
+_POINTS_TAIL = re.compile(r"(?:\s*[:,]\s*\u200f?[−-]?\d+(?:\.\d+)?)?(?:\s*,\s*בלי הערה)?\s*$")   # ": 0", ", 0, בלי הערה": הניקוד שנשאר בסוף
+
+
+_FORMULA_RUN = re.compile(r'[^=א-ת"“”,;:]*[^=א-ת"“”,;:\s](?:=[^=א-ת"“”,;:]*[^=א-ת"“”,;:\s])+')
+
+
+def _sides(text: str) -> list[set[str]]:
+    """צדדי השוויון של כל נוסחה בטקסט ("det A=det Aᵗ" -> {"det A", "det Aᵗ"}): אותה נוסחה בסדר הפוך היא אותה נוסחה."""
+    return [{x.strip() for x in m.group(0).split("=")} for m in _FORMULA_RUN.finditer(text)]
+
+
+def _repeats_formula(head: str, rest: str) -> bool:
+    """הפירוט אחרי הנקודתיים חוזר על הנוסחה שבפתיחה ("חסר det Aᵗ=det A: השוויון det A=det Aᵗ לא מופיע")."""
+    rest_sides = _sides(rest)
+    return any(h and any(h <= r for r in rest_sides) for h in _sides(head))
+
+
+def condense(text: str) -> str:
+    """שורה במחוון מונה לפעמים כמה צורות של אותה טעות, בשורה אחת ארוכה שחוזרת על עצמה ("נאמר ש… בלי הסיבה. חזרה על הטענה בלבד / נימוק
+    מעגלי"). בטבלת הטעויות נשאר התיאור הראשי שלה, בכללים קבועים (אריאל, 2026-12-13):
+    1. התיאור נגמר בנקודה-פסיק הראשונה, בנקודה שאחריה משפט עברי חדש (לא "2.5", "ג.1" או נקודה בנוסחה) או ב-" / " הראשון שבין מילים בעברית, מחוץ
+       לסוגריים, למירכאות ולנוסחה; מה שאחריהם הוא צורות נוספות והסברים לבודק. בלי "…", בלי הפניות לסעיפים ("ב-7ד") ובלי "[רוחבית 4.12]".
+    2. "טעות: פירוט" - הפירוט נחתך כשהוא חוזר על מילות הטעות (חצי ממילות התוכן שלו כבר בפתיחה) או כשהוא בעיקר ציטוטים של חלופות
+       אחרי פתיחה שלמה; אחרת הוא התיאור עצמו ונשאר.
+    פתיחה קצרה מ-CONDENSE_MIN נשארת שלמה, וניסוח בלי נקודה או נקודתיים לא משתנה."""
+    text = re.sub(r"\.\s*:\s+", ". ", text)   # ".: " נשאר אחרי שהערה פנימית בסוגריים נמחקה בין הנקודה לנקודתיים
+    cuts = sorted([m for m in _SENTENCE.finditer(text)] + [m for m in _PERIOD.finditer(text) if not _LIST_MARK.search(text[:m.start()])],
+                  key=lambda m: m.start())
+    for m in cuts:
+        if m.start() >= CONDENSE_MIN and _balanced(text[:m.start()]):
+            text = text[:m.start()].strip()
+            break
+    for m in _COLON.finditer(text):
+        head, rest = text[:m.start()].strip(), text[m.end():].strip()
+        if len(head) < CONDENSE_MIN or not rest or not _balanced(head):
+            continue
+        hw, rw = _words(head), _words(rest)
+        repeats = ((bool(rw) and len(rw & hw) / len(rw) >= CONDENSE_OVERLAP) or _norm(rest).startswith(_norm(head))
+                   or SequenceMatcher(None, _head(head), _head(rest)).ratio() >= 0.75 or _repeats_formula(head, rest))   # הפירוט פותח בפתיחה עצמה, או כמעט כמוה
+        alternatives = _quoted_share(rest) >= 0.5 and " / " not in head and len(hw) >= 3
+        if repeats or alternatives:
+            text = head
+        break
+    cleaned = _tidy(_BRACKET_NOTE.sub("", _SECTION_REF.sub("", text)))
+    cut = _POINTS_TAIL.sub("", cleaned)
+    return cut if len(cut) >= CONDENSE_MIN else _tidy(text)
+
+
+def _tidy(text: str) -> str:
+    """בלי "…" (הניסוח נחתך בשמירה: אריאל, 2026-12-13), בלי סוגר או מירכאות שנשארו פתוחים בגללו, בלי סוגריים ריקים ופסיקים יתומים."""
+    t = re.sub(r"\s*(?:…|\.\.\.)\s*$", "", text.strip())
+    while t.count("(") > t.count(")") and "(" in t:
+        t = t[:t.rindex("(")].rstrip(" ,;:-—–")
+    if t.count('"') % 2:
+        t = t[:t.rindex('"')].rstrip(" ,;:-—–")
+    t = re.sub(r"\(\s*[,;]?\s*\)", "", t)
+    t = re.sub(r"\(\s*[,;]\s*", "(", t)
+    t = re.sub(r"\s*[,;]\s*\)", ")", t)
+    t = re.sub(r"\s+([,.;:)])", r"\1", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" ,;:")
+
+
 def _display(text: str) -> str:
-    """הניסוח כפי שמוצג בדוח: בלי "הערה בלבד" ו"כותבים הערה ולא מורידים": שאין ניכוי רואים בעמודת "נקודות שנוכו" (אריאל, 2-12-2026)."""
-    return _NOTE_ONLY.sub("", text).strip() or text
+    """הניסוח כפי שמוצג בדוח: בלי "הערה בלבד" ו"כותבים הערה ולא מורידים": שאין ניכוי רואים בעמודת "נקודות שנוכו" (אריאל, 2-12-2026),
+    ובלי מספר השורה במחוון בתחילתו ("H.13: כתיב פעולות שורה"): הוא עוזר לבודק ולא לסגל (אריאל, 2026-12-07),
+    ובלי הערות פנימיות של הבודק בסוגריים ("הוכרע 3.12", "מונה לכל המטלה", הפניות כמו "G.7" או "ד16א", מספרי עבודות): בדוח רק
+    התיאור של הטעות עצמה (אריאל, 2026-12-07).
+    בלי משפט הדוגמה שבסוף שורה של המחוון (". דוגמה ב-2ג: טעות אחת שנגררה: 8/10; …"): הוא מסביר לבודק איך לנקד, והתגית של
+    הטעות נחתכת באמצעו, כך שבדוח נשאר "8/10…" בלי הקשר (הצוות, 2026-12-10, הגשה 4 שורה 2.4). ההערות עצמן לא משתנות."""
+    text = plain(text)
+    shown = _NOTE_ONLY.sub("", _drop_internal(_EXAMPLE.sub("", _BRACKET_ID.sub("", _RULE_PREFIX.sub("", text, count=1))))).strip()
+    return shown or _NOTE_ONLY.sub("", text).strip() or text
 
 
-_RULE_ID = re.compile(r"^\s*([A-Z]|\d+)\.(\d+)(?=\s*(?:[:：]|$))")
+_RULE_ID = re.compile(r"^\s*((?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?)(?=\s*(?:[:：]|$))")
 
 
 def _rule_id(text: str) -> str | None:
-    """מזהה שורה במחוון בתחילת הניסוח ("H.13: …", "2.4: …" או המזהה לבד): אותו מזהה הוא אותה טעות. מזהה עם אות משנה
-    ("2.4א") הוא וריאנט אחר ולכן לא נכלל."""
+    """מזהה שורה במחוון בתחילת הניסוח ("H.13: …", "4א.2: …", "ה.13: …" או המזהה לבד): אותו מזהה בדיוק הוא אותה טעות.
+    מזהה עם אות משנה ("2.4א") הוא וריאנט אחר מ-"2.4"."""
     m = _RULE_ID.match(text or "")
-    return f"{m.group(1)}.{m.group(2)}" if m else None
+    return m.group(1) if m else None
 
 
-def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None, groups: list[list[str]] | None = None) -> dict:
+def id_texts(per_question: list[dict]) -> dict[str, str]:
+    """מזהה שורה -> הניסוח המלא שלה ("4א.2" -> "4א.2: ניסוח לדוגמה"), מכל השאלות במטלה, כשהוא היחיד שיש לו. לשורה שבה כתוב
+    רק המזהה, כשאין לה בסעיף שורה עם טקסט."""
+    found: dict[str, dict[str, int]] = {}
+    for q in per_question:
+        for m in q.get("mistakes") or []:
+            rid, text = _rule_id(m["text"]), m["text"]
+            if rid and re.split(r"[:：]", text, maxsplit=1)[-1].strip() not in ("", rid) and re.search(r"[:：]", text):
+                found.setdefault(rid, {})[text] = found.setdefault(rid, {}).get(text, 0) + (m.get("count") or 0)
+    return {rid: max(t, key=lambda x: (t[x], len(x))) for rid, t in found.items() if len(t) == 1}
+
+
+def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None = None, groups: list[list[str]] | None = None,
+                  texts_by_id: dict[str, str] | None = None) -> dict:
     """הטעויות של יחידה (סעיף או בלוק סעיפים זהים): מאחדות ניסוחים דומים, ומחזירות את מה שעובר את הסף.
     ביחידה של כמה סעיפים (`letters`, באותו סדר כמו `qs`) לכל טעות יש `in_sections`: באילו סעיפים היא קרתה ובכמה אחוז
     מהעבודות של אותו סעיף, כדי שיהיה ברור שהטבלה היא לכל הסעיפים יחד ומה קרה בכל אחד.
@@ -287,7 +452,11 @@ def unit_mistakes(qs: list[dict], block: dict | None, letters: list[str] | None 
         r["wordings"] = list(variants)   # כל הניסוחים שנספרו בשורה (merge.py שולח אותם ל-Claude)
         r["merged"] = len({_norm(re.sub(r"[${}\\]", "", t)) for t in variants}) > 1   # כמה ניסוחים נספרו יחד (לא רק כתיבה אחרת של הנוסחה)
         pool = [t for t in variants if t in canon] or list(variants)   # מהמחוון נשאר ניסוח שלו; אחרת הניסוח שהכי הרבה עבודות כתבו
-        r["text"] = _display(max(pool, key=lambda t: (variants[t], len(t))))
+        in_canon = [t for t in pool if t in canon]
+        best = min(in_canon, key=canon.index) if in_canon else max(pool, key=lambda t: (variants[t], len(t)))   # ניסוח של המחוון: לפי סדר המחוון, לא לפי כמה כתבו אותו, כדי שלא יתחלף בין הפקות (אריאל, 2026-12-13)
+        if _rule_id(best) and re.sub(r"[:：\s]+$", "", best).strip() == _rule_id(best):   # שורה של מזהה בלבד ("4א.2"): הניסוח המלא שלו ממקום אחר במטלה, אם יש
+            best = (texts_by_id or {}).get(_rule_id(best), best)
+        r["text"] = condense(_display(best))
         r["in_sections"] = ([{"letter": letters[i], "pct": _pct(c, qs[i].get("graded") or 0)} for i, c in sorted(by.items()) if c]
                             if letters and len(qs) > 1 and len(letters) == len(qs) else [])
         rows.append(r)
@@ -319,6 +488,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
         raise NothingToReport("אין עדיין עבודות שנבדקו במטלה הזו")
     details = details or {}
     chosen = set(opts["units"]) if opts.get("units") is not None else None
+    by_id = id_texts(stats.get("per_question") or [])
     questions = []
     for q in group_units(stats.get("per_question") or [], blocks):
         units = []
@@ -327,7 +497,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
             if chosen is not None and u["id"] not in chosen:
                 continue
             mean, pts, pct = _success(u["qs"])
-            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"])), ((edits or {}).get("mistakes") or {}).get(u["id"]))
+            m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]), by_id), ((edits or {}).get("mistakes") or {}).get(u["id"]))
                  if opts["mistakes"] else {"shown": [], "has_other": False, "show_type": False, "show_deduction": False})
             answer, solution = solutions(u["block"]) if (solutions and u["block"] and not sheet) else ("", "")
             final = opts["solution"] and opts["solution_mode"] == "final"   # רק התשובה המסומנת, אם יש
@@ -336,7 +506,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
                       "final": tex.final_answers(sheet["parts"][letter]["solutions"]) if final else []}
                      for letter in u["letters"] if sheet and letter in sheet["parts"]]
             units.append({
-                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"],
+                "id": u["id"], "title": u["title"], "qname": q["name"], "letters": u["letters"], "labels": u["labels"],
                 "points_each": u["qs"][0].get("points"), "mean": mean, "points": pts, "success_pct": pct,
                 "parts": parts, "solutions": (sheet["solutions"] if sheet and not sheet["parts"] and opts["solution"] else []),
                 "final": tex.final_answers(sheet["solutions"]) if final and sheet and not sheet["parts"] else [],

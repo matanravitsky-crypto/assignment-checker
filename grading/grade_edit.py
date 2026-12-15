@@ -126,7 +126,7 @@ class MarkedPdfTarget:
         if marked.exists() and "marks" not in edit.note:
             out = g_._resummarize(marked.read_bytes(), edit.graded, edit.ctx)  # נבדקה לפני שהיו Grading notes: הסימונים רק ב-PDF
         else:
-            pdf, _ = g_.submission_pdf(edit.files)
+            pdf, _ = g_.submission_pdf(edit.files, guard=bool(edit.ctx.options["ink_guard"]))  # the pages it was graded on
             out = g_.mark_pdf(pdf, edit.graded, edit.ctx) if pdf else None
         if out:
             marked.parent.mkdir(exist_ok=True)
@@ -318,6 +318,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")
         graded.technical_note = str(note.get("technical_note") or "")  # the note on the grade page stays through an edit
+        graded.pasted_note = str(note.get("pasted_note") or "")
         g_.scrub_graded(graded, names)
         # graded_at עד המיקרו-שנייה: שתי עריכות באותה שנייה (שני אנשים, או אחד שתיקן מיד) - האחרונה גוברת במיזוג
         at = datetime.now().isoformat(timespec="microseconds")

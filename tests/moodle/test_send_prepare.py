@@ -365,4 +365,4 @@ def test_prepare_without_a_worksheet_says_how_to_get_one(assignment):
     s = prepare_batch(assignment)
     assert s.grades_filled is None
     steps = (assignment / paths.UPLOAD / INSTRUCTIONS_FILE).read_text(encoding="utf-8-sig")
-    assert "הורדת גיליון ציונים" in steps and "python -m moodle upload 555" in steps
+    assert "הורדת גיליון ציונים" in steps and "python -m moodle grades 555" in steps

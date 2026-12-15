@@ -106,6 +106,14 @@ def courses(root: Path) -> list[Path]:
     return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name != paths.STATISTICS)
 
 
+def is_course(course_dir: Path) -> bool:
+    """האם התיקייה מוצגת באתר כקורס: קורס ידוע (COURSE_TITLES) או תיקייה שיש בה מטלה.
+    תיקיות אחרות בשורש (שאריות של בדיקות, "from nadav") נשארות בדיסק ובסנכרון, ורק לא מופיעות בבחירת הקורס.
+    זו החלטת תצוגה בלבד: `courses()` והמשיכה, הבדיקה והסנכרון לא משתמשים בה."""
+    return course_dir.name in COURSE_TITLES or any(
+        p.is_dir() and (p / paths.INFO).exists() for p in course_dir.iterdir())
+
+
 def assignments(course_dir: Path) -> list[Assignment]:
     return sorted(
         (Assignment(p) for p in course_dir.iterdir() if p.is_dir() and (p / paths.INFO).exists()),

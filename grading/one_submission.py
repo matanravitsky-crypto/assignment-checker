@@ -46,6 +46,9 @@ from moodle import paths
 from . import grade, options, render
 
 COMMANDS = ("prepare", "rules", "rubric", "grade", "mark", "preview", "zoom")
+BLOCKED_HOLD = "לא לשליחה: הצ'קליסט הסופי נכשל ולא תוקן אוטומטית. לתקן את answer.json ולהריץ mark שוב: "
+NO_ZOOM_HOLD = ("לא לשליחה: מעבר הזום לא רץ, והמלבנים לא הוצמדו לכתב מקרוב (על נייר משבצות הם נופלים על השורה "
+                "או הסעיף הסמוך). להתחבר ל-Claude Code ולהריץ mark שוב, בלי --no-zoom.")
 SUBMISSION = "submission.pdf"
 PAGES = "pages.json"
 UNTITLED = "מטלה"
@@ -124,11 +127,12 @@ def rubric(source: Path) -> dict:
 
 
 # ---------- העמודים ----------
-def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT) -> dict:
-    """submission.pdf, תמונה לכל עמוד (בדיוק מה שהמערכת שולחת ל-Claude), ו-pages.json."""
+def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT, guard: bool = False) -> dict:
+    """submission.pdf, תמונה לכל עמוד (בדיוק מה שהמערכת שולחת ל-Claude), ו-pages.json.
+    guard: הגנת הדיו, כמו במערכת כשבמטלה grading_options.ink_guard (grade.submission_pdf)."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    pdf, skipped = grade.submission_pdf([Path(f) for f in files])
+    pdf, skipped = grade.submission_pdf([Path(f) for f in files], guard=guard)
     if not pdf:
         raise grade.GradingError("אין בהגשה קובץ PDF או תמונה שאפשר לבדוק.")
     for old in work.glob("page_*.*"):  # עמודים של הגשה קודמת באותה תיקייה
@@ -199,8 +203,13 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     images = [render.PageImage(p["page"], b"", p.get("width") or 0, p.get("height") or 0,
                                tuple(p["clip"]) if p.get("clip") else None) for p in info["pages"]]
     g = grade.parse_answer(Path(answer_file).read_text(encoding="utf-8-sig"), ctx, len(images))
-    if ctx.options["long_page"] == "not_graded" and float(info.get("flattest_page") or 0) > ctx.options["long_page_ratio"]:
+    single = len(info.get("pages") or []) == 1 or _pages(work) == 1
+    flattest = float(info.get("flattest_page") or 0)
+    if ctx.options["long_page"] == "not_graded" and (flattest > ctx.options["long_page_ratio"]
+                                                     or (single and flattest > grade.LONG_SINGLE)):
         grade.set_not_graded(g, ctx, options.NOT_GRADED_LONG_PAGE)  # דף אחד ארוך: לא נבדקת, כמו במערכת (grade_one)
+    elif ctx.options["one_page"] and len(images) == 1 and not g.not_graded and sum(map(bool, g.submitted)) > 1:
+        grade.set_not_graded(g, ctx, options.NOT_GRADED_ONE_PAGE)  # כל העבודה בעמוד אחד, כמו במערכת (grade_one)
     if not g.not_graded:
         unseen_pages(g, len(images), all_read)
     g.marks = grade.marks_to_page(g.marks, images)
@@ -215,8 +224,19 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         after = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)
+    grade.clean_text(g, ctx)  # the team's style, and in every assignment no long dash (9.12)
+    # counted after the clean-up: a note reworded by it, or written once per work, did not move to the summary (9.12)
     asked = Counter((m.page, m.text) for m in g.marks if m.text)
-    pdf = grade.mark_pdf(submission, g, ctx)  # g.marks = מה שצויר באמת על העבודה
+    # a missing step with no mark gets a "חסר" mark on the part's heading, also when the grader's own had no place
+    pdf = grade.draw_marked(submission, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
+    if ctx.options["release_check"]:
+        # the release checklist as the system runs it (grade_all): it puts right what it can (a tiny box grows) and
+        # draws again. Until 2026-12-08 only the system ran it, so the skill sent out hw5 0777's 16x21 box
+        try:
+            g, pdf = grade.release_check([work / SUBMISSION], submission, pdf, g, ctx)
+        except Exception as e:  # noqa: BLE001 - a check that did not run holds the work back too (9.12)
+            g.release += [f"הצ'קליסט לא רץ: {e}"]
+            g.blocked = [f"הצ'קליסט לא רץ: {e}"]
     grade.flag_unexplained(g, ctx)  # נקודות שירדו בלי סימון על העבודה, גם אחרי התיקון של auto: לאדם
     moved = asked - Counter((m.page, m.text) for m in g.marks if m.text)
     out = _free(Path(output))
@@ -227,14 +247,31 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
                              for q, p, c, m, u in zip(ctx.questions, g.points, g.comments, g.mistakes, g.unsure)],
                "feedback": g.feedback, "review": g.review, "review_kind": g.review_kind,
                "course_grade": g.course, "course_why": g.course_why, "typed": g.typed,
-               "technical_note": g.technical_note, "not_graded": g.not_graded,
+               "technical_note": g.technical_note, "pasted_note": g.pasted_note, "not_graded": g.not_graded,
                "not_submitted": [q.label for q, d in zip(ctx.questions, g.submitted) if not d],
-               "marks": [{k: v for k, v in m.__dict__.items() if (v not in ("", None) or k not in ("row", "anchor", "before")) and (k != "fixed" or v)} for m in g.marks],
+               "marks": [{k: v for k, v in m.__dict__.items() if (v not in ("", None) or k not in ("row", "anchor", "before", "note", "link")) and (k != "fixed" or v)} for m in g.marks],
+               **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),
                "notes_moved_to_summary": [f"עמוד {page}: {text}" for (page, text), k in moved.items() for _ in range(k)],
                "zoom": zoom,
+               **({"release_check": g.release} if g.release else {}),
+               # without the zoom pass the boxes are the rough ones from the whole page, and on graph paper they land on
+               # the next line or section (hw5 0691 7ג on 7ב's header, 0480 9 over the separator into 8ה, 8.12):
+               # such a work is never sent to a student. Exit code 4; sign in to Claude Code and run mark again
+               **({"hold": NO_ZOOM_HOLD} if zoom == "off" and g.marks and not g.not_graded else
+                  # the final quality gate (9.12): what the checklist could not put right holds the work, with why
+                  {"hold": BLOCKED_HOLD + " | ".join(g.blocked), "blocked": g.blocked} if g.blocked else {}),
                "output": str(out.resolve()), "size_kb": round(len(pdf) / 1024)}
     out.with_suffix(".json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
+
+
+def _pages(work: Path) -> int:
+    """The pages of the submission as handed in (before tall pages are cut for the grader)."""
+    try:
+        with pymupdf.open(str(Path(work) / SUBMISSION)) as doc:
+            return doc.page_count
+    except (RuntimeError, ValueError):
+        return 0
 
 
 def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_read: bool = False) -> dict:
@@ -251,6 +288,9 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
                                invert_dark=bool(ctx.options["invert_dark"]))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
     raw = grade.synced_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
+    # a part it could not read is read again on a close-up (the final quality gate, 9.12)
+    raw = grade.zoomed_answer(raw, (work / SUBMISSION).read_bytes(), ctx, images, ask or grade.claude_ask(),
+                              grade.default_model())
     answer = work / "answer.json"
     answer.write_text(raw, encoding="utf-8")
     return mark(work, source, answer, output, ask=zoom, all_read=all_read)
@@ -343,4 +383,7 @@ def main(argv: list[str]) -> int:
     print(json.dumps(out, ensure_ascii=False, indent=1))
     if cmd in ("prepare", "mark") and grade._archive() is None:
         print("warning: no Hebrew font found on this computer; the notes may not show", file=sys.stderr)
+    if cmd in ("mark", "grade") and isinstance(out, dict) and out.get("hold"):
+        print(out["hold"], file=sys.stderr)
+        return 4
     return 0
