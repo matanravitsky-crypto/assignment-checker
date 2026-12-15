@@ -137,6 +137,9 @@ USAGE_LOG = "Grading usage.jsonl"
 # The folders' default names (data_dir, work_dir), and the system folder's name inside the synced course folder
 DATA_FOLDER = "Exercise Checking System"
 WORK_FOLDER = "Moodle originals"
+# in the work folder: the pages of submissions as JPEG, drawn once for the manual review screen (dashboard/actions.py).
+# Local only, never in OneDrive: works carry names. One folder per submission as it is now, removed after two weeks unused
+PAGE_CACHE = "Page cache"
 
 
 def data_dir() -> Path:

@@ -32,6 +32,7 @@
   // המערכת במחשב: האם היא עונה, ומה היא יודעת
   const LOCAL = {
     on: false, health: null, report: null,
+    raw: {},           // המטלות כמו שהגיעו מ-api/state, לפי id: מה שלא השתנה לא מגיע שוב (loadLocal)
     batch: null,       // ההעלאה שהוכנה וממתינה ל"כן" של אדם: {...תשובת api/upload/prepare, assignmentId}
     sending: null,     // מצב ההעלאה למודל כפי שהשרת מדווח (GET api/upload)
     polling: false, starting: false, stopping: false,
@@ -2176,16 +2177,53 @@
   }
 
   // העמודים של ההגשה כתמונות (api/page), והסימונים של Claude מצוירים מעליהם במקום שלהם
-  const pageUrl = (A, id, p) => `${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}`;
-  // { n: כמה עמודים, sizes: [רוחב, גובה] לכל עמוד }. הגודל שומר לכל תמונה את המקום שלה לפני שהיא נטענת
+  // v: המפתח של ההגשה כמו שהיא עכשיו (api/pages). עמוד שמתבקש איתו נשמר בדפדפן, אז חזרה לעבודה לא טוענת אותו שוב
+  const pageUrl = (A, id, p, v) => `${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}${v ? `&v=${v}` : ""}`;
+  const pagesUrl = (A, id) => `api/pages?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}`;
+  const pagesFrom = (r) => ({ n: r.pages || 0, sizes: r.sizes || [], v: r.v || "" });
+  // { n: כמה עמודים, sizes: [רוחב, גובה] לכל עמוד, v }. הגודל שומר לכל תמונה את המקום שלה לפני שהיא נטענת
   function pagesOf(A, s) {
     const key = `${A.id}:${s.id}`, known = state.review.pages[key];
     if (known !== undefined) return known;
     state.review.pages[key] = null;
-    api(`api/pages?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${s.id}`)
-      .then((r) => { state.review.pages[key] = { n: r.pages || 0, sizes: r.sizes || [] }; }, () => { state.review.pages[key] = { n: 0, sizes: [] }; })
+    api(pagesUrl(A, s.id))
+      .then((r) => { state.review.pages[key] = pagesFrom(r); }, () => { state.review.pages[key] = { n: 0, sizes: [], v: "" }; })
       .then(() => { if (route() === "/review") render(); });
     return null;
+  }
+
+  // חימום מראש (אורי, 2026-12-15): כשעבודה מוצגת, העמודים של העבודות הבאות בתור ושל הקודמת נטענים ברקע, אחד אחד,
+  // כדי שמעבר ביניהן לא יחכה לכלום. הדפדפן שומר אותם (v), וכאן מוחזקות התמונות של WARM_KEEP העבודות האחרונות;
+  // ישנות יותר משתחררות. מערכת ישנה במחשב (בלי v) לא מחוממת: הדפדפן לא היה שומר את מה שנטען
+  const WARM_AHEAD = 3, WARM_BEHIND = 1, WARM_KEEP = 10, WARM_WAIT_MS = 700;
+  const warmed = new Map();   // "מטלה:עבודה" -> התמונות שנטענו, לפי סדר השימוש
+  let warmRun = 0;
+  function warmAround(A, list, at) {
+    const mine = ++warmRun;
+    const targets = [...list.slice(at + 1, at + 1 + WARM_AHEAD), ...list.slice(Math.max(0, at - WARM_BEHIND), at).reverse()];
+    const live = () => mine === warmRun && route() === "/review" && cur() === A && LOCAL.on;
+    (async () => {
+      await new Promise((res) => setTimeout(res, WARM_WAIT_MS));   // קודם העבודה שמוצגת
+      for (const x of targets) {
+        if (!live()) return;
+        const key = `${A.id}:${x.id}`;
+        if (state.review.pages[key] === undefined) {
+          state.review.pages[key] = null;
+          try { state.review.pages[key] = pagesFrom(await api(`${pagesUrl(A, x.id)}&ahead=1`)); }
+          catch { delete state.review.pages[key]; continue; }
+          if (route() === "/review" && state.review.id === x.id) render();   // עברו אליה בינתיים, והיא מחכה לזה
+        }
+        const pg = state.review.pages[key];
+        if (!pg || !pg.v) continue;
+        const imgs = warmed.get(key) || [];
+        warmed.delete(key); warmed.set(key, imgs);
+        while (warmed.size > WARM_KEEP) warmed.delete(warmed.keys().next().value);
+        for (let p = imgs.length + 1; p <= pg.n; p++) {
+          if (!live()) return;
+          await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = pageUrl(A, x.id, p, pg.v); imgs.push(im); });
+        }
+      }
+    })();
   }
 
   // מתמטיקה בהערות (math-text.js): העברית מימין לשמאל, וכל ביטוי כנוסחה אמיתית במקום שלו
@@ -2251,7 +2289,7 @@
       const size = pg.sizes[p - 1], on = (i) => Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
       return `<figure class="rv-page">
         <div class="rv-sheet">
-          <img data-keep src="${pageUrl(A, s.id, p)}" alt="עבודה ${s.id}, עמוד ${p}" loading="lazy" draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
+          <img data-keep src="${pageUrl(A, s.id, p, pg.v)}" alt="עבודה ${s.id}, עמוד ${p}" loading="lazy" draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
           ${show ? s.marks.map((m, i) => (on(i) ? markHTML(s, d, i) : "")).join("") : ""}
           ${show && state.review.sel != null && s.marks[state.review.sel] && on(state.review.sel) ? calloutHTML(s, d, state.review.sel) : ""}
         </div>
@@ -2441,6 +2479,7 @@
     const shown = s ? `${A.id}:${s.id}` : null;
     if (state.review.shown !== shown) {   // עבודה אחרת: אין סימון נבחר, והסעיף הפתוח נבחר מחדש לפיה
       state.review.shown = shown; state.review.sel = null; state.review.qi = null;
+      state.review.warm = null;
     }
     const total = queue.length + done.length;
     const top = `<header class="rv-top">
@@ -2455,6 +2494,8 @@
     const d = draft(s), qs = rubric().questions, max = A.maxGrade || 100;
     const list = queue.includes(s) ? queue : [s, ...queue];
     const at = list.indexOf(s), prev = list[at - 1], next = list[at + 1];
+    const around = `${shown}|${list.slice(Math.max(0, at - WARM_BEHIND), at + 1 + WARM_AHEAD).map((x) => x.id).join(",")}`;
+    if (state.review.warm !== around) { state.review.warm = around; warmAround(A, list, at); }
     const k = kindOf(s), flagged = needsReview(s) || s.review || s.failed;
     const unsure = (s.unsure || []).map((u, i) => (u ? i : -1)).filter((i) => i >= 0);
     const over = overRubric(d.points), edit = isEdit(s), noReason = edit && !d.reason.trim();
@@ -2543,7 +2584,10 @@
       toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
         + (r.not_updated?.length ? `. לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה)` : ""));
       state.review.saving = false;
-      await loadLocal();
+      // השרת החזיר את השורה של העבודה כמו שהיא עכשיו: מחליפים רק אותה ועוברים מיד. המצב המלא מתעדכן לבד ברקע
+      // (pollChanges). מערכת ישנה במחשב, בלי השורה: טוענים הכול כמו קודם
+      const at2 = r.sub ? A.subs.findIndex((x) => x.id === id) : -1;
+      if (at2 >= 0) A.subs[at2] = r.sub; else await loadLocal();
       const target = next ? `#/review?n=${next.id}` : wasQueued ? "#/review" : location.hash;
       if (location.hash === target) render(); else location.hash = target;
     } catch (e) {
@@ -3428,14 +3472,25 @@
   }
 
   // given: מצב שכבר הגיע (הכפתור "סנכרון" מקבל אותו מ-api/refresh), במקום לבקש את api/state
+  let extrasRun = 0;
   async function loadLocal(given = null) {
     try {
-      const [data, health] = given ? [given, null] : await Promise.all([api("api/state"), api("api/health").catch(() => null)]);
-      // מסד הנתונים הסטטיסטי (api/stats): נטען עם המצב, גם אחרי "סנכרון"
-      const [statsData, integrityData] = await Promise.all([api("api/stats").catch(() => null), api("api/integrity").catch(() => null)]);
-      D.stats = Array.isArray(statsData) ? statsData : [];
-      D.integrity = Array.isArray(integrityData) ? integrityData : [];  // שער השלמות (datastore doctor): בעיות לכל מטלה
-      LOCAL.sig = JSON.stringify(data);
+      // have: המטלות שכבר כאן, עם החתימה שלהן. מטלה שלא השתנתה חוזרת בלי התוכן שלה (same) ונשארת כמו שהיא,
+      // אז עדכון של עבודה אחת לא מביא שוב את כל 20 המטלות (44MB, חצי דקה). מערכת ישנה מתעלמת ומחזירה הכול
+      const have = Object.values(LOCAL.raw).filter((a) => a.sig).map((a) => `${a.id}:${a.sig}`).join(",");
+      const [data, health] = given ? [given, null] : await Promise.all([api(`api/state${have ? `?have=${have}` : ""}`), api("api/health").catch(() => null)]);
+      data.assignments = data.assignments.map((a) => (a.same ? LOCAL.raw[a.id] : a)).filter(Boolean);
+      LOCAL.raw = Object.fromEntries(data.assignments.map((a) => [a.id, a]));
+      // מסד הנתונים הסטטיסטי (api/stats) ושער השלמות (api/integrity) נטענים עם המצב, גם אחרי "סנכרון", אבל הדף לא
+      // מחכה להם: הם מגיעים ברקע ומצוירים כשהגיעו (בטעינה הראשונה הם לוקחים כמה שניות)
+      const mine = ++extrasRun;
+      Promise.all([api("api/stats").catch(() => null), api("api/integrity").catch(() => null)]).then(([statsData, integrityData]) => {
+        if (mine !== extrasRun) return;
+        const before = JSON.stringify([D.stats, D.integrity]);
+        if (Array.isArray(statsData)) D.stats = statsData;
+        if (Array.isArray(integrityData)) D.integrity = integrityData;  // שער השלמות (datastore doctor): בעיות לכל מטלה
+        if (JSON.stringify([D.stats, D.integrity]) !== before) render();
+      });
       D.courses.splice(0, D.courses.length, ...data.courses);
       D.assignments.splice(0, D.assignments.length, ...data.assignments.map((a) => ({
         ...a, phase: a.subs.length ? "current" : "new", gradedAt: a.gradedAt || null, returnedAt: a.returnedAt || null, lastFresh: null,

@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import fnmatch
 import functools
 import json
 import math
@@ -205,9 +206,19 @@ def question_labels(details: dict) -> list[str]:
 def files_by_number(folder: Path, pattern: str = "*") -> dict[str, list[Path]]:
     """קבצים בשם 0001 או 0001-2 (קובץ נוסף של אותה הגשה), מקובצים לפי המספר ולפי הסדר."""
     out: dict[str, list[tuple[int, Path]]] = {}
-    for p in folder.glob(pattern) if folder.is_dir() else []:
+    # one read of the folder (os.scandir), not a question to the disk per file: in OneDrive every such question
+    # is ~0.4 ms, and a folder of 1,100 works was 0.4 s for every page the manual review asked for
+    try:
+        with os.scandir(folder) as it:
+            entries = [(e.name, e.is_file()) for e in it]
+    except OSError:
+        entries = []
+    for name, is_file in entries:
+        if not is_file or not fnmatch.fnmatch(name, pattern):
+            continue
+        p = folder / name
         m = re.fullmatch(r"(\d+)(?:-(\d+))?", p.stem)
-        if p.is_file() and m:
+        if m:
             out.setdefault(m.group(1), []).append((int(m.group(2) or 1), p))
     return {n: [p for _, p in sorted(files)] for n, files in sorted(out.items())}
 
@@ -2868,6 +2879,18 @@ def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[
     data = out.tobytes(garbage=3, deflate=True) if out.page_count else b""
     out.close()
     return data, skipped
+
+
+def submission_pdf_stamp() -> str:
+    """Changes when the code that builds a submission's one PDF changes (say, how a long page is cut). The dashboard
+    keeps the pages it drew for the manual review screen on disk, and a page drawn by older code is not served."""
+    import hashlib
+    import inspect
+    try:
+        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired))
+    except (OSError, TypeError):
+        return "1"
+    return hashlib.sha1(code.encode("utf-8")).hexdigest()[:12]
 
 
 def flattest_page(files: list[Path]) -> float:

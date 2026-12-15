@@ -181,8 +181,10 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/state":
+            # ?have=<id>:<sig>,...: המטלות שכבר יש לאתר. מטלה שלא השתנתה חוזרת בלי התוכן שלה ("same")
             root = self._root()
-            return root and self._json(actions.state(root))
+            have = dict(x.split(":", 1) for x in parse_qs(url.query).get("have", [""])[0].split(",") if ":" in x)
+            return root and self._json(actions.state(root, have))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
             # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
@@ -283,15 +285,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "חסרים קורס, מטלה ומספר הגשה"}, HTTPStatus.BAD_REQUEST)
             try:
                 if url.path == "/api/pages":
-                    sizes = actions.page_sizes(root, course, assignment, number)
-                    return self._json({"pages": len(sizes), "sizes": sizes})
-                data = actions.page_image(root, course, assignment, number, int(q.get("page") or 0))
+                    # ahead=1: עבודה שהאתר מחמם מראש (הבאות בתור), העמודים שלה מצוירים אחרי העבודה שמוצגת
+                    info = actions.page_info(root, course, assignment, number, ahead=q.get("ahead") == "1")
+                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"]})
+                data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            # עמוד שהתבקש עם v של ההגשה כמו שהיא עכשיו לא ישתנה תחת אותה כתובת (קובץ שהשתנה = v אחר): הדפדפן
+            # שומר אותו, וחזרה לעבודה או מעבר לעבודה שחוממה מראש לא מבקשים שוב. בלי v (אתר ישן): כמו קודם
+            self.send_header("Cache-Control", "private, max-age=1209600, immutable" if q.get("v") == v else "no-store")
             self.end_headers()
             self.wfile.write(data)
             return

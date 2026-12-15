@@ -12,7 +12,7 @@ INTERFACE = {
         "KEY_MEDIA", "SOLUTION",
         # מה שהבדיקה כתבה
         "read_grades", "read_notes", "notes_path", "marked_files", "is_approved", "number_key",
-        "submission_files", "submission_numbers", "submission_pdf",
+        "submission_files", "submission_numbers", "submission_pdf", "submission_pdf_stamp",
         # הבדיקה הידנית
         "save_review",
     ],
