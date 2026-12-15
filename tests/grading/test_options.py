@@ -193,6 +193,21 @@ def test_the_technical_note_is_kept_apart_from_the_marks():
     assert g.technical_note == "" and g.not_graded == "" and "technical_note" not in grading.graded_notes(g, "m")
 
 
+def test_a_work_not_graded_says_what_is_wrong_and_no_scan_note_when_the_scan_is_fine():
+    # הגשה 2 (15.12): 0899 כתב לא קריא ו-0345 כתב זעיר קיבלו "איכות הסריקה" והערה על סריקה תקינה
+    c = ctx(LA4)
+    assert "not_graded_why" in grading.schema_for(c)["required"]
+    for why, text in (("illegible", "אינו קריא"), ("too_small", "קטן מדי")):
+        g = grading.parse_answer(answer(technical_note=NOTE, not_graded=True, not_graded_why=why), c, 1)
+        assert text in g.not_graded and g.technical_note == "" and g.grade == 0
+    g = grading.parse_answer(answer(technical_note=NOTE, not_graded=True, not_graded_why="scan"), c, 1)
+    assert "סריקה" in g.not_graded
+    assert g.technical_note == NOTE
+    # an old answer without the field: the scan reason, as before
+    g = grading.parse_answer(answer(technical_note=NOTE, not_graded=True), c, 1)
+    assert "סריקה" in g.not_graded
+
+
 def test_a_work_too_poor_to_grade_gets_zero_and_keeps_what_was_handed_in():
     marks = [{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי", "part": "2א", "deduct": 1}]
     submitted = [True] * 8 + [False] * 9          # question 6 not handed in
