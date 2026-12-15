@@ -2252,8 +2252,8 @@
     // סימון קטן מעל סימון גדול, כדי שגדול לא יבלע את הלחיצות על מה שבתוכו; הנבחר מעל כולם
     const z = sel ? 55 : 1 + d.marks.filter((b) => boxArea(b) > boxArea(d.marks[i])).length;
     return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])};z-index:${sel ? 55 : Math.min(50, z)}"
-      tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}">
-      <b class="rv-n num">${i + 1}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
+      tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}" title="${esc(window.PlainMath.plain(m.text))}${m.deduct > 0 ? ` (−${fmt(m.deduct)})` : ""}">
+      <b class="rv-n num">${i + 1}${m.deduct > 0 ? `<i>−${fmt(m.deduct)}</i>` : ""}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
   }
 
   // ההערה המלאה של סימון שנבחר, צמודה אליו: מה כתוב, לאיזה סעיף, כמה ירד, וקישור לשאלה ולפתרון
@@ -2277,6 +2277,11 @@
       ${has ? `<button type="button" class="rv-toggle" data-rv-marks aria-pressed="${!!state.review.marks}">${ICON.eye}${state.review.marks ? "הסימונים מוצגים" : "הסימונים מוסתרים"}<span class="num">${s.marks.length}</span></button>` : `<span class="muted">אין סימונים על העבודה</span>`}
       ${nMoved ? `<span class="rv-moved">${plural(nMoved, "סימון אחד הוזז", "סימונים הוזזו")} · <button type="button" class="link-btn" data-rv-reset="all">בטל</button></span>`
         : show ? `<span class="rv-hint">לוחצים על סימון כדי לקרוא אותו, גוררים כדי להזיז</span>` : ""}
+      ${pg && pg.n > 1 ? `<span class="rv-pnav" role="group" aria-label="דפדוף בעמודי העבודה">
+        <button type="button" data-rv-page="-1" aria-label="העמוד הקודם" title="העמוד הקודם">↑</button>
+        <span>עמוד <b class="num" id="rv-pnow">1</b> מתוך <b class="num">${pg.n}</b></span>
+        <button type="button" data-rv-page="1" aria-label="העמוד הבא" title="העמוד הבא">↓</button></span>` : ""}
+      <button type="button" class="rv-toggle rv-wide" data-rv-wide aria-pressed="${!!state.review.wide}" title="${state.review.wide ? "מחזיר את עמודת השאלה ופתרון המרצה" : "העבודה על רוב המסך; השאלה והפתרון חוזרים באותו כפתור"}">${state.review.wide ? "הצג שוב את השאלה והפתרון" : "הגדל את העבודה"}</button>
       <span class="rv-dl">
         ${orig ? `<a href="${fileUrl(orig, true)}" download>${ICON.download}ההגשה</a>` : ""}
         ${marked ? `<a href="${fileUrl(marked, true)}" download>${ICON.download}הבדוקה</a>` : ""}
@@ -2287,7 +2292,7 @@
     if (!pg.n) return `${tools}${pane}<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.${orig ? ` אפשר להוריד את הקובץ.` : ""}</div></div>`;
     return `${tools}${pane}${Array.from({ length: pg.n }, (_, i) => i + 1).map((p) => {
       const size = pg.sizes[p - 1], on = (i) => Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
-      return `<figure class="rv-page">
+      return `<figure class="rv-page" id="rv-pg-${p}" data-page="${p}">
         <div class="rv-sheet">
           <img data-keep src="${pageUrl(A, s.id, p, pg.v)}" alt="עבודה ${s.id}, עמוד ${p}" loading="lazy" draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
           ${show ? s.marks.map((m, i) => (on(i) ? markHTML(s, d, i) : "")).join("") : ""}
@@ -2297,6 +2302,22 @@
       </figure>`;
     }).join("")}</div>`;
   }
+
+  // העמוד שמול העיניים עכשיו: האחרון שהתחיל מעל שליש הגובה של העמודה (או של החלון, כשהעמודות זו מתחת לזו)
+  function rvPageNow() {
+    const pane = $(".rv-pages"), figs = $$(".rv-pages .rv-page[data-page]");
+    if (!pane || !figs.length) return 0;
+    const inPane = colsMode(), top = inPane ? pane.getBoundingClientRect().top : 0;
+    const line = top + (inPane ? pane.clientHeight : window.innerHeight) * 0.35;
+    let now = 1;
+    figs.forEach((f) => { if (f.getBoundingClientRect().top <= line) now = Number(f.dataset.page); });
+    return now;
+  }
+  let rvPageTick = 0;
+  document.addEventListener("scroll", () => {
+    if (rvPageTick || route() !== "/review") return;
+    rvPageTick = requestAnimationFrame(() => { rvPageTick = 0; const el = $("#rv-pnow"), now = rvPageNow(); if (el && now) el.textContent = now; });
+  }, { capture: true, passive: true });
 
   // השאלה והפתרון של המרצה לכל שאלה במחוון (api/reference: מגיליון התרגילים של המרצה, ואם אין - מהמחוון)
   function refOf(A) {
@@ -2312,8 +2333,8 @@
   const refFor = (A, qi) => (refOf(A) || []).find((r) => normLabel(r.label) === normLabel(rubric().questions[qi]?.req)) || null;
 
   // שורה של סימון ברשימה: לחיצה מביאה אליו בעבודה ופותחת את ההערה שלו
-  const markRowHTML = (s, i) => `<button type="button" class="rv-mrow ${state.review.sel === i ? "on" : ""}" data-rv-goto="${i}" title="הצג בעבודה (עמוד ${esc(s.marks[i].page)})">
-      <b class="rv-n num">${i + 1}</b><span class="rv-mtext">${mtNote(s.marks[i].text)}</span>${dedHTML(s.marks[i])}</button>`;
+  const markRowHTML = (s, i, withQ) => `<button type="button" class="rv-mrow ${state.review.sel === i ? "on" : ""}" data-rv-goto="${i}" title="הצג בעבודה (עמוד ${esc(s.marks[i].page)})">
+      <b class="rv-n num">${i + 1}</b><span class="rv-mtext">${mtNote(s.marks[i].text)}<small>${withQ && markQuestion(s.marks[i]) >= 0 ? `${esc(qLabel(markQuestion(s.marks[i])))} · ` : ""}עמוד ${esc(s.marks[i].page)}</small></span>${dedHTML(s.marks[i])}</button>`;
 
   // הסעיף שפתוח עכשיו: זה שנבחר במפה. עד שנבחר: הראשון ש-Claude לא בטוח בו, ואחריו הראשון שירדו בו נקודות
   function curQ(s) {
@@ -2437,7 +2458,8 @@
   function gradeHTML(s, d, qi) {
     const qs = rubric().questions, q = qs[qi], pts = d.points[qi], mine = marksOfQuestion(s, qi), opts = readyComments(qi, s);
     const go = (to, text, cls) => (qs[to] ? `<button type="button" class="rv-qgo ${cls}" data-rv-q="${to}">${cls ? "" : ICON.chev}<span><small>${text}</small>${esc(qLabel(to))}</span>${cls ? ICON.chev : ""}</button>` : `<span></span>`);
-    return `<div class="rq-block"><h4>מה Claude סימן בעבודה</h4>
+    const others = (s.marks || []).map((m, i) => i).filter((i) => !mine.includes(i));
+    return `<div class="rq-block"><h4>מה Claude סימן בסעיף הזה</h4>
         ${mine.length ? `<div class="rv-mrows">${mine.map((i) => markRowHTML(s, i)).join("")}</div>` : `<p class="rv-nomarks">אין סימונים בעבודה בסעיף הזה.</p>`}</div>
       <div class="rq-block"><h4>ניקוד</h4>
         <div class="rq-score">
@@ -2464,7 +2486,9 @@
           : `<textarea class="rq-comment" id="rv-c-${qi}" data-rv-comment="${qi}" rows="3" dir="auto" placeholder="לא חובה">${esc(d.comments[qi])}</textarea>
         <p class="rq-preview" id="rv-prev-${qi}" ${hasMath(d.comments[qi]) ? "" : "hidden"}>${mt(d.comments[qi])}</p>`}
       </div>
-      <div class="rv-qnav">${go(qi - 1, "הסעיף הקודם", "")}${go(qi + 1, "הסעיף הבא", "next")}</div>`;
+      <div class="rv-qnav">${go(qi - 1, "הסעיף הקודם", "")}${go(qi + 1, "הסעיף הבא", "next")}</div>
+      ${others.length ? `<div class="rq-block rv-allmarks"><h4>שאר הסימונים בעבודה <span class="num">${others.length}</span></h4>
+        <div class="rv-mrows">${others.map((i) => markRowHTML(s, i, true)).join("")}</div></div>` : ""}`;
   }
 
   function reviewView() {
@@ -2478,7 +2502,7 @@
     state.review.id = s?.id || null;
     const shown = s ? `${A.id}:${s.id}` : null;
     if (state.review.shown !== shown) {   // עבודה אחרת: אין סימון נבחר, והסעיף הפתוח נבחר מחדש לפיה
-      state.review.shown = shown; state.review.sel = null; state.review.qi = null;
+      state.review.shown = shown; state.review.sel = null; state.review.qi = null; state.review.askReason = false;
       state.review.warm = null;
     }
     const total = queue.length + done.length;
@@ -2492,14 +2516,16 @@
       return `${top}<section class="rv-empty">${ICON.check}<b>הכל נבדק</b><p>${I.graded.length ? "אין עבודות ש-Claude ביקש שאדם יסתכל עליהן." : "אחרי שלב הבדיקה, עבודות ש-Claude לא בטוח בהן יגיעו לכאן."}</p><a class="btn secondary" href="#/">ללוח הבקרה</a></section>`;
     }
     const d = draft(s), qs = rubric().questions, max = A.maxGrade || 100;
-    const list = queue.includes(s) ? queue : [s, ...queue];
+    const inQueue = queue.includes(s);
+    const list = inQueue ? queue : A.subs.filter((x) => x === s || x.score != null || x.failed);
     const at = list.indexOf(s), prev = list[at - 1], next = list[at + 1];
     const around = `${shown}|${list.slice(Math.max(0, at - WARM_BEHIND), at + 1 + WARM_AHEAD).map((x) => x.id).join(",")}`;
     if (state.review.warm !== around) { state.review.warm = around; warmAround(A, list, at); }
     const k = kindOf(s), flagged = needsReview(s) || s.review || s.failed;
     const unsure = (s.unsure || []).map((u, i) => (u ? i : -1)).filter((i) => i >= 0);
     const over = overRubric(d.points), edit = isEdit(s), noReason = edit && !d.reason.trim();
-    const blocked = !!noRubric() || over.length > 0 || noReason;
+    // בלי סיבה הכפתור נשאר לחיץ: לחיצה מסמנת את השדה ואומרת מה חסר (כפתור כבוי לא אומר למה)
+    const blocked = !!noRubric() || over.length > 0, ask = noReason && state.review.askReason;
     // הכלל קודם לכל: בלי מחוון אין טופס ניקוד, וניקוד שעובר את המחוון לא מאושר
     const rule = noRubric() ? rubricNoticeHTML()
       : over.length ? `<div class="notice rule-notice">${ICON.warn}<div><b>הניקוד בעבודה הזו לא לפי המחוון.</b>
@@ -2522,10 +2548,11 @@
         <h1>בדיקה ידנית</h1>
         <span class="rv-work">עבודה <b class="num">${s.id}</b></span>
         ${flagged ? `<span class="rv-kind k-${k}">${esc(REVIEW_KIND[k][0])}</span>` : s.approved ? `<span class="rv-kind ok">אושרה${s.reviewedBy ? ` · ${esc(s.reviewedBy)}` : ""}</span>` : ""}
-        ${list.length > 1 ? `<nav class="rv-steps" aria-label="העבודות בתור">
-          ${prev ? `<a class="rv-arrow" href="#/review?n=${prev.id}" aria-label="העבודה הקודמת">${ICON.chev}</a>` : `<span class="rv-arrow" aria-hidden="true"></span>`}
-          <div class="rv-pills" data-scroll="pills">${list.map((x) => `<a class="rv-pill ${x.id === s.id ? "on" : ""}" href="#/review?n=${x.id}" title="${esc(REVIEW_KIND[kindOf(x)][0])}" ${x.id === s.id ? 'aria-current="true"' : ""}><i class="k-${kindOf(x)}"></i>${x.id}</a>`).join("")}</div>
-          ${next ? `<a class="rv-arrow next" href="#/review?n=${next.id}" aria-label="העבודה הבאה">${ICON.chev}</a>` : `<span class="rv-arrow" aria-hidden="true"></span>`}
+        ${list.length > 1 ? `<nav class="rv-steps" aria-label="${inQueue ? "העבודות בתור" : "העבודות שנבדקו"}">
+          ${prev ? `<a class="rv-go" href="#/review?n=${prev.id}" title="עבודה ${prev.id}">${ICON.chev}<span>העבודה הקודמת</span></a>` : `<span class="rv-go off" aria-hidden="true">${ICON.chev}<span>העבודה הקודמת</span></span>`}
+          ${inQueue ? `<div class="rv-pills" data-scroll="pills">${list.map((x) => `<a class="rv-pill ${x.id === s.id ? "on" : ""}" href="#/review?n=${x.id}" title="${esc(REVIEW_KIND[kindOf(x)][0])}" ${x.id === s.id ? 'aria-current="true"' : ""}><i class="k-${kindOf(x)}"></i>${x.id}</a>`).join("")}</div>`
+            : `<span class="rv-at num">${at + 1} מתוך ${list.length}</span>`}
+          ${next ? `<a class="rv-go next" href="#/review?n=${next.id}" title="עבודה ${next.id}"><span>העבודה הבאה</span>${ICON.chev}</a>` : `<span class="rv-go next off" aria-hidden="true"><span>העבודה הבאה</span>${ICON.chev}</span>`}
         </nav>` : ""}
         <span class="rv-queue">${queue.length ? plural(queue.length, "עבודה אחת מחכה לבדיקה ידנית", "עבודות מחכות לבדיקה ידנית") : "אין עבודות שמחכות לבדיקה ידנית"}${done.length ? ` · ${done.length} נבדקו` : ""}</span>
       </header>
@@ -2536,7 +2563,7 @@
         </div>` : ""}
       ${rule}
       ${q ? mapHTML(s, d, qi) : ""}
-      <div class="rv-cols ${q ? "" : "one"}">
+      <div class="rv-cols ${q ? "" : "one"} ${q && state.review.wide ? "wide" : ""}">
         <section class="rv-col rv-col-doc" aria-label="העבודה">${docHTML(A, s, d)}</section>
         ${q ? `${refColHTML(A, qi)}
         <form class="rv-col rv-col-grade" data-rv-form="${s.id}" autocomplete="off" aria-label="ניקוד והערות">
@@ -2550,10 +2577,11 @@
             ${historyHTML(A, s)}
           </div>
           <div class="rv-bar">
-            ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <em>חובה</em></label>
-              <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" aria-required="true" title="נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea></div>` : ""}
+            ${edit ? `<div class="rv-reason ${ask ? "need" : ""}"><label for="rv-reason">למה הציון משתנה? <em>חובה כדי לשמור</em></label>
+              <textarea id="rv-reason" data-rv-reason rows="2" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" aria-required="true" ${ask ? 'aria-invalid="true"' : ""} title="נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea>
+              <p class="rv-reason-msg" id="rv-reason-msg" role="alert" ${ask ? "" : "hidden"}>השינוי עוד לא נשמר. כותבים כאן במשפט אחד למה הציון משתנה, ואז לוחצים שוב על "שמור שינוי".</p></div>` : ""}
             <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span></div>
-            <button type="submit" class="btn primary" ${state.review.saving || blocked ? "disabled" : ""} title="${noReason && !over.length ? "צריך לכתוב סיבה לשינוי" : blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${state.review.saving ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
+            <button type="submit" class="btn primary" ${state.review.saving || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : noReason ? "קודם כותבים למה הציון משתנה" : "Ctrl+Enter"}" data-rv-submit>${state.review.saving ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
       </div>
@@ -2565,7 +2593,12 @@
     if (!s || state.review.saving) return;
     const d = draft(s), wasQueued = needsReview(s);
     if (noRubric() || overRubric(d.points).length) { toast(noRubric() || `אפשר לאשר רק ניקוד לפי המחוון. ${RUBRIC_RULE}`, ICON.warn); return; }
-    if (isEdit(s) && !d.reason.trim()) { toast("צריך לכתוב סיבה לשינוי הציון", ICON.warn); $("#rv-reason")?.focus(); return; }
+    if (isEdit(s) && !d.reason.trim()) {
+      state.review.askReason = true; render();
+      toast("עוד לא נשמר: צריך לכתוב למה הציון משתנה", ICON.warn);
+      const box = $("#rv-reason"); box?.scrollIntoView({ block: "nearest" }); box?.focus({ preventScroll: true });
+      return;
+    }
     const { queue } = reviewList(A), moved = movedMarks(s, d);
     const at = queue.findIndex((x) => x.id === id);
     const next = wasQueued ? (queue[at + 1] || queue.find((x) => x.id !== id)) : null;
@@ -3052,12 +3085,21 @@
       return;
     }
     if (t.closest("[data-rv-marks]")) { state.review.marks = !state.review.marks; render(); return; }
+    if (t.closest("[data-rv-wide]")) { state.review.wide = !state.review.wide; render(); return; }
+    const turn = t.closest("[data-rv-page]");
+    if (turn) {
+      const n = $$(".rv-pages .rv-page[data-page]").length, to = Math.min(n, Math.max(1, rvPageNow() + Number(turn.dataset.rvPage)));
+      $(`#rv-pg-${to}`)?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+      return;
+    }
     const editC = t.closest("[data-rv-edit]");
     if (editC && rvs) { state.review.editing.add(`${dkey(rvs)}:${editC.dataset.rvEdit}`); render(); $(`#rv-c-${editC.dataset.rvEdit}`)?.focus({ preventScroll: true }); return; }
     // הסימונים על העבודה: בחירה (ההערה המלאה נפתחת), מעבר לסימון מהרשימה, והחזרה למקום המקורי
     const goTo = t.closest("[data-rv-goto]");
     if (goTo && rvs) {
       state.review.sel = Number(goTo.dataset.rvGoto); state.review.marks = true;
+      const itsQ = markQuestion(rvs.marks[state.review.sel]);
+      if (itsQ >= 0) state.review.qi = itsQ;   // סימון מסעיף אחר: הסעיף שלו נפתח, כמו בלחיצה על הסימון בעבודה
       render();
       $(`#rv-mark-${state.review.sel}`)?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "center" });
       return;
@@ -3303,9 +3345,11 @@
       const d = draft(rvs);
       d.reason = t.value;
       const btn = $("[data-rv-submit]");
-      if (btn && !noRubric() && !overRubric(d.points).length) {
-        btn.disabled = state.review.saving || !t.value.trim();
-        btn.title = t.value.trim() ? "Ctrl+Enter" : "צריך לכתוב סיבה לשינוי";
+      if (btn && !noRubric() && !overRubric(d.points).length) btn.title = t.value.trim() ? "Ctrl+Enter" : "קודם כותבים למה הציון משתנה";
+      if (t.value.trim() && state.review.askReason) {   // נכתבה סיבה: האזהרה יורדת בלי לצייר מחדש (הסמן נשאר בשדה)
+        state.review.askReason = false;
+        t.closest(".rv-reason")?.classList.remove("need"); t.removeAttribute("aria-invalid");
+        const msg = $("#rv-reason-msg"); if (msg) msg.hidden = true;
       }
       return;
     }
