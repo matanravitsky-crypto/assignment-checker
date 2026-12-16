@@ -109,6 +109,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _pdf(self, data: bytes, name: str):
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def _root(self):
         root, err = actions.root_info()
         if not root:
@@ -172,8 +181,10 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/state":
+            # ?have=<id>:<sig>,...: המטלות שכבר יש לאתר. מטלה שלא השתנתה חוזרת בלי התוכן שלה ("same")
             root = self._root()
-            return root and self._json(actions.state(root))
+            have = dict(x.split(":", 1) for x in parse_qs(url.query).get("have", [""])[0].split(",") if ":" in x)
+            return root and self._json(actions.state(root, have))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
             # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
@@ -195,6 +206,23 @@ class Handler(SimpleHTTPRequestHandler):
             if not root:
                 return
             return self._json(actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]))
+        if url.path in ("/api/report", "/api/report/file"):
+            # הדוח המקצועי לסגל: מה לבחור בחלון (ועל הדוח השמור), או הדוח השמור עצמו להורדה
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not q.get("course") or not q.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                if url.path == "/api/report":
+                    return self._json(actions.report_view(root, q["course"], q["assignment"]))
+                found = actions.report_saved(root, q["course"], q["assignment"])
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            if not found:
+                return self._json({"error": "אין דוח שמור למטלה הזו"}, HTTPStatus.NOT_FOUND)
+            return self._pdf(*found)
         if url.path == "/api/grade":
             return self._json(actions.grade_status())
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
@@ -230,6 +258,22 @@ class Handler(SimpleHTTPRequestHandler):
                                    "history": actions.grade_ledger(root, course, assignment, number)})
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+        if url.path == "/api/reference":
+            # לבדיקה הידנית: נוסח השאלה ופתרון המרצה לכל שאלה במחוון
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not q.get("course") or not q.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference(root, q["course"], q["assignment"])})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except Exception:  # noqa: BLE001  אין מחוון, גיליון פגום: הדף עובד גם בלי הנוסח
+                import traceback
+                traceback.print_exc()  # הפרטים ליומן של המחשב הזה; לאתר רק משפט קבוע, בלי נתיבים
+                return self._json({"questions": [], "error": "לא הצלחתי לקרוא את השאלות והפתרונות של המטלה."})
         if url.path in ("/api/pages", "/api/page"):
             # עמודי הגשה כתמונות, לבדיקה הידנית: /api/pages אומר כמה עמודים, /api/page מחזיר עמוד אחד
             root = self._root()
@@ -241,14 +285,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "חסרים קורס, מטלה ומספר הגשה"}, HTTPStatus.BAD_REQUEST)
             try:
                 if url.path == "/api/pages":
-                    return self._json({"pages": actions.page_count(root, course, assignment, number)})
-                data = actions.page_image(root, course, assignment, number, int(q.get("page") or 0))
+                    # ahead=1: עבודה שהאתר מחמם מראש (הבאות בתור), העמודים שלה מצוירים אחרי העבודה שמוצגת
+                    info = actions.page_info(root, course, assignment, number, ahead=q.get("ahead") == "1")
+                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"]})
+                data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            # עמוד שהתבקש עם v של ההגשה כמו שהיא עכשיו לא ישתנה תחת אותה כתובת (קובץ שהשתנה = v אחר): הדפדפן
+            # שומר אותו, וחזרה לעבודה או מעבר לעבודה שחוממה מראש לא מבקשים שוב. בלי v (אתר ישן): כמו קודם
+            self.send_header("Cache-Control", "private, max-age=1209600, immutable" if q.get("v") == v else "no-store")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -471,6 +519,58 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון, קובץ פתוח
                 return self._json({"error": f"המכוון לא נשמר: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/report/edits":
+            # עריכות הצוות בדוח לפני ההפקה (report/edits.py): נשמרות ליד הדוח
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json(actions.report_save_edits(root, course, assignment, body.get("edits")))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/reference":
+            # הבדיקה הידנית: נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף (text ריק: חוזרים לנוסח המרצה)
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference_edit(root, course, assignment, body.get("label"),
+                                                                       body.get("field"), body.get("text"))})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הנוסח לא נשמר: {e}"}, HTTPStatus.CONFLICT)
+        if url.path in ("/api/report/summary", "/api/report/summary/suggest"):
+            # החלק הפותח של הדוח ("מה למדנו"): שמירת עריכות הטיוטה, או הצעה מ-Claude שבמחשב הזה
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                if url.path.endswith("/suggest"):
+                    return self._json(actions.report_suggest_summary(root, course, assignment))
+                return self._json(actions.report_save_summary(root, course, assignment, body.get("edits")))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הטיוטה לא נשמרה: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/report":
+            # הפקת הדוח לפי הבחירה בחלון. הדוח המלא נשמר גם בתיקייה המשותפת כדוח האחרון של המטלה
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                data, name, _ = actions.report_generate(root, course, assignment, body.get("options"))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._pdf(data, name)
         if url.path == "/api/integrity/fix":
             # תיקון של מה ש-datastore doctor יודע לתקן לבד. dryRun (ברירת מחדל) רק אומר מה היה נעשה
             course, assignment = body.get("course"), body.get("assignment")
@@ -530,7 +630,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.save_review(root, course, assignment, number, points, body.get("comments") or [],
                                                       str(body.get("feedback") or ""), body.get("mistakes"),
-                                                      reason=str(body.get("reason") or "")))
+                                                      reason=str(body.get("reason") or ""), marks=body.get("marks")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except grade_edit.ReasonRequired as e:
@@ -561,12 +661,16 @@ def connect_stores() -> None:
     """מרכיב את המערכת: מחבר ל-grading את מה שנגזר מהציונים, כי grading לא מייבא אותם בעצמו.
     - יומן האירועים (datastore/ledger.py) לעריכת ציונים: "עריכה התחילה" נרשמת לפני שאר היעדים, כך שקריסה באמצע עריכה
       נראית ב-doctor (incomplete_edit). connect_database(None) מנתק.
-    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה. connect_stats(None) מנתק.
+    - מסד הנתונים הסטטיסטי (stats/): נבנה מחדש אחרי כל ריצת בדיקה ואחרי כל עריכה. הדוח לסגל (report/) לא נבנה לבד: הוא
+      מופק בלחיצה על "הפקת דוח", אחרי שאדם עבר על הטיוטה (אריאל, 2026-12-03). connect_stats(None) מנתק.
     - טבלת הציונים למודל (moodle/moodle_table.py, Grades for Moodle.csv): נבנית מחדש אחרי כל ריצת בדיקה ואחרי כל
       עריכה, ועריכה שלא הגיעה אליה נכשלת (טבלה ישנה = ציון ישן למודל). connect_moodle_table(None) מנתק.
     נקרא בהפעלת הדשבורד."""
     grade_edit.connect_database(ledger.LedgerStore())
-    grade_edit.connect_stats(lambda assignment_dir, by=None: stats.build(assignment_dir, by=by))
+    def build_stats(assignment_dir, by=None):
+        return stats.build(assignment_dir, by=by)   # נקרא בזמן הקריאה, כך שהחלפה של stats.build (בבדיקות) נתפסת
+
+    grade_edit.connect_stats(build_stats)
     grade_edit.connect_moodle_table(moodle_table.build)
 
 
@@ -576,6 +680,10 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     root, err = actions.root_info()
     if root:
         print(f"תיקיית המערכת: {root}")
+        # מכאן כל מה שהשרת מריץ ברקע (התקנת הסקילים, המשיכה הלילית, לוח המספרים, הסנכרון) קורא את התיקייה הזאת
+        # דרך paths.data_dir(). עד 2026-12-10 זה קרה רק במשיכה או בהכנת החזרה, ולכן בהפעלה הן חיפשו ב-
+        # ~/Exercise Checking System, ובכל מחשב שמסנכרן רק את OneDrive סקילי המטלות לא הותקנו לעולם.
+        actions._use_root(root)
     else:
         print(err)
         print("\nהאתר יעלה בכל זאת, ויציג את ההסבר הזה עד שהתיקייה תסתנכרן.")

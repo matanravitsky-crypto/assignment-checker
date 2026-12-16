@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>בודק חכם</title>
   <meta name="description" content="לוח הבקרה של מערכת הבדיקה האוטומטית: משיכת הגשות ממודל לתיקיית OneDrive של הקורס, בדיקה וציון עם Claude, והחזרה למודל.">
+  <!-- The preview a shared link shows (LinkedIn, WhatsApp, Slack...): they read only these tags. The image is
+       og-image.png, 1200x627; its source is not in the repo, only the picture. Absolute URLs: the crawlers need them. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="בודק חכם">
+  <meta property="og:url" content="https://bodek-hacham.vercel.app/">
+  <meta property="og:title" content="בודק חכם · Bodek Hacham: AI grading of handwritten math homework">
+  <meta property="og:description" content="Submissions pulled from Moodle, graded by the course rubric with Claude, marked on the student's own handwriting, and returned. בדיקה אוטומטית של תרגילי בית במתמטיקה, בכתב יד.">
+  <meta property="og:image" content="https://bodek-hacham.vercel.app/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta property="og:image:alt" content="בודק חכם: a handwritten determinant exercise with red grading marks and a grade of 92">
+  <meta property="og:locale" content="he_IL">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://bodek-hacham.vercel.app/og-image.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Frank+Ruhl+Libre:wght@500;700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -131,6 +146,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
   <script src="rubric-points.js"></script>
   <script src="plain-math.js"></script>
+  <script src="math-text.js"></script>
+  <script src="report.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

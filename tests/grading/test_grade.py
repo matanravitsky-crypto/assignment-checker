@@ -9,6 +9,7 @@ import json
 import random
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pymupdf
@@ -89,11 +90,13 @@ def save_details(a: Assignment, d: dict) -> None:
 
 
 def answer(points=(20, 15, 20, 20, 10), feedback="עבודה טובה. בשאלה 12 חסר נימוק.", marks=None, review=""):
+    # a work that goes to a person: a part that cannot be read (the only kind the code queues, 2026-11-29)
     return json.dumps({
-        "questions": [{"label": l, "points": p, "comment": "חסר נימוק" if p < 20 else "נכון"} for l, p in zip(LABELS, points)],
+        "questions": [{"label": l, "points": p, "comment": "חסר נימוק" if p < 20 else "נכון"}
+                      for i, (l, p) in enumerate(zip(LABELS, points))],
         "feedback": feedback,
         "annotations": marks if marks is not None else [{"page": 1, "x0": 100, "y0": 100, "x1": 900, "y1": 160, "text": "חסר נימוק"}],
-        "needs_review": bool(review), "review_reason": review,
+        "needs_review": bool(review), "review_reason": review, "review_kind": "unreadable" if review else "",
     }, ensure_ascii=False)
 
 
@@ -135,8 +138,10 @@ def test_request_has_only_the_pages_no_names_and_no_key(root):
     with pymupdf.open(asg(root).submissions / "0001.pdf") as doc:
         assert sum(b["type"] == "image" for b in content) == doc.page_count
     assert not any(b["type"] == "document" for b in content)  # אין פתרון רשמי בתיקייה
-    # מה שמשותף לכל ההגשות נשמר במטמון, והשאלות כתובות בו לפי הסדר עם הניקוד
-    shared = next(b for b in content if b.get("cache_control"))
+    # מה שמשותף לכל ההגשות יושב ב-system אחרי ההוראות ונשמר במטמון, והשאלות כתובות בו לפי הסדר עם הניקוד
+    assert req["system"][0]["text"] == grading.SYSTEM
+    shared = req["system"][1]
+    assert shared.get("cache_control") and not any(b.get("cache_control") for b in content)
     assert "1. דף קבוצות 11 (20 נקודות)" in shared["text"] and "כתב יד, קובץ PDF אחד" in shared["text"]
     assert req["model"] == grading.DEFAULT_MODEL and req["output_config"]["effort"] == "high"
     assert req["output_config"]["format"]["type"] == "json_schema" and req["fallbacks"] == "default"
@@ -155,7 +160,7 @@ def test_rubric_and_solution_are_sent(root):
     req = grading.build_request(ctx, [], "claude-haiku-5-5")
     content = req["messages"][0]["content"]
     assert content[0]["type"] == "document" and content[0]["source"]["media_type"] == "application/pdf"
-    text = content[1]["text"]
+    text = req["system"][1]["text"]  # הטקסט המשותף ב-system, אחרי ההוראות
     assert "1. קבוצות (40 נקודות): הכלה דו-כיוונית" in text and "2. מרוכבים (60 נקודות)" in text
     assert "לא מורידים על חישוב" in text and "להקפיד על נימוקים" in text and "הנחיה מהאתר" in text
     assert "fallbacks" not in req  # ל-Haiku אין fallback
@@ -180,7 +185,7 @@ def test_parse_answer_clamps_and_computes_the_grade(root):
     assert g.grade == 36
     assert [(m.x0, m.y0, m.x1, m.y1) for m in g.marks] == [(100, 20, 900, 50)]
     assert g.lost == ["עמוד 9 (אין עמוד כזה): עמוד שלא קיים"]  # לא נזרקת: תגיע לעמוד הסיכום
-    assert "25 מתוך 20" in g.review and "שאלות במקום" not in g.review
+    assert g.review == ""  # above the rubric: cut to the rubric, no person (2026-11-29)
     with pytest.raises(grading.GradingError):
         grading.parse_answer("not json", ctx, 1)
 
@@ -270,14 +275,20 @@ def test_check_cross_or_half_is_drawn_where_each_answer_starts():
     with pymupdf.open(stream=grading.mark_pdf(doc.tobytes(), g, ctx), filetype="pdf") as out:
         page = out[1]
         green, red, orange = (_strokes(page, c) for c in (grading.GREEN, grading.RED, grading.ORANGE))
-    # כל סימן בעיגול לבן עם מסגרת בצבע שלו: ✓ = עיגול + קו · ✗ = עיגול + שני קווים · ✓✗ = אליפסה + קו + שני קווים
-    assert len(green) == 2 and len(red) == 3 and len(orange) == 4
+        words = {w[4] for w in page.get_text("words")}
+    lines = [d for d in red if d["rect"].width > 150 and d["rect"].height < 2]  # הקווים בין התרגילים (שלוש שאלות בעמוד)
+    red = [d for d in red if d not in lines]
+    assert len(lines) == 2
+    # ניקוד מלא: ✓ בעיגול ירוק (עיגול + קו). חלקי או אפס: הניקוד של הסעיף באליפסה, כתומה לחלקי ואדומה לאפס
+    # (נדב, 2026-11-15: "VX זה כתיב מוזר")
+    assert len(green) == 2 and len(red) == 1 and len(orange) == 1
     circles = [d for d in green + red + orange if d.get("fill") == (1.0, 1.0, 1.0)]
     assert len(circles) == 3
+    assert {"0/10", "6.5/10"} <= words
     # העיגול של שאלה 1 מימין למלבן שלה, בגובה שלו, וגדול מספיק כדי לבלוט
     r = next(d["rect"] for d in green if d.get("fill"))
     assert r.x0 >= 760 / 1000 * 595 and abs((r.y0 + r.y1) / 2 - 115 / 1000 * 842) < 20 and r.height >= 20
-    # ✓✗ רחב יותר מ-✓
+    # אליפסת הניקוד רחבה יותר מעיגול ה-✓
     assert next(d["rect"] for d in orange if d.get("fill")).width > r.width * 1.5
     assert grading.check_kind(10, 10) == "check" and grading.check_kind(0, 10) == "cross" and grading.check_kind(3, 10) == "half"
 
@@ -303,8 +314,10 @@ def test_badges_do_not_pile_up_and_notes_go_around_them():
     a, b = taken[1]
     assert not a.intersects(b)
     grading._place_marks(doc, g, grading._archive(), taken)
-    note = next(b for b in page.get_text("blocks") if "הערה" in b[4])
-    assert not pymupdf.Rect(note[:4]).intersects(a) and not pymupdf.Rect(note[:4]).intersects(b)
+    # the note's own span: a badge now carries text ("0/10"), which can share a text block with the note
+    note = next(pymupdf.Rect(s["bbox"]) for bl in page.get_text("dict")["blocks"] for ln in bl.get("lines", [])
+                for s in ln["spans"] if "הערה" in s["text"])
+    assert not note.intersects(a) and not note.intersects(b)
 
 
 def test_math_in_a_note_reads_left_to_right():
@@ -329,7 +342,10 @@ def test_a_note_far_from_its_box_gets_a_line_to_it():
         lines = [d for d in out[1].get_drawings() if d.get("color") and d["color"][0] > 0.8 and d["color"][1] < 0.1
                  and len(d["items"]) == 1 and d["items"][0][0] == "l"]
         assert "הערה בשוליים" in text(out[1])
-    assert lines  # ההערה לא ליד המלבן (הכול כתוב סביבו), אז קו מוביל אליו
+        numbers = [w[4] for w in out[1].get_text("words") if w[4] == "1"]
+    # ההערה לא ליד המלבן (הכול כתוב סביבו): קו קצר מוביל אליו, או (רחוק, או קו דרך הכתב) אותו מספר על שניהם
+    assert g.marks[0].link in ("line", "number")
+    assert (lines if g.marks[0].link == "line" else len(numbers) == 2)
 
 
 def test_names_are_removed_even_if_claude_copies_them(root):
@@ -536,7 +552,8 @@ def detailed(points=(20, 15, 20, 20, 10), review="", kind="", unsure=(), mistake
     """תשובה של Claude עם סוגי הטעויות, שאלות לא ודאיות וסוג הבעיה."""
     mistakes = mistakes or {1: ["חסר נימוק", "חסר נימוק."], 4: ["תחום לא נכון"]}
     return json.dumps({
-        "questions": [{"label": l, "points": p, "comment": "", "mistakes": mistakes.get(i, []), "unsure": i in unsure}
+        "questions": [{"label": l, "points": p, "comment": "", "mistakes": mistakes.get(i, []), "unsure": i in unsure,
+                       }
                       for i, (l, p) in enumerate(zip(LABELS, points))],
         "feedback": "יפה", "annotations": [{"page": 1, "x0": 100, "y0": 100, "x1": 900, "y1": 160, "text": "חסר נימוק"}],
         "needs_review": bool(review), "review_reason": review, "review_kind": kind,
@@ -558,10 +575,29 @@ def test_answer_keeps_mistakes_unsure_and_the_kind_of_problem(root):
     ctx = grading.load_context(asg(root).dir)
     g = grading.parse_answer(detailed(review="שאלה 12, עמוד 1: לא קריא", kind="unreadable", unsure=(1,)), ctx, 1)
     assert g.mistakes[1] == ["חסר נימוק"] and g.mistakes[4] == ["תחום לא נכון"] and g.mistakes[0] == []
-    assert g.unsure == [False, True, False, False, False] and g.review_kind == "unreadable"
-    assert grading.parse_answer(detailed(review="משהו", kind="weird"), ctx, 1).review_kind == "other"
+    # only a part that cannot be read goes to a person (Ori, 2026-11-29)
+    assert g.unsure == [False, True, False, False, False] and g.review_kind == "unreadable" and "לא קריא" in g.review
+    assert grading.parse_answer(detailed(review="משהו", kind="weird"), ctx, 1).review == ""
     assert grading.parse_answer(detailed(kind="unreadable"), ctx, 1).review_kind == ""  # בלי סיבה אין בדיקה ידנית
     assert grading.parse_answer(answer(), ctx, 1).mistakes == [[]] * 5  # תשובה בלי השדות החדשים עדיין נקראת
+
+
+def _mod():
+    import importlib
+    return importlib.import_module("grading.grade")
+
+
+def test_a_long_mistake_type_is_kept_whole_and_a_huge_one_is_cut_at_a_word():
+    long = "כתב במילים במקום הקבוצה, כמו \"קבוצה אינסופית\", \"אינסוף פתרונות\", \"ישר\" או \"כל המספרים\" במקום לכתוב את הקבוצה עצמה"
+    assert 80 < len(long) < _mod().MISTAKE_MAX
+    assert _mod()._mistakes([long + " ."]) == [long]  # לא נחתך, ופיסוק בסוף יורד כמו קודם
+    huge = " ".join(["מילה"] * 80)
+    (cut,) = _mod()._mistakes([huge])
+    assert len(cut) <= _mod().MISTAKE_MAX and cut.endswith("מילה…") and "מיל…" not in cut  # בסוף מילה, לא באמצעה
+    in_formula = "טעות " * 38 + "בנוסחה $" + "x" * 30 + "$ בסוף"
+    (cut,) = _mod()._mistakes([in_formula])
+    assert cut.endswith("…") and cut.count("$") % 2 == 0  # לא באמצע נוסחה
+    assert _mod()._mistakes(["א", "א.", " א "]) == ["א"]
 
 
 def test_save_review_of_work_graded_before_notes_keeps_its_marks(root):
@@ -602,7 +638,7 @@ def test_points_above_the_rubric_are_never_kept(root):
     a = asg(root)
     ctx = grading.load_context(a.dir)
     g = grading.parse_answer(detailed(points=(20, 20, 20, 20, 23)), ctx, 1)
-    assert g.points[4] == 20 and "יותר מהמחוון" in g.review and f"{LABELS[4]}: 23 מתוך 20" in g.review
+    assert g.points[4] == 20 and g.review == ""  # cut to the rubric; no person for it (2026-11-29)
     with pytest.raises(grading.GradingError) as e:
         grading.save_review(a.dir, "0001", [20, 20, 20, 20, 24], [], "", by="x")
     assert f"{LABELS[4]}: 24 מתוך 20" in str(e.value) and not (a.dir / grading.GRADES).exists()
@@ -646,6 +682,95 @@ def _scan_page(ink_rect=(100, 100, 300, 140)):
     for y in range(int(ink_rect[1]), int(ink_rect[3]), 3):
         page.draw_line((ink_rect[0], y), (ink_rect[2], y), color=(0, 0, 0.3), width=1.2)
     return doc, page
+
+
+def _written(*bands, pages=1):
+    """עמודים לבנים עם פסים של "כתב יד": bands = (עמוד, y0, y1) בנקודות, לרוחב 80-500."""
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page()
+    for n, y0, y1 in bands:
+        for y in range(y0, y1, 3):
+            doc[n - 1].draw_line((80, y), (500, y), color=(0, 0, 0.3), width=1.2)
+    return doc
+
+
+def _dividers_of(doc, labels, places):
+    ctx = grading.Context("מטלה", "קורס", [grading.Question(l, 10) for l in labels])
+    g = grading.Graded([10] * len(labels), [""] * len(labels), 100, "", [], places=places)
+    with pymupdf.open(stream=grading.mark_pdf(doc.tobytes(), g, ctx), filetype="pdf") as out:
+        return [[d["rect"] for d in _strokes(p, grading.RED) if d["rect"].width > 150 and d["rect"].height < 2]
+                for p in list(out)[1:]]
+
+
+def test_a_red_line_separates_exercises_but_not_the_parts_of_one():
+    doc = _written((1, 80, 160), (1, 250, 330), (1, 420, 500))  # שלושה סעיפים בעמוד: 11א, 11ב, 12א
+    places = [grading.Mark(1, 800, 95, 850, 110, ""), grading.Mark(1, 800, 297, 850, 312, ""),
+              grading.Mark(1, 800, 499, 850, 514, "")]
+    (lines,) = _dividers_of(doc, ["קבוצות 11א", "קבוצות 11ב", "קבוצות 12א"], places)
+    assert len(lines) == 1  # בין 11 ל-12 בלבד
+    y = (lines[0].y0 + lines[0].y1) / 2
+    assert 330 < y < 420  # ברווח הריק שבין התרגילים, לא על הכתב
+    assert grading.exercise_of("שאלה 3 (ב)") == "שאלה 3" and grading.exercise_of("מרוכבים 7ד") == "מרוכבים 7"
+
+
+def test_no_red_line_at_a_page_break_or_through_writing():
+    # תרגיל 2 מתחיל באמצע עמוד 2, והתרגיל הקודם בעמוד 1: מעליו אולי נוסח השאלה המודפס, ולכן אין קו
+    doc = _written((1, 80, 400), (2, 80, 160), (2, 300, 500), pages=2)
+    places = [grading.Mark(1, 800, 95, 850, 110, ""), grading.Mark(2, 800, 357, 850, 372, "")]
+    assert _dividers_of(doc, ["שאלה 1", "שאלה 2"], places) == [[], []]
+    # שני תרגילים באותו עמוד בלי שום רווח ריק ביניהם: קו היה חוצה כתב, אז אין קו
+    doc = _written((1, 80, 500))
+    places = [grading.Mark(1, 800, 95, 850, 110, ""), grading.Mark(1, 800, 357, 850, 372, "")]
+    assert _dividers_of(doc, ["שאלה 1", "שאלה 2"], places) == [[]]
+
+
+def test_a_note_does_not_cover_another_red_box_and_its_line_is_the_shortest():
+    page = pymupdf.Rect(0, 0, 595, 842)
+    doc, p = _scan_page((100, 300, 500, 330))
+    ink = grading.Ink(p)
+    box, other = pymupdf.Rect(100, 300, 200, 330), pymupdf.Rect(300, 335, 500, 380)
+    note = grading._note_rect(box, page, "חסרה בדיקה שהנקודה על הישר השני", 12, ink, [], [box, other])
+    assert not note.intersects(other) and not note.intersects(box)
+    a, b = grading._link(pymupdf.Rect(10, 400, 90, 430), pymupdf.Rect(100, 300, 200, 330))
+    assert (a.x, a.y, b.x, b.y) == (90, 400, 100, 330)  # מהפינה הקרובה של ההערה לפינה הקרובה של המלבן
+
+
+def _tool_page(color, width):
+    """עמוד עם "שורות כתב": קווים קצרים ומעוקלים בצבע ובעובי נתונים (נקודות)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for row in range(8):
+        y = 120 + row * 40
+        for k in range(14):
+            x = 80 + k * 30
+            page.draw_bezier((x, y), (x + 8, y - 14), (x + 16, y + 14), (x + 22, y), color=color, width=width)
+    return doc, page
+
+
+def test_the_writing_tool_is_recognised_and_sets_the_style():
+    _, marker = _tool_page((0, 0, 0), 4.5)
+    _, pencil = _tool_page((0.55, 0.55, 0.55), 0.8)
+    _, pen = _tool_page((0.05, 0.1, 0.6), 1.0)
+    assert grading.Ink(marker).tool == "marker"
+    assert grading.Ink(pencil).tool == "pencil"
+    assert grading.Ink(pen).tool == "pen"
+    # ליד טוש: מלבן עבה יותר והערה מודגשת וגדולה יותר; ליד עיפרון: מלבן דק יותר
+    assert grading.TOOL_STYLE["marker"]["bold"] and grading.TOOL_STYLE["marker"]["box"] > 1 > grading.TOOL_STYLE["pencil"]["box"]
+
+
+def test_a_note_avoids_a_row_of_thin_writing_even_where_the_ink_itself_is_sparse():
+    # שורה של כתב דק: מעט דיו, אבל כולה "אזור כתוב". מעל המלבן השורה, מתחתיו נייר ריק: ההערה הולכת למטה
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(40):
+        page.draw_line((60 + k * 12, 300), (64 + k * 12, 290), color=(0.2, 0.2, 0.2), width=0.6)
+    ink = grading.Ink(page)
+    row = (60 / 595 * 1000, 285 / 842 * 1000, 540 / 595 * 1000, 305 / 842 * 1000)
+    assert ink.written(*row) > 5 * ink.density(*row)  # הדיו עצמו 3%, האזור הכתוב פי 5 ומעלה
+    box = pymupdf.Rect(200, 320, 300, 340)
+    note = grading._note_rect(box, page.rect, "חסר נימוק", 12, ink, [], [box])
+    assert note.y0 >= 340 or note.y1 <= 285
 
 
 def test_box_on_empty_paper_snaps_to_the_nearby_writing():
@@ -756,7 +881,8 @@ def test_one_sheet_summary_shows_short_labels_in_order_and_skips_an_unasked_ques
     with pymupdf.open(stream=grading.mark_pdf(doc.tobytes(), g, ctx), filetype="pdf") as out:
         summary = text(out[0])
         assert "שאלה 11" in summary and sheet not in summary and "לא נדרשה" not in summary
-        assert len(_strokes(out[1], grading.RED)) == 0 and len(_strokes(out[1], grading.GREEN)) == 4  # שני ✓, בלי ✗ לשאלה 8
+        crosses = [d for d in _strokes(out[1], grading.RED) if not (d["rect"].width > 150 and d["rect"].height < 2)]
+        assert len(crosses) == 0 and len(_strokes(out[1], grading.GREEN)) == 4  # שני ✓, בלי ✗ לשאלה 8 (רק קווים בין תרגילים)
 
 
 def test_a_minus_written_after_the_number_goes_back_in_front():
@@ -788,3 +914,112 @@ def test_an_opening_bracket_after_a_number_stays_with_the_hebrew_that_follows():
 
 def test_a_dash_after_a_number_is_punctuation_not_a_minus():
     assert grading._ltr("הגשה 0 - קבוצות") == "הגשה \u202a0\u202c - קבוצות"
+
+
+def test_a_person_gets_a_work_only_when_a_part_cannot_be_read(root):
+    # Ori, 2026-11-29: "only what really needs a person". A doubt in the points, however big, is decided by the rubric
+    ctx = grading.load_context(asg(root).dir)
+
+    def reply(ranges, review="12ו לא מוכרע", kind="uncertain", points=(20, 15, 20, 20, 10)):
+        return json.dumps({"questions": [{"label": l, "points": p, "comment": "x", **ranges.get(i, {})}
+                                         for i, (l, p) in enumerate(zip(LABELS, points))],
+                           "feedback": "", "annotations": [], "typed": False,
+                           "needs_review": bool(review), "review_reason": review, "review_kind": kind}, ensure_ascii=False)
+    big = {1: {"points_low": 5, "points_high": 16, "unsure": True}, 3: {"points_low": 10, "points_high": 20}}
+    g = grading.parse_answer(reply(big), ctx, 1)
+    assert (g.review, g.review_kind) == ("", "") and not any(g.unsure)  # 21 points of doubt: still decided here
+    for kind in ("missing", "format", "other", "uncertain"):
+        assert grading.parse_answer(reply({}, review="סיבה", kind=kind), ctx, 1).review == ""
+    g = grading.parse_answer(reply({}, review="8, עמוד 2: 3 או 8", kind="unreadable"), ctx, 1)
+    assert (g.review, g.review_kind) == ("8, עמוד 2: 3 או 8", "unreadable")
+    over = grading.parse_answer(reply({}, review="", points=(25, 15, 20, 20, 10)), ctx, 1)
+    assert over.points[0] == 20 and over.review == ""  # cut to the rubric, no person
+    assert "manual_range" not in grading.Context.__dataclass_fields__
+
+
+def test_the_rules_send_no_unreadable_or_missing_part_to_a_person():
+    s = grading.SYSTEM
+    assert "רק מה שבאמת צריך אדם" in s and "סכום הטווחים" not in s and "אין טווחים" in s
+    assert "לא מבקשים בדיקה ידנית" in s and "להבא סריקה ישרה בלבד!" in s and "לא נמצא בהגשה" in s
+    assert 'review_kind "unreadable"' in s  # the one case left for a person
+    assert "ומבקשים בדיקה ידנית (needs_review=true" not in s  # the rule of 2026-11-15 that filled the queue
+    req = grading.SCHEMA["properties"]["questions"]["items"]["required"]
+    assert "points_low" in req and "points_high" in req
+
+
+def test_the_review_queue_is_graded_again_also_where_another_grader_took_it(root, monkeypatch):
+    from moodle import claims, grades as moodle_grades
+    a = asg(root)
+    first = FakeClaude(lambda req: answer(review="ספק"))
+    grading.grade_assignment(a.dir, ["0001", "0002"], ask=first, parallel=1, who="נועה")
+    assert grading.review_queue(a.dir) == ["0001", "0002"]
+    rep = grading.grade_assignment(a.dir, ["0001"], ask=FakeClaude(), parallel=1, who="מתן")
+    assert rep.graded == [] and "שמורות לבודקים אחרים" in rep.notes[0]  # as before: someone else's work is theirs
+    # The regrade comes later, as it does for real. graded_at is to the second, and on a fast CI computer both gradings
+    # fell in one second, so the later one did not win (failed on main from 2026-11-18)
+    later = (datetime.now() + timedelta(minutes=1)).isoformat(timespec="seconds")
+    monkeypatch.setattr(grading, "_now", lambda: later)
+    rep = grading.grade_assignment(a.dir, grading.review_queue(a.dir), ask=FakeClaude(), parallel=1, who="מתן",
+                                   others=True)
+    assert sorted(rep.graded) == ["0001", "0002"] and rep.review == [] and grading.review_queue(a.dir) == []
+    assert claims.read_all(a.dir)["0001"]["who"] == "נועה"  # the claim stays hers
+    assert moodle_grades.read(a.dir)["0001"]["graded_by"] == "מתן"  # the new grade is the one that counts
+
+
+def test_a_note_never_sits_on_a_picture_pasted_into_the_page():
+    # LA3 0084 (2026-12-02): a tablet work with the photo of the printed question pasted in; its blank parts looked
+    # like free paper and three notes were written on it. The photo is right under the box: the note goes elsewhere
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(30):  # a row of writing, and the box on part of it
+        page.draw_line((60 + k * 12, 200), (64 + k * 12, 188), color=(0.1, 0.1, 0.1), width=1)
+    page.draw_rect(pymupdf.Rect(40, 215, 560, 420), color=None, fill=(0.82, 0.82, 0.8))  # the photo: grey paper
+    for y in (260, 300, 340):
+        page.insert_text((80, y), "x + y + z = 0   x + 2y + az = 0", fontsize=11, color=(0.2, 0.2, 0.2))
+    ink = grading.Ink(page)
+    assert ink.pasted(100, 300, 800, 450) > 0.9 and ink.pasted(100, 600, 800, 900) == 0
+    box = pymupdf.Rect(200, 184, 300, 204)
+    note = grading._note_rect(box, page.rect, "חסר: קבוצת הפתרונות. הסעיף לא הושלם.", 14, ink, [], [box])
+    norm = (note.x0 / 595 * 1000, note.y0 / 842 * 1000, note.x1 / 595 * 1000, note.y1 / 842 * 1000)
+    assert ink.pasted(*norm) < 0.02 and ink.density(*norm) < 0.02
+
+
+def test_an_ordinary_scan_has_no_pasted_picture():
+    doc, page = _scan_page((100, 200, 300, 230))
+    assert grading.Ink(page).pasted(0, 0, 1000, 1000) == 0
+
+
+def test_on_a_crowded_page_the_note_is_smaller_and_on_free_paper_not_on_the_writing():
+    # LA3 0084, 0512 (2026-12-02): large tablet writing, rows close together. Every place touching the box was on
+    # handwriting at the size asked; a smaller note fits the gap between the rows
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for row in range(16):
+        y = 80 + row * 44
+        for k in range(40):
+            page.draw_line((30 + k * 13.5, y), (36 + k * 13.5, y - 16), color=(0.1, 0.1, 0.1), width=1.2)
+    ink = grading.Ink(page)
+    box = pymupdf.Rect(250, 370, 330, 392)
+    text = "הערה: יש לרשום את הפעולה לפני המטריצה"
+    note = grading._note_rect(box, page.rect, text, 17, ink, [], [box])
+    norm = (note.x0 / 595 * 1000, note.y0 / 842 * 1000, note.x1 / 595 * 1000, note.y1 / 842 * 1000)
+    assert ink.density(*norm) < 0.02
+    assert note.height < grading._note_size(text, 17, page.rect, box)[1]  # measured for a smaller size
+    assert grading._gap(note, box) < 80
+
+
+def test_box_on_blank_paper_moves_to_the_nearest_line_and_never_over_a_separator():
+    # hw5 0480 9 (8.12): the box fell on the blank strip under the separator; it took all the ink around and grew
+    # over the separator into the question above. Now it moves to the one line nearest it, on its side of the rule
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for y in range(250, 272, 3):   # the last line of the question above
+        page.draw_line((100, y), (300, y), color=(0, 0, 0.3), width=1.2)
+    page.draw_line((20, 290), (575, 290), color=(0, 0, 0), width=1.5)   # the separator, across the page
+    for y in range(318, 338, 3):   # the first line of the next question
+        page.draw_line((120, y), (330, y), color=(0, 0, 0.3), width=1.2)
+    ink = grading.Ink(page)
+    box = (150 / 595 * 1000, 296 / 842 * 1000, 300 / 595 * 1000, 312 / 842 * 1000)   # blank, just under the rule
+    x0, y0, x1, y1 = grading.refine_box(ink, box)
+    assert y0 / 1000 * 842 > 300 and abs(y1 / 1000 * 842 - 338) < 15
+    assert abs(x0 / 1000 * 595 - 120) < 15

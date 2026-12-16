@@ -70,7 +70,12 @@ OFFICIAL_KEY = "Official key"
 RUBRIC_MD = "Rubric.md"                       # the grading bot's rubric
 RUBRIC_PDF = "Rubric.pdf"                     # the same rubric for people
 RUBRIC_NOTES = "Working notes"                # the committee's folder: rubric.json, findings, the agents' reports
+RUBRIC_JSON = "rubric.json"                    # in RUBRIC_NOTES: the one source the rubric builder renders Rubric.md and Rubric.pdf from
 RUBRIC_LOG = "Rubric PDF changelog.md"        # in RUBRIC_NOTES: every round of remarks, and the approval
+# One grading skill per assignment, built from its approved rubric (tools/assignment_skill.py), in the COURSE folder:
+# "<course>/Grading skills/<skill name>/". Not in the assignment folder and not at the top of the data folder, where
+# the site would take it for an assignment or a course
+GRADING_SKILLS = "Grading skills"
 OFFICIAL_KEY_TEXT = "Official key.txt"
 OFFICIAL_KEY_OLD = "Earlier official keys"
 # A pull never deletes or overwrites a submission: a file that a newer download replaces (a resubmission, or a
@@ -94,10 +99,32 @@ SHARED_COURSE_FOLDER = "YallaLinearit"
 STATISTICS = "Statistics"
 STATS_FILE = "Assignment {}.json"
 STATS_EXPORT = "All assignments.csv"
+FOR_BOT = "For bot"                           # next to the data folder in the lecturer's OneDrive: the exercise sheets with full solutions (NN-*-sheet.tex, the newer ones in "new/")
+REPORTS = "Reports"                         # in each assignment folder: the saved reports
+REPORT_PDF = "Lecturers report.pdf"         # in Reports/: the latest full report for the teaching staff
+REPORT_INFO = "Lecturers report.json"       # next to it: when, by whom, how many of how many works
+REPORT_SUMMARY = "Summary edits.json"        # in Reports/: the team's edits of the report's opening part (themes, wording, recommendations)
+REFERENCE_EDITS = "Reference edits.json"    # in Reports/: the team's own wording of a question, an answer or a solution, shown in the manual review next to the work
+REPORT_EDITS = "Report edits.json"          # in Reports/: the team's edits of the report's text (mistakes reworded or hidden), kept for every later report
+REPORT_MERGES = "Mistake merges.json"      # in Reports/: which common-mistake wordings Claude was sure are the same remark (report/merge.py), per section
 PULL_LOCK = "Pull in progress.txt"      # in the assignment folder while a pull runs (see lock.py)
 UPLOAD_LOCK = "Upload in progress.txt"  # in the assignment folder while an upload to Moodle runs
 # The last pull's check, in the assignment folder: nothing lost, missed, doubled or changed (pull_check.py)
 PULL_CHECK = "Pull check.json"
+PULL_REPORT = "Pull report.txt"      # the same, in Hebrew for a person: how many came, how many were expected
+# The last return's check, in the assignment folder: every file in every ZIP against the key, the marked file and the
+# grade (return_check.py), and the same in Hebrew
+RETURN_CHECK = "Return check.json"
+RETURN_REPORT = "Return check.txt"
+# Moodle's pages for one assignment (its cmid, the "id=" of the assignment's address), for the steps a person follows.
+# The upload page for feedback ZIPs takes a dragged file; the grades page needs "Offline grading worksheet" on
+MOODLE_ASSIGN = "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id={id}"
+MOODLE_GRADING_PAGE = MOODLE_ASSIGN + "&action=grading"
+MOODLE_UPLOAD_ZIP_PAGE = MOODLE_ASSIGN + "&plugin=file&pluginsubtype=assignfeedback&action=viewpluginpage&pluginaction=uploadzip"
+MOODLE_UPLOAD_GRADES_PAGE = MOODLE_ASSIGN + "&plugin=offline&pluginsubtype=assignfeedback&action=viewpluginpage&pluginaction=uploadgrades"
+MOODLE_DOWNLOAD_GRADES_PAGE = MOODLE_ASSIGN + "&plugin=offline&pluginsubtype=assignfeedback&action=viewpluginpage&pluginaction=downloadgrades"
+UPLOAD_SHORTCUT = "Open the upload page in Moodle.url"      # a double-click opens the feedback ZIP page (in the batch folder)
+GRADES_SHORTCUT = "Open the grades upload page in Moodle.url"
 # In "3 - Ready to upload to Moodle" (upload.py, upload_log.py, send.py, send_grades.py)
 UPLOAD_STEPS = "Upload steps.txt"                        # the steps and a checklist for an upload by hand
 UPLOAD_LOG = "Upload log.csv"                            # what went up, per number (numbers only)
@@ -110,6 +137,10 @@ USAGE_LOG = "Grading usage.jsonl"
 # The folders' default names (data_dir, work_dir), and the system folder's name inside the synced course folder
 DATA_FOLDER = "Exercise Checking System"
 WORK_FOLDER = "Moodle originals"
+# in the work folder: the pages of submissions as JPEG, drawn once for the manual review screen (dashboard/actions.py).
+# Local only, never in OneDrive: works carry names. One folder per submission as it is now, removed after two weeks unused
+PAGE_CACHE = "Page cache"
+VIEW_CACHE = "View cache"  # the site's view of each assignment, kept so a restart doesn't build all of them again
 
 
 def data_dir() -> Path:

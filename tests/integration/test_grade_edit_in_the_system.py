@@ -46,11 +46,10 @@ def test_the_dashboard_connects_the_ledger_and_an_edit_is_intent_then_done(root,
     assert all(e.get("grade") in (None, 85, "85") for e in got["history"] if e["action"] == "grade_set")
 
 
-def test_the_server_asks_for_a_reason_and_shows_the_history(root, server):
+def test_the_server_logs_the_reason_when_given_and_shows_the_history(root, server):
+    # הסיבה רשות (אורי, 2026-12-16): כשכותבים אותה היא נרשמת ביומן ומוצגת
     a = graded(root)
     body = {"course": COURSE, "assignment": HW, "number": "0001", "points": FULL, "comments": [], "feedback": ""}
-    st, out = call(server, "POST", "/api/review", body)
-    assert st == 422 and out["needReason"] and "סיבה" in out["error"]
     st, out = call(server, "POST", "/api/review", {**body, "reason": "ערעור"})
     assert st == 200 and out["grade"] == 100 and out["from"] == "85"
     q = f"course={quote(COURSE)}&assignment={quote(HW)}&number=0001"

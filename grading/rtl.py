@@ -23,14 +23,37 @@ from pathlib import Path
 
 import pymupdf
 
-# אותו ביטוי כמו grade._MATH (tests/grading/test_rtl.py בודקת שהם זהים)
-MATH = re.compile(r"[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅][^\u0590-\u05FF]*")
+# אותו ביטוי כמו grade._MATH (tests/grading/test_rtl.py בודקת שהם זהים). "| t∈ℂ" בתחילת ביטוי שייך לו:
+# בלי זה ה-"|" נשאר בצד העברי, ו-"נשמט התחום \"| t∈ℂ\"" הוצג כ-t∈ℂ" |" (2026-11-16, 0093)
+MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
 _HEB = re.compile(r"[\u0590-\u05FF]")
 _MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
 _OPEN, _CLOSE = "([{", ")]}"
+# חץ שעומד בין מילים בעברית מצביע לכיוון הקריאה, כמו סוגריים: "הפיכה ⇒ רק x=0" נקרא מימין לשמאל, ולכן החץ מצויר ⇐.
+# עד 2026-12-01 הוא צויר כמו שנכתב, והצביע חזרה אל מה שלפניו: הטענה נקראה הפוך (המרצה, על הערות של הגשה 4).
+# חץ בתוך ביטוי מתמטי ("R2-R1→R2", "x=0 ⇒ y=1") נשאר כמו שהוא: הביטוי נקרא משמאל לימין
+ARROWS = "⇒⇐→←⟹⟸⟶⟵↦↤⇔↔⟺⟷"
+_ARROW_MIRROR = str.maketrans("⇒⇐→←⟹⟸⟶⟵↦↤", "⇐⇒←→⟸⟹⟵⟶↤↦")
+_ARROWS_ONLY = re.compile(f"[{ARROWS}]+")
+# קבוצה בסוגריים מסולסלים שאין בה עברית היא ביטוי אחד, משמאל לימין, גם כשהיא מתחילה בשלוש נקודות: "{ … | t∈ℝ}"
+# צוירה "{| t∈ℝ … }" (814 הערות בהגשה 3: הביטוי התחיל רק מהאות הראשונה, והסוגר הפותח נשאר בעברית)
+_SET = re.compile(r"\{[^{}\u0590-\u05FF]*\}")
+# התווית שפותחת הערה: מודגשת, וכל מה שאחריה מתחיל באותו טור
+LABELS = ("שגוי:", "נכון:", "חסר:", "הערה:", "צריך:")
+# בין מילים החץ הקצר של הגופן קטן ודק ליד האותיות; החץ הארוך נקרא טוב יותר. רק כשיש לו גליף בגופנים של המחשב
+_ARROW_LONG = {"⇐": "⟸", "⇒": "⟹", "⇔": "⟺"}
+
+
+def _flow_arrow(island: str, bold: bool) -> str:
+    """An arrow standing between Hebrew words, as it is drawn: pointing the way the sentence is read, and long."""
+    F = _fonts()
+    out = island.translate(_ARROW_MIRROR)[::-1]
+    fonts = [F.bold if bold else F.regular, F.regular, *F.fallbacks]
+    return "".join(_ARROW_LONG[c] if c in _ARROW_LONG and any(f.has_glyph(ord(_ARROW_LONG[c])) for f in fonts) else c
+                   for c in out)
 # בתוך עברית: רצף של תווים שאינם עברית, רווח או פיסוק נשאר משמאל לימין (ℝ², λ, ≠, ✓)
 _ISLAND = re.compile(r"[^\u0590-\u05FF\s.,;:!?()\[\]{}<>\"'\-–־/]+")
-_ALNUM = re.compile(r"[A-Za-z0-9∅]")
+_ALNUM = re.compile(r"[A-Za-z0-9∅\U000F0000-\U000FFFFF]")  # a drawn fraction or matrix (_MAT) is math too (hw5 0480: "=-|..|" came out reversed)
 
 _BOLD_NAMES = ["arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "NotoSansHebrew-Bold.ttf", "FreeSansBold.ttf"]
 # לתווים שאין בגופן העברי: Segoe UI Symbol ב-Windows, DejaVu/Noto ב-Linux, Apple Symbols ב-macOS
@@ -44,6 +67,9 @@ _FALLBACKS = [
     Path("/Library/Fonts/Arial Unicode.ttf"),
     Path("/System/Library/Fonts/Apple Symbols.ttf"),
 ]
+
+
+_HEB_ANY = re.compile(r"[֐-׿]")
 
 
 def _heb(c: str) -> bool:
@@ -64,18 +90,30 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
     def add(s: str, m: bool) -> None:
         if not s:
             return
-        if out and not m and not out[-1][1]:
-            out[-1] = (out[-1][0] + s, False)
+        if out and m == out[-1][1]:   # צמודים ומאותו סוג: קטע אחד ("A=" ואחריו "{ … }" הם ביטוי אחד)
+            out[-1] = (out[-1][0] + s, m)
         else:
             out.append((s, m))
 
     pos = 0
     if math:
-        for mt in MATH.finditer(text):
+        sets = [(m.start(), m.end()) for m in _SET.finditer(text) if not _ALNUM.search(m.group(0)) or "…" in m.group(0)
+                or "..." in m.group(0)]
+        for mt in sorted(list(MATH.finditer(text)) + list(_SET.finditer(text)), key=lambda m: (m.start(), -m.end())):
             start, run = mt.start(), mt.group(0)
+            if start < pos:
+                continue  # בתוך קטע שכבר נלקח
+            whole = next(((a, b) for a, b in sets if a <= start < b), None)
+            if whole:     # כל הקבוצה, מהסוגר הפותח עד הסוגר הסוגר
+                add(text[pos:whole[0]], False)
+                add(text[whole[0]:whole[1]], True)
+                pos = whole[1]
+                continue
             if run.startswith("-") and start > 0 and _heb(text[start - 1]):
                 start, run = start + 1, run[1:]
             core = re.sub(r"\s+[-–]\s*$", "", run).rstrip(" ,;:.([{")
+            # a trailing arrow leads to the Hebrew after it ("רק x=0 ⇒ הפיכה"): it belongs to the sentence, not to x=0
+            core = core.rstrip(ARROWS + " ").rstrip(" ,;:.([{") if core.rstrip()[-1:] in ARROWS else core
             lead = 0
             while core and core[0] in _OPEN and _depth(core) > 0:
                 core, lead = core[1:], lead + 1
@@ -85,10 +123,177 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 continue
             start += lead
             add(text[pos:start], False)
+            # "6, 7, 8א": a list of plain numbers is Hebrew text with numbers in it, not one left-to-right expression,
+            # or it reads "8, 7, 6" (critic of 2026-11-28, a summary line); each number stands alone
+            if re.fullmatch(r"\d+(?:\s*,\s*\d+)+", core):
+                for k, piece in enumerate(re.split(r"(\s*,\s*)", core)):
+                    add(piece, k % 2 == 0)
+                pos = start + len(core)
+                continue
+            # "x=..." / "A∩B=…": dots right after an open expression belong to it, or they show on its far side
+            tail = re.match(r"(?:\.\.\.|…)", text[start + len(core):])
+            if tail and core[-1:] in "=+-,(":
+                core += tail.group(0)
             add(re.sub(r"(\d+(?:[./]\d+)?)-$", r"-\1", core), True)
             pos = start + len(core)
     add(text[pos:], False)
     return out
+
+
+# ---------- matrices ----------
+# A matrix the grader writes in a line, "(1 0; 0 1)", "[1 2 | 3; 4 5 | 6]", "det(1 1; 2 3)", is drawn as a matrix: its
+# rows one above the other in brackets, the line as tall as it needs (the team, 2026-12-08: "a matrix in a note is not
+# written as a matrix"). Rows are split by ";", entries by spaces (or commas); a "|" in the same place in every row is
+# the bar of an augmented matrix. Anything else in brackets stays text.
+_MATRIX = re.compile(r"([(\[])\s*([^()\[\]\u0590-\u05FF;\n]+(?:;[^()\[\]\u0590-\u05FF;\n]+)+)\s*([)\]])")
+MAT_ENTRY = 0.82   # the entries' size, of the note's size
+MAT_PITCH = 1.05   # rows apart, in the entries' size
+MAT_GAP = 0.75     # between columns, in the entries' size
+MAT_BRACKET = 0.3  # a bracket's width, of the note's size
+MAT_AXIS = 0.3     # the middle of a matrix sits this far above the baseline (of the note's size), like "="
+
+
+@dataclass
+class Matrix:
+    rows: list[list[str]]
+    bar: int | None     # the augmented bar comes before this column
+    square: bool        # [ ] (else ( ))
+    det: bool = False   # a determinant: between vertical lines, "|1 2; 3 4|" or "det(1 2; 3 4)"
+
+    def cols(self) -> int:
+        return len(self.rows[0])
+
+    def col_widths(self, F: "_Fonts") -> list[float]:   # at size 1 of the entries
+        return [max(F.width(r[j], False) for r in self.rows) for j in range(self.cols())]
+
+    def width(self, F: "_Fonts") -> float:   # at size 1 of the note
+        inner = (sum(self.col_widths(F)) + MAT_GAP * (self.cols() - 1 + (self.bar is not None))) * MAT_ENTRY
+        return inner + 2 * (MAT_BRACKET + 0.12)
+
+    def height(self) -> float:   # at size 1 of the note
+        return len(self.rows) * MAT_PITCH * MAT_ENTRY + 0.2
+
+
+# a single row with an augmented bar, numbers and letters only: "(0 -1 5 | 4)"
+_ROW = re.compile(r"(\()\s*((?:-?[\w.²]+\s+)*-?[\w.²]+\s*\|\s*-?[\w.²]+)\s*(\))")
+
+_MAT_BY_SRC: dict[str, str] = {}
+_MAT: dict[str, Matrix] = {}
+_MAT_LOCK = threading.Lock()
+
+
+def _parse_matrix(open_: str, body: str, close: str) -> Matrix | None:
+    if open_ == "|" or open_.startswith("det"):   # a determinant: no augmented bar inside it
+        # |...| or det(...), never "|3; 2)" cut out of a bracket (the user, 9.12: "(1 0; 0 1 | 3; 2)" drew a determinant)
+        if "|" in body or (open_ == "|") != (close == "|"):
+            return None
+        mat = _parse_matrix("(", body, ")")
+        if mat is not None:
+            mat.det = True
+        return mat
+    if (open_ == "(") != (close == ")"):
+        return None
+    rows = []
+    for r in body.split(";"):
+        r = r.strip()
+        cells = r.split() if " " in r else [c.strip() for c in r.split(",")]
+        rows.append([c for c in cells if c])
+    bars = [r.index("|") if "|" in r else None for r in rows]
+    bar = bars[0] if bars[0] is not None and len(set(bars)) == 1 else None
+    if bar is not None:
+        rows = [[c for c in r if c != "|"] for r in rows]
+    n = len(rows[0])
+    # one row is a matrix only with its augmented bar: "(0 -1 5 | 4)", a row of an augmented matrix (the user, 9.12,
+    # hw5 0390 15ב: drawn as words, the row read backwards, "(4 | 5 -1 0)")
+    if (len(rows) < 2 and bar is None) or n < 1 or any(len(r) != n for r in rows) or len(rows) * n > 36:
+        return None
+    if any(len(c) > 8 or "|" in c or not all(drawable(ch) for ch in c) for r in rows for c in r):
+        return None
+    return Matrix(rows, bar, open_ == "[")
+
+
+# A determinant is written between vertical lines (the course, 2026-12-08: "נכון: 4·det(1 α; α 1)" was drawn as a
+# matrix in round brackets after "det", hw5 0691 10ד): "det(1 α; α 1)" and "|1 α; α 1|" are both drawn |1 α; α 1|
+_DET = re.compile(r"(det\s*\(|\|)\s*([^()\[\]|\u0590-\u05FF;\n]+(?:;[^()\[\]|\u0590-\u05FF;\n]+)+)\s*(\)|\|)")
+
+# ---------- fractions ----------
+# "α/(α-1)", "(t²-2)/t", "1/(ad-bc)" are drawn as fractions: the numerator over a bar over the denominator (the team,
+# 2026-12-08, hw5 0777 15א: "α/(α-1), צריך α/(1-α)" read as one run of slashes and brackets). A side is a group in
+# round brackets (drawn without them) or one run of letters and digits; "-" and "+" end it, so "-2/t" is minus 2/t.
+# An arrow or ~ ends it too (the user, 9.12, hw5 0962 15ב: "R₂/3→R₂" was drawn as R₂ over "3→R₂").
+_SIDE = r"(?:\(([^()\u0590-\u05FF/\n]{1,16})\)|([^\s/()\[\]{}|\u0590-\u05FF.,;:=+\-−<>≠≤≥·*→←⇒⇔↔~\U000F0000-\U000FFFFF]{1,10}))"
+# a minus right before it (not after a number: "0-2/t") goes with it, or it shows on the fraction's far side in Hebrew
+_FRACTION = re.compile(r"(?:(?<![\w)\]])([-−]))?(?<![/\w)])" + _SIDE + r"/" + _SIDE + r"(?![\w(/])")
+FRAC_SIZE = 0.78   # the numerator and the denominator, of the note's size
+FRAC_GAP = 0.12    # between the bar and each of them, of the note's size
+
+
+@dataclass
+class Fraction:
+    num: str
+    den: str
+    sign: str = ""   # a minus before it, drawn on its left
+
+    def width(self, F: "_Fonts") -> float:   # at size 1 of the note
+        return max(F.width(self.num, False), F.width(self.den, False)) * FRAC_SIZE + 0.24 + F.width(self.sign, False)
+
+    def height(self) -> float:   # at size 1 of the note
+        return 2 * (FRAC_SIZE * 0.95 + FRAC_GAP)
+
+
+def _register(src: str, make) -> str:
+    with _MAT_LOCK:
+        ch = _MAT_BY_SRC.get(src)
+        if ch is None:
+            obj = make()
+            if obj is None:
+                return src
+            n = len(_MAT)
+            if n >= 65000:
+                return src
+            ch = chr(0xF0000 + n)
+            _MAT_BY_SRC[src], _MAT[ch] = ch, obj
+    return ch
+
+
+def _parse_fraction(m: re.Match) -> "Fraction | None":
+    num = (m.group(2) or m.group(3) or "").strip()
+    den = (m.group(4) or m.group(5) or "").strip()
+    if not num or not den or not all(drawable(c) for c in num + den):
+        return None
+    if re.fullmatch(r"\d+", num) and re.fullmatch(r"\d{3,}", den):   # a date or a number like 1/2026 stays text
+        return None
+    return Fraction(num, den, "-" if m.group(1) else "")
+
+
+def _with_matrices(text: str) -> str:
+    """The text with every matrix, determinant and fraction replaced by its own private character (the same source,
+    the same character)."""
+    def sub(m: re.Match) -> str:
+        return _register(m.group(0), lambda: _parse_matrix(m.group(1), m.group(2), m.group(3)))
+    if ";" in text:
+        text = _DET.sub(sub, text)
+        text = _MATRIX.sub(sub, text)
+    if "|" in text:
+        text = _ROW.sub(sub, text)
+    if "/" in text:
+        text = _FRACTION.sub(lambda m: _register(m.group(0), lambda: _parse_fraction(m)), text)
+    return text
+
+
+def _line_matrix(line) -> float:
+    """The height (size 1) of the tallest matrix or fraction in a line of a layout, 0 when it has none."""
+    return max((_MAT[c].height() for w in line for p in w for c in p.text if c in _MAT), default=0.0)
+
+
+def line_height(line, size: float, lh: float) -> float:
+    m = _line_matrix(line)
+    return max(size * lh, (m + 0.45) * size) if m else size * lh
+
+
+def height(lay: "Layout", size: float, lh: float = 1.25) -> float:
+    """The height (points) a layout takes at this size: a line with a matrix is as tall as the matrix."""
+    return sum(line_height(line, size, lh) for line in lay.lines)
 
 
 # ---------- גופנים ----------
@@ -107,6 +312,8 @@ class _Fonts:
 
     def glyph(self, c: str, bold: bool) -> tuple[pymupdf.Font, float]:
         """הגופן שמצייר את התו, והרוחב שלו בגודל 1."""
+        if c in _MAT:  # a matrix (see above): its width, and no font
+            return None, _MAT[c].width(self)
         key = (c, bold)
         hit = self._cache.get(key)
         if hit is None:
@@ -129,6 +336,12 @@ def _fonts() -> _Fonts:
     return f
 
 
+def drawable(c: str) -> bool:
+    """Whether a font on this computer has the character (glyph falls back to the Hebrew font, which draws a box)."""
+    F = _fonts()
+    return any(f.has_glyph(ord(c)) for f in [F.regular] + F.fallbacks)
+
+
 # ---------- פריסה ----------
 @dataclass
 class Piece:
@@ -136,11 +349,13 @@ class Piece:
     ltr: bool
     w: float          # רוחב בגודל גופן 1
     run: int = -1     # מספר הביטוי המתמטי (כדי לחבר מחדש חלקים של ביטוי שנשבר ושנפלו באותה שורה)
+    bold: bool = False  # התווית שפותחת הערה ("שגוי:"): מודגשת גם כשההערה לא
 
 
 @dataclass
 class Layout:
     lines: list[list[list[Piece]]] = field(default_factory=list)   # שורה = מילים (בסדר הלוגי), מילה = חלקים
+    indents: list[float] = field(default_factory=list)             # כמה כל שורה מוזחת מהקצה הימני (שורת המשך של הערה עם תווית)
     widths: list[float] = field(default_factory=list)              # רוחב כל שורה, בגודל 1
     space: float = 0.0
 
@@ -153,23 +368,50 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
     def piece(s: str, ltr: bool, run: int = -1) -> None:
         cur.append(Piece(s, ltr, F.width(s, bold), run))
 
-    for i, (seg, is_math) in enumerate(segments(par, math)):
+    segs = segments(par, math)
+    for i, (seg, is_math) in enumerate(segs):
         if is_math:
-            piece(seg, True, i)
+            # a sign at the formula's end, right before Hebrew, belongs between them in the sentence: "A=(מורחבת)" is
+            # read A, =, (מורחבת), and drawn "=A" before this (the user, 9.12, hw5 0856 15א: "the notes get mixed up")
+            nxt = segs[i + 1][0] if i + 1 < len(segs) else ""
+            tail = re.search(r"[=+·≠≤≥<>]+$", seg) if _HEB_ANY.search(nxt[:3]) and not nxt[:1].isspace() else None
+            if tail and tail.start() > 0:
+                piece(seg[:tail.start()], True, i)
+                piece(tail.group(0), False)
+            else:
+                piece(seg, True, i)
             continue
+        depth = 0  # a space inside a formula's open bracket, "det(Aᵗ A)", does not end the word (the user, 9.12, hw5 0856 8ד)
         for tok in re.split(r"(\s+)", seg):
             if not tok:
                 continue
             if tok.isspace():
+                if depth > 0 and cur and cur[-1].ltr and "\n" not in tok:
+                    piece(" ", True)
+                    continue
                 if cur:
                     words.append(cur)
                     cur = []
                 continue
+            # only a bracket of letters ("det(", "(det"): a row of numbers "(0 -1 5 | 4)" stays words, as before
+            depth = (max(depth + tok.count("(") - tok.count(")"), 0)
+                     if not _HEB_ANY.search(tok) and "|" not in tok and (depth or re.search(r"[A-Za-z]\(|\([A-Za-z]", tok))
+                     else 0)
             pos = 0
             for m in _ISLAND.finditer(tok):
                 if m.start() > pos:
                     piece(tok[pos:m.start()], False)
-                piece(m.group(0), True)
+                island = m.group(0)
+                # a sign at the island's end, right before Hebrew in the same word, is the sentence's ("A=(מורחבת)":
+                # the "=" goes between A and the Hebrew, not on A's far side; the user, 9.12, hw5 0856 15א)
+                rest = tok[m.end():]
+                tail = re.search(r"[=+·≠≤≥<>]+$", island) if rest and _HEB_ANY.search(rest[:3]) else None
+                if tail and tail.start() > 0:
+                    head = island[:tail.start()]
+                    piece(_flow_arrow(head, bold) if _ARROWS_ONLY.fullmatch(head) else head, True)
+                    piece(tail.group(0), False)
+                else:
+                    piece(_flow_arrow(island, bold) if _ARROWS_ONLY.fullmatch(island) else island, True)
                 pos = m.end()
             if pos < len(tok):
                 piece(tok[pos:], False)
@@ -178,13 +420,31 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
     return words
 
 
+def _math_breaks(s: str) -> list[str]:
+    """A formula's pieces for wrapping: at its spaces and after its "=" signs, never inside a bracket (the user, 9.12,
+    hw5 0856 8ד: "det(AᵗA)=det(Aᵗ)det(A)=(det A)²" wrapped as "(det" / "A)²")."""
+    out, cur, depth = [], "", 0
+    for c in s:
+        depth = max(depth + (c in "([{") - (c in ")]}"), 0)
+        if c == " " and depth == 0:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += c
+        if c == "=" and depth == 0:
+            out.append(cur)
+            cur = ""
+    out.append(cur)
+    return [x for x in out if x]
+
+
 def _split(word: list[Piece], bold: bool) -> list[list[Piece]]:
     """מילה רחבה מהשורה: נשברת ברווחים שבתוך הביטויים המתמטיים שלה."""
     F = _fonts()
     out: list[list[Piece]] = []
     cur: list[Piece] = []
     for p in word:
-        parts = [s for s in p.text.split(" ") if s] if p.ltr and p.run >= 0 else [p.text]
+        parts = _math_breaks(p.text) if p.ltr and p.run >= 0 else [p.text]
         for j, s in enumerate(parts):
             if j:
                 out.append(cur)
@@ -206,23 +466,44 @@ def _join(line: list[list[Piece]], space: float) -> list[list[Piece]]:
     return out
 
 
-def layout(text: str, width: float, bold: bool = False, math: bool = True) -> Layout:
-    """שבירת שורות חמדנית לפי רוחב (ביחידות של גודל גופן 1: width = רוחב בנקודות / גודל הגופן)."""
+def _label_width(text: str, labels: bool) -> float:
+    """The width of the widest label that opens a line of this text (in bold), so every line's text starts in one
+    column: "שגוי:" is wider than "נכון:". 0 when no line opens with a label."""
+    if not labels:
+        return 0.0
     F = _fonts()
+    found = [w for par in str(text).split("\n") for w in [par.split(" ", 1)[0]] if w in LABELS and par.strip() != w]
+    return max((F.width(w, True) for w in found), default=0.0)
+
+
+def layout(text: str, width: float, bold: bool = False, math: bool = True, labels: bool = False) -> Layout:
+    """שבירת שורות חמדנית לפי רוחב (ביחידות של גודל גופן 1: width = רוחב בנקודות / גודל הגופן).
+    labels: הערה על עבודה. התווית שפותחת שורה ("שגוי:", "נכון:", "חסר:", "הערה:") מודגשת, והתוויות באותו רוחב, כך
+    שהטקסט שאחרי "שגוי:" והטקסט שאחרי "נכון:" מתחילים באותו מקום."""
+    F = _fonts()
+    text = _with_matrices(str(text))
     space = F.glyph(" ", bold)[1]
     out = Layout(space=space)
+    label_w = _label_width(text, labels)
     for par in str(text).split("\n"):
         queue = _words(par, bold, math)
+        hang = 0.0
+        if label_w and queue and len(queue) > 1 and len(queue[0]) == 1 and queue[0][0].text in LABELS:
+            queue[0] = [Piece(queue[0][0].text, False, label_w, bold=True)]
+            # שורת המשך לא מוזחת מתחת לטקסט: ההזחה גזלה רוחב, הערות של שלוש שורות נעשו ארבע וכיסו יותר מהעבודה
+            # (נבדק על גלריה של הערות אמיתיות, 2026-12-01). התוויות ברוחב אחד, וזה מה שמיישר את הטקסט שאחריהן
         lines: list[list[list[Piece]]] = []
         cur: list[list[Piece]] = []
         cw = 0.0
         while queue:
             word = queue.pop(0)
             ww = sum(p.w for p in word)
-            if cur and cw + space + ww > width + 1e-6:
+            room = width - (hang if lines else 0.0)   # שורת המשך צרה יותר: היא מוזחת מתחת לטקסט
+            if cur and cw + space + ww > room + 1e-6:
                 lines.append(cur)
                 cur, cw = [], 0.0
-            if not cur and ww > width + 1e-6:
+                room = width - hang
+            if not cur and ww > room + 1e-6:
                 parts = _split(word, bold)
                 if len(parts) > 1:
                     queue[:0] = parts
@@ -230,10 +511,12 @@ def layout(text: str, width: float, bold: bool = False, math: bool = True) -> La
             cw += ww + (space if cur else 0)
             cur.append(word)
         lines.append(cur)   # פסקה ריקה היא שורה ריקה
-        for line in lines:
+        for k, line in enumerate(lines):
             line = _join(line, space)
             out.lines.append(line)
-            out.widths.append(sum(p.w for w in line for p in w) + space * max(len(line) - 1, 0))
+            indent = hang if k else 0.0
+            out.indents.append(indent)
+            out.widths.append(indent + sum(p.w for w in line for p in w) + space * max(len(line) - 1, 0))
     return out
 
 
@@ -243,21 +526,39 @@ def width(text: str, size: float, bold: bool = False, math: bool = True) -> floa
     return max(lay.widths, default=0.0) * size
 
 
-def measure(text: str, width: float, size: float, bold: bool = False, lh: float = 1.25, math: bool = True) -> float:
+def measure(text: str, width: float, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
+            labels: bool = False) -> float:
     """הגובה (נקודות) שהטקסט צריך ברוחב width ובגודל size."""
-    return len(layout(text, width / size, bold, math).lines) * size * lh
+    return height(layout(text, width / size, bold, math, labels), size, lh)
 
 
 def fit(text: str, rect: pymupdf.Rect, size: float, bold: bool = False, lh: float = 1.25, math: bool = True,
-        min_size: float = 4.0) -> tuple[float, Layout] | None:
+        min_size: float = 4.0, labels: bool = False) -> tuple[float, Layout] | None:
     """הגודל הגדול ביותר (עד size) שבו הטקסט נכנס למלבן, והפריסה שלו. None אם גם min_size לא נכנס."""
     s = size
     while s >= min_size:
-        lay = layout(text, rect.width / s, bold, math)
-        if len(lay.lines) * s * lh <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
+        lay = layout(text, rect.width / s, bold, math, labels)
+        if height(lay, s, lh) <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
             return s, lay
         s *= 0.93
     return None
+
+
+def balance(text: str, width: float, size: float, bold: bool = False, math: bool = True, labels: bool = False) -> Layout:
+    """אותו מספר שורות כמו בשבירה החמדנית ברוחב width (נקודות), אבל ברוחב הקטן ביותר שמחזיק אותן: השורות יוצאות
+    שוות בערך, בלי מילה אחת לבד בשורה האחרונה ("חסרה בדיקה שהנקודה (1,-1) נמצאת על" ואז "L2", 2026-11-14)."""
+    lay = layout(text, width / size, bold, math, labels)
+    n = len(lay.lines)
+    if n < 2:
+        return lay
+    lo, hi = 0.3 * width, width
+    for _ in range(14):
+        mid = (lo + hi) / 2
+        if len(layout(text, mid / size, bold, math, labels).lines) <= n:
+            hi = mid
+        else:
+            lo = mid
+    return layout(text, hi / size, bold, math, labels)
 
 
 def _rgb(color) -> tuple[float, float, float]:
@@ -283,7 +584,7 @@ def draw(page: pymupdf.Page, rect, text: str, size: float, color="#000000", *, b
     else:
         lay = layout(text, rect.width / size, bold, math)
     write(page, rect, lay, size, color, bold=bold, align=align, lh=lh)
-    return len(lay.lines) * size * lh
+    return height(lay, size, lh)
 
 
 def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, color, *, bold: bool = False,
@@ -302,17 +603,78 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
         def at(x: float, y: float) -> pymupdf.Point:
             return pymupdf.Point(x, y)
 
-    def put(x: float, y: float, c: str) -> float:
-        font, w = F.glyph(c, bold)
+    strokes: list[tuple] = []   # the brackets and bars of the matrices, in the page as shown
+
+    def matrix(x: float, y: float, mat: Matrix) -> float:
+        es = size * MAT_ENTRY
+        w, h = mat.width(F) * size, mat.height() * size
+        top, bot = y - MAT_AXIS * size - h / 2, y - MAT_AXIS * size + h / 2
+        b, pad = MAT_BRACKET * size, 0.12 * size
+        x0, x1 = x + pad, x + w - pad
+        if mat.det:
+            strokes.append(("poly", [(x0 + b * 0.5, top), (x0 + b * 0.5, bot)]))
+            strokes.append(("poly", [(x1 - b * 0.5, top), (x1 - b * 0.5, bot)]))
+        elif mat.square:
+            strokes.append(("poly", [(x0 + b * 0.7, top), (x0, top), (x0, bot), (x0 + b * 0.7, bot)]))
+            strokes.append(("poly", [(x1 - b * 0.7, top), (x1, top), (x1, bot), (x1 - b * 0.7, bot)]))
+        else:
+            strokes.append(("curve", (x0 + b, top), (x0 - b * 0.15, top + h * 0.25), (x0 - b * 0.15, bot - h * 0.25), (x0 + b, bot)))
+            strokes.append(("curve", (x1 - b, top), (x1 + b * 0.15, top + h * 0.25), (x1 + b * 0.15, bot - h * 0.25), (x1 - b, bot)))
+        cols = mat.col_widths(F)
+        cx = x0 + b
+        for j, cw in enumerate(cols):
+            if mat.bar == j and j:
+                strokes.append(("poly", [(cx, top + 0.1 * size), (cx, bot - 0.1 * size)]))  # in the middle of two gaps
+                cx += MAT_GAP * es
+            for i, row in enumerate(mat.rows):
+                cell = row[j]
+                cy = top + (0.1 + (i + 0.5) * MAT_PITCH * MAT_ENTRY) * size + 0.36 * es
+                xx = cx + (cw * es - F.width(cell, False) * es) / 2
+                for c in cell:
+                    font, gw = F.glyph(c, False)
+                    tw.append(at(xx, cy), c, font=font, fontsize=es)
+                    xx += gw * es
+            cx += cw * es + MAT_GAP * es
+        return w
+
+    def fraction(x: float, y: float, fr: Fraction) -> float:
+        fs = size * FRAC_SIZE
+        w = fr.width(F) * size
+        if fr.sign:
+            font, gw = F.glyph(fr.sign, False)
+            tw.append(at(x, y), fr.sign, font=font, fontsize=size)
+            x, w = x + gw * size, w - gw * size
+        axis = y - MAT_AXIS * size
+        strokes.append(("poly", [(x + 0.08 * size, axis), (x + w - 0.08 * size, axis)]))
+        for part, base in ((fr.num, axis - FRAC_GAP * size + F.desc * fs),
+                           (fr.den, axis + FRAC_GAP * size + 0.72 * fs)):
+            xx = x + (w - F.width(part, False) * fs) / 2
+            for c in part:
+                font, gw = F.glyph(c, False)
+                tw.append(at(xx, base), c, font=font, fontsize=fs)
+                xx += gw * fs
+        return fr.width(F) * size
+
+    def put(x: float, y: float, c: str, heavy: bool = False) -> float:
+        if c in _MAT:
+            obj = _MAT[c]
+            return fraction(x, y, obj) if isinstance(obj, Fraction) else matrix(x, y, obj)
+        font, w = F.glyph(c, bold or heavy)
         tw.append(at(x, y), c, font=font, fontsize=size)
         return w * size
 
     line_h = size * lh
-    base0 = rect.y0 + (line_h - (F.asc - F.desc) * size) / 2 + F.asc * size
+    top = rect.y0
     for k, (line, w1) in enumerate(zip(lay.lines, lay.widths)):
-        base = base0 + k * line_h
+        lh_k = line_height(line, size, lh)
+        if lh_k > line_h:   # a line with a matrix: the matrix's middle on the line's middle
+            base = top + lh_k / 2 + MAT_AXIS * size
+        else:
+            base = top + (line_h - (F.asc - F.desc) * size) / 2 + F.asc * size
+        top += lh_k
         w = w1 * size
         x = rect.x1 if align == "right" else rect.x0 + w if align == "left" else (rect.x0 + rect.x1 + w) / 2
+        x -= (lay.indents[k] if k < len(lay.indents) else 0.0) * size
         for j, word in enumerate(line):
             if j:
                 x -= put(x - lay.space * size, base, " ")
@@ -322,15 +684,22 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
                 if p.ltr:
                     xx = x
                     for c in p.text:
-                        xx += put(xx, base, c)
+                        xx += put(xx, base, c, p.bold)
                 else:
                     xx = x + pw
                     for c in p.text:
                         c = c.translate(_MIRROR)
-                        xx -= F.glyph(c, bold)[1] * size
-                        put(xx, base, c)
+                        xx -= F.glyph(c, bold or p.bold)[1] * size
+                        put(xx, base, c, p.bold)
     if rot:
         m = page.derotation_matrix
         tw.write_text(page, color=_rgb(color), morph=(fix_u, pymupdf.Matrix(m.a, -m.b, -m.c, m.d, 0, 0)))
     else:
         tw.write_text(page, color=_rgb(color))
+    d = page.derotation_matrix
+    for st in strokes:
+        pts = [pymupdf.Point(*q) * d for q in (st[1] if st[0] == "poly" else st[1:])]
+        if st[0] == "poly":
+            page.draw_polyline(pts, color=_rgb(color), width=0.07 * size, overlay=True)
+        else:
+            page.draw_bezier(*pts, color=_rgb(color), width=0.07 * size, overlay=True)

@@ -230,3 +230,33 @@ def _mistakes(i: int, q: dict, pts: float, graded: dict, fits: dict, notes: dict
                     "in_rubric": text in known,
                     "deduction": _round(known[text]) if text in known and known[text] is not None else _round(typical)})
     return sorted(out, key=lambda m: (-m["count"], m["text"]))
+
+
+def student_tags(*, labels: list[str], rows: dict[str, dict], notes: dict[str, dict], marked: set[str] | None = None) -> dict:
+    """מי עשה איזו טעות, לחישוב נושאים שחוצים סעיפים (`report/summary.py`): בזיכרון בלבד, לא נשמר ב-Statistics/.
+
+    אותן עבודות ש-`compute` סופר כבדוקות (שורת ציון עם ציון, או קובץ מסומן). מחזיר:
+    `graded` כמה עבודות; `tags` {ניסוח הטעות: {אינדקס הסעיף: קבוצת מספרי עבודות}}; `missing` העבודות שיש בהן סעיף שלא הוגש;
+    `unsure` כמה ציוני סעיפים סומנו "לא בטוח" מתוך `section_grades`. מספרי עבודות בלבד, בלי שמות.
+    """
+    by_number = {grades.number_key(n): r for n, r in rows.items() if isinstance(r, dict)}
+    graded = {n for n, r in by_number.items() if (r.get("grade") or "").strip()} | {grades.number_key(n) for n in marked or set()}
+    notes = {grades.number_key(n): v for n, v in notes.items() if isinstance(v, dict)}
+    tags: dict[str, dict[int, set[str]]] = {}
+    missing: set[str] = set()
+    unsure = with_notes = 0
+    for n in sorted(graded):
+        note = notes.get(n)
+        if not note or not isinstance(note.get("mistakes"), list):
+            continue
+        with_notes += 1
+        for i, ts in enumerate(note["mistakes"][:len(labels)]):
+            for t in (x.strip() for x in ts if isinstance(x, str)) if isinstance(ts, list) else []:
+                if t:
+                    tags.setdefault(t, {}).setdefault(i, set()).add(n)
+        sub = note.get("submitted")
+        if isinstance(sub, list) and any(v is False for v in sub[:len(labels)]):
+            missing.add(n)
+        unsure += sum(1 for i in range(len(labels)) if _flag(note, "unsure", i))
+    return {"graded": len(graded), "with_notes": with_notes, "labels": list(labels), "tags": tags, "missing": missing,
+            "unsure": unsure, "section_grades": with_notes * len(labels)}

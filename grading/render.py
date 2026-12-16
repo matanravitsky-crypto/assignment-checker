@@ -20,9 +20,11 @@ from .submission import Submission
 
 # ---------- הגדרות: כדי לשנות גודל או פורמט, משנים רק כאן ----------
 
-# אורך הצד הארוך של כל תמונה, בפיקסלים.
-# Claude מקטין ממילא תמונות גדולות מזה, אז אין טעם לשלוח גדול יותר.
-MAX_SIDE = 1568
+# אורך הצד הארוך של כל תמונה, בפיקסלים. Claude מקטין ממילא תמונות גדולות מ-1568, אז אין טעם לשלוח גדול יותר.
+# טוקני תמונה הם רוחב × גובה / 750, אז 1200 במקום 1568 הם 41% פחות (נמדד על 20 עבודות: 1,923 → 1,126 טוקנים לעמוד),
+# אבל ב-1200 הבדיקה כבר זזה (97.4% סעיפים זהים ל-1568, פחות סימונים, יותר "לא בטוח"; grading/README.md, "טוקני הקלט"),
+# ולכן ברירת המחדל נשארת 1568. GRADE_MAX_SIDE ב-.env או בסביבה דורס (למשל 1200 כשהמכסה חשובה מהדיוק).
+MAX_SIDE = int(os.environ.get("GRADE_MAX_SIDE") or 1568)
 
 # פורמט התמונה. PNG שומר על הקווים החדים של כתב היד (JPEG מטשטש אותם קצת).
 IMAGE_FORMAT = "png"
@@ -97,9 +99,10 @@ GRID_STEP = 100
 GRID_COLOR = (1, 0.45, 0)
 
 
-def _with_grid(pix: pymupdf.Pixmap, label: str = "") -> pymupdf.Pixmap:
+def _with_grid(pix: pymupdf.Pixmap, label: str = "", pixels: bool = False) -> pymupdf.Pixmap:
     """הרשת הכתומה, ובראש התמונה התווית (למשל "page 3"): מספר העמוד כתוב בתמונה עצמה, כדי שהמודל לא ייקח אותו
-    משם הקובץ או ממקום התמונה ברשימה."""
+    משם הקובץ או ממקום התמונה ברשימה. pixels: קו כל 100 פיקסלים והמספרים הם הפיקסלים של התמונה (החיתוכים של
+    locate), כך שמודל שעונה בפיקסלים ומודל שקורא את הרשת נותנים אותו מספר."""
     w, h = pix.width, pix.height
     with pymupdf.open() as tmp:
         page = tmp.new_page(width=w, height=h)
@@ -108,22 +111,40 @@ def _with_grid(pix: pymupdf.Pixmap, label: str = "") -> pymupdf.Pixmap:
         if label:
             big = size * 1.6
             page.insert_text((w / 2 - big * len(label) * 0.28, big + 1), label, fontsize=big, color=GRID_COLOR)
-        for v in range(0, 1001, GRID_STEP):
-            x, y = v / 1000 * w, v / 1000 * h
-            if 0 < v < 1000:
+        if pixels:
+            xs = [(v, v) for v in range(0, w, GRID_STEP)]
+            ys = [(v, v) for v in range(0, h, GRID_STEP)]
+        else:
+            xs = ys = [(v, None) for v in range(0, 1001, GRID_STEP)]
+        for v, at in xs:
+            x = at if at is not None else v / 1000 * w
+            if 0 < x < w - 1:
                 page.draw_line((x, 0), (x, h), color=GRID_COLOR, width=0.7, stroke_opacity=0.55)
+            dx = min(max(x + 2, 1), w - size * 0.6 * (len(str(v)) + 1))
+            page.insert_text((dx, size), str(v), fontsize=size, color=GRID_COLOR)
+            page.insert_text((dx, h - 3), str(v), fontsize=size, color=GRID_COLOR)
+        for v, at in ys:
+            y = at if at is not None else v / 1000 * h
+            if 0 < y < h - 1:
                 page.draw_line((0, y), (w, y), color=GRID_COLOR, width=0.7, stroke_opacity=0.55)
-            label = str(v)
-            dx = min(max(x + 2, 1), w - size * 1.8)
             dy = min(max(y + size, size), h - 2)
-            page.insert_text((dx, size), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((dx, h - 3), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((2, dy), label, fontsize=size, color=GRID_COLOR)
-            page.insert_text((w - size * 1.9, dy), label, fontsize=size, color=GRID_COLOR)
+            page.insert_text((2, dy), str(v), fontsize=size, color=GRID_COLOR)
+            page.insert_text((w - size * 0.6 * (len(str(v)) + 1), dy), str(v), fontsize=size, color=GRID_COLOR)
         return page.get_pixmap(alpha=False)
 
 
-def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> PageImage:
+DARK_PAGE = 90  # חציון האפור של העמוד מתחת לזה = רקע כהה (כמו ב-ink_bbox)
+
+
+def is_dark(page: pymupdf.Page) -> bool:
+    """A page whose background is dark: light writing on black (a tablet's dark mode), or a night photo."""
+    import numpy as np
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(CROP_SCALE, CROP_SCALE), colorspace=pymupdf.csGRAY, alpha=False)
+    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    return int(np.median(gray)) < DARK_PAGE
+
+
+def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False, invert_dark: bool = False) -> PageImage:
     """מקבלת עמוד אחד מתוך PDF ומחזירה תמונה שלו. grid=True: עם רשת עזר למיקום הסימונים.
     crop=True: רק המלבן שיש בו כתב, באותה רזולוציה (התמונה יוצאת קטנה יותר, לא מוגדלת)."""
     # כמה להגדיל את העמוד, כדי שהצד הארוך שלו יהיה בדיוק MAX_SIDE
@@ -136,6 +157,14 @@ def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> P
             clip = None
     # alpha=False: רקע לבן מלא, בלי שקיפות
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+    if invert_dark:
+        # כתב בהיר על רקע כהה: Claude מקבל אותו בצבעים הפוכים (כהה על בהיר), באותן קואורדינטות. הקובץ של הסטודנט
+        # לא משתנה (הגשה 4, 0029: מצב כהה באייפד)
+        try:
+            if is_dark(page):
+                pix.invert_irect()
+        except Exception:  # בלי היפוך: העמוד נשלח כמו שהוא
+            pass
     if grid:
         pix = _with_grid(pix, f"page {page.number + 1}")
     frac = None
@@ -145,10 +174,10 @@ def render_page(page: pymupdf.Page, grid: bool = False, crop: bool = False) -> P
     return PageImage(page.number + 1, pix.tobytes(IMAGE_FORMAT), pix.width, pix.height, frac)
 
 
-def render_pdf(data: bytes, grid: bool = False, crop: bool = False) -> list[PageImage]:
+def render_pdf(data: bytes, grid: bool = False, crop: bool = False, invert_dark: bool = False) -> list[PageImage]:
     """מקבלת את התוכן של קובץ PDF ומחזירה רשימה של תמונות, אחת לכל עמוד, לפי הסדר."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        return [render_page(page, grid, crop) for page in doc]
+        return [render_page(page, grid, crop, invert_dark) for page in doc]
 
 
 def render_submission(sub: Submission, crop: bool = False) -> list[PageImage]:

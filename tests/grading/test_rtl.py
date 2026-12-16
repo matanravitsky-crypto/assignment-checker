@@ -221,3 +221,82 @@ def test_a_crowded_summary_still_fits_one_page():
                  for s in l["spans"] for c in s["chars"])
     assert bottom <= page.rect.height - 20
     assert sum("1+8=-7" in l for l in visual(page)) >= 5 + 6 + 8    # הכול נכתב, מוקטן
+
+
+def test_a_note_is_balanced_with_no_word_alone_on_its_last_line():
+    # 2026-11-14: "חסרה בדיקה שהנקודה (1,-1) נמצאת על" ואז "L2" לבד בשורה השנייה
+    text = "חסרה בדיקה שהנקודה (1,-1) נמצאת על L2"
+    greedy = rtl.layout(text, 150 / 10)
+    even = rtl.balance(text, 150, 10)
+    assert len(even.lines) == len(greedy.lines) == 2
+    assert min(even.widths) > 0.5 * max(even.widths) and min(greedy.widths) < min(even.widths)
+
+
+# ---------- critics of 2026-11-28 ----------
+def test_a_list_of_numbers_is_hebrew_with_numbers_not_one_expression():
+    """"שאלות 6, 7, 8א" drawn as one left-to-right run read "8, 7, 6א"."""
+    assert rtl.segments("שאלות 6, 7, 8א") == [("שאלות ", False), ("6", True), (", ", False), ("7", True),
+                                             (", ", False), ("8", True), ("א", False)]
+    assert rtl.segments("(3,7,-6) נכון")[0] == ("(3,7,-6)", True)  # a tuple stays one expression
+
+
+def test_dots_after_an_open_expression_stay_with_it():
+    assert rtl.segments("יש לכתוב x=...")[-1] == ("x=...", True)
+    assert rtl.segments("לבדוק את x=2.")[-1] == (".", False)
+
+
+def test_a_negative_number_after_a_hebrew_prefix_goes_in_brackets():
+    from grading.grade import plain
+    assert plain("כפל ב--1") == "כפל ב-(-1)"
+    assert plain("הקבוע 2 ו--1+2i") == "הקבוע 2 ו-(-1+2i)"
+    assert plain("מ-3 ל-5") == "מ-3 ל-5"
+
+
+def test_a_matrix_in_a_note_is_drawn_as_a_matrix():
+    # the team, 2026-12-08: "(1 0; 0 1)" in a note was written on one line, not as a matrix
+    one = rtl.measure("נכון: I₂=(1 0; 0 1)", 300, 12)
+    assert one > rtl.measure("נכון: I₂=I₂", 300, 12) * 1.4          # the line is as tall as two rows
+    doc = pymupdf.open()
+    page = doc.new_page()
+    assert rtl.draw(page, pymupdf.Rect(100, 100, 400, 100 + one), "נכון: I₂=(1 0; 0 1)", 12) == pytest.approx(one)
+    words = [w[4] for w in page.get_text("words")]
+    assert "(1" not in words and ";" not in " ".join(words)            # no "(1 0; 0 1)" as text
+    assert page.get_drawings()                                          # the brackets
+    # an augmented matrix keeps its bar; something in brackets that is not a matrix stays text
+    assert rtl._parse_matrix("[", "1 2 | 3; 4 5 | 6", "]").bar == 2
+    assert rtl._with_matrices("(ראו סעיף א; שם)") == "(ראו סעיף א; שם)"
+    assert rtl._with_matrices("(1 2; 3)") == "(1 2; 3)"                 # rows of different length
+
+
+def test_a_fraction_in_a_note_is_drawn_over_a_bar():
+    # the team, 2026-12-08 (hw5 0777 15א): "α/(α-1), צריך α/(1-α)" was one run of slashes and brackets
+    def parts(text):
+        return [(o.sign, o.num, o.den) if isinstance(o, rtl.Fraction) else c
+                for c in rtl._with_matrices(text) for o in [rtl._MAT.get(c)] if o is None or isinstance(o, rtl.Fraction)]
+    assert parts("α/(α-1)") == [("", "α", "α-1")]
+    assert parts("(t²-2)/t") == [("", "t²-2", "t")]
+    assert parts("צריך -2/t") == list("צריך ") + [("-", "2", "t")]      # the minus goes with it, on its left
+    assert parts("0-2/t") == list("0-") + [("", "2", "t")]               # after a number it is a subtraction
+    assert parts("(t²-4)/t.") == [("", "t²-4", "t"), "."]               # the sentence's period is not the denominator's
+    for text in ("ו/או", "8/12/2026", "1/2026", "a/b/c"):                 # not fractions
+        assert rtl._with_matrices(text) == text
+    one = rtl.measure("שגוי: α/(α-1)", 300, 12)
+    assert one > rtl.measure("שגוי: α", 300, 12) * 1.4                   # the line is as tall as the fraction
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rtl.draw(page, pymupdf.Rect(100, 100, 400, 100 + one), "שגוי: α/(α-1)", 12)
+    assert "/" not in page.get_text() and page.get_drawings()            # no slash, and the bar
+
+
+def test_a_determinant_in_a_note_is_drawn_between_vertical_lines():
+    # the course, 2026-12-08 (hw5 0691 10ד): "נכון: 4·det(1 α; α 1)" was drawn as a matrix in round brackets
+    for text in ("4·det(1 α; α 1)", "4·|1 α; α 1|"):
+        out = rtl._with_matrices(text)
+        mats = [rtl._MAT[c] for c in out if c in rtl._MAT]
+        assert out.startswith("4·") and "det" not in out and len(mats) == 1 and mats[0].det
+    assert not rtl._MAT[rtl._with_matrices("(1 α; α 1)")].det             # a matrix stays a matrix
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rtl.draw(page, pymupdf.Rect(100, 100, 400, 160), "נכון: 4·det(1 α; α 1)", 12)
+    lines = [it for d in page.get_drawings() for it in d["items"] if it[0] == "l"]
+    assert sum(abs(a.x - b.x) < 0.1 and abs(a.y - b.y) > 10 for _, a, b in lines) >= 2   # two vertical lines

@@ -64,7 +64,9 @@ def test_the_official_key_points_win_in_a_folder_and_in_a_details_file_alone(roo
     (a.dir / grade.SOLUTION).write_bytes(b"%PDF-1.7")
     folder = one.context(a.dir)
     assert points(folder) == [30, 20, 20, 20, 10] and folder.official_key.text == "המכוון: 30 לשאלה 11"
-    assert one.rubric(a.dir)["read_first"] == [str((a.dir / n).resolve()) for n in (paths.OFFICIAL_KEY_TEXT, grade.SOLUTION)]
+    # the key's text is already inside `context`, so Claude reads only what is not there (2026-11-18)
+    r = one.rubric(a.dir)
+    assert r["read_first"] == [str((a.dir / grade.SOLUTION).resolve())] and "המכוון: 30 לשאלה 11" in r["context"]
     alone = one.context(a.dir / paths.INFO)  # the key's points were saved only because a key was uploaded
     assert points(alone) == [30, 20, 20, 20, 10] and alone.official_key is not None
     assert one.rubric(a.dir / paths.INFO)["official_key"] is True
@@ -87,3 +89,13 @@ def test_python_m_grading_runs_the_skills_commands_without_an_assignment(capsys,
     assert out.startswith(grade.SYSTEM) and '"review_kind"' in out
     assert grading_cli.main(["prepare"]) == 1  # not enough arguments: the usage, not an assignment id
     assert "python -m grading prepare" in capsys.readouterr().out
+
+
+def test_a_work_drawn_without_the_zoom_pass_is_held_back(monkeypatch, capsys, tmp_path):
+    # hw5 8.12: without the zoom the boxes land on the next line or section; such a work never goes to a student
+    monkeypatch.setattr(one, "mark", lambda *a, **k: {"grade": 90, "zoom": "off", "hold": one.NO_ZOOM_HOLD})
+    assert one.main(["mark", str(tmp_path), str(tmp_path), str(tmp_path / "a.json"), str(tmp_path / "o.pdf"),
+                     "--no-zoom"]) == 4
+    assert "לא לשליחה" in capsys.readouterr().err
+    monkeypatch.setattr(one, "mark", lambda *a, **k: {"grade": 90, "zoom": "3 of 9 boxes placed again"})
+    assert one.main(["mark", str(tmp_path), str(tmp_path), str(tmp_path / "a.json"), str(tmp_path / "o.pdf")]) == 0

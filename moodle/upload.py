@@ -27,11 +27,11 @@ from moodle import anonymize, grades, moodle_table, paths
 from . import schema
 
 # The worksheet's headers follow the Moodle language the user downloaded it in
-GRADE_HEADERS = {"Grade", "ציון"}
+GRADE_HEADERS = {"Grade", "ציון", "ציונים"}  # "ציונים": the worksheet of LA4 (3485323), 2026-12-03
 FEEDBACK_HEADERS = {"Feedback comments", "הערות למשוב", "משוב"}
 
-# BGU Moodle takes up to 31 MB per upload on the feedback ZIP page; leave some room
-MAX_ZIP_BYTES = 30_000_000
+# BGU Moodle's feedback ZIP page said "750 MB" on 2026-11-15 (it was 31 MB on 2026-10-22); leave some room
+MAX_ZIP_BYTES = 730_000_000
 # When Claude uploads through Claude in Chrome, each file can be at most 10 MB
 CLAUDE_MAX_ZIP_BYTES = 9_000_000
 
@@ -41,18 +41,41 @@ ZIP_PREFIX = "Graded - part"
 ZIP_NAME = re.compile(rf"{re.escape(ZIP_PREFIX)} \d{{2,}}\.zip")
 
 
+# BGU Moodle's grading worksheet, as it read it on 2026-12-13 (LA5 3488631, three tries): UTF-8 with BOM, CRLF, quotes
+# only where a cell needs them (Python's csv default; a quoted first header, '"מזהה"' after the BOM, was read but no row
+# matched), and no cell over two lines (feedback written as several lines: "Moodle could not read the worksheet").
+def one_line(text) -> str:
+    """A cell on one line: Moodle's worksheet reader does not take a cell that spans lines."""
+    return re.sub(r"\s*[\r\n]+\s*", " ", str(text or "")).strip()
+
+
+def write_sheet(path: Path, rows: list[list[str]]) -> None:
+    """Write a worksheet the way Moodle reads it (see above): every cell on one line, Moodle's own cells as it gave them."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        csv.writer(f).writerows([[one_line(c) if re.search(r"[\r\n]", str(c)) else c for c in r] for r in rows])
+
+
+def worksheets(assignment_id: str, downloads: Path | None = None) -> list[Path]:
+    """Every grading worksheet of this assignment waiting in Downloads."""
+    downloads = downloads or paths.downloads_dir()
+    # Moodle names it "<...>-<assignment name>-<id>.csv"; Chrome adds " (1)" when that name is already there
+    return [p for p in downloads.glob("*.csv") if re.sub(r" \(\d+\)$", "", p.stem).endswith(f"-{assignment_id}")]
+
+
 def find_worksheet(assignment_id: str, downloads: Path | None = None) -> Path | None:
     """Return the newest grading worksheet for this assignment in Downloads, if any."""
-    downloads = downloads or paths.downloads_dir()
-    sheets = [p for p in downloads.glob("*.csv") if p.stem.endswith(f"-{assignment_id}")]
+    sheets = worksheets(assignment_id, downloads)
     return max(sheets, key=lambda p: p.stat().st_mtime) if sheets else None
 
 
 def read_results(assignment_dir: Path) -> dict[str, dict]:
-    """The grades, merged from Grades.csv and every grader's own file (grades.py). No grades file at all raises."""
+    """The grades that go to Moodle, merged from Grades.csv and every grader's own file (grades.py). No grades file at all
+    raises. Under the assignment's course policy (grades.course_policy) each graded row's "grade" is its course_grade
+    (0 for a work identical to another's, empty without one, so it is not sent); the files keep the rubric's grade."""
     if not grades.files(assignment_dir):
         raise FileNotFoundError(assignment_dir / paths.GRADES)
-    return grades.read(assignment_dir)
+    return grades.to_moodle(assignment_dir, grades.read(assignment_dir))
 
 
 def participant_from_identifier(identifier: str) -> str:
@@ -71,10 +94,12 @@ def find_column(header: list[str], names: set[str]) -> int:
 
 
 def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max_grade: float | None = None,
-                   skipped: list | None = None, table: list[dict] | None = None) -> int:
+                   skipped: list | None = None, table: list[dict] | None = None, feedback: bool = False) -> int:
     """Write the worksheet with grades filled in. Returns how many rows were filled. A result whose grade is not a
     valid number (or is out of 0..max_grade) is left empty and its number goes to `skipped`: never a bad grade in Moodle.
-    With `table` (the rows of Grades for Moodle.csv, moodle_table.py) the grades come from it, by participant id."""
+    With `table` (the rows of Grades for Moodle.csv, moodle_table.py) the grades come from it, by participant id.
+    `feedback`: also the short summary into Moodle's feedback column, on one line. Off by default (Noa, 2026-12-13):
+    only grades-only worksheets have gone up (LA0, LA1, LA5), and the comments are in the marked file anyway."""
     if table is not None:
         by_participant = moodle_table.by_participant(table)
     else:
@@ -84,7 +109,10 @@ def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max
         rows = list(csv.reader(f))
     header, body = rows[0], rows[1:]
     grade_col = find_column(header, GRADE_HEADERS)
-    feedback_col = find_column(header, FEEDBACK_HEADERS)
+    try:
+        feedback_col = find_column(header, FEEDBACK_HEADERS)
+    except ValueError:  # "feedback comments" is off in the assignment: grades only
+        feedback_col = None
 
     filled = 0
     for row in body:
@@ -96,11 +124,11 @@ def fill_worksheet(worksheet: Path, out: Path, results: dict, mapping: dict, max
                 skipped.append(str(result.get("number") or ""))
             continue
         row[grade_col] = result["grade"]
-        row[feedback_col] = result.get("feedback", "")
+        if feedback and feedback_col is not None:
+            row[feedback_col] = one_line(result.get("feedback", ""))
         filled += 1
 
-    with open(out, "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f).writerows([header, *body])
+    write_sheet(out, [header, *body])
     return filled
 
 
@@ -151,21 +179,19 @@ def fill_for_upload(worksheet: Path, out: Path, results: dict, mapping: dict, ma
         row[grade_col] = new_grade
         feedback_changed = False
         if feedback_col is not None:
-            new_feedback = (result.get("feedback") or "").strip()
+            new_feedback = one_line(result.get("feedback"))
             feedback_changed = row[feedback_col].strip() != new_feedback
             row[feedback_col] = new_feedback
         filled.append(number)
         grade_changes += grade_changed
         changed_rows += grade_changed or feedback_changed
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f).writerows([header, *body])
+    write_sheet(out, [header, *body])
     return {"filled": filled, "grade_changes": grade_changes, "changed_rows": changed_rows}
 
 
 def plan_parts(
-    marked: Path, mapping: dict, max_bytes: int, numbers: set[str] | None = None
+    marked: Path, mapping: dict, max_bytes: int, numbers: set[str] | None = None, per_zip: int | None = None
 ) -> tuple[list[list[tuple[Path, str]]], list[str]]:
     """Split the marked files into parts, each under max_bytes: a list of (source file, name inside the ZIP).
 
@@ -173,10 +199,13 @@ def plan_parts(
     numbers (None: all). A number goes whole or not at all: if one of its files is bigger than
     max_bytes on its own, that file can't go through Moodle, so its name is returned in the second
     list (to be saved smaller) and none of the number's files is in any part.
+    `per_zip`: at most that many students (numbers) in a part, so the parts are light for Moodle's import
+    (say 100 per ZIP); a part still never goes over max_bytes.
     """
     parts: list[list[tuple[Path, str]]] = [[]]
     too_big = []
     size = 0
+    students = 0  # numbers in the current part
     for number, files in paths.files_by_number(marked).items():
         if len(number) != 4 or (numbers is not None and number not in numbers):
             continue
@@ -187,11 +216,15 @@ def plan_parts(
         if big:
             too_big += big
             continue
+        if per_zip and parts[-1] and students >= per_zip:
+            parts.append([])
+            size, students = 0, 0
+        students += 1
         for file in files:
             file_size = file.stat().st_size
             if parts[-1] and size + file_size > max_bytes:
                 parts.append([])
-                size = 0
+                size, students = 0, 1
             # Moodle skips files identical to the submission, so give them a new name
             name = f"feedback{file.stem[len(number):]}{file.suffix.lower()}"
             parts[-1].append((file, f"{row['original_folder']}/{name}"))
@@ -238,6 +271,9 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
     """Plain Hebrew steps for whoever uploads, with this run's numbers."""
     zips = report["feedback_zips"]
     limit_mb = max_bytes // 1_000_000
+    mid = report.get("assignment_id")
+    zip_page = paths.MOODLE_UPLOAD_ZIP_PAGE.format(id=mid) if mid else None
+    grades_page = paths.MOODLE_UPLOAD_GRADES_PAGE.format(id=mid) if mid else None
     lines = [
         "העלאת הבדיקות למודל",
         "=" * 20,
@@ -245,9 +281,16 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
         f"הגשות: {report['submissions']}. ציונים: {report['results']}. קבצי ZIP של עבודות בדוקות: {len(zips)}.",
         "",
         "שלב 1: עבודות בדוקות עם הערות",
-        "במודל, במטלה: הגשות ← פעולות ← \"העלאת מספר קובצי משוב כקובץ 7Zip אחד\".",
-        f"מעלים כל קובץ בנפרד, לפי הסדר (מודל מקבל עד {limit_mb} MB בכל העלאה):",
     ]
+    if zip_page:
+        lines += [f"דף ההעלאה במודל (קישור ישיר, או לחיצה כפולה על \"{paths.UPLOAD_SHORTCUT}\" שליד ה-ZIP-ים):",
+                  f"  {zip_page}",
+                  "(אותו דף דרך התפריט: הגשות ← פעולות ← \"העלאת מספר קובצי משוב כקובץ 7Zip אחד\".)"]
+    else:
+        lines.append("במודל, במטלה: הגשות ← פעולות ← \"העלאת מספר קובצי משוב כקובץ 7Zip אחד\".")
+    lines.append(
+        f"גוררים כל קובץ בנפרד לתוך תיבת הקובץ שבדף, לפי הסדר, ולוחצים \"יבוא קבצי משוב\" (מודל מקבל עד {limit_mb} MB בכל העלאה; "
+        f"הגבול כתוב בדף עצמו, \"הגודל המירבי לקבצים חדשים\", ואם הוא קטן יותר מכינים שוב עם --max-mb):")
     if report.get("zip_folder"):
         lines.append(f"קובצי ה-ZIP נמצאים בתיקייה \"{report['zip_folder']}\" שבתוך \"{paths.UPLOAD}\".")
     lines += [f"  [ ] {z.name}  ({z.stat().st_size / 1_000_000:.1f} MB)" for z in zips]
@@ -256,6 +299,8 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
         "אחרי היבוא מודל מציג הודעה \"N קבצים יובאו\". בודקים ש-N שווה למספר הקבצים ב-ZIP (פותחים אותו ורואים כמה קבצים יש בו).",
         "אם המספר שונה, עוצרים ולא ממשיכים ל-ZIP הבא. כל העלאה מוסיפה לקודמות ולא מוחקת אותן, וההעלאה של אותו ZIP שוב מחליפה את אותם קבצים.",
     ]
+    if report.get("verified"):
+        lines.append(f"אומת: כל קובץ בכל ZIP נבדק מחדש מול טבלת המפתח, העבודה המסומנת והציון (\"{paths.RETURN_REPORT}\" בתיקיית המטלה).")
     # `record` needs the batch list that prepare_batch writes, so only a prepared batch (it has the id) gets this line
     if report.get("assignment_id"):
         lines.append(f"מי שמעלה ביד: אחרי כל ZIP מריצים `python -m moodle record {report['assignment_id']} \"<שם ה-ZIP>\"`, כדי שהאתר ידע מה הוחזר.")
@@ -267,17 +312,41 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
             "צריך לשמור אותם מחדש בגודל קטן יותר ולהריץ שוב את ההכנה.",
             "",
         ]
-    lines.append("שלב 2: ציונים")
+    lines.append("שלב 2: ציונים (אחרי שכל ה-ZIP-ים עלו)")
     if report["grades_filled"] is None:
-        lines.append("עוד לא מוכן: צריך להוריד ממודל את גיליון הציונים (Offline grading worksheet) ולהריץ שוב את ההכנה.")
+        lines += [
+            "במודל: הגשות ← פעולות ← \"הורדת גיליון ציונים\" (מופיע רק כש\"גיליון ציונים לא מקוון\" דלוק בהגדרות המטלה,",
+            "תחת \"סוגי משוב\"). הקובץ יורד ל-Downloads, ואז ממלאים אותו בלי לגעת ב-ZIP-ים:",
+            f"  python -m moodle grades {report.get('assignment_id', '<מזהה>')}",
+            "הפקודה ממלאת לפי מזהה המשתתף, בודקת, ומדפיסה את מספר השינויים שמודל צריך להציג.",
+        ]
     else:
         lines += [
-            f"\"{GRADES_FOR_MOODLE}\" מוכן ({report['grades_filled']} ציונים).",
-            f"במודל: הגשות ← פעולות ← \"העלאת גיליון ציונים\" ← בוחרים \"{GRADES_FOR_MOODLE}\" ← בודקים את התצוגה המקדימה ← אישור.",
+            f"\"{GRADES_FOR_MOODLE}\" מוכן ({report['grades_filled']} ציונים). כל ציון לפי מזהה המשתתף של הסטודנט, לא לפי סדר השורות.",
+        ]
+        if grades_page:
+            lines += [f"דף העלאת הציונים (קישור ישיר, או לחיצה כפולה על \"{paths.GRADES_SHORTCUT}\"):", f"  {grades_page}"]
+        lines += [
+            f"גוררים לשם את \"{GRADES_FOR_MOODLE}\" (מהתיקייה \"{paths.UPLOAD}\") ← מודל מציג רשימה של השינויים ←",
+            "בטופס מסמנים \"עדכון ציונים אשר הוזנו בגיליון האלקטרוני למרות שקיימים ציונים יותר עדכניים\": מודל עברי לא קורא את",
+            "התאריכים של עמודת \"עדכון אחרון (ציון)\", ובלי הסימון הוא מדלג על כל השורות (\"לא נמצאו ציונים שנערך בהם שינוי\", הגשה 5, 13.12).",
+            f"מאשרים רק אם מספר הציונים ברשימה הוא {report['grades_filled']} (או פחות, אם חלק כבר היו במודל כפי שהם). אחרת מבטלים.",
+            "הגיליון שהורד ממודל (ב-Downloads) מכיל שמות ומיילים: מוחקים אותו אחרי ההעלאה. העותק בתיקיית המטלה נשמר בלי שמות.",
         ]
     if report["missing_results"]:
         lines += ["", f"שימו לב: {len(report['missing_results'])} הגשות עוד בלי ציון: {', '.join(report['missing_results'][:30])}"]
     out.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+    # A double-click opens the right Moodle page: one shortcut next to the ZIPs, one next to the worksheet
+    if zip_page and report.get("zip_folder"):
+        write_shortcut(out.parent / report["zip_folder"] / paths.UPLOAD_SHORTCUT, zip_page)
+    if grades_page:
+        write_shortcut(out.parent / paths.GRADES_SHORTCUT, grades_page)
+
+
+def write_shortcut(path: Path, url: str) -> None:
+    """A Windows ".url" file: a double-click opens `url` in the default browser (the person's own, logged in to Moodle)."""
+    if path.parent.is_dir():
+        path.write_text(f"[InternetShortcut]\r\nURL={url}\r\n", encoding="ascii")
 
 
 def prepare_upload(assignment_dir: Path, worksheet: Path | None = None, max_bytes: int = MAX_ZIP_BYTES) -> dict:

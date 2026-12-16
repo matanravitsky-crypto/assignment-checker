@@ -32,6 +32,9 @@ MARKS = [{"page": 1, "x0": 300, "y0": 400, "x1": 700, "y1": 460, "text": "חסר
 def run_skill(skill, *args, cwd):
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "ASSIGNMENT_CHECKER_ROOT", "ASSIGNMENT_DATA")}
     env["PYTHONIOENCODING"] = "utf-8"
+    # no zoom pass: `mark` would call the Claude Code signed in on this computer (tokens, and boxes moved by Sonnet),
+    # while the system's run in the same test has none; on CI there is no sign-in, so it was off there anyway
+    env["LOCATE"] = "off"
     # -I: no PYTHONPATH, no user site, no current folder: only the skill's own scripts/ (run.py puts it on the path)
     return subprocess.run([sys.executable, "-I", str(skill / "scripts" / "run.py"), *map(str, args)], cwd=cwd, env=env,
                           capture_output=True, text=True, encoding="utf-8", timeout=600)
@@ -100,13 +103,15 @@ def test_the_skill_runs_alone_and_grades_like_the_system(tmp_path, submission):
     assert rules.returncode == 0 and rules.stdout.startswith(grading.SYSTEM)
     (work / "answer.json").write_text(reply, encoding="utf-8")
     got = run_skill(skill, "mark", work, a.dir, work / "answer.json", out_pdf, cwd=tmp_path)
-    assert got.returncode == 0, got.stderr
+    # no Claude Code here, so no zoom pass: drawn as the system draws, but held back from sending (exit 4, 8.12)
+    assert got.returncode == 4, got.stderr
     summary = json.loads(got.stdout)
+    assert summary["zoom"] == "off" and summary["hold"].startswith("לא לשליחה")
 
     assert summary["grade"] == float(row["grade"]) == 85
     assert [q["points"] for q in summary["questions"]] == note["points"] == [20, 15, 20, 20, 10]
-    assert summary["review"] == note["review"] == row["review"] and "נחתך למחוון" in summary["review"]
-    assert summary["review_kind"] == note["review_kind"] == "uncertain"
+    assert summary["review"] == note["review"] == row["review"] == ""  # above the rubric: cut, no person
+    assert summary["review_kind"] == note["review_kind"] == ""
     assert summary["marks"] == note["marks"] and len(summary["marks"]) == 2
     assert summary["notes_moved_to_summary"] == ["עמוד 2: אין כאן כתב"]
     assert summary["output"] == str(out_pdf.resolve()) and out_pdf.with_suffix(".json").is_file()
@@ -180,3 +185,23 @@ def test_the_skill_carries_the_rules_for_every_rubric_and_the_summary_page(tmp_p
                          capture_output=True, text=True, encoding="utf-8", timeout=120,
                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert "כללים לכל מחוון" in out.stdout, out.stderr
+
+
+def test_the_skills_grade_command_sends_the_systems_one_request_and_marks_the_same(tmp_path, submission):
+    """`run.py grade` (the fast way of SKILL.md): one request, the system's own, instead of the skill's Claude grading
+    step by step at about 3x the cost (2026-11-28)."""
+    from grading import one_submission as one
+    a = submission
+    reply = answer(points=(20, 15, 22, 20, 10), marks=MARKS)
+    system_req, skill_req = [], []
+    grading.grade_assignment(a.dir, ["0004"], ask=lambda req: system_req.append(req) or reply, parallel=1)
+    marked = (a.dir / paths.MARKED / "0004.pdf").read_bytes()
+    work, out_pdf = tmp_path / "work", tmp_path / "out" / "0004 - graded.pdf"
+    one.prepare(work, grading.submission_files(a.dir)["0004"])
+    summary = one.auto(work, a.dir, out_pdf, ask=lambda req: skill_req.append(req) or reply, zoom=None)
+    assert len(skill_req) == 1
+    assert skill_req[0]["system"] == system_req[0]["system"]  # the cached part: rules + the assignment's text
+    assert skill_req[0]["messages"] == system_req[0]["messages"]  # the same pages, the same files
+    assert (work / "answer.json").read_text(encoding="utf-8") == reply
+    assert summary["grade"] == 85 and summary["zoom"] == "off"
+    assert pixels(out_pdf.read_bytes()) == pixels(marked)

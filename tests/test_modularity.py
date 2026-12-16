@@ -34,7 +34,7 @@ def where(use: M.Use) -> str:
 
 
 def interface(part: str) -> dict:
-    tree = ast.parse((M.REPO / part / "__init__.py").read_text(encoding="utf-8"))
+    tree = ast.parse((M.REPO / part / "__init__.py").read_text(encoding="utf-8-sig"))
     for node in tree.body:
         target = node.targets[0] if isinstance(node, ast.Assign) else getattr(node, "target", None)
         if isinstance(target, ast.Name) and target.id == "INTERFACE":
@@ -131,3 +131,15 @@ def test_a_parts_tests_need_nothing_above_it(part):
                 wrong.append(f"{where(imp)} -> {imp.module}")
     assert not wrong, (f"הבדיקות של {part} צריכות חלק שמעליו. בדיקה של איך חלקים מתחברים עוברת ל-tests/integration/:\n"
                        + "\n".join(wrong))
+
+
+def test_a_file_saved_with_a_bom_is_read_as_python_reads_it(tmp_path, monkeypatch):
+    # PR #156, 2026-12-06: a test saved on Windows with a BOM (U+FEFF) at its start ran fine in Python, but this check
+    # read it with "utf-8", ast.parse failed on the BOM, and the check failed on every computer (Windows, Linux, Mac)
+    monkeypatch.setattr(M, "REPO", tmp_path)
+    f = tmp_path / "grading" / "x.py"
+    f.parent.mkdir()
+    f.write_text("import json\n", encoding="utf-8-sig")
+    assert f.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert [u.module for u in M.imports(f)] == ["json"]
+    assert M.uses(f) == []

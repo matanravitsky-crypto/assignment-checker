@@ -47,7 +47,7 @@ def test_prepare_upload_matches_by_number_not_order():
         assert report["missing_results"] == []
         with open(upload / GRADES_FOR_MOODLE, encoding="utf-8-sig") as f:
             rows = list(csv.reader(f))
-        assert rows[1][2:5:2] == ["90", "טוב"]
+        assert rows[1][2:5:2] == ["90", ""]  # grades only: the feedback column stays as Moodle gave it (LA5, 2026-12-13)
         assert rows[2][2] == "70"
         assert rows[3][2] == ""
         assert [z.name for z in report["feedback_zips"]] == ["Graded - part 01.zip"]
@@ -160,3 +160,31 @@ def test_write_zips_never_deletes_an_onedrive_conflict_copy(tmp_path):
     (tmp_path / "a.pdf").write_bytes(b"marked")
     write_zips(tmp_path, [])
     assert sorted(p.name for p in tmp_path.glob("*.zip")) == ["Graded - part 01-DESKTOP-ABC.zip"]
+
+
+def test_find_worksheet_takes_chromes_copy_too(tmp_path):
+    from moodle.upload import find_worksheet
+    import os
+    for i, name in enumerate(["ציונים-x-הגשה 0-3438636.csv", "ציונים-x-הגשה 0-3438636 (1).csv", "other-3438638.csv"]):
+        (tmp_path / name).write_text("מזהה\n", encoding="utf-8-sig")
+        os.utime(tmp_path / name, (1_700_000_000 + i, 1_700_000_000 + i))
+    assert find_worksheet("3438636", tmp_path).name == "ציונים-x-הגשה 0-3438636 (1).csv"
+    assert find_worksheet("3500000", tmp_path) is None
+
+
+def test_plan_parts_per_zip_limits_the_students_in_a_part():
+    with tempfile.TemporaryDirectory() as tmp:
+        marked = Path(tmp)
+        mapping = {}
+        for i in range(1, 26):
+            n = f"{i:04d}"
+            (marked / f"{n}.pdf").write_bytes(b"x" * 10)
+            if i % 5 == 0:
+                (marked / f"{n}-2.pdf").write_bytes(b"y" * 10)  # a second file stays with its number
+            mapping[n] = {"participant_id": str(100 + i), "original_folder": f"s_{100 + i}_assignsubmission_file"}
+        parts, too_big = plan_parts(marked, mapping, 10_000_000, per_zip=10)
+        students = [len({name.split("/")[0] for _, name in part}) for part in parts]
+        assert students == [10, 10, 5] and too_big == []
+        assert sum(len(p) for p in parts) == 30  # 25 files + 5 second files
+        assert len(plan_parts(marked, mapping, 10_000_000)[0]) == 1  # without the cap: one part
+        assert [len(p) for p in plan_parts(marked, mapping, 35, per_zip=10)[0]][:2] == [3, 3]  # the size cap still wins
