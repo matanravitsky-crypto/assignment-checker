@@ -909,7 +909,9 @@ span.rv-arrow { visibility: hidden; }
 /* --- הבדיקה הידנית: העבודה, הסימונים שאפשר להזיז, ההערות עם המתמטיקה, והחלונית "השאלה והפתרון" --- */
 
 .rv-sheet { position: relative; isolation: isolate; direction: ltr; background: #fff; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 14px 40px -18px rgba(12, 18, 34, .45); }
-.rv-sheet img { display: block; width: 100%; height: auto; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
+/* עד שהתמונה מגיעה רואים שהעמוד בדרך, לא דף לבן שנראה תקוע */
+.rv-sheet::before { content: "מצייר את העמוד…"; position: absolute; z-index: 0; top: 48px; inset-inline: 0; text-align: center; direction: rtl; color: #8A93A6; font: 600 15px/1.4 var(--font-ui); }
+.rv-sheet img { position: relative; z-index: 1; display: block; width: 100%; height: auto; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
 .rv-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); font-weight: 600; font-size: 13px; }
 .rv-toggle svg { width: 16px; height: 16px; }
 .rv-toggle .num { padding: 0 7px; border-radius: 99px; background: var(--sheet-2); font-size: 12px; }

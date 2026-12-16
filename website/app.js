@@ -2178,7 +2178,9 @@
 
   // העמודים של ההגשה כתמונות (api/page), והסימונים של Claude מצוירים מעליהם במקום שלהם
   // v: המפתח של ההגשה כמו שהיא עכשיו (api/pages). עמוד שמתבקש איתו נשמר בדפדפן, אז חזרה לעבודה לא טוענת אותו שוב
-  const pageUrl = (A, id, p, v) => `${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}${v ? `&v=${v}` : ""}`;
+  // העמוד הראשון בלי v: הוא מתבקש מיד, עוד לפני שרשימת העמודים (ה-v) הגיעה, וכך אותה כתובת נשארת גם אחריה והתמונה
+  // לא נטענת פעמיים. השרת שומר אותו מצויר, אז גם בלי המטמון של הדפדפן הוא חוזר תוך עשיריות שנייה
+  const pageUrl = (A, id, p, v) => `${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}${v && p > 1 ? `&v=${v}` : ""}`;
   const pagesUrl = (A, id) => `api/pages?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}`;
   const pagesFrom = (r) => ({ n: r.pages || 0, sizes: r.sizes || [], v: r.v || "" });
   // { n: כמה עמודים, sizes: [רוחב, גובה] לכל עמוד, v }. הגודל שומר לכל תמונה את המקום שלה לפני שהיא נטענת
@@ -2195,7 +2197,7 @@
   // חימום מראש (אורי, 2026-12-15): כשעבודה מוצגת, העמודים של העבודות הבאות בתור ושל הקודמת נטענים ברקע, אחד אחד,
   // כדי שמעבר ביניהן לא יחכה לכלום. הדפדפן שומר אותם (v), וכאן מוחזקות התמונות של WARM_KEEP העבודות האחרונות;
   // ישנות יותר משתחררות. מערכת ישנה במחשב (בלי v) לא מחוממת: הדפדפן לא היה שומר את מה שנטען
-  const WARM_AHEAD = 3, WARM_BEHIND = 1, WARM_KEEP = 10, WARM_WAIT_MS = 700;
+  const WARM_AHEAD = 8, WARM_BEHIND = 2, WARM_KEEP = 24, WARM_WAIT_MS = 250;   // 2026-12-16: 3 קדימה לא הספיקו, דילוג הגיע לעבודה לא מוכנה
   const warmed = new Map();   // "מטלה:עבודה" -> התמונות שנטענו, לפי סדר השימוש
   let warmRun = 0;
   function warmAround(A, list, at) {
@@ -2323,7 +2325,10 @@
       </span>
     </header>`;
     const pane = `<div class="rv-pane rv-pages" data-scroll="doc">`;
-    if (pg === null) return `${tools}${pane}<div class="rv-page loading">${ICON.spin}טוען את העבודה…</div></div>`;
+    // רשימת העמודים עוד לא הגיעה: העמוד הראשון כבר מתבקש, במקביל לה
+    if (pg === null) return `${tools}${pane}<figure class="rv-page" id="rv-pg-1" data-page="1"><div class="rv-sheet">
+        <img data-keep src="${pageUrl(A, s.id, 1)}" alt="עבודה ${s.id}, עמוד 1" draggable="false" style="aspect-ratio:1 / 1.3"></div></figure>
+      <div class="rv-page loading">${ICON.spin}טוען את שאר העמודים…</div></div>`;
     if (!pg.n) return `${tools}${pane}<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.${orig ? ` אפשר להוריד את הקובץ.` : ""}</div></div>`;
     return `${tools}${pane}${Array.from({ length: pg.n }, (_, i) => i + 1).map((p) => {
       const size = pg.sizes[p - 1], on = (i) => Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
