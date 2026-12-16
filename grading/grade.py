@@ -58,7 +58,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, settings
 
-from . import mathtext
+from . import damaged, mathtext
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -2837,6 +2837,11 @@ class InkLost(GradingError):
     page without its ink; it goes to a person (review_queue: an error and no grade)."""
 
 
+class DamagedFile(GradingError):
+    """Bytes of the student's file were damaged on the way (damaged.py): the work gets no automatic grade and goes to a
+    person, because an answer may be missing from a page that looks empty."""
+
+
 def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[str]]:
     """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק.
     guard (grading_options.ink_guard): קודם כל עמוד עובר את הגנת הדיו (grading/factory/ink_guard.normalize): עמוד עם
@@ -3356,6 +3361,9 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         holder = claims.read_all(assignment_dir).get(n)
         if holder and holder["who"] != who and not others:
             raise TakenByOther(holder["who"])
+        hurt = damaged.pages(files[n])
+        if hurt:  # before Claude reads it: a page that lost its writing looks like a question left empty
+            raise DamagedFile(damaged.message(hurt))
         pdf, skipped = submission_pdf(files[n], guard=bool(ctx.options["ink_guard"]))
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")

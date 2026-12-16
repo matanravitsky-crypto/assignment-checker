@@ -484,6 +484,15 @@ def test_pending_skips_graded_and_extra_marked_files(root):
     assert set(grading.marked_files(a.dir)) == {"0001"}  # 0001-2.pdf belongs to 0001
 
 
+def test_a_damaged_file_goes_to_a_person_and_never_to_claude(root, monkeypatch):
+    monkeypatch.setattr("grading.damaged.pages",
+                        lambda files: {files[0].name: [2]} if files[0].name.startswith("0002") else {})
+    fake = FakeClaude()
+    rep = grading.grade_assignment(asg(root).dir, ask=fake, parallel=1)
+    assert list(rep.failed) == ["0002"] and len(rep.graded) == 2
+    assert "2" in rep.failed["0002"] and "0002" not in grading.read_grades(asg(root).dir)
+
+
 def test_one_failure_does_not_stop_the_rest(root):
     calls = []
 

@@ -131,7 +131,9 @@ the system sends) and `pages.json`. **The pages are the ones `pages.json` lists,
 some `.jpg`**, so never count them by one extension (2026-11-27: a grader counted the .png files, read 3 pages of
 10 and gave 29 instead of 99). `mark` refuses a work with parts "not found" while some page carries no answer and no
 mark; read that page, and only if it really holds nothing of them add `--all-pages-read`. Files it can't read (e.g.
-.docx) are listed in `skipped`: grade the rest, and tell the user which files were not graded.
+.docx) are listed in `skipped`: grade the rest, and tell the user which files were not graded. When `damaged` is not
+empty, the student's file is broken on the page it names and writing may be missing from it, also when the page looks
+empty: stop, show the user that text, and grade only if they say to go on.
 
 ## 4. Grade
 
