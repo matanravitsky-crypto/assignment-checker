@@ -23,14 +23,13 @@ def summary(a, n="0001") -> str:
         return text(doc[0])
 
 
-def test_editing_an_existing_grade_needs_a_reason_and_changes_nothing_without_one(root):
+def test_editing_an_existing_grade_without_a_reason_saves_and_is_logged(root):
+    # אורי, 2026-12-16: הסיבה לשינוי רשות. עריכה בלי סיבה נשמרת ונרשמת ביומן עם סיבה ריקה
     a = graded(root)
-    before = grading.read_grades(a.dir)["0001"]["grade"]
-    for reason in ("", "   "):
-        with pytest.raises(grade_edit.ReasonRequired):
-            grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason=reason)
-    assert grading.read_grades(a.dir)["0001"]["grade"] == before == "85"
-    assert activity_log.read(a.dir, "grade_edit") == []
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="   ")
+    assert grading.read_grades(a.dir)["0001"]["grade"] == "100"
+    (e,) = activity_log.read(a.dir, "grade_edit")
+    assert (e["kind"], e["from"], e["to"], e["reason"]) == ("edit", "85", "100", "")
 
 
 def test_an_edit_updates_the_pdf_the_grades_file_and_the_log(root):
@@ -66,9 +65,9 @@ def test_approving_from_the_review_queue_needs_no_reason_but_is_logged(root):
     grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
     (e,) = grade_edit.history(a.dir, "0001")
     assert (e["kind"], e["from"], e["to"], e["reason"]) == ("review", "85", "100", "")
-    # אחרי האישור זו כבר עריכה: צריך סיבה
-    with pytest.raises(grade_edit.ReasonRequired):
-        grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
+    # אחרי האישור זו כבר עריכה, וגם היא נשמרת בלי סיבה
+    grading.save_review(a.dir, "0001", [20, 20, 20, 20, 0], [], "", by="dana (PC)")
+    assert grading.read_grades(a.dir)["0001"]["grade"] == "80"
 
 
 def test_a_first_grade_for_work_that_failed_needs_no_reason(root):

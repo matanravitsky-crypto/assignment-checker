@@ -1248,11 +1248,27 @@ span.rv-arrow { visibility: hidden; }
 .rv-bar .rv-reason textarea { min-height: 38px; max-height: 110px; }
 .rv-bar .rv-total { margin-inline-end: auto; display: flex; align-items: baseline; gap: 6px; }
 .rv-bar .rv-total b { font-size: 30px; }
-/* הסיבה לשינוי: שדה ברור, ואחרי לחיצה על שמירה בלי סיבה הוא מסומן ואומר מה חסר */
-.rv-bar .rv-reason label { font-size: 14px; color: var(--ink); }
-.rv-bar .rv-reason textarea { min-height: 56px; border-width: 1.5px; border-color: var(--rule-strong); }
-.rv-reason.need textarea { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
-.rv-reason-msg { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--red-soft); color: var(--red); font-size: 13.5px; font-weight: 600; line-height: 1.5; }
+.rv-bar .rv-reason label small { margin-inline-start: 6px; font-weight: 500; color: var(--ink-3); }
+/* הטעויות בשוליים: מימין לכל עמוד, כל הערה בגובה של הסימון שלה */
+.rv-page.railed { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.rv-page.railed figcaption { grid-column: 2; }
+.rv-rail { position: relative; min-width: 0; }
+.rv-note { position: absolute; inset-inline: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--rule); border-inline-start: 4px solid #C8102E; border-radius: var(--r-md); background: var(--sheet); color: var(--ink); text-align: start; font-size: 13.5px; line-height: 1.55; cursor: pointer; box-shadow: var(--lift); }
+.rv-note:hover, .rv-note.hot { border-color: #C8102E; }
+.rv-note.on { box-shadow: 0 0 0 3px var(--red-soft); border-color: #C8102E; }
+.rv-note-h { display: flex; align-items: center; gap: 6px; }
+.rv-note-q { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-note .rv-n i { display: none; }
+.rv-rail-none { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 13px; color: var(--ink-3); }
+.rv-rail-none svg { width: 15px; height: 15px; color: var(--ok); }
+.rv-mark.hot { background: rgba(200, 16, 46, .16); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 0 0 5px rgba(200, 16, 46, .28); }
+@media (max-width: 1100px), (max-height: 599px) {
+  /* מסך צר: ההערות של העמוד ברשימה מעליו */
+  .rv-page.railed { grid-template-columns: minmax(0, 1fr); }
+  .rv-page.railed figcaption { grid-column: 1; }
+  .rv-rail { display: flex; flex-direction: column; gap: 6px; }
+  .rv-note { position: static; }
+}
 /* דפדוף: בין עמודי העבודה (בראש העמודה שלה) ובין עבודות (בראש המסך), בכפתורים עם מילים */
 .rv-pnav { display: inline-flex; align-items: center; gap: 6px; padding: 3px; border: 1px solid var(--rule); border-radius: 99px; background: var(--sheet-2); font-size: 13.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .rv-pnav button { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--rule-strong); background: var(--sheet); color: var(--ink); font-size: 17px; line-height: 1; cursor: pointer; }

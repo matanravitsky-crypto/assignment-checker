@@ -45,7 +45,7 @@ _MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor", "fixed"}  # since 2
 
 
 class ReasonRequired(g_.GradingError):
-    """שינוי של ציון קיים בלי סיבה."""
+    """נשאר בשביל מי שתופס אותו. מ-2026-12-16 (אורי: "אל תעשה חובה") הסיבה רשות ואף אחד לא מעלה אותו."""
 
 
 class EditIncomplete(g_.GradingError):
@@ -262,8 +262,8 @@ def kind_of(old: dict) -> str:
 
 
 def needs_reason(old: dict) -> bool:
-    """סיבה חובה כשמשנים ציון שכבר יש (לא באישור ראשון מהתור הידני ולא בציון ראשון)."""
-    return kind_of(old) == "edit"
+    """הסיבה לשינוי רשות (אורי, 2026-12-16). כשכותבים אותה היא נרשמת ביומן עם השינוי."""
+    return False
 
 
 def history_all(assignment_dir: Path) -> list[dict]:
@@ -303,8 +303,6 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     with g_._write_lock:
         old = g_.read_grades(assignment_dir).get(n, {})
         kind = kind_of(old)
-        if kind == "edit" and not why:
-            raise ReasonRequired(f"לעבודה {n} כבר יש ציון ({old.get('grade')}). כדי לשנות אותו צריך לכתוב סיבה.")
         note = g_.read_notes(assignment_dir, n)
         note, moved = _move_marks(note, marks)
         graded = g_.Graded(pts, texts, g_.compute_grade(pts, ctx), str(feedback or "").strip()[:3000],

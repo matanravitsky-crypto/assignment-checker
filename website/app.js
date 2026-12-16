@@ -80,7 +80,7 @@
     // לוח הבקרה: טעות נפוצה שנפתחה
     mistakeOpen: null,
     // הבדיקה הידנית: העבודה שפתוחה, סינון לפי סוג הבעיה, מה מוצג (מסומנת/מקורית) והטיוטה של כל עבודה עד השמירה
-    review: { id: null, edits: {}, saving: false, pages: {}, marks: true, fbOpen: false, log: {},
+    review: { id: null, edits: {}, saving: false, pages: {}, marks: true, fbOpen: false, log: {}, wide: true,
       sel: null, shown: null, ref: {}, qi: null, refEdit: null, editing: new Set() },  // sel: הסימון שנבחר בעבודה; ref: השאלות והפתרונות לכל מטלה; qi: הסעיף שפתוח עכשיו (השאלה, הפתרון והניקוד שלו)
     // חלונות מתקפלים: מה פתוח (מפתח → true/false). בלי מפתח: ברירת המחדל של החלון
     fold: store.get("fold", {}),
@@ -2270,6 +2270,41 @@
       </div></div>`;
   }
 
+  // הערה בשוליים, ליד העמוד ובגובה של הסימון שלה: המספר, כמה ירד, באיזה סעיף ולמה. לחיצה בוחרת את הסימון
+  function noteHTML(s, d, i) {
+    const m = s.marks[i], qi = markQuestion(m);
+    return `<button type="button" class="rv-note ${state.review.sel === i ? "on" : ""}" data-rv-goto="${i}" data-y="${d.marks[i].y0}" data-note="${i}">
+      <span class="rv-note-h"><b class="rv-n num">${i + 1}</b><span class="rv-note-q">${esc(qi >= 0 ? qLabel(qi) : m.part || "")}</span>
+        ${m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : `<em class="rv-ded zero">בלי הורדה</em>`}</span>
+      <span class="rv-note-t">${mtNote(m.text)}</span></button>`;
+  }
+
+  // ההערות בשוליים יורדות לגובה של הסימון שלהן, ואם שתיים נפגשות, השנייה מתחת לראשונה
+  function layoutRails() {
+    $$(".rv-page.railed").forEach((fig) => {
+      const rail = $(".rv-rail", fig), sheet = $(".rv-sheet", fig);
+      if (!rail || !sheet) return;
+      const side = getComputedStyle(fig).display === "grid" && getComputedStyle(fig).gridTemplateColumns.split(" ").length > 1;
+      let low = 0;
+      $$(".rv-note", rail).forEach((n) => {
+        if (!side) { n.style.top = ""; return; }
+        const top = Math.max(low, (Number(n.dataset.y) / 1000) * sheet.offsetHeight - 6);
+        n.style.top = `${top}px`;
+        low = top + n.offsetHeight + 8;
+      });
+      rail.style.minHeight = side ? `${low}px` : "";
+    });
+  }
+  window.addEventListener("resize", () => { if (route() === "/review") requestAnimationFrame(layoutRails); });
+  document.addEventListener("load", (e) => { if (e.target.closest?.(".rv-pages")) requestAnimationFrame(layoutRails); }, true);
+  // מעבר עכבר על הערה מדליק את הסימון שלה בעבודה, ולהפך
+  ["mouseover", "mouseout"].forEach((type) => document.addEventListener(type, (e) => {
+    const el = e.target.closest?.("[data-note], [data-rv-mark]");
+    if (!el) return;
+    const i = el.dataset.note ?? el.dataset.rvMark, on = type === "mouseover";
+    $$(`[data-note="${i}"], #rv-mark-${i}`).forEach((x) => x.classList.toggle("hot", on));
+  }));
+
   function docHTML(A, s, d) {
     const pg = pagesOf(A, s), orig = origFiles(s)[0], marked = markedFiles(s)[0];
     const has = s.marks?.length, show = state.review.marks && has, nMoved = movedMarks(s, d).length;
@@ -2281,7 +2316,7 @@
         <button type="button" data-rv-page="-1" aria-label="העמוד הקודם" title="העמוד הקודם">↑</button>
         <span>עמוד <b class="num" id="rv-pnow">1</b> מתוך <b class="num">${pg.n}</b></span>
         <button type="button" data-rv-page="1" aria-label="העמוד הבא" title="העמוד הבא">↓</button></span>` : ""}
-      <button type="button" class="rv-toggle rv-wide" data-rv-wide aria-pressed="${!!state.review.wide}" title="${state.review.wide ? "מחזיר את עמודת השאלה ופתרון המרצה" : "העבודה על רוב המסך; השאלה והפתרון חוזרים באותו כפתור"}">${state.review.wide ? "הצג שוב את השאלה והפתרון" : "הגדל את העבודה"}</button>
+      <button type="button" class="rv-toggle rv-wide" data-rv-wide aria-pressed="${!!state.review.wide}" title="${state.review.wide ? "מחזיר את עמודת השאלה ופתרון המרצה" : "העבודה על רוב המסך; השאלה והפתרון חוזרים באותו כפתור"}">${state.review.wide ? "הצג את השאלה והפתרון" : "הסתר את השאלה והפתרון"}</button>
       <span class="rv-dl">
         ${orig ? `<a href="${fileUrl(orig, true)}" download>${ICON.download}ההגשה</a>` : ""}
         ${marked ? `<a href="${fileUrl(marked, true)}" download>${ICON.download}הבדוקה</a>` : ""}
@@ -2292,7 +2327,10 @@
     if (!pg.n) return `${tools}${pane}<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.${orig ? ` אפשר להוריד את הקובץ.` : ""}</div></div>`;
     return `${tools}${pane}${Array.from({ length: pg.n }, (_, i) => i + 1).map((p) => {
       const size = pg.sizes[p - 1], on = (i) => Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
-      return `<figure class="rv-page" id="rv-pg-${p}" data-page="${p}">
+      const here = show ? s.marks.map((m, i) => i).filter(on).sort((a, b) => d.marks[a].y0 - d.marks[b].y0) : [];
+      return `<figure class="rv-page ${show ? "railed" : ""}" id="rv-pg-${p}" data-page="${p}">
+        ${show ? `<aside class="rv-rail" aria-label="הטעויות בעמוד ${p}">${here.length ? here.map((i) => noteHTML(s, d, i)).join("")
+          : `<p class="rv-rail-none">${ICON.check}אין טעויות בעמוד הזה</p>`}</aside>` : ""}
         <div class="rv-sheet">
           <img data-keep src="${pageUrl(A, s.id, p, pg.v)}" alt="עבודה ${s.id}, עמוד ${p}" loading="lazy" draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
           ${show ? s.marks.map((m, i) => (on(i) ? markHTML(s, d, i) : "")).join("") : ""}
@@ -2502,7 +2540,7 @@
     state.review.id = s?.id || null;
     const shown = s ? `${A.id}:${s.id}` : null;
     if (state.review.shown !== shown) {   // עבודה אחרת: אין סימון נבחר, והסעיף הפתוח נבחר מחדש לפיה
-      state.review.shown = shown; state.review.sel = null; state.review.qi = null; state.review.askReason = false;
+      state.review.shown = shown; state.review.sel = null; state.review.qi = null;
       state.review.warm = null;
     }
     const total = queue.length + done.length;
@@ -2523,9 +2561,8 @@
     if (state.review.warm !== around) { state.review.warm = around; warmAround(A, list, at); }
     const k = kindOf(s), flagged = needsReview(s) || s.review || s.failed;
     const unsure = (s.unsure || []).map((u, i) => (u ? i : -1)).filter((i) => i >= 0);
-    const over = overRubric(d.points), edit = isEdit(s), noReason = edit && !d.reason.trim();
-    // בלי סיבה הכפתור נשאר לחיץ: לחיצה מסמנת את השדה ואומרת מה חסר (כפתור כבוי לא אומר למה)
-    const blocked = !!noRubric() || over.length > 0, ask = noReason && state.review.askReason;
+    const over = overRubric(d.points), edit = isEdit(s);
+    const blocked = !!noRubric() || over.length > 0;
     // הכלל קודם לכל: בלי מחוון אין טופס ניקוד, וניקוד שעובר את המחוון לא מאושר
     const rule = noRubric() ? rubricNoticeHTML()
       : over.length ? `<div class="notice rule-notice">${ICON.warn}<div><b>הניקוד בעבודה הזו לא לפי המחוון.</b>
@@ -2577,11 +2614,10 @@
             ${historyHTML(A, s)}
           </div>
           <div class="rv-bar">
-            ${edit ? `<div class="rv-reason ${ask ? "need" : ""}"><label for="rv-reason">למה הציון משתנה? <em>חובה כדי לשמור</em></label>
-              <textarea id="rv-reason" data-rv-reason rows="2" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" aria-required="true" ${ask ? 'aria-invalid="true"' : ""} title="נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea>
-              <p class="rv-reason-msg" id="rv-reason-msg" role="alert" ${ask ? "" : "hidden"}>השינוי עוד לא נשמר. כותבים כאן במשפט אחד למה הציון משתנה, ואז לוחצים שוב על "שמור שינוי".</p></div>` : ""}
+            ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>
+              <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea></div>` : ""}
             <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span></div>
-            <button type="submit" class="btn primary" ${state.review.saving || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : noReason ? "קודם כותבים למה הציון משתנה" : "Ctrl+Enter"}" data-rv-submit>${state.review.saving ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
+            <button type="submit" class="btn primary" ${state.review.saving || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${state.review.saving ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
       </div>
@@ -2593,12 +2629,6 @@
     if (!s || state.review.saving) return;
     const d = draft(s), wasQueued = needsReview(s);
     if (noRubric() || overRubric(d.points).length) { toast(noRubric() || `אפשר לאשר רק ניקוד לפי המחוון. ${RUBRIC_RULE}`, ICON.warn); return; }
-    if (isEdit(s) && !d.reason.trim()) {
-      state.review.askReason = true; render();
-      toast("עוד לא נשמר: צריך לכתוב למה הציון משתנה", ICON.warn);
-      const box = $("#rv-reason"); box?.scrollIntoView({ block: "nearest" }); box?.focus({ preventScroll: true });
-      return;
-    }
     const { queue } = reviewList(A), moved = movedMarks(s, d);
     const at = queue.findIndex((x) => x.id === id);
     const next = wasQueued ? (queue[at + 1] || queue.find((x) => x.id !== id)) : null;
@@ -3012,10 +3042,12 @@
         const old = oldImgs.get(im.getAttribute("src"));
         if (old?.complete && old.naturalWidth) { old.style.cssText = im.style.cssText; im.replaceWith(old); }
       });
+      if (route() === "/review") layoutRails();
       keepEls.forEach(([k, top, left]) => { const el = $(`[data-scroll="${k}"]`, main); if (el) { el.scrollTop = top; el.scrollLeft = left; } });
       if (window.scrollY !== keepY) window.scrollTo({ top: keepY, behavior: "instant" });
     } else if (route() === "/review" && main.dataset.view?.startsWith("/review:")) window.scrollTo({ top: 0, behavior: "instant" });  // עבודה אחרת: מההתחלה
     main.dataset.view = view;
+    if (route() === "/review") requestAnimationFrame(layoutRails);
     renderNav();
     renderStatus();
     // הבדיקה הידנית של עבודה ממלאת את החלון: כל עמודה נגללת לבד והדף עצמו לא זז
@@ -3344,13 +3376,6 @@
     if (rvs && t.matches("[data-rv-reason]")) {
       const d = draft(rvs);
       d.reason = t.value;
-      const btn = $("[data-rv-submit]");
-      if (btn && !noRubric() && !overRubric(d.points).length) btn.title = t.value.trim() ? "Ctrl+Enter" : "קודם כותבים למה הציון משתנה";
-      if (t.value.trim() && state.review.askReason) {   // נכתבה סיבה: האזהרה יורדת בלי לצייר מחדש (הסמן נשאר בשדה)
-        state.review.askReason = false;
-        t.closest(".rv-reason")?.classList.remove("need"); t.removeAttribute("aria-invalid");
-        const msg = $("#rv-reason-msg"); if (msg) msg.hidden = true;
-      }
       return;
     }
     if (rvs && (t.dataset.rvPts != null || t.dataset.rvComment != null || t.matches("[data-rv-feedback]"))) {
@@ -3517,14 +3542,40 @@
 
   // given: מצב שכבר הגיע (הכפתור "סנכרון" מקבל אותו מ-api/refresh), במקום לבקש את api/state
   let extrasRun = 0;
+  // העותק האחרון של המצב נשמר בדפדפן (IndexedDB, רק במחשב הזה), כדי שפתיחה של האתר תציג מיד את מה שהיה, ומהשרת יגיע
+  // רק מה שהשתנה מאז (have). בלי העותק כל פתיחה הביאה את כל המטלות מחדש: 46MB, ובמחשב שהתיקייה בו קרה חצי דקה
+  const SNAP_DB = "bodek-hacham", SNAP_STORE = "state";
+  const snapDb = () => new Promise((ok, no) => {
+    if (!window.indexedDB) return no(new Error("no indexedDB"));
+    const r = indexedDB.open(SNAP_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(SNAP_STORE);
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  async function snapGet(key) {
+    try {
+      const db = await snapDb();
+      return await new Promise((ok) => { const q = db.transaction(SNAP_STORE).objectStore(SNAP_STORE).get(key); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); });
+    } catch { return null; }
+  }
+  let snapTimer = 0;
+  function snapPut(key, value) {   // ברקע, כשהדף פנוי: העתקה של 46MB לוקחת רגע
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(async () => {
+      try { const db = await snapDb(); db.transaction(SNAP_STORE, "readwrite").objectStore(SNAP_STORE).put(value, key); } catch { /* אין עותק: הפעם הבאה פשוט טוענת הכול */ }
+    }, 1500);
+  }
+  const snapKey = () => `${LOCAL.health?.root || ""}|${LOCAL.health?.version || ""}`;
+
   async function loadLocal(given = null) {
     try {
       // have: המטלות שכבר כאן, עם החתימה שלהן. מטלה שלא השתנתה חוזרת בלי התוכן שלה (same) ונשארת כמו שהיא,
       // אז עדכון של עבודה אחת לא מביא שוב את כל 20 המטלות (44MB, חצי דקה). מערכת ישנה מתעלמת ומחזירה הכול
       const have = Object.values(LOCAL.raw).filter((a) => a.sig).map((a) => `${a.id}:${a.sig}`).join(",");
       const [data, health] = given ? [given, null] : await Promise.all([api(`api/state${have ? `?have=${have}` : ""}`), api("api/health").catch(() => null)]);
+      const fresh = !given && data.assignments.some((a) => !a.same);
       data.assignments = data.assignments.map((a) => (a.same ? LOCAL.raw[a.id] : a)).filter(Boolean);
       LOCAL.raw = Object.fromEntries(data.assignments.map((a) => [a.id, a]));
+      if (fresh && LOCAL.health?.root) snapPut(snapKey(), data);
       // מסד הנתונים הסטטיסטי (api/stats) ושער השלמות (api/integrity) נטענים עם המצב, גם אחרי "סנכרון", אבל הדף לא
       // מחכה להם: הם מגיעים ברקע ומצוירים כשהגיעו (בטעינה הראשונה הם לוקחים כמה שניות)
       const mine = ++extrasRun;
@@ -3992,6 +4043,9 @@
     LOCAL.access = await localAccess();
     if (ok) {
       LOCAL.on = true;
+      // מה שהיה בפעם הקודמת מוצג מיד, ואז מהשרת מגיע רק מה שהשתנה מאז
+      const snap = LOCAL.health.root ? await snapGet(snapKey()) : null;
+      if (snap?.assignments?.length) { state.loading = false; booted = true; await loadLocal(snap); }
       if (LOCAL.health.root) await loadLocal();
       if (!ON_LOCAL_HOST) toast("האתר מחובר למערכת שבמחשב");
     }

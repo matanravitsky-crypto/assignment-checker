@@ -541,8 +541,9 @@ the points, however big, and points above the rubric (cut to it) are decided by 
 comments (the rubric's `deductions`, the assignment's common mistakes, Claude's own), the points follow, and "approve" calls
 `grading.save_review`: it writes `approved = "<user> (<PC>) <time>"` in `Grades.csv` and redraws the marked PDF's summary page.
 
-**Editing a grade** ("ערוך ציון", Matan 2026-11-07): the same page, with a required "סיבה לשינוי" for any work that
-already has a grade (not for a first approval from the queue). Every save goes through one function,
+**Editing a grade** ("ערוך ציון", Matan 2026-11-07): the same page, with an optional "סיבה לשינוי" (required until
+2026-12-16; Ori: "אל תעשה חובה"), logged when written. Next to every page of the work, on its right, each mark's note
+(section, points, why) at the mark's height, so the mistakes are found by scrolling down. Every save goes through one function,
 `grading/grade_edit.edit_grade`, which updates each place in `TARGETS` in order (the event ledger, the marked PDF's summary
 page, `Grading notes`, the editor's `Grades by <name>.csv` as an approved row, which wins the merge and is what goes to
 Moodle, and last the statistics database in the Drive, `Statistics/`) and logs who, when, from, to and why to `activity_log/` (`<assignment>/Activity log/<who>.jsonl`, one file per
