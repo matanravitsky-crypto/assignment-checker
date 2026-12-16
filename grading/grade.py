@@ -2837,11 +2837,6 @@ class InkLost(GradingError):
     page without its ink; it goes to a person (review_queue: an error and no grade)."""
 
 
-class DamagedFile(GradingError):
-    """Bytes of the student's file were damaged on the way (damaged.py): the work gets no automatic grade and goes to a
-    person, because an answer may be missing from a page that looks empty."""
-
-
 def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[str]]:
     """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק.
     guard (grading_options.ink_guard): קודם כל עמוד עובר את הגנת הדיו (grading/factory/ink_guard.normalize): עמוד עם
@@ -3363,9 +3358,6 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         holder = claims.read_all(assignment_dir).get(n)
         if holder and holder["who"] != who and not others:
             raise TakenByOther(holder["who"])
-        hurt = damaged.pages(files[n])
-        if hurt:  # before Claude reads it: a page that lost its writing looks like a question left empty
-            raise DamagedFile(damaged.message(hurt))
         pdf, skipped = submission_pdf(files[n], guard=bool(ctx.options["ink_guard"]))
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
@@ -3390,6 +3382,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
+        hurt = damaged.pages(files[n])
+        if hurt:  # graded on what can be seen, but a page that lost its writing looks like a question left empty: the
+            # grade is a suggestion until a person approves it. (A failure would stay "waiting" and fail on every run.)
+            g.review = " ".join(filter(None, [damaged.message(hurt), g.review]))
+            g.review_kind = "unreadable_file"
         # what is still left (g.blocked) is written in the work's notes and the work goes out: the user (9.12) wants
         # fewer manual reviews, and every line of the checklist is one the code puts right (_last_resort). Only ink
         # lost even after a flat copy goes to a person (release_check)

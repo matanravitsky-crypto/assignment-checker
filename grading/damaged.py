@@ -7,7 +7,7 @@ last is the dangerous one: nothing on the page says that something is missing.
 
 PDF compresses pages and pictures with zlib, which ends with a checksum of the data, so damage of any kind inside them
 is found for certain, not guessed from how the page looks. `pages(files)` says which pages were hit. A work with one is
-not graded by itself: it goes to a person (grade.DamagedFile). Not covered: a JPEG damaged inside (it has no checksum;
+graded on what can be seen and waits in the manual review queue (grade_assignment): its grade is a suggestion. Not covered: a JPEG damaged inside (it has no checksum;
 only one cut short is found), and a file that is whole but was scanned cropped or with a page missing.
 """
 from __future__ import annotations
@@ -120,4 +120,4 @@ def message(found: dict[str, list[int]]) -> str:
         return "לא ידוע באיזה עמוד" if hit == [SOMEWHERE] else f"עמוד {', '.join(map(str, hit))}"
     where = "; ".join(place(hit) + (f" בקובץ {name}" if len(found) > 1 else "") for name, hit in found.items())
     return (f"הקובץ של הסטודנט פגום ({where}): ייתכן שחלק מהכתב נעלם או מוסתר, גם אם העמוד נראה ריק. "
-            "העבודה לא נבדקה אוטומטית. יש לבדוק מול הקובץ במודל, ואם גם הוא פגום לבקש מהסטודנט קובץ חדש.")
+            "הציון כאן הוא הצעה לפי מה שרואים. יש לבדוק את העמודים האלה ולוודא שלא ירדו נקודות על כתב שחסר בגלל הנזק.")
