@@ -1671,6 +1671,31 @@ _render_lock = threading.Lock()   # PDF אחד נבנה ועמוד אחד מצו
 _warm_cv = threading.Condition()
 _warm_jobs: deque = deque()       # (key, files) של עבודות שהעמודים שלהן מצוירים ברקע
 _warm_thread: threading.Thread | None = None
+# מה שאדם מחכה לו עכשיו (העבודה שעל המסך) קודם לכל חימום: כל עוד בקשה כזו פתוחה, החימום ברקע לא לוקח את
+# _render_lock (2026-12-16: חימום של 8 עבודות קדימה תפס את הנעילה, ומעבר רגיל לעבודה הבאה חיכה עד 14 שניות)
+_urgent = 0
+_urgent_cv = threading.Condition()
+
+
+class _Foreground:
+    def __enter__(self):
+        global _urgent
+        with _urgent_cv:
+            _urgent += 1
+
+    def __exit__(self, *exc):
+        global _urgent
+        with _urgent_cv:
+            _urgent -= 1
+            _urgent_cv.notify_all()
+
+
+def _after_foreground(limit_s: float = 30) -> None:
+    """מחכה עד שאין בקשה שאדם מחכה לה (לכל היותר limit_s)."""
+    end = time.monotonic() + limit_s
+    with _urgent_cv:
+        while _urgent and time.monotonic() < end:
+            _urgent_cv.wait(0.2)
 _pruned_at = 0.0
 
 
@@ -1698,6 +1723,19 @@ def _doc(key: str, files: list[Path]) -> bytes:
             _docs.popitem(last=False)
     _docs.move_to_end(key)
     return _docs[key]
+
+
+def _doc_outside_lock(key: str, files: list[Path]) -> None:
+    """בונה את ה-PDF של ההגשה בלי להחזיק את _render_lock (לחימום): בנייה של עבודה ארוכה לוקחת שנייה ויותר, ובקשה
+    של העבודה שעל המסך לא צריכה לחכות לה."""
+    with _render_lock:
+        if key in _docs:
+            return
+    data = grading.submission_pdf(files)[0]
+    with _render_lock:
+        _docs[key] = data
+        while len(_docs) > 8:
+            _docs.popitem(last=False)
 
 
 def _submission_doc(root: Path, course: str, assignment: str, number: str) -> bytes:
@@ -1744,13 +1782,11 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
     try:
         sizes = json.loads(meta.read_text(encoding="utf-8"))["sizes"]
     except (OSError, ValueError, KeyError, TypeError):
-        with _render_lock:
-            data = _doc(key, files)
-            sizes = []
-            if data:
-                with pymupdf.open(stream=data, filetype="pdf") as doc:
-                    sizes = [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
-        _save(meta, json.dumps({"sizes": sizes}).encode("utf-8"))
+        if ahead:   # חימום: לא בונים כאן (זה תופס את הנעילה). התור ברקע בונה כשאין מי שמחכה, והאתר ישאל שוב
+            _warm(key, files, True)
+            return {"sizes": [], "v": key, "pending": True, "ready": 0}
+        with _Foreground():
+            sizes = _sizes(key, files)
     else:
         try:
             os.utime(meta.parent)   # נפתחה עכשיו: לא תימחק מהמטמון
@@ -1758,7 +1794,22 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
             pass
     if sizes:
         _warm(key, files, ahead)
-    return {"sizes": sizes, "v": key}
+    ready = 0
+    while ready < len(sizes) and (_page_dir(key) / f"{ready + 1}.jpg").is_file():
+        ready += 1
+    return {"sizes": sizes, "v": key, "ready": ready}
+
+
+def _sizes(key: str, files: list[Path]) -> list:
+    """[רוחב, גובה] של כל עמוד, ונשמר ב-meta.json."""
+    with _render_lock:
+        data = _doc(key, files)
+        sizes = []
+        if data:
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                sizes = [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
+    _save(_page_dir(key) / "meta.json", json.dumps({"sizes": sizes}).encode("utf-8"))
+    return sizes
 
 
 def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[list[float]]:
@@ -1774,7 +1825,7 @@ def page_image_v(root: Path, course: str, assignment: str, number: str, page: in
         return path.read_bytes(), key
     except OSError:
         pass
-    with _render_lock:
+    with _Foreground(), _render_lock:
         try:   # אולי צויר בזמן שחיכינו
             return path.read_bytes(), key
         except OSError:
@@ -1814,10 +1865,19 @@ def _warm_loop() -> None:
                 _prune_pages()
                 continue
             key, files = _warm_jobs[0]
+        _after_foreground()
         try:
-            n = len(json.loads((_page_dir(key) / "meta.json").read_text(encoding="utf-8"))["sizes"])
+            try:
+                n = len(json.loads((_page_dir(key) / "meta.json").read_text(encoding="utf-8"))["sizes"])
+            except (OSError, ValueError, KeyError, TypeError):   # עבודה שחוממה לפני שנפתחה: קודם רשימת העמודים
+                _doc_outside_lock(key, files)
+                _after_foreground()
+                n = len(_sizes(key, files))
+                _after_foreground()
             todo = next((p for p in range(1, n + 1) if not (_page_dir(key) / f"{p}.jpg").is_file()), None)
             if todo is not None:
+                _doc_outside_lock(key, files)
+                _after_foreground()
                 with _render_lock:   # עמוד אחד בכל פעם: בקשה של הדפדפן מחכה לכל היותר עמוד אחד
                     if not (_page_dir(key) / f"{todo}.jpg").is_file():
                         _render(key, files, todo)

@@ -287,7 +287,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if url.path == "/api/pages":
                     # ahead=1: עבודה שהאתר מחמם מראש (הבאות בתור), העמודים שלה מצוירים אחרי העבודה שמוצגת
                     info = actions.page_info(root, course, assignment, number, ahead=q.get("ahead") == "1")
-                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"]})
+                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"],
+                                       "ready": info.get("ready", 0), **({"pending": True} if info.get("pending") else {})})
                 data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)

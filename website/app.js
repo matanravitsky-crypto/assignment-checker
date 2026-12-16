@@ -2204,26 +2204,40 @@
     const mine = ++warmRun;
     const targets = [...list.slice(at + 1, at + 1 + WARM_AHEAD), ...list.slice(Math.max(0, at - WARM_BEHIND), at).reverse()];
     const live = () => mine === warmRun && route() === "/review" && cur() === A && LOCAL.on;
+    // השרת מצייר את העבודות הבאות ברקע, תמיד אחרי מה שעל המסך (ahead=1). האתר שואל כל שנייה וחצי מה כבר מוכן
+    // (ready) ומעביר לדפדפן רק עמודים מוכנים, כך שהחימום לא מתחרה בעבודה שמסתכלים עליה. קודם העמוד הראשון של כל
+    // אחת מהעבודות הבאות, ואחר כך שאר העמודים (2026-12-16: מעבר רגיל חיכה 2-14 שניות)
+    const load = (id, p, v, imgs) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = pageUrl(A, id, p, v); imgs.push(im); });
     (async () => {
       await new Promise((res) => setTimeout(res, WARM_WAIT_MS));   // קודם העבודה שמוצגת
-      for (const x of targets) {
-        if (!live()) return;
-        const key = `${A.id}:${x.id}`;
-        if (state.review.pages[key] === undefined) {
-          state.review.pages[key] = null;
-          try { state.review.pages[key] = pagesFrom(await api(`${pagesUrl(A, x.id)}&ahead=1`)); }
-          catch { delete state.review.pages[key]; continue; }
-          if (route() === "/review" && state.review.id === x.id) render();   // עברו אליה בינתיים, והיא מחכה לזה
-        }
-        const pg = state.review.pages[key];
-        if (!pg || !pg.v) continue;
-        const imgs = warmed.get(key) || [];
-        warmed.delete(key); warmed.set(key, imgs);
-        while (warmed.size > WARM_KEEP) warmed.delete(warmed.keys().next().value);
-        for (let p = imgs.length + 1; p <= pg.n; p++) {
+      for (let round = 0; round < 40; round++) {
+        let left = false;
+        for (const x of targets) {
           if (!live()) return;
-          await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = pageUrl(A, x.id, p, pg.v); imgs.push(im); });
+          const key = `${A.id}:${x.id}`, imgs = warmed.get(key) || [];
+          const known = state.review.pages[key];
+          if (known && imgs.length >= known.n) continue;   // כבר כולה אצלנו
+          let r;
+          try { r = await api(`${pagesUrl(A, x.id)}&ahead=1`); } catch { continue; }
+          if (!live()) return;
+          if (r.pending) { left = true; continue; }   // השרת עוד לא הכין את רשימת העמודים שלה
+          if (state.review.pages[key] === undefined || state.review.pages[key] === null) {
+            state.review.pages[key] = pagesFrom(r);
+            if (route() === "/review" && state.review.id === x.id) render();   // עברו אליה בינתיים, והיא מחכה לזה
+          }
+          const pg = state.review.pages[key];
+          if (!pg || !pg.v) continue;
+          warmed.delete(key); warmed.set(key, imgs);
+          while (warmed.size > WARM_KEEP) warmed.delete(warmed.keys().next().value);
+          const last = Math.min(r.ready || 0, round === 0 ? 1 : pg.n);
+          for (let p = imgs.length + 1; p <= last; p++) {
+            if (!live()) return;
+            await load(x.id, p, pg.v, imgs);
+          }
+          if (imgs.length < pg.n) left = true;
         }
+        if (!left) return;
+        await new Promise((res) => setTimeout(res, 1500));
       }
     })();
   }
