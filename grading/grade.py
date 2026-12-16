@@ -60,6 +60,7 @@ from moodle import claims, claude_code, grades, paths, settings
 
 from . import mathtext
 from . import options as _options
+from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
 
 # ---------- הגדרות ----------
@@ -2865,6 +2866,7 @@ def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[
         try:
             if kind == ".pdf":
                 with pymupdf.open(f) as doc:
+                    strokes.drop_broken(doc)
                     _insert_repaired(out, doc)
             elif kind in IMAGE_TYPES:
                 with pymupdf.open(f) as img:
@@ -2887,7 +2889,7 @@ def submission_pdf_stamp() -> str:
     import hashlib
     import inspect
     try:
-        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired))
+        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired, strokes))
     except (OSError, TypeError):
         return "1"
     return hashlib.sha1(code.encode("utf-8")).hexdigest()[:12]
@@ -3206,6 +3208,7 @@ def flat_submission(files: list[Path]) -> bytes:
             continue
         with pymupdf.open(f) as src:
             doc = src if src.is_pdf else pymupdf.open("pdf", src.convert_to_pdf())
+            strokes.drop_broken(doc)
             for page in doc:
                 ink_guard._flat_page(out, page, ink_guard.DPI)
     data = out.tobytes(garbage=3, deflate=True)

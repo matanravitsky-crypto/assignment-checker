@@ -33,6 +33,7 @@ from pathlib import Path
 import pymupdf
 
 from . import safety
+from .. import strokes
 
 DPI = 200      # a flat page: A4 at 200 dpi is 1654 x 2339 px, above what the grader reads (1568 on the long side)
 KEEP = 0.9     # a page must keep 90% of the ink the student sees; drawing it flat gives 100-108% (anti-aliasing)
@@ -70,6 +71,7 @@ def normalize(files: list[Path], out_pdf: Path, dpi: int = DPI) -> list[dict]:
         f = Path(f)
         with pymupdf.open(f) as src:
             doc = src if src.is_pdf else pymupdf.open("pdf", src.convert_to_pdf())
+            strokes.drop_broken(doc)  # before the ink is counted: a broken stroke's black is not ink
             for i, page in enumerate(doc):
                 seen = safety.page_ink(page, annots=True)
                 why = _risky(page)
