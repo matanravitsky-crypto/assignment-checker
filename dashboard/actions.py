@@ -1671,6 +1671,7 @@ _render_lock = threading.Lock()   # PDF אחד נבנה ועמוד אחד מצו
 _warm_cv = threading.Condition()
 _warm_jobs: deque = deque()       # (key, files) של עבודות שהעמודים שלהן מצוירים ברקע
 _warm_thread: threading.Thread | None = None
+_warm_failed: set = set()         # עבודות שהציור שלהן נכשל בחימום: לא מנסים שוב (העבודה עצמה, כשנפתחת, מנסה רגיל)
 # מה שאדם מחכה לו עכשיו (העבודה שעל המסך) קודם לכל חימום: כל עוד בקשה כזו פתוחה, החימום ברקע לא לוקח את
 # _render_lock (2026-12-16: חימום של 8 עבודות קדימה תפס את הנעילה, ומעבר רגיל לעבודה הבאה חיכה עד 14 שניות)
 _urgent = 0
@@ -1692,7 +1693,7 @@ class _Foreground:
 
 _pool_obj = None
 _pool_lock = threading.Lock()
-DRAW_WORKERS = 2   # אחד פנוי תמיד למה שעל המסך, גם כשהשני מחמם עבודה ארוכה
+DRAW_WORKERS = 3   # שניים מחממים, ואחד פנוי תמיד למה שעל המסך
 
 
 def _draw(key: str, files: list[Path], pages: list[int] | None) -> list:
@@ -1897,13 +1898,27 @@ def _warm_loop() -> None:
             if not _warm_jobs:
                 _prune_pages()
                 continue
-            key, files = _warm_jobs[0]
+            # קודם העמוד הראשון של כל העבודות בתור (מה שרואים מיד כשעוברים אליהן), שתיים במקביל; אחר כך שאר העמודים
+            first = [j for j in _warm_jobs if j[0] not in _warm_failed and not (_page_dir(j[0]) / "1.jpg").is_file()][:2]
+            batch, pages = (first, [1]) if first else ([_warm_jobs[0]], None)
         _after_foreground()
-        try:   # כל העמודים של העבודה, בתהליך הציור (רשימת העמודים קודם, אם עוד אין)
-            _draw(key, files, None)
-        except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
-            pass
+        threads = [threading.Thread(target=_warm_one, args=(k, f, pages), daemon=True) for k, f in batch]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if pages is None:
+            with _warm_cv:
+                for job in [j for j in _warm_jobs if j[0] == batch[0][0]]:
+                    _warm_jobs.remove(job)
+
+
+def _warm_one(key: str, files: list[Path], pages: list[int] | None) -> None:
+    try:
+        _draw(key, files, pages)
+    except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
         with _warm_cv:
+            _warm_failed.add(key)   # כדי שלא ינסו אותה שוב ושוב בסבב העמודים הראשונים
             for job in [j for j in _warm_jobs if j[0] == key]:
                 _warm_jobs.remove(job)
 
@@ -2136,7 +2151,21 @@ def _view_sig(a_dir: Path, *also) -> str:
 # המטלות כמו שהאתר מציג אותן נשמרות גם בדיסק, בתיקיית העבודה המקומית (אף פעם לא OneDrive): אחרי שהמערכת עולה
 # מחדש (עדכון עצמי, הפעלה של המחשב) מטלה שהתיקיות שלה לא השתנו נקראת משם, במקום חצי דקה של בנייה של הכול
 # (2026-12-16, אורי: "זה נראה כאילו זה נתקע"). החתימה כוללת גם את הקוד, אז קוד חדש בונה מחדש.
-_VIEW_CODE = hashlib.sha1(Path(__file__).read_bytes() + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+def _view_code() -> str:
+    """החתימה של הקוד שבונה את המטלות לאתר: רק הפונקציות שבונות אותן, כדי ששינוי אחר בקובץ לא יבנה הכול מחדש."""
+    import inspect
+    parts = [inspect.getsource(f) for f in (_assignment_view, _subs, sub_view, _activity, copying_state, rubric_file_state,
+                                            official_key_state, _grades_to_send, cached_notes, returned_numbers)]
+    return hashlib.sha1("".join(parts).encode("utf-8") + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+
+
+_VIEW_CODE: list = []
+
+
+def _vcode() -> str:
+    if not _VIEW_CODE:
+        _VIEW_CODE.append(_view_code())
+    return _VIEW_CODE[0]
 
 
 def _view_file(where: str) -> Path:
@@ -2146,7 +2175,7 @@ def _view_file(where: str) -> Path:
 def _view_from_disk(where: str, sig: str) -> dict | None:
     try:
         got = json.loads(_view_file(where).read_text(encoding="utf-8"))
-        return got["view"] if got.get("sig") == f"{_VIEW_CODE}:{sig}" else None
+        return got["view"] if got.get("sig") == f"{_vcode()}:{sig}" else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -2157,7 +2186,7 @@ def _view_to_disk(where: str, sig: str, view: dict) -> None:
             f = _view_file(where)
             f.parent.mkdir(parents=True, exist_ok=True)
             tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"sig": f"{_VIEW_CODE}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"sig": f"{_vcode()}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, f)
         except OSError:
             pass  # בלי עותק בדיסק: הפעם הבאה אחרי הפעלה מחדש פשוט בונה
