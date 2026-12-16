@@ -878,3 +878,14 @@ def test_the_same_note_with_no_deduction_is_written_once_per_work():
 def test_a_fraction_ends_at_an_arrow():
     from grading import rtl
     assert [m.group(0) for m in rtl._FRACTION.finditer("R₂/3→R₂")] == ["R₂/3"]
+
+
+def test_a_number_over_a_number_before_a_letter_is_a_coefficient():
+    from grading import rtl
+    out = rtl._with_matrices("u₁=1/3w₁+2/3w₂")
+    fracs = [rtl._MAT[c] for c in out if c in rtl._MAT]
+    assert [(f.num, f.den) for f in fracs] == [("1", "3"), ("2", "3")]
+    assert "w₁" in out and "w₂" in out
+    # a letter over a group, and a bare number over a number, are as before
+    assert [(rtl._MAT[c].num, rtl._MAT[c].den) for c in rtl._with_matrices("α/(α-1)") if c in rtl._MAT] == [("α", "α-1")]
+    assert [(rtl._MAT[c].num, rtl._MAT[c].den) for c in rtl._with_matrices("x=1/3") if c in rtl._MAT] == [("1", "3")]
