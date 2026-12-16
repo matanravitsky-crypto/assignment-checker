@@ -2057,10 +2057,43 @@ def _view_sig(a_dir: Path, *also) -> str:
     return h.hexdigest()
 
 
+# המטלות כמו שהאתר מציג אותן נשמרות גם בדיסק, בתיקיית העבודה המקומית (אף פעם לא OneDrive): אחרי שהמערכת עולה
+# מחדש (עדכון עצמי, הפעלה של המחשב) מטלה שהתיקיות שלה לא השתנו נקראת משם, במקום חצי דקה של בנייה של הכול
+# (2026-12-16, אורי: "זה נראה כאילו זה נתקע"). החתימה כוללת גם את הקוד, אז קוד חדש בונה מחדש.
+_VIEW_CODE = hashlib.sha1(Path(__file__).read_bytes() + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+
+
+def _view_file(where: str) -> Path:
+    return paths.work_dir() / paths.VIEW_CACHE / f"{hashlib.sha1(where.encode('utf-8', 'surrogatepass')).hexdigest()}.json"
+
+
+def _view_from_disk(where: str, sig: str) -> dict | None:
+    try:
+        got = json.loads(_view_file(where).read_text(encoding="utf-8"))
+        return got["view"] if got.get("sig") == f"{_VIEW_CODE}:{sig}" else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _view_to_disk(where: str, sig: str, view: dict) -> None:
+    def write():
+        try:
+            f = _view_file(where)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps({"sig": f"{_VIEW_CODE}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, f)
+        except OSError:
+            pass  # בלי עותק בדיסק: הפעם הבאה אחרי הפעלה מחדש פשוט בונה
+    threading.Thread(target=write, name="view-cache", daemon=True).start()
+
+
 def forget_views() -> None:
+    """שוכח את כל המטלות, גם את מה שנשמר בדיסק ("סנכרון", תיקון של שער השלמות): הטעינה הבאה בונה הכול מחדש."""
     with _state_lock:
         _views.clear()
         _memos.clear()
+        shutil.rmtree(paths.work_dir() / paths.VIEW_CACHE, ignore_errors=True)
 
 
 def state(root: Path, have: dict[str, str] | None = None) -> dict:
@@ -2092,9 +2125,12 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
                 seen.add(where)
                 sig = _view_sig(a.dir, str(root), cid, ai, title, owners, sorted(grading_now), claims.me())
                 hit = _views.get(where)
+                if not hit and (kept := _view_from_disk(where, sig)) is not None:
+                    hit = _views[where] = (sig, time.monotonic(), kept)
                 if not hit or hit[0] != sig or time.monotonic() - hit[1] > VIEW_TTL_S:
                     hit = (sig, time.monotonic(), _assignment_view(root, cid, ai, course_dir, a, owners, grading_now))
                     _views[where] = hit
+                    _view_to_disk(where, sig, hit[2])
                 if have.get(hit[2]["id"]) == sig:
                     out.append({"id": hit[2]["id"], "sig": sig, "same": True})
                 else:

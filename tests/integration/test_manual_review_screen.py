@@ -124,3 +124,23 @@ def test_the_state_sends_again_only_an_assignment_that_changed(root, server):
     # "סנכרון" reads everything again
     actions.forget_views()
     assert actions._views == {} and actions.state(root)["assignments"][0]["subs"]
+
+
+def test_after_a_restart_an_unchanged_assignment_comes_from_the_disk_not_built_again(root, monkeypatch):
+    """אחרי הפעלה מחדש (הזיכרון ריק) מטלה שלא השתנתה נקראת מהעותק בתיקיית העבודה המקומית, בלי חצי דקה של בנייה."""
+    import time
+    graded(root)
+    first = actions.state(root)
+    for _ in range(50):   # העותק נכתב ברקע
+        if list((actions.paths.work_dir() / actions.paths.VIEW_CACHE).glob("*.json")):
+            break
+        time.sleep(0.1)
+    actions._views.clear()   # כמו מערכת שעלתה מחדש
+    built = []
+    real = actions._assignment_view
+    monkeypatch.setattr(actions, "_assignment_view", lambda *a, **k: built.append(1) or real(*a, **k))
+    again = actions.state(root)
+    assert built == [] and again["assignments"] == first["assignments"]
+    actions.forget_views()   # "סנכרון": בונה מחדש, גם בלי העותק
+    actions.state(root)
+    assert built == [1]

@@ -140,6 +140,7 @@ WORK_FOLDER = "Moodle originals"
 # in the work folder: the pages of submissions as JPEG, drawn once for the manual review screen (dashboard/actions.py).
 # Local only, never in OneDrive: works carry names. One folder per submission as it is now, removed after two weeks unused
 PAGE_CACHE = "Page cache"
+VIEW_CACHE = "View cache"  # the site's view of each assignment, kept so a restart doesn't build all of them again
 
 
 def data_dir() -> Path:
