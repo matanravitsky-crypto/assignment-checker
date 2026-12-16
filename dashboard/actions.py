@@ -1690,6 +1690,38 @@ class _Foreground:
             _urgent_cv.notify_all()
 
 
+_pool_obj = None
+_pool_lock = threading.Lock()
+DRAW_WORKERS = 2   # אחד פנוי תמיד למה שעל המסך, גם כשהשני מחמם עבודה ארוכה
+
+
+def _draw(key: str, files: list[Path], pages: list[int] | None) -> list:
+    """מצייר עמודים של הגשה למטמון בתהליך נפרד (dashboard/page_worker.py: pymupdf לא משחרר את ה-GIL, וציור בתוך
+    השרת עיכב כל בקשה אחרת). pages=None: כולם. מחזיר את הגדלים. תהליך שנפל: מציירים כאן, כמו קודם."""
+    global _pool_obj
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    from . import page_worker
+    args = (str(_page_dir(key)), [str(f) for f in files], PAGE_DPI, pages)
+    try:
+        with _pool_lock:
+            if _pool_obj is None:
+                import atexit
+                _pool_obj = ProcessPoolExecutor(max_workers=DRAW_WORKERS)
+                atexit.register(_pool_obj.shutdown, wait=False, cancel_futures=True)
+            pool = _pool_obj
+        return pool.submit(page_worker.build, *args).result(timeout=300)["sizes"]
+    except (BrokenProcessPool, OSError, RuntimeError):
+        with _pool_lock:
+            _pool_obj = None
+        with _render_lock:
+            sizes = _sizes(key, files)
+            for n in (range(1, len(sizes) + 1) if pages is None else pages):
+                if 1 <= n <= len(sizes) and not (_page_dir(key) / f"{n}.jpg").is_file():
+                    _render(key, files, n)
+            return sizes
+
+
 def _after_foreground(limit_s: float = 30) -> None:
     """מחכה עד שאין בקשה שאדם מחכה לה (לכל היותר limit_s)."""
     end = time.monotonic() + limit_s
@@ -1786,7 +1818,7 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
             _warm(key, files, True)
             return {"sizes": [], "v": key, "pending": True, "ready": 0}
         with _Foreground():
-            sizes = _sizes(key, files)
+            sizes = _draw(key, files, [1])   # הגדלים, והעמוד הראשון כבר מצויר בדרך
     else:
         try:
             os.utime(meta.parent)   # נפתחה עכשיו: לא תימחק מהמטמון
@@ -1825,11 +1857,12 @@ def page_image_v(root: Path, course: str, assignment: str, number: str, page: in
         return path.read_bytes(), key
     except OSError:
         pass
-    with _Foreground(), _render_lock:
-        try:   # אולי צויר בזמן שחיכינו
-            return path.read_bytes(), key
-        except OSError:
-            return _render(key, files, int(page)), key
+    with _Foreground():
+        _draw(key, files, [int(page)])
+    try:
+        return path.read_bytes(), key
+    except OSError:
+        raise FileNotFoundError(f"אין עמוד {page}") from None
 
 
 def page_image(root: Path, course: str, assignment: str, number: str, page: int) -> bytes:
@@ -1866,30 +1899,13 @@ def _warm_loop() -> None:
                 continue
             key, files = _warm_jobs[0]
         _after_foreground()
-        try:
-            try:
-                n = len(json.loads((_page_dir(key) / "meta.json").read_text(encoding="utf-8"))["sizes"])
-            except (OSError, ValueError, KeyError, TypeError):   # עבודה שחוממה לפני שנפתחה: קודם רשימת העמודים
-                _doc_outside_lock(key, files)
-                _after_foreground()
-                n = len(_sizes(key, files))
-                _after_foreground()
-            todo = next((p for p in range(1, n + 1) if not (_page_dir(key) / f"{p}.jpg").is_file()), None)
-            if todo is not None:
-                _doc_outside_lock(key, files)
-                _after_foreground()
-                with _render_lock:   # עמוד אחד בכל פעם: בקשה של הדפדפן מחכה לכל היותר עמוד אחד
-                    if not (_page_dir(key) / f"{todo}.jpg").is_file():
-                        _render(key, files, todo)
-                if not (_page_dir(key) / f"{todo}.jpg").is_file():
-                    todo = None   # לא נשמר (דיסק מלא?): לא מנסים שוב ושוב
+        try:   # כל העמודים של העבודה, בתהליך הציור (רשימת העמודים קודם, אם עוד אין)
+            _draw(key, files, None)
         except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
-            todo = None
-        if todo is None:
-            with _warm_cv:
-                for job in [j for j in _warm_jobs if j[0] == key]:
-                    _warm_jobs.remove(job)
-        time.sleep(0.01)   # נותן לבקשה שמחכה לנעילה להיכנס
+            pass
+        with _warm_cv:
+            for job in [j for j in _warm_jobs if j[0] == key]:
+                _warm_jobs.remove(job)
 
 
 def _prune_pages() -> None:
