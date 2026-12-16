@@ -104,6 +104,7 @@ REPORTS = "Reports"                         # in each assignment folder: the sav
 REPORT_PDF = "Lecturers report.pdf"         # in Reports/: the latest full report for the teaching staff
 REPORT_INFO = "Lecturers report.json"       # next to it: when, by whom, how many of how many works
 REPORT_SUMMARY = "Summary edits.json"        # in Reports/: the team's edits of the report's opening part (themes, wording, recommendations)
+REFERENCE_EDITS = "Reference edits.json"    # in Reports/: the team's own wording of a question, an answer or a solution, shown in the manual review next to the work
 REPORT_EDITS = "Report edits.json"          # in Reports/: the team's edits of the report's text (mistakes reworded or hidden), kept for every later report
 REPORT_MERGES = "Mistake merges.json"      # in Reports/: which common-mistake wordings Claude was sure are the same remark (report/merge.py), per section
 PULL_LOCK = "Pull in progress.txt"      # in the assignment folder while a pull runs (see lock.py)
@@ -136,6 +137,10 @@ USAGE_LOG = "Grading usage.jsonl"
 # The folders' default names (data_dir, work_dir), and the system folder's name inside the synced course folder
 DATA_FOLDER = "Exercise Checking System"
 WORK_FOLDER = "Moodle originals"
+# in the work folder: the pages of submissions as JPEG, drawn once for the manual review screen (dashboard/actions.py).
+# Local only, never in OneDrive: works carry names. One folder per submission as it is now, removed after two weeks unused
+PAGE_CACHE = "Page cache"
+VIEW_CACHE = "View cache"  # the site's view of each assignment, kept so a restart doesn't build all of them again
 
 
 def data_dir() -> Path:

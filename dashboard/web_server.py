@@ -181,8 +181,10 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/state":
+            # ?have=<id>:<sig>,...: המטלות שכבר יש לאתר. מטלה שלא השתנתה חוזרת בלי התוכן שלה ("same")
             root = self._root()
-            return root and self._json(actions.state(root))
+            have = dict(x.split(":", 1) for x in parse_qs(url.query).get("have", [""])[0].split(",") if ":" in x)
+            return root and self._json(actions.state(root, have))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
             # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
@@ -256,6 +258,22 @@ class Handler(SimpleHTTPRequestHandler):
                                    "history": actions.grade_ledger(root, course, assignment, number)})
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+        if url.path == "/api/reference":
+            # לבדיקה הידנית: נוסח השאלה ופתרון המרצה לכל שאלה במחוון
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not q.get("course") or not q.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference(root, q["course"], q["assignment"])})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except Exception:  # noqa: BLE001  אין מחוון, גיליון פגום: הדף עובד גם בלי הנוסח
+                import traceback
+                traceback.print_exc()  # הפרטים ליומן של המחשב הזה; לאתר רק משפט קבוע, בלי נתיבים
+                return self._json({"questions": [], "error": "לא הצלחתי לקרוא את השאלות והפתרונות של המטלה."})
         if url.path in ("/api/pages", "/api/page"):
             # עמודי הגשה כתמונות, לבדיקה הידנית: /api/pages אומר כמה עמודים, /api/page מחזיר עמוד אחד
             root = self._root()
@@ -267,14 +285,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "חסרים קורס, מטלה ומספר הגשה"}, HTTPStatus.BAD_REQUEST)
             try:
                 if url.path == "/api/pages":
-                    return self._json({"pages": actions.page_count(root, course, assignment, number)})
-                data = actions.page_image(root, course, assignment, number, int(q.get("page") or 0))
+                    # ahead=1: עבודה שהאתר מחמם מראש (הבאות בתור), העמודים שלה מצוירים אחרי העבודה שמוצגת
+                    info = actions.page_info(root, course, assignment, number, ahead=q.get("ahead") == "1")
+                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"]})
+                data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            # עמוד שהתבקש עם v של ההגשה כמו שהיא עכשיו לא ישתנה תחת אותה כתובת (קובץ שהשתנה = v אחר): הדפדפן
+            # שומר אותו, וחזרה לעבודה או מעבר לעבודה שחוממה מראש לא מבקשים שוב. בלי v (אתר ישן): כמו קודם
+            self.send_header("Cache-Control", "private, max-age=1209600, immutable" if q.get("v") == v else "no-store")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -508,6 +530,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון
                 return self._json({"error": f"העריכות לא נשמרו: {e}"}, HTTPStatus.CONFLICT)
+        if url.path == "/api/reference":
+            # הבדיקה הידנית: נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף (text ריק: חוזרים לנוסח המרצה)
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json({"questions": actions.reference_edit(root, course, assignment, body.get("label"),
+                                                                       body.get("field"), body.get("text"))})
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as e:  # OneDrive באמצע סנכרון
+                return self._json({"error": f"הנוסח לא נשמר: {e}"}, HTTPStatus.CONFLICT)
         if url.path in ("/api/report/summary", "/api/report/summary/suggest"):
             # החלק הפותח של הדוח ("מה למדנו"): שמירת עריכות הטיוטה, או הצעה מ-Claude שבמחשב הזה
             course, assignment = body.get("course"), body.get("assignment")
@@ -594,7 +630,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.save_review(root, course, assignment, number, points, body.get("comments") or [],
                                                       str(body.get("feedback") or ""), body.get("mistakes"),
-                                                      reason=str(body.get("reason") or "")))
+                                                      reason=str(body.get("reason") or ""), marks=body.get("marks")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except grade_edit.ReasonRequired as e:

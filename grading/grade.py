@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import fnmatch
 import functools
 import json
 import math
@@ -205,9 +206,19 @@ def question_labels(details: dict) -> list[str]:
 def files_by_number(folder: Path, pattern: str = "*") -> dict[str, list[Path]]:
     """קבצים בשם 0001 או 0001-2 (קובץ נוסף של אותה הגשה), מקובצים לפי המספר ולפי הסדר."""
     out: dict[str, list[tuple[int, Path]]] = {}
-    for p in folder.glob(pattern) if folder.is_dir() else []:
+    # one read of the folder (os.scandir), not a question to the disk per file: in OneDrive every such question
+    # is ~0.4 ms, and a folder of 1,100 works was 0.4 s for every page the manual review asked for
+    try:
+        with os.scandir(folder) as it:
+            entries = [(e.name, e.is_file()) for e in it]
+    except OSError:
+        entries = []
+    for name, is_file in entries:
+        if not is_file or not fnmatch.fnmatch(name, pattern):
+            continue
+        p = folder / name
         m = re.fullmatch(r"(\d+)(?:-(\d+))?", p.stem)
-        if p.is_file() and m:
+        if m:
             out.setdefault(m.group(1), []).append((int(m.group(2) or 1), p))
     return {n: [p for _, p in sorted(files)] for n, files in sorted(out.items())}
 
@@ -691,6 +702,7 @@ class Mark:
     row: str = ""        # מזהה השורה במחוון שהסימון נשען עליה ("9א.1"), כשהמטלה ביקשה (options.row_ids)
     anchor: str = ""     # מה כתוב במקום, ואיזה מבין ביטויים דומים (options.anchors): מעבר הזום בוחר לפיו
     before: list | None = None  # המלבן של הבודק לפני שמעבר הזום הזיז אותו (locate.apply); None = לא הוזז
+    fixed: bool = False  # אדם קבע את המלבן בבדיקה הידנית (grade_edit, marks): מצויר בדיוק שם, בלי הצמדה לכתב
     note: list | None = None    # where its note was drawn, thousandths of the MARKED page (the release checklist reads it)
     link: str = ""              # how the note is tied to its box: "line", "number" (far, or a line through writing), ""
 
@@ -2246,7 +2258,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
     for i, mark in enumerate(g.marks):
         page = doc[mark.page - 1]
         ink = _page_ink(doc, inks, mark.page)
-        refined = refine_box(ink, (mark.x0, mark.y0, mark.x1, mark.y1))
+        box = (mark.x0, mark.y0, mark.x1, mark.y1)
+        refined = box if mark.fixed else refine_box(ink, box)
         if refined is None:
             if mark.text:
                 unplaced.append(f"עמוד {mark.page}: {mark.text}")
@@ -2282,6 +2295,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
             fs = 11 * scale * style["size"]
             tw = pymupdf.get_text_length(tag, fontname="hebo", fontsize=fs)
             x = box.x1 + 3 * scale if box.x1 + 3 * scale + tw < page.rect.width - 3 else box.x0 - 3 * scale - tw
+            if x < 3:  # מלבן על כל רוחב העמוד (אדם מתח אותו): אין מקום בצדדים, אז בפינה שלו מבפנים ולא מחוץ לדף
+                x = max(3.0, box.x1 - 3 * scale - tw)
             spot = pymupdf.Rect(x - 1.5, box.y0, x + tw + 1.5, box.y0 + fs * 1.15)
             page.draw_rect(spot * page.derotation_matrix, color=None, fill=(1, 1, 1), fill_opacity=0.85, overlay=True)
             page.insert_text(pymupdf.Point(x, box.y0 + fs * 0.9) * page.derotation_matrix, tag, fontname="hebo",
@@ -2734,7 +2749,7 @@ def graded_notes(g: Graded, model: str) -> dict:
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
                        "deduct": m.deduct, **({"row": m.row} if m.row else {}),
-                       **({"anchor": m.anchor} if m.anchor else {}),
+                       **({"anchor": m.anchor} if m.anchor else {}), **({"fixed": True} if m.fixed else {}),
                        **({"note": m.note} if m.note else {}), **({"link": m.link} if m.link else {})} for m in g.marks],
             **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
@@ -2864,6 +2879,18 @@ def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[
     data = out.tobytes(garbage=3, deflate=True) if out.page_count else b""
     out.close()
     return data, skipped
+
+
+def submission_pdf_stamp() -> str:
+    """Changes when the code that builds a submission's one PDF changes (say, how a long page is cut). The dashboard
+    keeps the pages it drew for the manual review screen on disk, and a page drawn by older code is not served."""
+    import hashlib
+    import inspect
+    try:
+        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired))
+    except (OSError, TypeError):
+        return "1"
+    return hashlib.sha1(code.encode("utf-8")).hexdigest()[:12]
 
 
 def flattest_page(files: list[Path]) -> float:
@@ -3450,12 +3477,13 @@ def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
 
 
 def save_review(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
-                mistakes: list | None = None, reason: str = "") -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
     """מה שאדם החליט בבדיקה הידנית או בעריכת ציון: ניקוד והערה לכל שאלה, משוב, וסיבה (חובה כשמשנים ציון קיים).
     הכול עובר דרך grading/grade_edit.edit_grade: הציון מתעדכן בכל היעדים (PDF מסומן, Grading notes, קובץ הציונים
     של מי שבמחשב הזה כשורה מאושרת, ובעתיד מסד הנתונים), והשינוי נרשם ביומן. מחזיר את הציון."""
     from .grade_edit import edit_grade  # grade_edit מייבא את הקובץ הזה
-    return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes)
+    return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes,
+                      marks=marks)
 
 
 def _ledger(assignment_dir: Path, action: str, by: str, **details) -> None:

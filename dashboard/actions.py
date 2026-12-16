@@ -24,11 +24,12 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -895,6 +896,7 @@ def refresh(root: Path) -> dict:
     עצמו מסנכרן אותה במחשב הזה (onedrive_check). מחזיר את המצב המלא, את החתימה שלו (כדי שהאתר לא יטען שוב
     בסיבוב הבא) ומה מצב OneDrive."""
     _notes.clear()
+    forget_views()
     try:
         dirs = _watched_dirs(root)
     except OSError as e:
@@ -918,16 +920,19 @@ def _fresh_lock_holder(lock: Path) -> str | None:
 
 def integrity_view(root: Path, course: str | None = None, assignment: str | None = None) -> list[dict]:
     """datastore doctor for every assignment (or one): problems by code and level, numbers only, never names."""
-    out = []
-    for a in integrity_doctor.check_all(root) if not (course and assignment) else [integrity_doctor.check(find_assignment(root, course, assignment).dir)]:
-        out.append(a.as_dict())
-    return out
+    if course and assignment:
+        return [integrity_doctor.check(find_assignment(root, course, assignment).dir).as_dict()]
+    import stats
+
+    # כל המטלות: מטלה שהתיקיות שלה לא השתנו לא נבדקת שוב (_memo). הבדיקה של הכול לקחה 32 שניות בכל טעינה של האתר
+    return [_memo("integrity", a, lambda a=a: integrity_doctor.check(a).as_dict()) for a in stats.assignment_dirs(root)]
 
 
 def fix_integrity(root: Path, course: str, assignment: str, dry_run: bool = True) -> dict:
     """What datastore doctor can repair by itself (stuck locks, graders' and claims conflict copies, statistics copies)."""
     a = find_assignment(root, course, assignment)
     done = integrity_doctor.fix(a.dir, dry_run=dry_run)
+    forget_views()
     return {"done": done, "dryRun": dry_run, "report": integrity_doctor.check(a.dir).as_dict()}
 
 
@@ -940,8 +945,8 @@ def stats_view(root: Path, course: str | None = None) -> list[dict]:
     for a in stats.assignment_dirs(root):
         if course and a.parent.name != course:
             continue
-        try:
-            out.append(stats.read(a))
+        try:  # מטלה שהתיקיות שלה לא השתנו: מה שכבר נקרא (_memo). הקריאה של הכול לקחה 35 שניות בכל טעינה של האתר
+            out.append(_memo("stats", a, lambda a=a: stats.read(a)))
         except Exception as e:  # noqa: BLE001
             out.append({"key": stats.compute.assignment_key(a.parent.name, a.name), "course": a.parent.name,
                         "folder": a.name, "slot": stats.compute.slot(a.name), "error": str(e)})
@@ -1537,30 +1542,87 @@ def start_claude_install() -> dict:
 _hashes: dict[str, tuple[int, int, str]] = {}
 
 
-def cached_hash(path: Path) -> str:
-    st = path.stat()
+def dir_stats(folder: Path) -> dict[str, tuple[int, int]]:
+    """שם הקובץ -> (גודל, זמן שינוי) לכל קובץ בתיקייה, בקריאה אחת שלה. שאלה לדיסק על כל קובץ בנפרד עולה ב-OneDrive
+    כ-0.4 אלפיות שנייה, והמצב של האתר שאל 53,000 כאלה (23 מתוך 40 שניות, 2026-12-15)."""
+    out: dict[str, tuple[int, int]] = {}
+    try:
+        with os.scandir(folder) as it:
+            for e in it:
+                if e.is_file():
+                    st = e.stat()
+                    out[e.name] = (st.st_size, st.st_mtime_ns)
+    except OSError:
+        pass
+    return out
+
+
+def _stat_of(path: Path, known: dict[str, tuple[int, int]] | None) -> tuple[int, int] | None:
+    """(גודל, זמן שינוי) של קובץ: ממה שכבר נקרא מהתיקייה, ואם הוא לא שם, מהדיסק. None כשאין קובץ כזה."""
+    hit = known.get(path.name) if known is not None else None
+    if hit:
+        return hit
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def cached_hash(path: Path, known: dict[str, tuple[int, int]] | None = None) -> str:
+    st = _stat_of(path, known)
+    if st is None:
+        raise FileNotFoundError(str(path))
     hit = _hashes.get(str(path))
-    if hit and hit[:2] == (st.st_size, st.st_mtime_ns):
+    if hit and hit[:2] == st:
         return hit[2]
     digest = upload_log.file_hash(path)
-    _hashes[str(path)] = (st.st_size, st.st_mtime_ns, digest)
+    _hashes[str(path)] = (*st, digest)
     return digest
 
 
-def returned_numbers(assignment_dir: Path, marked: dict[str, list[Path]]) -> set[str]:
-    """כמו upload_log.returned_numbers, עם מטמון ל-hash."""
+def returned_numbers(assignment_dir: Path, marked: dict[str, list[Path]],
+                     known: dict[str, tuple[int, int]] | None = None) -> set[str]:
+    """כמו upload_log.returned_numbers, עם מטמון ל-hash. known: dir_stats של תיקיית העבודות המסומנות, אם כבר נקראה."""
     uploaded = upload_log.last_hashes(assignment_dir)
     return {number for number, files in marked.items()
-            if files and all(p.name in uploaded and cached_hash(p) == uploaded[p.name] for p in files)}
+            if files and all(p.name in uploaded and cached_hash(p, known) == uploaded[p.name] for p in files)}
 
 
 # ---------- בדיקה ידנית ----------
 def save_review(root: Path, course: str, assignment: str, number: str, points: list, comments: list, feedback: str,
-                mistakes: list | None = None, reason: str = "") -> dict:
-    """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר."""
+                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+    """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר.
+    marks: המלבנים שהוא הזיז על העבודה (grade_edit.edit_grade)."""
     a = find_assignment(root, course, assignment)
-    return grading.save_review(a.dir, number, points, comments, feedback, by=moodle_lock.me(), mistakes=mistakes,
-                               reason=reason)
+    out = grading.save_review(a.dir, number, points, comments, feedback, by=moodle_lock.me(), mistakes=mistakes,
+                              reason=reason, marks=marks)
+    # השורה של העבודה כמו שהיא עכשיו בתיקייה: האתר מעדכן רק אותה ועובר מיד לעבודה הבאה, בלי לחכות למצב המלא
+    try:
+        sub = sub_view(root, course, assignment, number)
+    except Exception:  # noqa: BLE001  הציון כבר נשמר: בלי השורה האתר טוען את המצב המלא, כמו קודם
+        sub = None
+    return {**out, "sub": sub} if isinstance(out, dict) and sub else out
+
+
+def reference(root: Path, course: str, assignment: str) -> list[dict]:
+    """לבדיקה הידנית: לכל שאלה במחוון, נוסח השאלה ופתרון המרצה (report.reference), לפי סדר המחוון."""
+    a = find_assignment(root, course, assignment)
+    ctx = grading.load_context(a.dir, send_solution=False)
+    return report.reference(a.dir, [q.label for q in ctx.questions])
+
+
+def reference_edit(root: Path, course: str, assignment: str, label, field, text) -> list[dict]:
+    """שומר נוסח של הצוות לשאלה, לתשובה או לפתרון של סעיף במחוון (ריק: חוזרים לנוסח המרצה), ומחזיר את הכול מחדש."""
+    a = find_assignment(root, course, assignment)
+    labels = [q.label for q in grading.load_context(a.dir, send_solution=False).questions]
+    if label not in labels:
+        raise UserError("הסעיף הזה לא נמצא במחוון של המטלה")
+    try:
+        report.save_reference_edit(a.dir, label, field, text)
+    except ValueError as e:
+        raise UserError(str(e)) from e
+    return report.reference(a.dir, labels)
 
 
 def grade_history(root: Path, course: str, assignment: str, number: str) -> list[dict]:
@@ -1581,32 +1643,55 @@ def grade_ledger(root: Path, course: str, assignment: str, number: str) -> list[
 _notes: dict[str, tuple[int, int, dict]] = {}
 
 
-def cached_notes(assignment_dir: Path, number: str) -> dict:
+def cached_notes(assignment_dir: Path, number: str, known: dict[str, tuple[int, int]] | None = None) -> dict:
+    """known: dir_stats של "Grading notes", אם כבר נקראה (קובץ שלא שם: אין הערות)."""
     path = grading.notes_path(assignment_dir, number)
-    try:
-        st = path.stat()
-    except OSError:
+    st = known.get(path.name) if known is not None else _stat_of(path, None)
+    if st is None:
         return {}
     hit = _notes.get(str(path))
-    if hit and hit[:2] == (st.st_size, st.st_mtime_ns):
+    if hit and hit[:2] == st:
         return hit[2]
     data = grading.read_notes(assignment_dir, number)
-    _notes[str(path)] = (st.st_size, st.st_mtime_ns, data)
+    _notes[str(path)] = (*st, data)
     return data
 
 
 # עמודי ההגשה כתמונות, לבדיקה הידנית באתר: בלי מציג ה-PDF של הדפדפן, והסימונים של Claude מצוירים מעליהם.
 # כל הקבצים של הגשה (0001.pdf, 0001-2.jpg) הם PDF אחד, כמו ש-Claude ראה אותם, כדי שמספרי העמודים בסימונים יתאימו
-_docs: OrderedDict[tuple, bytes] = OrderedDict()
+_docs: OrderedDict[str, bytes] = OrderedDict()
 PAGE_DPI = 110
+# עמוד שצויר נשמר כ-JPEG בתיקיית העבודה המקומית (paths.work_dir, מחוץ ל-OneDrive, כמו ה-ZIP המחולץ: בעבודות יש
+# שמות), ולא מצויר שוב. עד 2026-12-15 כל בקשה של עמוד קראה את תיקיית ההגשות, פתחה את ה-PDF וציירה אותו (חצי שנייה
+# עד 4 שניות לעמוד, גם בפעם השנייה), ושש בקשות במקביל בנו את אותו PDF שש פעמים.
+PAGE_CACHE_DAYS = 14          # עבודה שלא נפתחה כל כך הרבה זמן נמחקת מהמטמון
+PAGE_CACHE_MAX_BYTES = 2_000_000_000
+_PRUNE_EVERY_S = 6 * 3600
+_render_lock = threading.Lock()   # PDF אחד נבנה ועמוד אחד מצויר בכל רגע
+_warm_cv = threading.Condition()
+_warm_jobs: deque = deque()       # (key, files) של עבודות שהעמודים שלהן מצוירים ברקע
+_warm_thread: threading.Thread | None = None
+_pruned_at = 0.0
 
 
-def _submission_doc(root: Path, course: str, assignment: str, number: str) -> bytes:
+# משתנה כשהקוד שבונה את ה-PDF של הגשה משתנה (למשל חיתוך עמוד ארוך): עמודים שצוירו לפני כן לא מוגשים עוד
+_CODE_STAMP = grading.submission_pdf_stamp()
+
+
+def _submission(root: Path, course: str, assignment: str, number: str) -> tuple[str, list[Path]]:
+    """המפתח של ההגשה כמו שהיא עכשיו (משתנה כשקובץ שלה משתנה) והקבצים שלה. FileNotFoundError אם אין הגשה כזו."""
     a = find_assignment(root, course, assignment)
     files = grading.submission_files(a.dir).get(grading.number_key(number))
     if not files:
         raise FileNotFoundError(f"אין הגשה {number}")
-    key = (str(a.dir), number, tuple((f.name, f.stat().st_mtime_ns) for f in files))
+    sig = [[f.name, st.st_mtime_ns, st.st_size] for f in files for st in (f.stat(),)]
+    key = hashlib.sha1(json.dumps([str(a.dir.resolve()), grading.number_key(number), sig, PAGE_DPI, _CODE_STAMP])
+                       .encode("utf-8")).hexdigest()[:24]
+    return key, files
+
+
+def _doc(key: str, files: list[Path]) -> bytes:
+    """ה-PDF האחד של ההגשה. נקרא רק תחת _render_lock."""
     if key not in _docs:
         _docs[key] = grading.submission_pdf(files)[0]
         while len(_docs) > 8:
@@ -1615,21 +1700,161 @@ def _submission_doc(root: Path, course: str, assignment: str, number: str) -> by
     return _docs[key]
 
 
+def _submission_doc(root: Path, course: str, assignment: str, number: str) -> bytes:
+    key, files = _submission(root, course, assignment, number)
+    with _render_lock:
+        return _doc(key, files)
+
+
+def _page_dir(key: str) -> Path:
+    return paths.work_dir() / paths.PAGE_CACHE / key
+
+
+def _save(path: Path, data: bytes) -> None:
+    """שומר במטמון העמודים. דיסק מלא או תיקייה שלא נכתבת: העמוד פשוט מצויר שוב בפעם הבאה."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _render(key: str, files: list[Path], page: int) -> bytes:
+    """מצייר עמוד אחד (מ-1) ושומר אותו. נקרא רק תחת _render_lock. FileNotFoundError אם אין עמוד כזה."""
+    with pymupdf.open(stream=_doc(key, files) or None, filetype="pdf") as doc:
+        if not 1 <= page <= doc.page_count:
+            raise FileNotFoundError(f"אין עמוד {page}")
+        data = doc[page - 1].get_pixmap(dpi=PAGE_DPI).tobytes("jpeg", jpg_quality=80)
+    _save(_page_dir(key) / f"{page}.jpg", data)
+    return data
+
+
 def page_count(root: Path, course: str, assignment: str, number: str) -> int:
-    data = _submission_doc(root, course, assignment, number)
-    if not data:
-        return 0
-    with pymupdf.open(stream=data, filetype="pdf") as doc:
-        return doc.page_count
+    return len(page_sizes(root, course, assignment, number))
+
+
+def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool = False) -> dict:
+    """{"sizes": [רוחב, גובה] לכל עמוד כפי שהוא מוצג, "v": המפתח של ההגשה כמו שהיא עכשיו}. האתר שומר לכל תמונה את
+    המקום שלה לפני שהיא נטענת, ומבקש כל עמוד עם v: עמוד כזה הדפדפן רשאי לשמור אצלו. שאר העמודים מצוירים ברקע.
+    ahead: עבודה שהאתר מחמם מראש (הבאות בתור): היא מחכה אחרי העבודה שמוצגת עכשיו."""
+    key, files = _submission(root, course, assignment, number)
+    meta = _page_dir(key) / "meta.json"
+    try:
+        sizes = json.loads(meta.read_text(encoding="utf-8"))["sizes"]
+    except (OSError, ValueError, KeyError, TypeError):
+        with _render_lock:
+            data = _doc(key, files)
+            sizes = []
+            if data:
+                with pymupdf.open(stream=data, filetype="pdf") as doc:
+                    sizes = [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
+        _save(meta, json.dumps({"sizes": sizes}).encode("utf-8"))
+    else:
+        try:
+            os.utime(meta.parent)   # נפתחה עכשיו: לא תימחק מהמטמון
+        except OSError:
+            pass
+    if sizes:
+        _warm(key, files, ahead)
+    return {"sizes": sizes, "v": key}
+
+
+def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[list[float]]:
+    """[רוחב, גובה] של כל עמוד כפי שהוא מוצג: האתר שומר לכל תמונה את המקום שלה לפני שהיא נטענת, והדף לא קופץ."""
+    return page_info(root, course, assignment, number)["sizes"]
+
+
+def page_image_v(root: Path, course: str, assignment: str, number: str, page: int) -> tuple[bytes, str]:
+    """עמוד אחד (מ-1) כ-JPEG, והמפתח של ההגשה. FileNotFoundError אם אין הגשה כזו או עמוד כזה."""
+    key, files = _submission(root, course, assignment, number)
+    path = _page_dir(key) / f"{int(page)}.jpg"
+    try:
+        return path.read_bytes(), key
+    except OSError:
+        pass
+    with _render_lock:
+        try:   # אולי צויר בזמן שחיכינו
+            return path.read_bytes(), key
+        except OSError:
+            return _render(key, files, int(page)), key
 
 
 def page_image(root: Path, course: str, assignment: str, number: str, page: int) -> bytes:
     """עמוד אחד (מ-1) כ-JPEG. FileNotFoundError אם אין הגשה כזו או עמוד כזה."""
-    data = _submission_doc(root, course, assignment, number)
-    with pymupdf.open(stream=data or None, filetype="pdf") as doc:
-        if not 1 <= page <= doc.page_count:
-            raise FileNotFoundError(f"אין עמוד {page}")
-        return doc[page - 1].get_pixmap(dpi=PAGE_DPI).tobytes("jpeg", jpg_quality=80)
+    return page_image_v(root, course, assignment, number, page)[0]
+
+
+def _warm(key: str, files: list[Path], ahead: bool) -> None:
+    """מצייר ברקע את כל העמודים של ההגשה. עבודה שמוצגת עכשיו נכנסת לראש התור, עבודה שמחממים מראש לסופו."""
+    global _warm_thread
+    with _warm_cv:
+        if any(k == key for k, _ in _warm_jobs):
+            if ahead:
+                return
+            for job in [j for j in _warm_jobs if j[0] == key]:
+                _warm_jobs.remove(job)
+        (_warm_jobs.append if ahead else _warm_jobs.appendleft)((key, files))
+        while len(_warm_jobs) > 12:
+            _warm_jobs.pop()
+        if _warm_thread is None or not _warm_thread.is_alive():
+            _warm_thread = threading.Thread(target=_warm_loop, name="page-cache", daemon=True)
+            _warm_thread.start()
+        _warm_cv.notify()
+
+
+def _warm_loop() -> None:
+    while True:
+        with _warm_cv:
+            while not _warm_jobs:
+                if not _warm_cv.wait(timeout=60):
+                    break
+            if not _warm_jobs:
+                _prune_pages()
+                continue
+            key, files = _warm_jobs[0]
+        try:
+            n = len(json.loads((_page_dir(key) / "meta.json").read_text(encoding="utf-8"))["sizes"])
+            todo = next((p for p in range(1, n + 1) if not (_page_dir(key) / f"{p}.jpg").is_file()), None)
+            if todo is not None:
+                with _render_lock:   # עמוד אחד בכל פעם: בקשה של הדפדפן מחכה לכל היותר עמוד אחד
+                    if not (_page_dir(key) / f"{todo}.jpg").is_file():
+                        _render(key, files, todo)
+                if not (_page_dir(key) / f"{todo}.jpg").is_file():
+                    todo = None   # לא נשמר (דיסק מלא?): לא מנסים שוב ושוב
+        except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
+            todo = None
+        if todo is None:
+            with _warm_cv:
+                for job in [j for j in _warm_jobs if j[0] == key]:
+                    _warm_jobs.remove(job)
+        time.sleep(0.01)   # נותן לבקשה שמחכה לנעילה להיכנס
+
+
+def _prune_pages() -> None:
+    """פעם בכמה שעות: מוחק מהמטמון עבודות שלא נפתחו PAGE_CACHE_DAYS ימים, ואת הישנות ביותר מעל PAGE_CACHE_MAX_BYTES."""
+    global _pruned_at
+    if time.time() - _pruned_at < _PRUNE_EVERY_S:
+        return
+    _pruned_at = time.time()
+    base = paths.work_dir() / paths.PAGE_CACHE
+    try:
+        found = []
+        with os.scandir(base) as it:
+            for e in it:
+                if e.is_dir(follow_symlinks=False) and re.fullmatch(r"[0-9a-f]{24}", e.name):
+                    with os.scandir(e.path) as inner:
+                        size = sum(f.stat().st_size for f in inner if f.is_file())
+                    found.append((e.stat().st_mtime, size, e.path))
+    except OSError:
+        return
+    found.sort(reverse=True)   # החדשות קודם
+    total, old = 0, time.time() - PAGE_CACHE_DAYS * 86400
+    for mtime, size, path in found:
+        total += size
+        if mtime < old or total > PAGE_CACHE_MAX_BYTES:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def _note_fields(note: dict, res: dict) -> dict:
@@ -1644,7 +1869,8 @@ def _note_fields(note: dict, res: dict) -> dict:
         "comments": [str(c) for c in note.get("comments") or []],
         "mistakes": [[str(m) for m in ms] for ms in note.get("mistakes") or [] if isinstance(ms, list)],
         "unsure": [bool(u) for u in note.get("unsure") or []],
-        "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text")} for m in note.get("marks") or [] if isinstance(m, dict)],
+        "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text", "part", "deduct")}
+                  for m in (note.get("marks") if isinstance(note.get("marks"), list) else []) if isinstance(m, dict)],
         "failed": failed, "reviewKind": "failed" if failed else (kind or ("other" if review else "")),
         "reviewedBy": (note.get("reviewed") or {}).get("by") or "",
         "missing": str(res.get("missing") or "") if review else "",
@@ -1700,80 +1926,217 @@ def _activity(a: folder_view.Assignment, log: list[dict]) -> list[dict]:
     return out
 
 
-def state(root: Path) -> dict:
-    """הקורסים, המטלות וההגשות כפי שהם בתיקייה. בלי שמות של סטודנטים: רק מספרים."""
+def _subs(root: Path, a: folder_view.Assignment, grading_now: set, only: str | None = None) -> tuple[list[dict], set[str]]:
+    """השורות של ההגשות במטלה (או רק של only), ואילו מספרים כבר הוחזרו למודל. כל תיקייה נקראת פעם אחת (dir_stats)."""
+    marked, results = grading.marked_files(a.dir), grading.read_grades(a.dir)
+    if only is not None:  # עבודה אחת: רק הקבצים המסומנים שלה נבדקים מול יומן ההעלאה
+        marked = {n: files for n, files in marked.items() if n == only}
+    sub_stats, marked_stats = dir_stats(a.submissions), dir_stats(a.dir / paths.MARKED)
+    notes_stats = dir_stats(a.dir / paths.NOTES)
+    # הוחזרה = הועלתה למודל בפועל: כל הקבצים המסומנים של המספר זהים למה שביומן ההעלאה
+    returned = returned_numbers(a.dir, marked, marked_stats)
+    by_number: dict[str, list[tuple[Path, tuple[int, int]]]] = {}
+    for r in a.key_rows():  # סטודנט יכול להגיש כמה קבצים: 0001.pdf, 0001-2.pdf
+        if not r.get("number") or (only is not None and r["number"] != only):
+            continue
+        f = a.submissions / r.get("anon_file", "")
+        st = sub_stats.get(f.name) if f.parent == a.submissions else None
+        if st is None:  # שם באותיות אחרות מאשר בדיסק, או שורה בלי קובץ: שואלים את הדיסק, כמו תמיד
+            try:
+                real = f.stat()
+            except OSError:
+                continue
+            st = (real.st_size, real.st_mtime_ns)
+        by_number.setdefault(r["number"], []).append((f, st))
+    held = claims.read_all(a.dir)
+    sub_rel, marked_rel = (d.relative_to(root).as_posix() for d in (a.submissions, a.dir / paths.MARKED))
+
+    def marked_file(m: Path) -> dict:
+        st = _stat_of(m, marked_stats)
+        return {"name": m.name, "pages": 0, "size": st[0] if st else 0, "path": f"{marked_rel}/{m.name}", "marked": True}
+
+    subs = []
+    for n, files in sorted(by_number.items(), key=lambda kv: kv[0]):
+        res = results.get(grading.number_key(n)) or {}
+        grade = res.get("grade")
+        graded = n in marked or bool(grade)
+        status = "returned" if graded and n in returned else "graded" if graded else "pulled"
+        if grading.number_key(n) in grading_now:
+            status = "grading"
+        newest = max(st[1] for _, st in files) / 1e9
+        subs.append({
+            "id": n, "name": f"הגשה {n}", "studentId": n, "email": "",
+            "submittedAt": datetime.fromtimestamp(newest).isoformat(timespec="minutes"),
+            "late": False, "scanned": False, "status": status, "q": grading.parse_points(res.get("points")),
+            "score": _score(grade), "feedback": res.get("feedback") or None, "issue": None,
+            "approved": grading.is_approved(res), "review": res.get("review") or "",
+            "claim": held.get(grading.number_key(n)), "gradedBy": res.get("graded_by") or None,
+            **_note_fields(cached_notes(a.dir, n, notes_stats), res),
+            "files": [{"name": f.name, "pages": 0, "size": st[0],
+                       "path": f"{sub_rel}/{f.name}" if f.parent == a.submissions else f.relative_to(root).as_posix()}
+                      for f, st in files]
+                     + [marked_file(m) for m in marked.get(n, [])],
+        })
+    return subs, returned
+
+
+def sub_view(root: Path, course: str, assignment: str, number: str) -> dict | None:
+    """השורה של עבודה אחת כמו שהיא במצב (state): אחרי שמירה בבדיקה הידנית האתר מחליף רק אותה."""
+    a = find_assignment(root, course, assignment)
+    with _job_lock:
+        now = set(_job.numbers) - set(_job.done) if _job.running and (_job.course, _job.assignment) == (course, assignment) else set()
+    subs, _ = _subs(root, a, now, only=number)
+    return subs[0] if subs else None
+
+
+def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_view.Assignment, owners: dict,
+                     grading_now: set) -> dict:
+    """מטלה אחת כמו שהאתר מציג אותה."""
+    d = a.details()
+    log = upload_log.read_log(a.dir)
+    subs, returned = _subs(root, a, grading_now)
+    pulled = _last_download(a) or (
+        datetime.fromtimestamp((a.dir / paths.KEY).stat().st_mtime).isoformat(timespec="minutes")
+        if subs and (a.dir / paths.KEY).exists() else None)
+    graded_at = max((f.stat().st_mtime for f in moodle_grades.files(a.dir)), default=None)
+    ctx = grading.load_context(a.dir, send_solution=False)
+    return {
+        "id": f"{cid}a{ai}", "courseId": cid, "course": folder_view.course_title(course_dir),
+        "courseFolder": course_dir.name, "folder": a.dir.name, "title": a.title,
+        "n": ai + 1, "due": d.get("due"), "questions": a.question_count(), "questionLabels": a.question_labels(),
+        "pulledAt": pulled, "returnedAt": max((r["uploaded_at"] for r in log), default=None), "moodleId": d.get("id"),
+        "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
+        "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
+                   for q in ctx.questions],
+        "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "solution": (a.dir / grading.SOLUTION).is_file(),
+        "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
+        "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
+        "warnings": [f"עותק כפול של טבלת המפתח: {c}" for c in key_conflicts(a)]
+                    + [f"עותק כפול של הגשה: {c}" for c in moodle_anonymize.submission_conflicts(a.dir)]
+                    + [f"עותק כפול של יומן ההעלאה: {c}" for c in upload_log.log_conflicts(a.dir)]
+                    + ([f"משיכה בתהליך: {who_pull}"] if (who_pull := _fresh_lock_holder(a.dir / LOCK_FILE)) else [])
+                    + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
+        "subs": subs, "log": _activity(a, log), "owners": owners, "copying": copying_state(a.dir),
+        "gradesToSend": _grades_to_send(a.dir, returned),
+    }
+
+
+# מטלה שהתיקיות שלה לא השתנו מאז שנבנתה לא נבנית שוב: המצב המלא (20 מטלות, 6,400 עבודות) לקח 30-50 שניות בכל
+# טעינה של האתר, גם כשהשתנתה עבודה אחת (2026-12-15). החתימה היא של כל מה שהמטלה נבנית ממנו בתיקייה; מה שלא
+# בתיקייה (נעילה שהתיישנה, קוד שהתעדכן) מכוסה ב-VIEW_TTL_S, וכפתור "סנכרון" (refresh) שוכח הכול.
+VIEW_TTL_S = 300
+_views: dict[str, tuple[str, float, dict]] = {}
+_state_lock = threading.RLock()
+
+
+_memos: dict[tuple[str, str], tuple[str, float, object]] = {}
+
+
+def _view_dirs(a_dir: Path) -> list[Path]:
+    ped = [a_dir / n for n in paths.PEDAGOGY]
+    return [a_dir, *(a_dir / sub for sub in _WATCHED), a_dir / paths.ACTIVITY_LOG, *ped,
+            *(p / paths.RUBRIC_NOTES for p in ped)]
+
+
+def _memo(kind: str, a_dir: Path, build):
+    """מה ש-build מחזיר למטלה, כל עוד התיקיות שלה לא השתנו ולא עברו VIEW_TTL_S. שגיאה לא נשמרת."""
+    sig, key = _view_sig(a_dir), (kind, str(a_dir))
+    hit = _memos.get(key)
+    if not hit or hit[0] != sig or time.monotonic() - hit[1] > VIEW_TTL_S:
+        hit = (sig, time.monotonic(), build())
+        _memos[key] = hit
+    return hit[2]
+
+
+def _view_sig(a_dir: Path, *also) -> str:
+    h = hashlib.sha1()
+    for folder in _view_dirs(a_dir):
+        h.update(f"#{folder.name}\n".encode("utf-8", "surrogatepass"))
+        _scan(h, folder)
+    h.update(json.dumps(also, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8", "surrogatepass"))
+    return h.hexdigest()
+
+
+# המטלות כמו שהאתר מציג אותן נשמרות גם בדיסק, בתיקיית העבודה המקומית (אף פעם לא OneDrive): אחרי שהמערכת עולה
+# מחדש (עדכון עצמי, הפעלה של המחשב) מטלה שהתיקיות שלה לא השתנו נקראת משם, במקום חצי דקה של בנייה של הכול
+# (2026-12-16, אורי: "זה נראה כאילו זה נתקע"). החתימה כוללת גם את הקוד, אז קוד חדש בונה מחדש.
+_VIEW_CODE = hashlib.sha1(Path(__file__).read_bytes() + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+
+
+def _view_file(where: str) -> Path:
+    return paths.work_dir() / paths.VIEW_CACHE / f"{hashlib.sha1(where.encode('utf-8', 'surrogatepass')).hexdigest()}.json"
+
+
+def _view_from_disk(where: str, sig: str) -> dict | None:
+    try:
+        got = json.loads(_view_file(where).read_text(encoding="utf-8"))
+        return got["view"] if got.get("sig") == f"{_VIEW_CODE}:{sig}" else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _view_to_disk(where: str, sig: str, view: dict) -> None:
+    def write():
+        try:
+            f = _view_file(where)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps({"sig": f"{_VIEW_CODE}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, f)
+        except OSError:
+            pass  # בלי עותק בדיסק: הפעם הבאה אחרי הפעלה מחדש פשוט בונה
+    threading.Thread(target=write, name="view-cache", daemon=True).start()
+
+
+def forget_views() -> None:
+    """שוכח את כל המטלות, גם את מה שנשמר בדיסק ("סנכרון", תיקון של שער השלמות): הטעינה הבאה בונה הכול מחדש."""
+    with _state_lock:
+        _views.clear()
+        _memos.clear()
+        shutil.rmtree(paths.work_dir() / paths.VIEW_CACHE, ignore_errors=True)
+
+
+def state(root: Path, have: dict[str, str] | None = None) -> dict:
+    """הקורסים, המטלות וההגשות כפי שהם בתיקייה. בלי שמות של סטודנטים: רק מספרים.
+
+    לכל מטלה יש "sig", החתימה של מה שהיא נבנתה ממנו. have: {id של מטלה: ה-sig שכבר יש לאתר}; מטלה שלא השתנתה
+    מאז חוזרת כ-{"id", "sig", "same": True} בלי התוכן שלה, והאתר ממשיך עם מה שיש לו."""
+    have = have or {}
     courses, out = [], []
     with _job_lock:  # הבדיקה שרצה עכשיו במחשב הזה: העבודות שלה שעוד לא נגמרו מוצגות "בבדיקה"
         job = (_job.course, _job.assignment, set(_job.numbers) - set(_job.done)) if _job.running else None
-    for ci, course_dir in enumerate(folder_view.courses(root)):  # המספור לפי כל התיקיות, כדי שהסתרה לא תזיז מזהים
-        if not folder_view.is_course(course_dir):
-            continue  # תצוגה בלבד: שאריות בדיקה ותיקיות שאינן קורס לא מופיעות בבחירה (נשארות בדיסק ובסנכרון)
-        cid = f"c{ci}"
-        courses.append({"id": cid, "name": folder_view.course_title(course_dir), "folder": course_dir.name})
-        tasks = claims.task_owners(course_dir)  # מי לקח את המשיכה ואת ההחזרה של כל מטלה
-        for ai, a in enumerate(_slots(course_dir)):
-            folder = folder_view.slot_folder(a) if isinstance(a, int) else a.dir.name
-            owners = {st: tasks.get(claims.task_key(folder, st)) for st in claims.STAGES}
-            if isinstance(a, int):
-                out.append({**_empty_slot(cid, course_dir, ai, a), "owners": owners})
-                continue
-            grading_now = job[2] if job and job[:2] == (course_dir.name, a.dir.name) else set()
-            d = a.details()
-            marked, results = grading.marked_files(a.dir), grading.read_grades(a.dir)
-            # הוחזרה = הועלתה למודל בפועל: כל הקבצים המסומנים של המספר זהים למה שביומן ההעלאה
-            log = upload_log.read_log(a.dir)
-            returned = returned_numbers(a.dir, marked)
-            by_number: dict[str, list[Path]] = {}
-            for r in a.key_rows():  # סטודנט יכול להגיש כמה קבצים: 0001.pdf, 0001-2.pdf
-                f = a.submissions / r.get("anon_file", "")
-                if r.get("number") and f.exists():
-                    by_number.setdefault(r["number"], []).append(f)
-            held = claims.read_all(a.dir)
-            subs = []
-            for n, files in sorted(by_number.items()):
-                res = results.get(grading.number_key(n)) or {}
-                grade = res.get("grade")
-                graded = n in marked or bool(grade)
-                status = "returned" if graded and n in returned else "graded" if graded else "pulled"
-                if grading.number_key(n) in grading_now:
-                    status = "grading"
-                newest = max(f.stat().st_mtime for f in files)
-                subs.append({
-                    "id": n, "name": f"הגשה {n}", "studentId": n, "email": "",
-                    "submittedAt": datetime.fromtimestamp(newest).isoformat(timespec="minutes"),
-                    "late": False, "scanned": False, "status": status, "q": grading.parse_points(res.get("points")),
-                    "score": _score(grade), "feedback": res.get("feedback") or None, "issue": None,
-                    "approved": grading.is_approved(res), "review": res.get("review") or "",
-                    "claim": held.get(grading.number_key(n)), "gradedBy": res.get("graded_by") or None,
-                    **_note_fields(cached_notes(a.dir, n), res),
-                    "files": [{"name": f.name, "pages": 0, "size": f.stat().st_size, "path": f.relative_to(root).as_posix()} for f in files]
-                             + [{"name": m.name, "pages": 0, "size": m.stat().st_size, "path": m.relative_to(root).as_posix(),
-                                 "marked": True} for m in marked.get(n, [])],
-                })
-            pulled = _last_download(a) or (
-                datetime.fromtimestamp((a.dir / paths.KEY).stat().st_mtime).isoformat(timespec="minutes")
-                if subs and (a.dir / paths.KEY).exists() else None)
-            graded_at = max((f.stat().st_mtime for f in moodle_grades.files(a.dir)), default=None)
-            ctx = grading.load_context(a.dir, send_solution=False)
-            out.append({
-                "id": f"{cid}a{ai}", "courseId": cid, "course": folder_view.course_title(course_dir),
-                "courseFolder": course_dir.name, "folder": a.dir.name, "title": a.title,
-                "n": ai + 1, "due": d.get("due"), "questions": a.question_count(), "questionLabels": a.question_labels(),
-                "pulledAt": pulled, "returnedAt": max((r["uploaded_at"] for r in log), default=None), "moodleId": d.get("id"),
-                "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
-                "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
-                           for q in ctx.questions],
-                "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "solution": (a.dir / grading.SOLUTION).is_file(),
-                "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
-                "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
-                "warnings": [f"עותק כפול של טבלת המפתח: {c}" for c in key_conflicts(a)]
-                            + [f"עותק כפול של הגשה: {c}" for c in moodle_anonymize.submission_conflicts(a.dir)]
-                            + [f"עותק כפול של יומן ההעלאה: {c}" for c in upload_log.log_conflicts(a.dir)]
-                            + ([f"משיכה בתהליך: {who_pull}"] if (who_pull := _fresh_lock_holder(a.dir / LOCK_FILE)) else [])
-                            + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
-                "subs": subs, "log": _activity(a, log), "owners": owners, "copying": copying_state(a.dir),
-                "gradesToSend": _grades_to_send(a.dir, returned),
-            })
+    with _state_lock:
+        seen = set()
+        for ci, course_dir in enumerate(folder_view.courses(root)):  # המספור לפי כל התיקיות, כדי שהסתרה לא תזיז מזהים
+            if not folder_view.is_course(course_dir):
+                continue  # תצוגה בלבד: שאריות בדיקה ותיקיות שאינן קורס לא מופיעות בבחירה (נשארות בדיסק ובסנכרון)
+            cid = f"c{ci}"
+            title = folder_view.course_title(course_dir)
+            courses.append({"id": cid, "name": title, "folder": course_dir.name})
+            tasks = claims.task_owners(course_dir)  # מי לקח את המשיכה ואת ההחזרה של כל מטלה
+            for ai, a in enumerate(_slots(course_dir)):
+                folder = folder_view.slot_folder(a) if isinstance(a, int) else a.dir.name
+                owners = {st: tasks.get(claims.task_key(folder, st)) for st in claims.STAGES}
+                if isinstance(a, int):
+                    out.append({**_empty_slot(cid, course_dir, ai, a), "owners": owners})
+                    continue
+                grading_now = job[2] if job and job[:2] == (course_dir.name, a.dir.name) else set()
+                where = str(a.dir)
+                seen.add(where)
+                sig = _view_sig(a.dir, str(root), cid, ai, title, owners, sorted(grading_now), claims.me())
+                hit = _views.get(where)
+                if not hit and (kept := _view_from_disk(where, sig)) is not None:
+                    hit = _views[where] = (sig, time.monotonic(), kept)
+                if not hit or hit[0] != sig or time.monotonic() - hit[1] > VIEW_TTL_S:
+                    hit = (sig, time.monotonic(), _assignment_view(root, cid, ai, course_dir, a, owners, grading_now))
+                    _views[where] = hit
+                    _view_to_disk(where, sig, hit[2])
+                if have.get(hit[2]["id"]) == sig:
+                    out.append({"id": hit[2]["id"], "sig": sig, "same": True})
+                else:
+                    out.append({**hit[2], "sig": sig})
+        for gone in set(_views) - seen:
+            del _views[gone]
     return {"root": str(root), "courses": courses, "assignments": out, "me": me(),
             "moodle": False, "claude": quick_via() is not None, "claudeVia": quick_via(), "grading": grade_status(), "sending": send_status(), "copyCheck": copying_status(),
             "usage": grading_usage.summary(root)}
