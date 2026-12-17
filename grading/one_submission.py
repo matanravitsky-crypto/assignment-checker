@@ -147,7 +147,7 @@ def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT, gua
         pages.append({"page": img.page, "image": str(image.resolve()), "width": img.width, "height": img.height,
                       "clip": list(img.clip) if img.clip else None})
     # גובה חלקי רוחב של העמוד הכי פחות גבוה, כמו שהוגש (לפני החיתוך): mark יודע מזה אם כל העבודה היא דף אחד ארוך
-    hurt = damaged.pages([Path(f) for f in files])
+    hurt = damaged.pages([Path(f) for f in files], mended=True)
     info = {"pages": pages, "skipped": skipped, "damaged": damaged.message(hurt) if hurt else "",
             "flattest_page": round(grade.flattest_page([Path(f) for f in files]), 3)}
     (work / PAGES).write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")

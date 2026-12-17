@@ -19,6 +19,8 @@ import re
 
 import pymupdf
 
+from . import rescue
+
 FAR = 14400.0      # PDF's own limit for a page's side (200 inches): no real pen stroke reaches this far
 MIN_SEGMENTS = 8   # a simple filled shape (a background drawn as four lines) is not a pen stroke
 EDGE = 0.1         # in a broken stroke, a piece this share of the page's long side outside the page is dropped
@@ -141,6 +143,7 @@ def drop_broken(doc: pymupdf.Document) -> list[int]:
     nothing broken is not touched at all. Never raises: a page it can't mend stays as it is."""
     if not doc.is_pdf:
         return []
+    rescue.mend(doc)  # first: the page's drawing commands may themselves be damaged (damaged.py)
     changed: list[int] = []
     trial = None
     try:
