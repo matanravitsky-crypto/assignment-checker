@@ -102,8 +102,8 @@ def files_by_number(folder: Path, pattern: str) -> dict[str, list[Path]]:
 
 
 def courses(root: Path) -> list[Path]:
-    """תיקיות הקורסים: כל תיקייה בשורש חוץ מ-Statistics (מסד הנתונים הסטטיסטי, stats/) ותיקיות נסתרות."""
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name != paths.STATISTICS)
+    """תיקיות הקורסים: כל תיקייה בשורש חוץ מ-Statistics (מסד הנתונים הסטטיסטי, stats/), Access (רשימת ההרשאות, moodle/access.py) ותיקיות נסתרות."""
+    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name not in paths.NOT_COURSES)
 
 
 def is_course(course_dir: Path) -> bool:
