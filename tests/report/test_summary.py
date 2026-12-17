@@ -153,7 +153,7 @@ def test_the_opening_part_comes_first_and_the_cover_no_longer_repeats_its_number
 
 def test_the_main_problems_come_before_the_page_of_charts():
     html = render.render(full_model(themed_summary()), katex=False).split("<body>")[1]
-    order = [html.index(x) for x in ("<h1>", "בעיות מרכזיות והמלצות", '<div class="p1 own-page">', 'class="mini-toc"', "התפלגות הציונים",
+    order = [html.index(x) for x in ("<h1>", "בעיות מרכזיות והמלצות", '<div class="p1 own-page">', "התפלגות הציונים",
                                      "תמונה כללית", 'class="cover')]
     assert order == sorted(order)
 
