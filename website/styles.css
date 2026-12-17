@@ -1295,3 +1295,8 @@ span.rv-arrow { visibility: hidden; }
   .rv-cols.wide { grid-template-columns: minmax(0, 2.4fr) minmax(330px, 1fr); }
   .rv-cols.wide .rv-col-ref { display: none; }
 }
+
+/* מעבר לעבודה הבאה בבדיקה הידנית: נכנסת ברכות במקום לקפוץ */
+.rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: rv-enter .18s ease-out; }
+@keyframes rv-enter { from { opacity: 0; transform: translateX(-10px); } }
+@media (prefers-reduced-motion: reduce) { .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: none; } }
