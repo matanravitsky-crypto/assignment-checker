@@ -1844,8 +1844,9 @@ NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2, "photo": 6,
 NOTE_SMALLER = (0.9, 0.8)
 NOTE_FLOOR = min(NOTE_SMALLER)
 NOTE_MIN_SIZE = 11  # points: never smaller than this by choice
-NOTE_SIZE = 16  # a note's size on a letter page (12 until 2026-12-08: on an A4 page the text was 1.3% of the page's
-#                height, against 1.8% on hw5 0250, whose notes read well beside the writing)
+NOTE_SIZE = 14  # a note's size on a letter page (12 until 2026-12-08: on an A4 page the text was 1.3% of the page's
+#                height, against 1.8% on hw5 0250, whose notes read well beside the writing; 16 until 2026-12-17:
+#                on hw6 0058 the notes crowded each other where the page had little room, and 14 read well there)
 # _write never shrinks a note below this part of its size (hw5 0900, 2026-12-08: rtl.fit went down to 4 points and a
 # note in a narrow place came out unreadable). The smallest size a place is measured for (NOTE_SMALLER) fits by it
 
