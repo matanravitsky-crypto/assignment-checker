@@ -58,8 +58,9 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, settings
 
-from . import mathtext
+from . import damaged, mathtext
 from . import options as _options
+from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
 
 # ---------- הגדרות ----------
@@ -2865,6 +2866,7 @@ def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[
         try:
             if kind == ".pdf":
                 with pymupdf.open(f) as doc:
+                    strokes.drop_broken(doc)
                     _insert_repaired(out, doc)
             elif kind in IMAGE_TYPES:
                 with pymupdf.open(f) as img:
@@ -2887,7 +2889,7 @@ def submission_pdf_stamp() -> str:
     import hashlib
     import inspect
     try:
-        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired))
+        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired, strokes))
     except (OSError, TypeError):
         return "1"
     return hashlib.sha1(code.encode("utf-8")).hexdigest()[:12]
@@ -3206,6 +3208,7 @@ def flat_submission(files: list[Path]) -> bytes:
             continue
         with pymupdf.open(f) as src:
             doc = src if src.is_pdf else pymupdf.open("pdf", src.convert_to_pdf())
+            strokes.drop_broken(doc)
             for page in doc:
                 ink_guard._flat_page(out, page, ink_guard.DPI)
     data = out.tobytes(garbage=3, deflate=True)
@@ -3379,6 +3382,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
+        hurt = damaged.pages(files[n])
+        if hurt:  # graded on what can be seen, but a page that lost its writing looks like a question left empty: the
+            # grade is a suggestion until a person approves it. (A failure would stay "waiting" and fail on every run.)
+            g.review = " ".join(filter(None, [damaged.message(hurt), g.review]))
+            g.review_kind = "unreadable_file"
         # what is still left (g.blocked) is written in the work's notes and the work goes out: the user (9.12) wants
         # fewer manual reviews, and every line of the checklist is one the code puts right (_last_resort). Only ink
         # lost even after a flat copy goes to a person (release_check)

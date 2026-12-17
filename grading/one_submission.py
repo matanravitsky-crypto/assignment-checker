@@ -43,7 +43,7 @@ import pymupdf
 
 from moodle import paths
 
-from . import grade, options, render
+from . import damaged, grade, options, render
 
 COMMANDS = ("prepare", "rules", "rubric", "grade", "mark", "preview", "zoom")
 BLOCKED_HOLD = "לא לשליחה: הצ'קליסט הסופי נכשל ולא תוקן אוטומטית. לתקן את answer.json ולהריץ mark שוב: "
@@ -147,7 +147,9 @@ def prepare(work: Path, files: list[Path], crop: bool = render.CROP_DEFAULT, gua
         pages.append({"page": img.page, "image": str(image.resolve()), "width": img.width, "height": img.height,
                       "clip": list(img.clip) if img.clip else None})
     # גובה חלקי רוחב של העמוד הכי פחות גבוה, כמו שהוגש (לפני החיתוך): mark יודע מזה אם כל העבודה היא דף אחד ארוך
-    info = {"pages": pages, "skipped": skipped, "flattest_page": round(grade.flattest_page([Path(f) for f in files]), 3)}
+    hurt = damaged.pages([Path(f) for f in files])
+    info = {"pages": pages, "skipped": skipped, "damaged": damaged.message(hurt) if hurt else "",
+            "flattest_page": round(grade.flattest_page([Path(f) for f in files]), 3)}
     (work / PAGES).write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     return info
 

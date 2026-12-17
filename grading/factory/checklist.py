@@ -19,6 +19,7 @@ import pymupdf
 from . import mathnotation
 from . import notetext
 from . import safety
+from .. import strokes
 
 TINY_SIDE = 18.0      # pt: a box this small with no writing in it shows nothing (hw5 0034 6א: 13x15 on blank paper)
 NOTE_INK = 0.02       # share of the student's ink under a note's text: more is a note over the writing
@@ -188,6 +189,7 @@ def _originals(inp: Path) -> list[pymupdf.Page]:
     for f in sorted(Path(inp).iterdir()) if Path(inp).is_dir() else []:
         if f.suffix.lower() in safety.IMAGE_SUFFIXES | {".pdf"}:
             d = pymupdf.open(f)
+            strokes.drop_broken(d)
             out += [d[i] for i in range(len(d))] if f.suffix.lower() == ".pdf" else \
                 [pymupdf.open("pdf", d.convert_to_pdf())[0]]
     return out

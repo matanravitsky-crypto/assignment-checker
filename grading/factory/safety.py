@@ -31,6 +31,8 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
+from .. import strokes
+
 DOUBT_LIMIT = 3.0          # points of doubt over the whole work; more goes to a person (the team, 2026-12-07, final)
 LONG_PAGE_RATIO = 4.0      # every page taller than 4x its width: one long page, not graded (the standard rule)
 PAPER_DARK = 60            # median gray under this: a dark-mode page
@@ -127,6 +129,7 @@ def student_pages(folder: Path) -> list[dict]:
                 pdf = pymupdf.open("pdf", doc.convert_to_pdf())
             else:
                 pdf = doc
+                strokes.drop_broken(pdf)
             for i, page in enumerate(pdf):
                 with_a, without_a = page_ink(page, True), page_ink(page, False)
                 rect = page.rect
