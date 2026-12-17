@@ -385,7 +385,7 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
     opts = model["options"]
     body = []
     detail = opts.get("detail", True)
-    mini = _mini_toc(model, pages) if detail and opts["toc"] else ""   # בעמוד הראשון: מתחת לכותרת, אצל החלק הפותח או אצל העטיפה
+    mini = _mini_toc(model, pages) if detail and opts["toc"] else ""   # בעמוד הגרפים של החלק הפותח, או אצל העטיפה כשאין חלק פותח
     body.append(summary_render.render(model, _rich, _histogram, mini))
     if detail:   # בלי "detail": רק עמוד הפתיחה (אריאל, 3-12-2026)
         if opts["cover"]:
@@ -393,5 +393,5 @@ def render(model: dict, pages: dict | None = None, katex: bool = True) -> str:
         if opts["toc"]:
             body.append(_toc(model, pages))
         body.extend(_question(q, qi, opts) for qi, q in enumerate(model["questions"], 1))
-    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}</script>'
+    head = f'<meta charset="utf-8"><title>{esc(model["title"])}</title><style>{CSS}</style>{katex_head() if katex else ""}<script>{summary_render.FIT_JS}{summary_render.FIT_FIRST_JS}</script>'
     return f'<!doctype html><html lang="he" dir="rtl"><head>{head}</head><body>{_short_dashes("".join(body))}</body></html>'
