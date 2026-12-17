@@ -78,8 +78,23 @@ def email_of(text) -> str:
 def read(root: Path) -> list[dict]:
     """כל האנשים ברשימה. רשימה ריקה כשאין קובץ. Broken כשהקובץ קיים ולא תקין."""
     path = file(root)
-    if not path.exists():
+    try:
+        st = path.stat()
+    except OSError:
         return []
+    sig = (st.st_mtime_ns, st.st_size)
+    hit = _read_cache.get(str(path))
+    if hit and hit[0] == sig:  # השרת שואל בכל בקשה: קובץ שלא השתנה לא נקרא שוב
+        return [dict(p) for p in hit[1]]
+    out = _load(path)
+    _read_cache[str(path)] = (sig, out)
+    return [dict(p) for p in out]
+
+
+_read_cache: dict[str, tuple[tuple[int, int], list[dict]]] = {}
+
+
+def _load(path: Path) -> list[dict]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         people = data["people"]

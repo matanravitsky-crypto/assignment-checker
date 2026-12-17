@@ -1,0 +1,328 @@
+"""The server's gate (dashboard/permissions.py, web_server._gate): with a permissions list, every address asks who is
+calling and what they may do; without one the server works as before."""
+from __future__ import annotations
+
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from dashboard import auth, permissions, web_server
+from moodle import access, paths
+from tests.dashboard import auth_key as K
+from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
+from tests.dashboard.test_auth import AUD, jwks, token
+
+DM = "Discrete Mathematics"
+ADMIN, EDITOR, VIEWER, OTHER = "admin@post.bgu.ac.il", "editor@post.bgu.ac.il", "viewer@post.bgu.ac.il", "dm@post.bgu.ac.il"
+LA_FILE = f"{COURSE}/{HW}/{paths.TO_GRADE}/0001.pdf"
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch, tmp_path):
+    monkeypatch.setenv("BODEK_LOCK_DIR", str(tmp_path / "locks"))
+    monkeypatch.setattr(web_server, "_sessions", auth.Sessions())
+
+
+@pytest.fixture
+def team(root):
+    """The lecturer is the admin; an editor of Linear Algebra who grades and reviews; a viewer of Linear Algebra with
+    the defaults; and an editor of Discrete Mathematics only."""
+    access.init(root, ADMIN, "מנהל")
+    access.add(root, ADMIN, EDITOR, "עורכת", "editor", courses=[COURSE], can=["grade", "review"])
+    access.add(root, ADMIN, VIEWER, "צופה", "viewer", courses=[COURSE])
+    access.add(root, ADMIN, OTHER, "דיסקרטית", "editor", courses=[DM])
+    return root
+
+
+def as_(email):
+    return {**HDR, permissions.HEADER: web_server._sessions.open(email)[0]}
+
+
+def get(server, path, who=None):
+    return call(server, "GET", path, headers=as_(who) if who else HDR)
+
+
+def post(server, path, body, who=None):
+    return call(server, "POST", path, body, headers=as_(who) if who else HDR)
+
+
+def q(path, **extra):
+    from urllib.parse import urlencode
+    return path + "?" + urlencode({"course": COURSE, "assignment": HW, **extra})
+
+
+# ---------- no list: as before ----------
+def test_without_a_list_the_server_works_as_before(root, server):
+    assert get(server, "/api/health")[1]["access"] is False
+    status, st = get(server, "/api/state")
+    assert status == 200 and hw(st)["subs"]
+    assert get(server, "/api/file?path=" + LA_FILE.replace(" ", "%20"))[0] == 200
+    assert get(server, "/api/auth")[1] == {"on": False, "clientId": "", "me": None, "problem": None, "conflicts": []}
+    assert post(server, "/api/auth/login", {"credential": token()})[0] == 409
+
+
+# ---------- a list: nobody in without signing in ----------
+def test_without_signing_in_only_the_sign_in_screen_is_served(team, server):
+    assert get(server, "/api/health")[1]["access"] is True
+    assert get(server, "/index.html")[0] == 200 and get(server, "/app.js")[0] == 200
+    auth_view = get(server, "/api/auth")[1]
+    assert auth_view["on"] is True and auth_view["me"] is None
+    for path in ["/api/state", "/api/changes", "/api/stats", q("/api/claims"), q("/api/pages", number="0001"),
+                 "/api/file?path=" + LA_FILE.replace(" ", "%20"), "/api/sync/courses", "/api/integrity", "/api/nothing"]:
+        status, body = get(server, path)
+        assert status == 401 and body["signIn"] is True, path
+    for path in ["/api/pull", "/api/grade", "/api/review", "/api/refresh", "/api/integrity/fix", "/api/me"]:
+        assert post(server, path, BODY)[0] == 401, path
+    for bad in ["", "x", "a" * 43]:
+        assert call(server, "GET", "/api/state", headers={**HDR, permissions.HEADER: bad})[0] == 401
+
+
+# ---------- who may call what ----------
+YES, NO = True, False
+#            method  path                     admin editor viewer   (editor: Linear Algebra, grade + review; viewer: defaults)
+MATRIX = [("GET", "/api/state",               YES, YES, YES),
+          ("GET", "/api/changes",             YES, YES, YES),
+          ("GET", "/api/stats",               YES, YES, YES),
+          ("GET", q("/api/report"),           YES, YES, NO),
+          ("GET", q("/api/report/file"),      YES, YES, NO),
+          ("GET", q("/api/pages", number="0001"), YES, YES, NO),
+          ("GET", q("/api/page", number="0001", page="0"), YES, YES, NO),
+          ("GET", q("/api/grade-log", number="0001"), YES, YES, NO),
+          ("GET", q("/api/reference"),        YES, YES, NO),
+          ("GET", "/api/file?path=" + LA_FILE.replace(" ", "%20"), YES, YES, NO),
+          ("GET", q("/api/claims"),           YES, YES, NO),
+          ("GET", "/api/grade",               YES, YES, NO),
+          ("GET", "/api/pull",                YES, YES, NO),
+          ("GET", "/api/upload",              YES, YES, NO),
+          ("GET", "/api/integrity",           YES, YES, NO),
+          ("GET", "/api/sync/courses",        YES, NO, NO),
+          ("GET", "/api/sync/list?course=Linear%20Algebra", YES, NO, NO),
+          ("GET", "/api/nothing",             YES, NO, NO),
+          ("POST", "/api/refresh",            YES, YES, YES),
+          ("POST", "/api/grade",              YES, YES, NO),
+          ("POST", "/api/claims",             YES, YES, NO),
+          ("POST", "/api/review",             YES, YES, NO),
+          ("POST", "/api/tasks",              YES, YES, NO),
+          ("POST", "/api/pull",               YES, NO, NO),
+          ("POST", "/api/return",             YES, NO, NO),
+          ("POST", "/api/upload/prepare",     YES, NO, NO),
+          ("POST", "/api/upload/start",       YES, NO, NO),
+          ("POST", "/api/grades/start",       YES, NO, NO),
+          ("POST", "/api/official-key",       YES, NO, NO),
+          ("POST", "/api/reference",          YES, NO, NO),
+          ("POST", "/api/report",             YES, NO, NO),
+          ("POST", "/api/report/edits",       YES, NO, NO),
+          ("POST", "/api/integrity/fix",      YES, NO, NO),
+          ("POST", "/api/nothing",            YES, NO, NO)]
+
+
+@pytest.mark.parametrize("method,path,admin,editor,viewer", MATRIX, ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in MATRIX])
+def test_each_role_reaches_only_what_it_may(team, server, method, path, admin, editor, viewer):
+    for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer)):
+        # a POST with a course and no assignment: whoever passes the gate gets "missing" (400/404), and nothing runs
+        status, body = get(server, path, who) if method == "GET" else post(server, path, {"course": COURSE}, who)
+        if may:
+            assert status not in (401, 403), (who, status, body)
+        else:
+            assert status == 403 and "הרשאה" in body["error"], (who, status, body)
+
+
+def test_another_course_is_closed(team, server):
+    assert get(server, q("/api/claims"), OTHER)[0] == 403
+    assert get(server, q("/api/pages", number="0001"), OTHER)[0] == 403
+    assert get(server, "/api/file?path=" + LA_FILE.replace(" ", "%20"), OTHER)[0] == 403
+    assert get(server, "/api/file?path=/" + LA_FILE.replace(" ", "%20"), OTHER)[0] == 403
+    for path in ["/api/grade", "/api/claims", "/api/review", "/api/pull"]:
+        assert post(server, path, BODY, OTHER)[0] == 403, path
+    assert post(server, "/api/claims", {"course": DM}, OTHER)[0] != 403
+
+
+def test_a_path_that_climbs_into_another_course_is_refused(team, server):
+    climb = "/api/file?path=" + f"{DM}/../{LA_FILE}".replace(" ", "%20")
+    assert get(server, climb, ADMIN)[0] == 200             # the admin may; the file exists
+    assert get(server, climb, OTHER)[0] == 403             # the editor of the other course may not
+    for course, assignment in [(f"{DM}/../{COURSE}", HW), (DM, f"../{COURSE}/{HW}"), (f"{DM}\\..\\{COURSE}", HW),
+                               (".", f"{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW), ("..", HW)]:
+        from urllib.parse import urlencode
+        path = "/api/pages?" + urlencode({"course": course, "assignment": assignment, "number": "0001"})
+        assert get(server, path, OTHER)[0] == 403, (course, assignment)
+        assert post(server, "/api/review", {"course": course, "assignment": assignment, "number": "0001"}, OTHER)[0] == 403
+    for odd in [[COURSE], {"a": 1}, 5, True]:
+        assert post(server, "/api/review", {"course": odd, "assignment": HW, "number": "0001"}, OTHER)[0] == 403
+        assert post(server, "/api/review", {"course": COURSE, "assignment": odd, "number": "0001"}, EDITOR)[0] == 403
+
+
+def test_course_of():
+    f = permissions.course_of
+    assert f("/api/state", {}) is None
+    assert f("/api/claims", {"course": COURSE, "assignment": HW}) == COURSE
+    assert f("/api/claims", {"course": COURSE}) == COURSE
+    assert f("/api/claims", {"course": DM, "assignment": f"../{COURSE}/x"}) == COURSE
+    assert f("/api/claims", {"course": f"{DM}/../../x"}) == permissions.NO_COURSE
+    assert f("/api/file", {"path": f"{COURSE}/{HW}/x.pdf"}) == COURSE
+    assert f("/api/file", {"path": f"{DM}/../{COURSE}/x.pdf"}) == COURSE
+    assert f("/api/file", {"path": "../x"}) == permissions.NO_COURSE
+    assert f("/api/file", {}) == permissions.NO_COURSE
+
+
+# ---------- what the answers hide ----------
+def test_state_shows_only_the_persons_courses(team, server):
+    full = get(server, "/api/state", ADMIN)[1]
+    assert {c["folder"] for c in full["courses"]} == {COURSE, DM}
+    mine = get(server, "/api/state", EDITOR)[1]
+    assert [c["folder"] for c in mine["courses"]] == [COURSE]
+    assert all(a.get("courseFolder", COURSE) == COURSE for a in mine["assignments"]) and hw(mine)["subs"][0]["files"]
+    other = get(server, "/api/state", OTHER)[1]
+    assert [c["folder"] for c in other["courses"]] == [DM]
+    assert not any(a.get("folder") == HW for a in other["assignments"])
+    assert HW not in str(other) and "0001.pdf" not in str(other)
+
+
+def test_unchanged_assignments_are_filtered_too(team, server):
+    full = get(server, "/api/state", ADMIN)[1]
+    have = ",".join(f"{a['id']}:{a['sig']}" for a in full["assignments"] if "sig" in a)
+    la_ids = {a["id"] for a in full["assignments"] if a.get("courseFolder") == COURSE}
+    assert la_ids and have
+    again = get(server, "/api/state?have=" + have, ADMIN)[1]
+    assert any(a.get("same") for a in again["assignments"])   # the admin gets the unchanged one back as "same"
+    again = get(server, "/api/state?have=" + have, OTHER)[1]
+    assert not la_ids & {a["id"] for a in again["assignments"]}
+
+
+def test_a_viewer_gets_counts_without_the_works(team, server):
+    mark(team, "0001")
+    st = get(server, "/api/state", VIEWER)[1]
+    subs = hw(st)["subs"]
+    assert len(subs) == 3 and {s["status"] for s in subs}          # how many, and in which state
+    assert all(s["files"] == [] and s["score"] is None and s["feedback"] is None and s["gradedBy"] is None for s in subs)
+    assert hw(st)["hidden"] is True and hw(st)["log"] == []
+    assert "usage" not in st and "grading" not in st
+    access.change(team, ADMIN, VIEWER, sees=["works"])             # the admin opens the works to this viewer
+    st = get(server, "/api/state", VIEWER)[1]
+    assert hw(st)["subs"][0]["files"] and "hidden" not in hw(st)
+    assert get(server, q("/api/pages", number="0001"), VIEWER)[0] == 200
+    assert post(server, "/api/review", BODY, VIEWER)[0] == 403     # and still cannot change anything
+
+
+def test_refresh_is_filtered_like_state(team, server):
+    got = post(server, "/api/refresh", {}, OTHER)[1]
+    assert [c["folder"] for c in got["state"]["courses"]] == [DM]
+
+
+def test_stats_only_when_set_and_only_the_persons_courses(team, server):
+    assert all(r["course"] == COURSE for r in get(server, "/api/stats", VIEWER)[1])
+    assert all(r["course"] == DM for r in get(server, "/api/stats", OTHER)[1])
+    assert get(server, "/api/stats?course=Linear%20Algebra", OTHER)[0] == 403
+    access.change(team, ADMIN, VIEWER, sees=[])
+    assert get(server, "/api/stats", VIEWER)[0] == 403
+    assert all(r["course"] == DM for r in get(server, "/api/integrity", OTHER)[1])
+
+
+def test_what_the_site_is_told_about_me(team, server):
+    me = get(server, "/api/auth", EDITOR)[1]["me"]
+    assert me == {"email": EDITOR, "name": "עורכת", "role": "editor", "courses": [COURSE], "can": ["grade", "review"],
+                  "sees": ["progress", "stats", "reports", "works"]}
+    assert get(server, "/api/auth", VIEWER)[1]["me"]["sees"] == ["progress", "stats"]
+    assert get(server, "/api/auth", VIEWER)[1]["me"]["can"] == []
+    admin = get(server, "/api/auth", ADMIN)[1]["me"]
+    assert admin["role"] == "admin" and admin["courses"] is None and admin["can"] == list(access.EDITOR_CAN)
+
+
+# ---------- the session key ----------
+def test_the_key_in_the_address_works_for_get_only(team, server):
+    key = web_server._sessions.open(EDITOR)[0]
+    assert call(server, "GET", f"/api/file?path={LA_FILE.replace(' ', '%20')}&{permissions.QUERY}={key}", headers=HDR)[0] == 200
+    assert call(server, "POST", f"/api/claims?{permissions.QUERY}={key}", {"course": COURSE}, headers=HDR)[0] == 401
+    assert call(server, "POST", "/api/claims", {"course": COURSE, permissions.QUERY: key}, headers=HDR)[0] == 401
+
+
+def test_someone_removed_or_signed_out_is_out_at_once(team, server):
+    h = as_(EDITOR)
+    assert call(server, "GET", "/api/state", headers=h)[0] == 200
+    access.remove(team, ADMIN, EDITOR)
+    assert call(server, "GET", "/api/state", headers=h)[0] == 401
+    h = as_(VIEWER)
+    assert call(server, "POST", "/api/auth/logout", {}, headers=h)[1] == {"ok": True}
+    assert call(server, "GET", "/api/state", headers=h)[0] == 401
+
+
+def test_a_demoted_editor_loses_the_action_at_the_next_request(team, server):
+    h = as_(EDITOR)
+    assert call(server, "POST", "/api/claims", {"course": COURSE}, headers=h)[0] != 403
+    access.change(team, ADMIN, EDITOR, can=["review"])
+    assert call(server, "POST", "/api/claims", {"course": COURSE}, headers=h)[0] == 403
+
+
+def test_a_damaged_list_locks_everyone(team, server):
+    h = as_(ADMIN)
+    access.file(team).write_text("{broken", encoding="utf-8")
+    status, body = call(server, "GET", "/api/state", headers=h)
+    assert status == 503 and body["locked"] is True
+    assert call(server, "POST", "/api/pull", BODY, headers=h)[0] == 503
+    assert get(server, "/api/health")[0] == 200 and get(server, "/index.html")[0] == 200
+    view = get(server, "/api/auth")[1]
+    assert view["on"] is True and view["me"] is None and "לא תקין" in view["problem"]
+    assert post(server, "/api/auth/login", {"credential": token()})[0] == 401
+
+
+# ---------- signing in through the server ----------
+@pytest.fixture
+def google(monkeypatch, tmp_path):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", AUD)
+    monkeypatch.setattr(web_server, "_keys", auth.GoogleKeys(tmp_path / "keys.json", jwks))
+    now = time.time()
+    return lambda **claims: token(**{"iat": now - 10, "exp": now + 3000, **claims})
+
+
+def test_sign_in_with_googles_token_then_work(team, server, google):
+    assert get(server, "/api/auth")[1]["clientId"] == AUD
+    status, got = post(server, "/api/auth/login", {"credential": google()})
+    assert status == 200 and got["me"]["role"] == "admin" and got["until"] > time.time() + 11 * 3600
+    h = {**HDR, permissions.HEADER: got["key"]}
+    assert call(server, "GET", "/api/state", headers=h)[0] == 200
+    assert call(server, "GET", "/api/auth", headers=h)[1]["me"]["email"] == ADMIN
+
+
+@pytest.mark.parametrize("claims,reason", [({"email": "student@post.bgu.ac.il", "sub": "9"}, "not_listed"),
+                                           ({"aud": "another-app"}, "not_for_us"), ({"exp": 5}, "expired"),
+                                           ({"hd": "gmail.com"}, "other_account"), ({"d": K.D ^ 2}, "bad_token")])
+def test_sign_in_that_is_refused(team, server, google, claims, reason):
+    status, got = post(server, "/api/auth/login", {"credential": google(**claims)})
+    assert status == 401 and got["reason"] == reason and "key" not in got
+    assert web_server._sessions._open == {}
+
+
+@pytest.mark.parametrize("body", [{}, {"credential": None}, {"credential": ADMIN}, {"credential": 5}, []])
+def test_sign_in_with_no_token(team, server, google, body):
+    assert post(server, "/api/auth/login", body)[0] == 401
+
+
+# ---------- the table covers the server ----------
+def test_every_address_of_the_server_is_in_the_table():
+    """An address added to web_server.py and forgotten in permissions.py is the admin's only; this says so loudly."""
+    source = (Path(web_server.__file__)).read_text(encoding="utf-8")
+    found = set(re.findall(r'"(/api/[a-z][a-z/.\-]*[a-z])"', source))
+    found |= {web_server.SYNC_PREFIX + name for name in re.findall(r'SYNC_PREFIX \+ "([a-z.]+)"', source)}
+    known = set(permissions.GET) | set(permissions.POST)
+    assert found - known == set(), f"לא מוגדר ב-dashboard/permissions.py: {sorted(found - known)}"
+    assert len(found) > 40
+
+
+def test_every_need_in_the_table_is_a_known_one():
+    known = {permissions.OPEN, permissions.SIGNED, permissions.STAFF, permissions.ADMIN,
+             *(f"can:{c}" for c in access.EDITOR_CAN), *(f"sees:{s}" for s in access.VIEWER_SEES)}
+    assert set(permissions.GET.values()) | set(permissions.POST.values()) <= known
+    assert permissions.need("GET", "/api/brand-new") == permissions.ADMIN
+    assert permissions.need("POST", "/api/brand-new") == permissions.ADMIN
+    assert permissions.need("GET", "/index.html") == permissions.OPEN
+
+
+def test_the_browser_may_send_the_session_header(team, server):
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", server, timeout=30)
+    conn.request("OPTIONS", "/api/state", headers={"Host": f"localhost:{server}", "Origin": web_server.SITE_ORIGINS[0]})
+    r = conn.getresponse()
+    r.read()
+    assert r.status == 204 and permissions.HEADER in r.getheader("Access-Control-Allow-Headers")

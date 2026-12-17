@@ -16,6 +16,7 @@ import base64
 import json
 import mimetypes
 import os
+import re
 import threading
 import webbrowser
 from http import HTTPStatus
@@ -26,9 +27,9 @@ from urllib.parse import parse_qs, urlparse
 import stats
 from datastore import ledger
 from grading import grade as grading, grade_edit
-from moodle import moodle_table, paths, settings as cfg
+from moodle import access, moodle_table, paths, settings as cfg
 
-from . import actions, folder_view, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -39,6 +40,18 @@ SITE_ORIGINS = ("https://bodek-hacham.vercel.app",)
 SYNC_ORIGIN = "https://bgu365-my.sharepoint.com"
 SYNC_PREFIX = "/api/sync/"
 _lock = threading.Lock()  # משיכה אחת בכל פעם
+# התחברות והרשאות (dashboard/auth.py, permissions.py). רק כשיש רשימת הרשאות בתיקייה (moodle/access.py); בלעדיה
+# השרת עובד כמו תמיד. הכניסות בזיכרון של השרת הזה בלבד
+_sessions = auth.Sessions()
+_keys: auth.GoogleKeys | None = None
+_SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
+
+
+def _google_keys() -> auth.GoogleKeys:
+    global _keys
+    if _keys is None:
+        _keys = auth.GoogleKeys()
+    return _keys
 FILE_TYPES = (".pdf", ".jpg", ".jpeg", ".png")  # מה אפשר להוריד מ-"1 - Submissions to grade"
 STALE_UPLOAD = "הקבצים השתנו מאז ההכנה. צריך ללחוץ שוב על 'העלה למודל'."
 # כתובת → (הפעולה ב-actions, איך קוראים לה בהודעת שגיאה). אלה רצות תחת _lock
@@ -58,6 +71,8 @@ class Handler(SimpleHTTPRequestHandler):
     def log_request(self, code="-", size="-"):  # שקט בקונסול, חוץ משגיאות
         try:
             if int(code) >= 400:
+                # המפתח של הכניסה, כשהוא בכתובת (תמונות וקבצים), לא נכתב ליומן
+                self.requestline = _SESSION_IN_URL.sub(r"\1...", getattr(self, "requestline", ""))
                 super().log_request(code, size)
         except (TypeError, ValueError):
             pass
@@ -93,11 +108,51 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.FORBIDDEN)
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Methods", "GET" if sync else "GET, POST")
-        self.send_header("Access-Control-Allow-Headers", f"Content-Type, {HEADER}")
+        self.send_header("Access-Control-Allow-Headers", f"Content-Type, {HEADER}, {permissions.HEADER}")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    # ---------- הרשאות ----------
+    _person: dict | None = None  # מי מחובר בבקשה הזו (שורה מרשימת ההרשאות); None גם כשאין הרשאות בכלל
+
+    def _gate(self, method: str, path: str, params) -> bool:
+        """האם הבקשה ממשיכה. כשיש רשימת הרשאות: מזהה את מי שפונה לפי המפתח של הכניסה, ובודק מול הטבלה
+        ב-permissions.py. מי שלא עובר מקבל כאן תשובה (401 בלי התחברות, 403 בלי הרשאה) והבקשה נעצרת."""
+        self._person = None
+        root = actions.root_info()[0]
+        if not root or not access.enabled(root):
+            return True
+        params = params if isinstance(params, dict) else {}
+        what = permissions.need(method, path)
+        key = self.headers.get(permissions.HEADER) or (params.get(permissions.QUERY) if method == "GET" else None)
+        try:
+            self._person = auth.current(root, key, _sessions)
+        except access.Broken as e:
+            if what == permissions.OPEN:
+                return True  # האתר ומסך ההתחברות נטענים, ו-/api/auth אומר מה הבעיה
+            self._json({"error": str(e), "locked": True}, HTTPStatus.SERVICE_UNAVAILABLE)
+            return False
+        if permissions.allowed(self._person, what, permissions.course_of(path, params)):
+            return True
+        if self._person is None:
+            self._json({"error": permissions.NOT_SIGNED_IN, "signIn": True}, HTTPStatus.UNAUTHORIZED)
+        else:
+            self._json({"error": permissions.NOT_ALLOWED}, HTTPStatus.FORBIDDEN)
+        return False
+
+    def _auth_view(self) -> dict:
+        """למסך ההתחברות: האם יש הרשאות, מזהה האפליקציה ב-Google, ומי מחובר."""
+        root = actions.root_info()[0]
+        on, problem = bool(root and access.enabled(root)), None
+        if on:
+            try:
+                access.read(root)
+            except access.Broken as e:
+                problem = str(e)
+        return {"on": on, "clientId": auth.client_id(), "me": permissions.me(self._person), "problem": problem,
+                "conflicts": access.conflicts(root) if on else []}
 
     # ---------- תשובות ----------
     def _json(self, data, status=HTTPStatus.OK):
@@ -143,13 +198,18 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._host_ok():
             return self.send_error(HTTPStatus.FORBIDDEN)
         url = urlparse(self.path)
+        if not self._gate("GET", url.path, {k: v[0] for k, v in parse_qs(url.query).items()}):
+            return
+        if url.path == "/api/auth":
+            return self._json(self._auth_view())
         if url.path == "/api/health":
             # עונה מיד: מצב Claude Code נבדק ברקע (quick_status). checking=true עד שיש תשובה, והאתר שואל שוב
             root, err = actions.root_info()
             st, via = actions.quick_status(), actions.quick_via()
             return self._json({"ok": True, "root": str(root) if root else None, "error": err,
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
-                               "checking": st is None and via is None, "version": updater.version()})
+                               "checking": st is None and via is None, "version": updater.version(),
+                               "access": bool(root and access.enabled(root))})
         if url.path == "/api/upload":
             return self._json(actions.send_status())
         if url.path == "/api/grades":
@@ -184,7 +244,7 @@ class Handler(SimpleHTTPRequestHandler):
             # ?have=<id>:<sig>,...: המטלות שכבר יש לאתר. מטלה שלא השתנתה חוזרת בלי התוכן שלה ("same")
             root = self._root()
             have = dict(x.split(":", 1) for x in parse_qs(url.query).get("have", [""])[0].split(",") if ":" in x)
-            return root and self._json(actions.state(root, have))
+            return root and self._json(permissions.state(self._person, actions.state(root, have)))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
             # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
@@ -197,7 +257,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             try:
-                return self._json(actions.integrity_view(root, q.get("course"), q.get("assignment")))
+                return self._json(permissions.by_course(
+                    self._person, actions.integrity_view(root, q.get("course"), q.get("assignment")), permissions.STAFF))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/stats":
@@ -205,7 +266,8 @@ class Handler(SimpleHTTPRequestHandler):
             root = self._root()
             if not root:
                 return
-            return self._json(actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]))
+            return self._json(permissions.by_course(
+                self._person, actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]), "sees:stats"))
         if url.path in ("/api/report", "/api/report/file"):
             # הדוח המקצועי לסגל: מה לבחור בחלון (ועל הדוח השמור), או הדוח השמור עצמו להורדה
             root = self._root()
@@ -379,6 +441,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.FORBIDDEN)
         url = urlparse(self.path)
         body = self._body()
+        if not self._gate("POST", url.path, body):
+            return
+        if url.path == "/api/auth/login":
+            # האישור החתום ש-Google נתן לדפדפן (credential) ← כניסה. dashboard/auth.py בודק אותו ואת רשימת ההרשאות
+            root = actions.root_info()[0]
+            if not root or not access.enabled(root):
+                return self._json({"error": "במערכת הזו אין הרשאות, ולכן אין צורך להתחבר."}, HTTPStatus.CONFLICT)
+            try:
+                got = auth.sign_in(root, body.get("credential") if isinstance(body, dict) else None, _google_keys(), _sessions)
+            except auth.AuthError as e:
+                return self._json({"error": str(e), "reason": e.reason}, HTTPStatus.UNAUTHORIZED)
+            return self._json({"key": got["key"], "until": got["until"], "me": permissions.me(got["person"])})
+        if url.path == "/api/auth/logout":
+            _sessions.close(self.headers.get(permissions.HEADER))
+            return self._json({"ok": True})
         if url.path == "/api/claude/login":  # these two work on this computer, not on the shared folder: no root needed
             return self._json(actions.start_claude_login(restart=body.get("restart") is True))
         if url.path == "/api/claude/install":
@@ -394,7 +471,8 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/refresh":
             # הכפתור "סנכרון": קורא מחדש את כל התיקייה ובודק ש-OneDrive מסנכרן אותה (מפעיל אותו אם הוא לא רץ)
             try:
-                return self._json(actions.refresh(root))
+                got = actions.refresh(root)
+                return self._json({**got, "state": permissions.state(self._person, got["state"])} if "state" in got else got)
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
         if url.path in _LOCKED_STEPS:
