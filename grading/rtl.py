@@ -277,8 +277,26 @@ def _with_matrices(text: str) -> str:
     if "|" in text:
         text = _ROW.sub(sub, text)
     if "/" in text:
-        text = _FRACTION.sub(lambda m: _register(m.group(0), lambda: _parse_fraction(m)), text)
+        text = _FRACTION.sub(_fraction_sub, text)
     return text
+
+
+# A number over a number and then a letter: "1/3w₁", "2/3w₁-1/3w₂" is the coefficient 1/3 times w₁, as students and
+# graders write it, not 1 over 3w₁ (hw6 0146 7ב, 16.12: "u₁=1/3w₁+1/3w₂" was drawn as 1/(3w₁), a false formula)
+_COEFF_DEN = re.compile(r"(\d+)(\D.*)")
+
+
+def _fraction_sub(m: re.Match) -> str:
+    bare_den = m.group(5)
+    if bare_den and not m.group(4) and re.fullmatch(r"\d+", (m.group(2) or m.group(3) or "").strip()):
+        split = _COEFF_DEN.fullmatch(bare_den)
+        if split:
+            rest = split.group(2)
+            src = m.group(0)[:len(m.group(0)) - len(rest)]
+            num = (m.group(2) or m.group(3)).strip()
+            frac = Fraction(num, split.group(1), "-" if m.group(1) else "")
+            return _register(src, lambda: frac) + rest
+    return _register(m.group(0), lambda: _parse_fraction(m))
 
 
 def _line_matrix(line) -> float:
