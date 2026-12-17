@@ -207,7 +207,7 @@ def test_the_table_of_contents_links_to_the_questions_and_sections():
     html = render.render(build(), pages={"Q1": 3, "U1_1": 3, "U1_2": 4}, katex=False)
     toc = html[html.index('<section class="toc">'):html.index("</section>", html.index('<section class="toc">'))]
     assert '<a href="#q1">שאלה' in toc or '<a href="#q1">' in toc
-    assert '<a href="#u1_2">4</a>' in toc and toc.count('href="#u1_2"') == 2     # גם הכותרת וגם מספר העמוד
+    assert '<a href="#u1_2">4</a>' in toc and toc.count('href="#u1_2"') == 4     # כל ארבעת התאים: כל השורה לחיצה
     for anchor in ('id="q1"', 'id="u1_1"', 'id="u1_2"', 'id="q2"'):
         assert anchor in html
 

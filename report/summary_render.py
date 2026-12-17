@@ -37,12 +37,10 @@ CSS = """
 .sum .cbar span { margin-right: 1.5mm; font-size: 8.6pt; color: #3b4a5e; }
 .sum .keep { break-inside: avoid; }
 .sum .chart { break-inside: avoid; }
-/* עמוד הגרפים (תוכן עניינים, התפלגות, תמונה כללית), אחרי הבעיות המרכזיות: תמיד שלם בעמוד אחד: `--k` מקטין את הגרפים והשורות עד שהכול נכנס (`FIT_JS`) */
+/* עמוד הגרפים (התפלגות, תמונה כללית), אחרי הבעיות המרכזיות: תמיד שלם בעמוד אחד: `--k` מקטין את הגרפים והשורות עד שהכול נכנס (`FIT_JS`) */
 .sum .p1 { --k: 1; }
 .sum .own-page { break-before: page; }
 .sum .p1 .hist { height: calc(46mm * var(--k)); }
-.sum .p1 .mini-toc ol { font-size: calc(9.6pt * var(--k)); }
-.sum .p1 .mini-toc li.u { font-size: calc(9pt * var(--k)); }
 .sum .p1 .crow { font-size: calc(9.6pt * var(--k)); margin-bottom: calc(0.7mm * var(--k)); }
 .sum .p1 .cbar i { height: calc(3.4mm * var(--k)); }
 .sum .p1 .cbar span { font-size: calc(8.6pt * var(--k)); }
@@ -149,7 +147,7 @@ def _less(sm: dict, rich) -> str:
     return f'<h2>טעויות נוספות, פחות נפוצות</h2><ul>{"".join(items)}</ul>'
 
 
-def render(m: dict, rich, histogram, mini_toc: str = "") -> str:
+def render(m: dict, rich, histogram) -> str:
     """ה-HTML של החלק הפותח, או מחרוזת ריקה כשאין (`m["summary"]` ריק)."""
     sm = m.get("summary")
     if not sm:
@@ -164,6 +162,6 @@ def render(m: dict, rich, histogram, mini_toc: str = "") -> str:
     title = " - ".join(x for x in (esc(m["course"]), rich(number)) if x)   # "אלגברה לינארית להנדסה - הגשה מספר 4 - שם המטלה"
     first = _problems(sm, rich, _places(m)) + _less(sm, rich)   # הבעיות המרכזיות נקראות ראשונות, ועמוד הגרפים אחריהן (2026-12-17)
     return (f'<section class="sum"><h1>{title}</h1><p class="sub">{meta}</p>{f"<div class=first>{first}</div>" if first else ""}'
-            f'<div class="p1{" own-page" if first else ""}">{mini_toc}<div class=keep>{hist}</div>'
+            f'<div class="p1{" own-page" if first else ""}"><div class=keep>{hist}</div>'
             f'{f"<div class=lead>{lead}</div>" if lead else ""}{_chart(sm, rich)}</div>'
             f'</section>')
