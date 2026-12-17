@@ -2239,6 +2239,23 @@
     })();
   }
 
+  // מעבר עכבר (או פוקוס) על קישור לעבודה בבדיקה הידנית: הרשימה של העמודים והעמוד הראשון מתחילים להיטען כבר עכשיו,
+  // כך שהלחיצה פותחת עבודה מוכנה (אורי, 2026-12-17: "אחרי לחיצה יפתח מהר")
+  const hoverWarm = (e) => {
+    const a = e.target.closest?.('a[href^="#/review?n="]'), A = cur();
+    if (!a || !A || !LOCAL.on) return;
+    const id = new URLSearchParams(a.getAttribute("href").split("?")[1]).get("n"), key = `${A.id}:${id}`;
+    if (!id || state.review.pages[key] !== undefined) return;
+    state.review.pages[key] = null;
+    api(`${pagesUrl(A, id)}&ahead=1`).then((r) => {
+      const pg = state.review.pages[key] = pagesFrom(r);
+      if (pg.n && pg.v) { const im = new Image(); im.src = pageUrl(A, id, 1, pg.v); }
+      if (route() === "/review" && state.review.id === id) render();
+    }, () => { delete state.review.pages[key]; });
+  };
+  document.addEventListener("mouseover", hoverWarm, { passive: true });
+  document.addEventListener("focusin", hoverWarm);
+
   // מתמטיקה בהערות (math-text.js): העברית מימין לשמאל, וכל ביטוי כנוסחה אמיתית במקום שלו
   const mt = (t) => window.MathText.html(t, esc, window.katex);
   const mtNote = (t) => window.MathText.noteHTML(t, esc, window.katex);
@@ -2324,7 +2341,7 @@
     const tools = `<header class="rv-col-head rv-doc-tools"><h2>העבודה</h2>
       ${has ? `<button type="button" class="rv-toggle" data-rv-marks aria-pressed="${!!state.review.marks}">${ICON.eye}${state.review.marks ? "הסימונים מוצגים" : "הסימונים מוסתרים"}<span class="num">${s.marks.length}</span></button>` : `<span class="muted">אין סימונים על העבודה</span>`}
       ${nMoved ? `<span class="rv-moved">${plural(nMoved, "סימון אחד הוזז", "סימונים הוזזו")} · <button type="button" class="link-btn" data-rv-reset="all">בטל</button></span>`
-        : show ? `<span class="rv-hint">לוחצים על סימון כדי לקרוא אותו, גוררים כדי להזיז</span>` : ""}
+        : ""}
       ${pg && pg.n > 1 ? `<span class="rv-pnav" role="group" aria-label="דפדוף בעמודי העבודה">
         <button type="button" data-rv-page="-1" aria-label="העמוד הקודם" title="העמוד הקודם">↑</button>
         <span>עמוד <b class="num" id="rv-pnow">1</b> מתוך <b class="num">${pg.n}</b></span>
@@ -2345,7 +2362,7 @@
         ${show ? `<aside class="rv-rail" aria-label="הטעויות בעמוד ${p}">${here.length ? here.map((i) => noteHTML(s, d, i)).join("")
           : `<p class="rv-rail-none">${ICON.check}אין טעויות בעמוד הזה</p>`}</aside>` : ""}
         <div class="rv-sheet">
-          <img data-keep src="${pageUrl(A, s.id, p, pg.v)}" alt="עבודה ${s.id}, עמוד ${p}" loading="lazy" draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
+          <img data-keep src="${pageUrl(A, s.id, p, pg.v)}" alt="עבודה ${s.id}, עמוד ${p}" ${p === 1 ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
           ${show ? s.marks.map((m, i) => (on(i) ? markHTML(s, d, i) : "")).join("") : ""}
           ${show && state.review.sel != null && s.marks[state.review.sel] && on(state.review.sel) ? calloutHTML(s, d, state.review.sel) : ""}
         </div>
@@ -2538,8 +2555,8 @@
         <p class="rq-preview" id="rv-prev-${qi}" ${hasMath(d.comments[qi]) ? "" : "hidden"}>${mt(d.comments[qi])}</p>`}
       </div>
       <div class="rv-qnav">${go(qi - 1, "הסעיף הקודם", "")}${go(qi + 1, "הסעיף הבא", "next")}</div>
-      ${others.length ? `<div class="rq-block rv-allmarks"><h4>שאר הסימונים בעבודה <span class="num">${others.length}</span></h4>
-        <div class="rv-mrows">${others.map((i) => markRowHTML(s, i, true)).join("")}</div></div>` : ""}`;
+      ${others.length ? `<details class="rq-block rv-allmarks"><summary>שאר הסימונים בעבודה <span class="num">${others.length}</span></summary>
+        <div class="rv-mrows">${others.map((i) => markRowHTML(s, i, true)).join("")}</div></details>` : ""}`;
   }
 
   function reviewView() {
@@ -2611,7 +2628,6 @@
           <p>${s.failed ? esc(s.failed) : mt(s.review || "Claude ביקש שאדם יבדוק את העבודה.")}</p>
           ${s.failed && LOCAL.health?.claude ? `<button class="btn secondary small" data-act="grade-one" data-id="${s.id}" ${state.run[A.id] ? "disabled" : ""}>${ICON.redo}לבדוק שוב עם Claude</button>` : ""}
         </div>` : ""}
-      ${gradedWithHTML(s)}
       ${rule}
       ${q ? mapHTML(s, d, qi) : ""}
       <div class="rv-cols ${q ? "" : "one"} ${q && state.review.wide ? "wide" : ""}">
@@ -2626,6 +2642,7 @@
             <details class="rv-fb" ${state.review.fbOpen ? "open" : ""}><summary>משוב כללי לסטודנט על כל העבודה</summary>
               <textarea id="rv-fb" data-rv-feedback rows="4" dir="auto" aria-label="משוב לסטודנט">${esc(d.feedback)}</textarea></details>
             ${historyHTML(A, s)}
+            ${gradedWithHTML(s)}
           </div>
           <div class="rv-bar">
             ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>

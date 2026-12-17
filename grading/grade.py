@@ -58,7 +58,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, settings
 
-from . import damaged, mathtext
+from . import damaged, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -2889,7 +2889,7 @@ def submission_pdf_stamp() -> str:
     import hashlib
     import inspect
     try:
-        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired, strokes))
+        code = "".join(inspect.getsource(f) for f in (submission_pdf, split_tall, _insert_repaired, strokes, rescue, inflate))
     except (OSError, TypeError):
         return "1"
     return hashlib.sha1(code.encode("utf-8")).hexdigest()[:12]
@@ -3382,7 +3382,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
-        hurt = damaged.pages(files[n])
+        hurt = damaged.pages(files[n], mended=True)
         if hurt:  # graded on what can be seen, but a page that lost its writing looks like a question left empty: the
             # grade is a suggestion until a person approves it. (A failure would stay "waiting" and fail on every run.)
             g.review = " ".join(filter(None, [damaged.message(hurt), g.review]))

@@ -486,7 +486,7 @@ def test_pending_skips_graded_and_extra_marked_files(root):
 
 def test_a_damaged_file_is_graded_and_waits_for_a_person(root, monkeypatch):
     monkeypatch.setattr("grading.damaged.pages",
-                        lambda files: {files[0].name: [2]} if files[0].name.startswith("0002") else {})
+                        lambda files, mended=False: {files[0].name: [2]} if files[0].name.startswith("0002") else {})
     a = asg(root)
     rep = grading.grade_assignment(a.dir, ask=FakeClaude(), parallel=1)
     assert len(rep.graded) == 3 and not rep.failed and rep.review == ["0002"]

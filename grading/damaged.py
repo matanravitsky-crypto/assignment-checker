@@ -74,39 +74,51 @@ def _page_streams(page: pymupdf.Page) -> set[int]:
     return {x for x in found if x > 0}
 
 
-def _file_pages(path: Path) -> list[int]:
+def streams(doc: pymupdf.Document, seen: dict[int, bool] | None = None) -> dict[int, list[int]]:
+    """{page, from 0: the damaged streams it draws ([] when the page itself can't be read)}, only damaged pages."""
+    hit: dict[int, list[int]] = {}
+    known = {} if seen is None else seen
+    for number in range(doc.page_count):
+        try:
+            drawn = _page_streams(doc[number])
+        except (RuntimeError, ValueError, IndexError):
+            hit[number] = []
+            continue
+        for xref in drawn:
+            if xref not in known:
+                try:
+                    known[xref] = _stream_broken(doc, xref)
+                except (RuntimeError, ValueError):
+                    known[xref] = True
+        if any(known[x] for x in drawn):
+            hit[number] = sorted(x for x in drawn if known[x])
+    return hit
+
+
+def _file_pages(path: Path, mended: bool) -> list[int]:
     if path.suffix.lower() in _JPEG:
         return [1] if _jpeg_broken(path.read_bytes()) else []
     if path.suffix.lower() != ".pdf":
         return []
-    hit, known = [], {}
+    known: dict[int, bool] = {}
     with pymupdf.open(path) as doc:
-        for number in range(doc.page_count):
-            try:
-                streams = _page_streams(doc[number])
-            except (RuntimeError, ValueError, IndexError):
-                hit.append(number + 1)  # the page itself can't be read
-                continue
-            for xref in streams:
-                if xref not in known:
-                    try:
-                        known[xref] = _stream_broken(doc, xref)
-                    except (RuntimeError, ValueError):
-                        known[xref] = True
-            if any(known[x] for x in streams):
-                hit.append(number + 1)
+        hit = streams(doc, known)
         if not hit and any(_object_broken(doc, x) for x in range(1, doc.xref_length()) if x not in known):
             return [SOMEWHERE]
-    return hit
+        if hit and mended:
+            from . import rescue
+            whole = rescue.mend(doc)
+            return [n + 1 for n in hit if not whole.get(n)]
+    return [n + 1 for n in hit]
 
 
-def pages(files: list[Path]) -> dict[str, list[int]]:
+def pages(files: list[Path], mended: bool = False) -> dict[str, list[int]]:
     """{file name: its damaged pages, from 1; [SOMEWHERE] when no page can be named}, only files with damage.
-    A file that can't be opened at all is left to grade.submission_pdf, which reports it."""
+    mended: leave out the pages whose writing comes back whole (rescue.py). A file that can't be opened at all is left to grade.submission_pdf, which reports it."""
     out = {}
     for f in files:
         try:
-            hit = _file_pages(Path(f))
+            hit = _file_pages(Path(f), mended)
         except (RuntimeError, ValueError, OSError):
             continue
         if hit:
@@ -119,5 +131,5 @@ def message(found: dict[str, list[int]]) -> str:
     def place(hit: list[int]) -> str:
         return "לא ידוע באיזה עמוד" if hit == [SOMEWHERE] else f"עמוד {', '.join(map(str, hit))}"
     where = "; ".join(place(hit) + (f" בקובץ {name}" if len(found) > 1 else "") for name, hit in found.items())
-    return (f"הקובץ של הסטודנט פגום ({where}): ייתכן שחלק מהכתב נעלם או מוסתר, גם אם העמוד נראה ריק. "
+    return (f"הקובץ של הסטודנט פגום ({where}): המערכת שחזרה מה שאפשר, אבל ייתכן שחלק מהכתב עדיין חסר, מוסתר או מעוות, גם אם העמוד נראה ריק. "
             "הציון כאן הוא הצעה לפי מה שרואים. יש לבדוק את העמודים האלה ולוודא שלא ירדו נקודות על כתב שחסר בגלל הנזק.")
