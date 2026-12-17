@@ -37,8 +37,9 @@ CSS = """
 .sum .cbar span { margin-right: 1.5mm; font-size: 8.6pt; color: #3b4a5e; }
 .sum .keep { break-inside: avoid; }
 .sum .chart { break-inside: avoid; }
-/* עמוד 1 (כותרת, תוכן עניינים, התפלגות, תמונה כללית) תמיד שלם בעמוד אחד: `--k` מקטין את הגרפים והשורות עד שהכול נכנס (`FIT_JS`) */
+/* עמוד הגרפים (תוכן עניינים, התפלגות, תמונה כללית), אחרי הבעיות המרכזיות: תמיד שלם בעמוד אחד: `--k` מקטין את הגרפים והשורות עד שהכול נכנס (`FIT_JS`) */
 .sum .p1 { --k: 1; }
+.sum .own-page { break-before: page; }
 .sum .p1 .hist { height: calc(46mm * var(--k)); }
 .sum .p1 .mini-toc ol { font-size: calc(9.6pt * var(--k)); }
 .sum .p1 .mini-toc li.u { font-size: calc(9pt * var(--k)); }
@@ -47,12 +48,23 @@ CSS = """
 .sum .p1 .cbar span { font-size: calc(8.6pt * var(--k)); }
 """
 
-# מודד עותק של עמוד 1 ברוחב הדף (180 מ"מ; ההדפסה עצמה בגודל אחר מחלון הדפדפן) ומקטין את `--k` עד שהוא נכנס בגובה הדף.
+# מודד עותק של עמוד הגרפים ברוחב הדף (180 מ"מ; ההדפסה עצמה בגודל אחר מחלון הדפדפן) ומקטין את `--k` עד שהוא נכנס בגובה הדף.
 FIT_JS = """document.addEventListener("DOMContentLoaded",function(){var el=document.querySelector(".p1");if(!el)return;
 var go=function(){var H=258/25.4*96,w=document.createElement("div"),c=el.cloneNode(true),k=1;w.className="sum";
 w.style.cssText="position:absolute;left:-99999px;top:0;width:180mm;visibility:hidden";w.appendChild(c);document.body.appendChild(w);
 while(k>0.42&&c.getBoundingClientRect().height>H){k=Math.round((k-0.04)*100)/100;c.style.setProperty("--k",k);}
 el.style.setProperty("--k",k);document.body.removeChild(w);};
+(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(go);});"""
+
+# הבעיות המרכזיות בשני עמודים: כשהן גולשות מעט (שורה בודדת בעמוד כמעט ריק), החלק מוקטן עד 88%. נכנס כבר, או ארוך מדי: בלי שינוי.
+# `pages` סופר עמודים כמו ההדפסה: בעיה לא נחתכת, וכותרת נשארת עם מה שאחריה.
+FIT_FIRST_JS = """document.addEventListener("DOMContentLoaded",function(){var el=document.querySelector(".sum .first");if(!el)return;
+var go=function(){var H=264/25.4*96,w=document.createElement("div"),s=el.parentNode.cloneNode(true),c=s.querySelector(".first"),k=1;
+w.style.cssText="position:absolute;left:-99999px;top:0;width:180mm;visibility:hidden";s.removeChild(s.querySelector(".p1"));w.appendChild(s);document.body.appendChild(w);
+var pages=function(){var n=1,start=s.getBoundingClientRect().top,head=null;c.querySelectorAll("h2,.problem,:scope>ul>li").forEach(function(b){
+var r=b.getBoundingClientRect(),top=head===null?r.top:head;if(b.tagName==="H2"){head=r.top;return;}head=null;if(r.bottom-start>H){n++;start=top;}});return n;};
+while(k>0.88&&pages()>2){k=Math.round((k-0.01)*100)/100;c.style.zoom=k;}
+if(k<1&&pages()<=2)el.style.zoom=k;document.body.removeChild(w);};
 (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(go);});"""
 
 
@@ -150,8 +162,8 @@ def render(m: dict, rich, histogram, mini_toc: str = "") -> str:
     hist = histogram(g, m["max_grade"])
     number = re.sub(r"^הגשה\s+(\d+)", lambda k: f"הגשה מספר {k.group(1)}", m["title"])
     title = " - ".join(x for x in (esc(m["course"]), rich(number)) if x)   # "אלגברה לינארית להנדסה - הגשה מספר 4 - שם המטלה"
-    return (f'<section class="sum"><div class="p1"><h1>{title}</h1><p class="sub">{meta}</p>{mini_toc}'
-            f'<div class=keep>{hist}</div>'
+    first = _problems(sm, rich, _places(m)) + _less(sm, rich)   # הבעיות המרכזיות נקראות ראשונות, ועמוד הגרפים אחריהן (2026-12-17)
+    return (f'<section class="sum"><h1>{title}</h1><p class="sub">{meta}</p>{f"<div class=first>{first}</div>" if first else ""}'
+            f'<div class="p1{" own-page" if first else ""}">{mini_toc}<div class=keep>{hist}</div>'
             f'{f"<div class=lead>{lead}</div>" if lead else ""}{_chart(sm, rich)}</div>'
-            f'{_problems(sm, rich, _places(m))}{_less(sm, rich)}'
             f'</section>')
