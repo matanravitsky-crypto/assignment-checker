@@ -1289,7 +1289,9 @@ span.rv-arrow { visibility: hidden; }
 .rv-n i { font-style: normal; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid rgba(255, 255, 255, .55); }
 .rv-mtext small { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
 .rv-allmarks { padding-top: 14px; border-top: 1px solid var(--rule); }
-.rv-allmarks h4 .num { padding: 0 7px; border-radius: 99px; background: var(--sheet-2); font-size: 12px; }
+.rv-allmarks > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); list-style-position: inside; }
+.rv-allmarks[open] > summary { margin-bottom: 8px; }
+.rv-allmarks summary .num, .rv-allmarks h4 .num { padding: 0 7px; border-radius: 99px; background: var(--sheet-2); font-size: 12px; }
 @media (min-width: 1101px) and (min-height: 600px) {
   /* "הגדל את העבודה": העבודה על רוב המסך, לידה רק הניקוד */
   .rv-cols.wide { grid-template-columns: minmax(0, 2.4fr) minmax(330px, 1fr); }
