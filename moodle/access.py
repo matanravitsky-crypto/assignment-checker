@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import re
 import socket
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import atomic, paths
@@ -259,6 +259,19 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+_last_log: datetime | None = None
+
+
+def _log_time() -> str:
+    """השעה לשורה ביומן. שתי שורות מאותו תהליך אף פעם לא מקבלות אותה שעה (השעון של ווינדוס גס), אז הסדר נשמר."""
+    global _last_log
+    now = datetime.now().astimezone()
+    if _last_log is not None and now <= _last_log:
+        now = _last_log + timedelta(microseconds=1)
+    _last_log = now
+    return now.isoformat(timespec="microseconds")
+
+
 def _names(value, allowed: tuple, what: str) -> list[str] | None:
     if value is None:
         return None
@@ -330,7 +343,7 @@ def _write(root: Path, people: list[dict]) -> None:
 
 def _log(root: Path, by: str, action: str, email: str, **details) -> None:
     """שורה ביומן השינויים, בקובץ של מי ששינה. יומן שלא נכתב לא מבטל שינוי שכבר נשמר."""
-    entry = {"at": datetime.now().astimezone().isoformat(timespec="microseconds"), "by": by, "pc": socket.gethostname(), "action": action, "email": email,
+    entry = {"at": _log_time(), "by": by, "pc": socket.gethostname(), "action": action, "email": email,
              **{k: {f: v for f, v in d.items() if f != "sub"} for k, d in details.items()}}
     path = folder(root) / paths.PERMISSIONS_LOG / (re.sub(r"[^a-z0-9._@-]", "_", by.lower()) + ".jsonl")
     try:
