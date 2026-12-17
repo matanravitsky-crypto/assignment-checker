@@ -80,7 +80,7 @@
     // לוח הבקרה: טעות נפוצה שנפתחה
     mistakeOpen: null,
     // הבדיקה הידנית: העבודה שפתוחה, סינון לפי סוג הבעיה, מה מוצג (מסומנת/מקורית) והטיוטה של כל עבודה עד השמירה
-    review: { id: null, edits: {}, saving: false, pages: {}, marks: true, fbOpen: false, log: {}, wide: true,
+    review: { id: null, edits: {}, pages: {}, marks: true, fbOpen: false, log: {}, wide: true,
       sel: null, shown: null, ref: {}, qi: null, refEdit: null, editing: new Set() },  // sel: הסימון שנבחר בעבודה; ref: השאלות והפתרונות לכל מטלה; qi: הסעיף שפתוח עכשיו (השאלה, הפתרון והניקוד שלו)
     // חלונות מתקפלים: מה פתוח (מפתח → true/false). בלי מפתח: ברירת המחדל של החלון
     fold: store.get("fold", {}),
@@ -2631,47 +2631,53 @@
             ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>
               <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea></div>` : ""}
             <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span></div>
-            <button type="submit" class="btn primary" ${state.review.saving || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${state.review.saving ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
+            <button type="submit" class="btn primary" ${savingNow.has(`${A.id}:${s.id}`) || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${savingNow.has(`${A.id}:${s.id}`) ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
       </div>
     </div>`;
   }
 
+  // "שמור" / "אשר ועבור לבאה" (אורי, 2026-12-17): עוברים מיד לעבודה הבאה, והשמירה רצה ברקע. עד שהיא נגמרת
+  // העבודה יוצאת מהתור ומסומנת "נשמרת"; נכשלה: היא חוזרת לתור עם כל מה שנכתב בה, והודעה אומרת לאיזו עבודה לחזור.
+  // אפשר לשמור עבודה הבאה לפני שהקודמת נגמרה (השרת נועל כל כתיבה לבד), אבל לא את אותה עבודה פעמיים
+  const savingNow = new Set();   // "מטלה:עבודה" שנשמרות עכשיו ברקע
   async function saveReview(id) {
-    const A = cur(), s = A?.subs.find((x) => x.id === id);
-    if (!s || state.review.saving) return;
+    const A = cur(), s = A?.subs.find((x) => x.id === id), key = `${A?.id}:${id}`;
+    if (!s || savingNow.has(key)) return;
     const d = draft(s), wasQueued = needsReview(s);
     if (noRubric() || overRubric(d.points).length) { toast(noRubric() || `אפשר לאשר רק ניקוד לפי המחוון. ${RUBRIC_RULE}`, ICON.warn); return; }
     const { queue } = reviewList(A), moved = movedMarks(s, d);
     const at = queue.findIndex((x) => x.id === id);
     const next = wasQueued ? (queue[at + 1] || queue.find((x) => x.id !== id)) : null;
-    state.review.saving = true;
-    render();
+    const body = JSON.stringify({
+      course: A.courseFolder, assignment: A.folder, number: id,
+      points: d.points, comments: d.comments, feedback: d.feedback, mistakes: d.picks, reason: d.reason,
+      marks: moved,
+    });
+    savingNow.add(key);
+    const was = { approved: s.approved };
+    s.approved = s.approved || "נשמרת…";   // יוצאת מהתור כבר עכשיו
+    const target = next ? `#/review?n=${next.id}` : wasQueued ? "#/review" : location.hash;
+    if (location.hash === target) render(); else location.hash = target;
     try {
-      const r = await api("api/review", { method: "POST", body: JSON.stringify({
-        course: A.courseFolder, assignment: A.folder, number: id,
-        points: d.points, comments: d.comments, feedback: d.feedback, mistakes: d.picks, reason: d.reason,
-        marks: moved,
-      }) });
+      const r = await api("api/review", { method: "POST", body });
       // מערכת ישנה במחשב (לפני הזזת הסימונים) שומרת את הציון ומתעלמת מהסימונים: אומרים את זה
       if (moved.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את הסימונים שהוזזו. היא מתעדכנת לבד תוך שעה.", ICON.warn);
-      delete state.review.edits[`${A.id}:${id}`];
-      delete state.review.log[`${A.id}:${id}`];
+      delete state.review.edits[key];
+      delete state.review.log[key];
       toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
         + (r.not_updated?.length ? `. לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה)` : ""));
-      state.review.saving = false;
-      // השרת החזיר את השורה של העבודה כמו שהיא עכשיו: מחליפים רק אותה ועוברים מיד. המצב המלא מתעדכן לבד ברקע
-      // (pollChanges). מערכת ישנה במחשב, בלי השורה: טוענים הכול כמו קודם
-      const at2 = r.sub ? A.subs.findIndex((x) => x.id === id) : -1;
-      if (at2 >= 0) A.subs[at2] = r.sub; else await loadLocal();
-      const target = next ? `#/review?n=${next.id}` : wasQueued ? "#/review" : location.hash;
-      if (location.hash === target) render(); else location.hash = target;
+      // השרת החזיר את השורה של העבודה כמו שהיא עכשיו: מחליפים רק אותה. מערכת ישנה במחשב, בלי השורה: טוענים הכול
+      const i = r.sub ? A.subs.findIndex((x) => x.id === id) : -1;
+      if (i >= 0) A.subs[i] = r.sub; else await loadLocal();
     } catch (e) {
-      state.review.saving = false;
-      delete state.review.log[`${A.id}:${id}`];  // גם עריכה שנכשלה באמצע נרשמת ביומן
-      render();
-      toast(e.message, ICON.warn);
+      Object.assign(s, was);   // חוזרת לתור כמו שהייתה, והטיוטה שלה (מה שנכתב) נשארת
+      delete state.review.log[key];  // גם עריכה שנכשלה באמצע נרשמת ביומן
+      toast(`עבודה ${id} לא נשמרה, והיא חזרה לתור עם מה שכתבת: ${e.message}`, ICON.warn);
+    } finally {
+      savingNow.delete(key);
+      if (route() === "/review") render();
     }
   }
 
@@ -3059,7 +3065,10 @@
       if (route() === "/review") layoutRails();
       keepEls.forEach(([k, top, left]) => { const el = $(`[data-scroll="${k}"]`, main); if (el) { el.scrollTop = top; el.scrollLeft = left; } });
       if (window.scrollY !== keepY) window.scrollTo({ top: keepY, behavior: "instant" });
-    } else if (route() === "/review" && main.dataset.view?.startsWith("/review:")) window.scrollTo({ top: 0, behavior: "instant" });  // עבודה אחרת: מההתחלה
+    } else if (route() === "/review" && main.dataset.view?.startsWith("/review:")) {
+      window.scrollTo({ top: 0, behavior: "instant" });  // עבודה אחרת: מההתחלה, בכניסה רכה
+      $(".rv-app", main)?.classList.add("rv-enter");
+    }
     main.dataset.view = view;
     if (route() === "/review") requestAnimationFrame(layoutRails);
     renderNav();
