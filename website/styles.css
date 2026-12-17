@@ -1302,3 +1302,22 @@ span.rv-arrow { visibility: hidden; }
 .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: rv-enter .18s ease-out; }
 @keyframes rv-enter { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: none; } }
+
+/* ---------- התחברות (auth.js): מסך הכניסה, ומי מחובר בסרגל העליון ---------- */
+#auth-gate { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px;
+  background: var(--paper); overflow: auto; }
+.auth-card { width: min(420px, 100%); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg);
+  box-shadow: var(--lift); padding: 36px 32px 28px; text-align: center; }
+.auth-mark svg { width: 52px; height: 52px; }
+.auth-mark rect { fill: var(--blue); }
+.auth-mark path { stroke: var(--on-blue); stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.auth-card h1 { font-family: var(--font-display); font-size: 30px; margin: 10px 0 4px; color: var(--ink); }
+.auth-lead { margin: 0 0 22px; color: var(--ink-2); font-size: 15.5px; }
+.auth-google { display: flex; justify-content: center; min-height: 44px; margin-bottom: 14px; }
+.auth-note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn);
+  font-weight: 600; font-size: 14.5px; }
+.auth-note.bad { background: var(--red-soft); color: var(--red); }
+.auth-small { margin: 0 0 14px; color: var(--ink-3); font-size: 13px; line-height: 1.6; }
+.auth-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.auth-chip b { color: var(--ink); }
+@media (max-width: 720px) { .auth-who { display: none; } }
