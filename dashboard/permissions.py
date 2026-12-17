@@ -170,10 +170,24 @@ def state(person: dict | None, st: dict) -> dict:
             a = {**a, "subs": [{**s, **_HIDDEN_SUB} for s in a["subs"]], "log": [], "hidden": True}
         out.append(a)
     kept = {**st, "courses": courses, "assignments": out}
+    for k in ("grading", "sending", "copyCheck"):  # מה שרץ במחשב הזה על קורס שאינו שלו: בלי שם המטלה ובלי הפרטים
+        if k in kept:
+            kept[k] = job(person, kept[k])
     if person.get("role") != "editor":  # מה שרץ במחשב הזה, והשימוש ב-Claude: של מי שעובד, לא של צופה
         for k in ("grading", "sending", "copyCheck", "usage"):
             kept.pop(k, None)
     return kept
+
+
+def job(person: dict | None, status):
+    """מצב של עבודה שרצה במחשב (משיכה, בדיקה, העלאה, העתקות). כשהיא על קורס שהאדם לא רואה, חוזרת אותה צורה ריקה:
+    לא רצה, בלי קורס, מטלה, מספרים וסיכום."""
+    if person is None or person.get("role") == "admin" or not isinstance(status, dict):
+        return status
+    course = status.get("course")
+    if not course or access.sees_course(person, course):
+        return status
+    return {k: (type(v)() if isinstance(v, (str, bool, int, float, list, dict)) else None) for k, v in status.items()}
 
 
 def by_course(person: dict | None, rows: list, what: str = SIGNED) -> list:

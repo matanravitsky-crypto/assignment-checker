@@ -211,7 +211,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root))})
         if url.path == "/api/upload":
-            return self._json(actions.send_status())
+            return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":
             # כמה ציונים יעלו בלחיצה על "העלה ציונים" (מספרים בלבד). לא נוגע במודל
             root = self._root()
@@ -286,11 +286,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "אין דוח שמור למטלה הזו"}, HTTPStatus.NOT_FOUND)
             return self._pdf(*found)
         if url.path == "/api/grade":
-            return self._json(actions.grade_status())
+            return self._json(permissions.job(self._person, actions.grade_status()))
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
-            return self._json(actions.pull_status())
+            return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/copying":
-            return self._json(actions.copying_status())
+            return self._json(permissions.job(self._person, actions.copying_status()))
         if url.path == "/api/claims":
             # מי לקח איזו עבודה. האתר שואל כל כמה שניות, כדי לראות מה אחרים בצוות סימנו
             root = self._root()
@@ -305,7 +305,7 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
-            return self._json(actions.pull_status())
+            return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/grade-log":
             # יומן העריכות של ציון עבודה אחת: מי, מתי, מאיזה ציון לאיזה ולמה (activity_log)
             root = self._root()

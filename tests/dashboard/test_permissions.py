@@ -206,6 +206,21 @@ def test_a_viewer_gets_counts_without_the_works(team, server):
     assert post(server, "/api/review", BODY, VIEWER)[0] == 403     # and still cannot change anything
 
 
+def test_a_job_on_another_course_is_not_named(team, server, monkeypatch):
+    """What runs on this computer (a grading, an upload, a copying check) names its assignment: not to someone of
+    another course."""
+    from dashboard import actions
+    monkeypatch.setattr(actions, "_copy", actions.CopyJob(COURSE, HW, running=True, started_at="2026-12-17T10:00:00"))
+    for who, shown in ((ADMIN, True), (EDITOR, True), (OTHER, False)):
+        st = get(server, "/api/state", who)[1]
+        alone = get(server, "/api/copying", who)[1]
+        assert (HW in str(st)) is shown and (HW in str(alone)) is shown, who
+        assert st["copyCheck"]["running"] is shown and alone["running"] is shown
+        assert set(alone) == set(actions.copying_status())  # the same shape, so the site reads it as "nothing runs"
+    assert permissions.job(access.person(team, OTHER), {"course": DM, "assignment": "x", "running": True})["running"] is True
+    assert permissions.job(None, {"course": COURSE}) == {"course": COURSE}
+
+
 def test_refresh_is_filtered_like_state(team, server):
     got = post(server, "/api/refresh", {}, OTHER)[1]
     assert [c["folder"] for c in got["state"]["courses"]] == [DM]
