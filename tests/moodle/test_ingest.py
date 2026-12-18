@@ -9,6 +9,7 @@ import pytest
 
 from moodle import ingest, paths
 from moodle.ingest import assignment_folder, find_download, name_from_zip, wait_for_download
+from tests.layout import DISCRETE_ID, LINEAR, LINEAR_ID, PERIOD
 
 
 def test_find_download_picks_newest_zip_for_the_assignment():
@@ -45,11 +46,11 @@ def test_new_assignment_gets_a_named_folder_and_is_found_again():
         os.environ["ASSIGNMENT_DATA"] = tmp
         try:
             zip_path = Path("214193210120271-הגשה 1 - וקטורים-3438638.zip")
-            folder = assignment_folder("3438638", zip_path, "Linear Algebra", "Assignment 1 - Vectors")
+            folder = assignment_folder("3438638", zip_path, LINEAR_ID, "Assignment 1 - Vectors")
 
-            assert folder == Path(tmp) / "Linear Algebra" / "Assignment 1 - Vectors"
+            assert folder == Path(tmp) / LINEAR_ID / "Assignment 1 - Vectors"
             info = json.loads((folder / paths.INFO).read_text(encoding="utf-8"))
-            assert info == {"id": "3438638", "course": "Linear Algebra", "name": "Assignment 1 - Vectors",
+            assert info == {"id": "3438638", "course": LINEAR, "name": "Assignment 1 - Vectors",
                             "title": "הגשה 1 - וקטורים"}
             # The next download finds it by id, with no names needed
             assert assignment_folder("3438638", zip_path, None, None) == folder
@@ -57,11 +58,30 @@ def test_new_assignment_gets_a_named_folder_and_is_found_again():
             del os.environ["ASSIGNMENT_DATA"]
 
 
+def test_a_pull_takes_the_folder_the_site_opened_ahead_instead_of_making_a_second_one(tmp_path, monkeypatch):
+    """הכפתור "הוספה" פותח תיקיית מטלה בלי מזהה מודל. המשיכה הראשונה (גם בשם עם מילים אחרי המספר) נכנסת אליה."""
+    from moodle import new_folders
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
+    new_folders.add_course(tmp_path, "2026-2027", "A", "Linear Algebra", "אלגברה", 3, start=1)
+    course = tmp_path / LINEAR_ID
+    zip_path = Path("214193210120271-הגשה 2 - מטריצות-3438640.zip")
+    folder = assignment_folder("3438640", zip_path, LINEAR_ID, "Assignment 2 - Matrices")
+    assert folder == course / "Assignment 2"
+    assert sorted(p.name for p in course.iterdir() if p.name.startswith("Assignment")) == [
+        "Assignment 1", "Assignment 2", "Assignment 3"]
+    assert json.loads((folder / paths.INFO).read_text(encoding="utf-8")) == {
+        "course": "Linear Algebra", "name": "Assignment 2", "id": "3438640", "title": "הגשה 2 - מטריצות"}
+    assert assignment_folder("3438640", zip_path, None, None) == folder  # אחר כך נמצאת לפי המזהה
+    # תיקייה שכבר שייכת למטלה אחרת במודל לא נלקחת
+    with pytest.raises(ValueError, match="already belongs"):
+        assignment_folder("3438999", Path("x-הגשה 2-3438999.zip"), LINEAR_ID, "Assignment 2")
+
+
 def test_new_assignment_needs_english_names():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["ASSIGNMENT_DATA"] = tmp
         try:
-            assignment_folder("3438638", Path("x-הגשה 1-3438638.zip"), "Linear Algebra", None)
+            assignment_folder("3438638", Path("x-הגשה 1-3438638.zip"), LINEAR_ID, None)
         except ValueError:
             return
         finally:
@@ -170,7 +190,7 @@ def test_ingest_reports_check_extract_and_numbering(tmp_path, monkeypatch):
         for pid in ("1001", "1002", "1003"):
             z.writestr(f"Student {pid}_{pid}_assignsubmission_file/hw.pdf", os.urandom(50_000))
     seen = []
-    rows = ingest.ingest("3438636", zip_path, "Linear Algebra", "Assignment 0", on_progress=lambda *a: seen.append(a))
+    rows = ingest.ingest("3438636", zip_path, LINEAR_ID, "Assignment 0", on_progress=lambda *a: seen.append(a))
     assert len(rows) == 3
     phases = [p for p, *_ in seen]
     assert phases.index("check") < phases.index("extract") < phases.index("number")
@@ -256,15 +276,15 @@ def test_check_whole_refuses_a_zip_without_a_folder_per_student(tmp_path):
 def test_one_moodle_id_in_two_folders_is_refused(tmp_path, monkeypatch):
     """A copied assignment folder: the pull must not guess which of the two gets the submissions."""
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
-    for course, name in [("Linear Algebra", "Assignment 0"), ("Discrete Mathematics", "Assignment 1")]:
+    for course, name in [(LINEAR_ID, "Assignment 0"), (DISCRETE_ID, "Assignment 1")]:
         d = tmp_path / course / name
         d.mkdir(parents=True)
         (d / paths.INFO).write_text(json.dumps({"id": "3438636"}), encoding="utf-8")
     with pytest.raises(paths.TwoFolders, match="2 assignment folders"):
         paths.find_assignment("3438636")
-    (tmp_path / "Discrete Mathematics" / "Assignment 1" / paths.INFO).write_text(json.dumps({"id": "3500001"}), encoding="utf-8")
-    assert paths.find_assignment("3438636") == tmp_path / "Linear Algebra" / "Assignment 0"
-    assert paths.find_assignment("3500001") == tmp_path / "Discrete Mathematics" / "Assignment 1"
+    (tmp_path / DISCRETE_ID / "Assignment 1" / paths.INFO).write_text(json.dumps({"id": "3500001"}), encoding="utf-8")
+    assert paths.find_assignment("3438636") == tmp_path / LINEAR_ID / "Assignment 0"
+    assert paths.find_assignment("3500001") == tmp_path / DISCRETE_ID / "Assignment 1"
 
 
 # ---------- a pull by hand: a person downloads, the code takes every ZIP that waits ----------
@@ -308,7 +328,7 @@ def test_ingest_takes_several_zips_downloaded_by_hand_and_numbers_once(tmp_path,
     for i, pids in enumerate(pages):
         _hand_zip(downloads / (f"{STEM}.zip" if i == 0 else f"{STEM} ({i}).zip"), pids)
     monkeypatch.setattr(ingest, "downloads_dir", lambda: downloads)
-    rows = ingest.ingest("3438636", None, "Linear Algebra", "Assignment 0")
+    rows = ingest.ingest("3438636", None, LINEAR_ID, "Assignment 0")
     assert sorted(r["participant_id"] for r in rows) == ["1001", "1002", "1003", "1004"]
     assert len({r["number"] for r in rows}) == 4
     assert not list(downloads.glob("*.zip"))  # taken, not copied
@@ -332,7 +352,7 @@ def test_the_pull_report_compares_with_what_moodle_showed(tmp_path, monkeypatch)
     monkeypatch.setenv("ASSIGNMENT_WORK", str(tmp_path / "work"))
     z = tmp_path / f"{STEM}.zip"
     _hand_zip(z, ["1001", "1002", "1003"])
-    ingest.ingest("3438636", z, "Linear Algebra", "Assignment 0", expected=5)
+    ingest.ingest("3438636", z, LINEAR_ID, "Assignment 0", expected=5)
     target = paths.assignment_dir("3438636")
     text = (target / paths.PULL_REPORT).read_text(encoding="utf-8-sig")
     assert "חסרים 2" in text and "3 סטודנטים" in text

@@ -6,8 +6,9 @@ import http.client
 import json
 
 from moodle import paths
+from tests.layout import LINEAR_ID
 
-COURSE, HW, MID = "Linear Algebra", "Assignment 0 - Sets and Complex Numbers", "3438636"
+COURSE, HW, MID = LINEAR_ID, "Assignment 0 - Sets and Complex Numbers", "3438636"
 NAMES = {"1001": "נועה כהן", "1002": "איתי לוי", "1003": "מאיה מזרחי", "2000": "יונתן פרץ"}
 
 

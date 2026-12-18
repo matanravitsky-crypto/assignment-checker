@@ -69,7 +69,7 @@ def assignment_guide(assignment_dir: Path) -> str:
         lines.append(f"מועד הגשה: {info['due'][:16].replace('T', ' ')}")
     for question in info.get("questions") or []:
         lines.append(f"שאלות: {question['sheet']}, {', '.join(str(n) for n in question['numbers'])}")
-    lines.append(f"מספר המטלה במודל: {info.get('id')}")
+    lines.append(f"מספר המטלה במודל: {info['id']}" if info.get("id") else "מספר המטלה במודל: עוד לא נקבע (המשיכה הראשונה שומרת אותו)")
     grades = "עוד אין" if report["grades_rows"] is None else f"{report['grades_rows']} שורות"
     lines += [
         "",
@@ -122,10 +122,10 @@ SUBFOLDER_NOTES = {
 
 def write_guides(data_dir: Path) -> list[Path]:
     # Every course folder, including one whose assignments haven't been downloaded yet
-    courses: dict[str, list[Path]] = {p.name: [] for p in sorted(data_dir.iterdir()) if p.is_dir()} \
-        if data_dir.is_dir() else {}
-    for folder in paths.assignment_dirs():
-        courses.setdefault(folder.parent.name, []).append(folder)
+    courses: dict[str, list[Path]] = {paths.course_id(c): [] for period in paths.period_dirs(data_dir)
+                                      for c in sorted(period.iterdir()) if c.is_dir()}
+    for folder in paths.assignment_dirs(data_dir):
+        courses.setdefault(paths.course_id_of(folder), []).append(folder)
 
     written = []
     for course, assignments in courses.items():

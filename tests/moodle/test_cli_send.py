@@ -12,6 +12,7 @@ from moodle.paths import assignment_dir
 from moodle.send import UploadResult, prepare_batch
 from moodle.upload_log import read_log
 from tests.fakes import FakeDriver
+from tests.layout import PERIOD
 
 # Fictional names (from tests.sample_files.NAMES, copied so these tests don't load PyMuPDF)
 STUDENTS = [("0001", "100", "נועה כהן"), ("0002", "200", "איתי לוי")]
@@ -31,7 +32,7 @@ def fake_moodle(monkeypatch):
 def data(tmp_path, monkeypatch):
     """ASSIGNMENT_DATA with one assignment: 2 students, submissions older than the 2 small marked files."""
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
-    a = tmp_path / "Course" / "Assignment 1"
+    a = tmp_path / PERIOD / "Course" / "Assignment 1"
     for folder in (paths.TO_GRADE, paths.MARKED, paths.UPLOAD):
         (a / folder).mkdir(parents=True)
     (a / paths.INFO).write_text(json.dumps({"id": ID, "title": "הגשה 1"}, ensure_ascii=False), encoding="utf-8")

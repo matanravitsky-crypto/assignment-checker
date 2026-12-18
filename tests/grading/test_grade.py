@@ -17,9 +17,10 @@ import pytest
 
 from moodle import claims, claude_code, grades, paths
 from grading import grade as grading
+from tests.layout import LINEAR, LINEAR_ID
 from tests.sample_files import homework_pdf
 
-COURSE, HW = "Linear Algebra", "Assignment 0 - Sets and Complex Numbers"
+COURSE, HW = LINEAR_ID, "Assignment 0 - Sets and Complex Numbers"
 NAMES = {"1001": "נועה כהן", "1002": "איתי לוי", "1003": "מאיה מזרחי"}
 LABELS = ["דף קבוצות 11", "דף קבוצות 12", "דף מספרים מרוכבים 6", "דף מספרים מרוכבים 7", "דף מספרים מרוכבים 8"]
 _real_claude_ask = grading.claude_ask
@@ -62,7 +63,7 @@ def root(tmp_path, monkeypatch):
     a = Assignment(r / COURSE / HW)
     for sub in (paths.TO_GRADE, paths.MARKED, paths.UPLOAD):
         (a.dir / sub).mkdir(parents=True)
-    save_details(a, {"id": "3438636", "course": COURSE, "course_id": "67024", "name": HW,
+    save_details(a, {"id": "3438636", "course": LINEAR, "course_id": "67024", "name": HW,
                      "questions": [{"sheet": "דף קבוצות", "numbers": [11, 12]}, {"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}],
                      "submission_rules": ["כתב יד, קובץ PDF אחד"], "max_grade": None, "rubric": RUBRIC,
                      "title": "הגשה 0 - קבוצות ומרוכבים", "course_title": "אלגברה לינארית להנדסה"})

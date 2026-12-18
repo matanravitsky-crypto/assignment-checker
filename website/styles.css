@@ -1302,3 +1302,20 @@ span.rv-arrow { visibility: hidden; }
 .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: rv-enter .18s ease-out; }
 @keyframes rv-enter { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: none; } }
+
+/* חלון "הוספה" (app.js openAddDialog): פותח קורס עם המטלות שלו */
+.ad-dialog { width: min(560px, 100%); }
+.ad-form { gap: 14px; }
+.ad-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.ad-dialog .rp-lab select, .ad-dialog .rp-lab input { font: inherit; padding: 7px 10px; width: 100%; border: 1px solid var(--rule-strong);
+  border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }
+.ad-new { display: grid; gap: 12px; }
+.ad-start { border: 1px solid var(--rule); border-radius: var(--r-sm); margin: 0; padding: 4px 12px 8px; display: flex; gap: 18px; align-items: center; }
+.ad-start[hidden], .ad-new[hidden] { display: none; }
+.ad-start legend { font-size: .85rem; color: var(--ink-2); padding: 0 6px; }
+.ad-start label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.ad-preview { margin: 0; min-height: 1.4em; }
+.ad-error { margin: 0; color: var(--red); background: var(--red-soft); border-radius: var(--r-sm); padding: 8px 10px; }
+.ad-dialog footer .btn[disabled] { opacity: .5; cursor: not-allowed; }
+@media (max-width: 520px) { .ad-row { grid-template-columns: 1fr; } }
+.ad-note { margin: 0; font-size: .85rem; line-height: 1.45; }

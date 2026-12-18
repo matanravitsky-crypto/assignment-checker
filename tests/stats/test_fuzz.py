@@ -18,6 +18,7 @@ import pytest
 from moodle import grades, paths
 from stats import compute as sc
 import stats
+from tests.layout import LINEAR_ID
 
 SEEDS = int(os.environ.get("STATS_FUZZ_SEEDS", "400"))
 HEBREW = "אבגדהוזחטיכלמנסעפצקרשת"
@@ -245,7 +246,7 @@ def test_two_thousand_rows_in_well_under_two_seconds():
 
 def _folder(tmp_path, monkeypatch, rubric=True) -> Path:
     root = tmp_path / "Exercise Checking System"
-    a = root / "Linear Algebra" / "Assignment 2 - Matrices"
+    a = root / LINEAR_ID / "Assignment 2 - Matrices"
     for sub in (paths.TO_GRADE, paths.MARKED):
         (a / sub).mkdir(parents=True)
     info = {"id": "555", "course": "Linear Algebra", "name": a.name, "questions": [{"sheet": "דף", "numbers": [1, 2]}]}

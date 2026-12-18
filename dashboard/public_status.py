@@ -59,7 +59,7 @@ def summary(state: dict) -> dict:
                 "pulledAt": a.get("pulledAt"), "gradedAt": a.get("gradedAt"), "returnedAt": a.get("returnedAt"),
                 "pullOwner": _owner(a, "pull"), "returnOwner": _owner(a, "return"),
             })
-        courses.append({"name": c.get("name") or "", "assignments": rows})
+        courses.append({"name": " · ".join(x for x in (c.get("name"), c.get("periodTitle")) if x), "assignments": rows})
     return {"courses": courses}
 
 

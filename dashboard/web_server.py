@@ -200,6 +200,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(actions.integrity_view(root, q.get("course"), q.get("assignment")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+        if url.path == "/api/course/options":
+            # מה הטופס "הוספה" מציג: שנים, קורסים שכבר קיימים עם שמם בעברית וכמה מטלות יש בכל אחד
+            root = self._root()
+            if not root:
+                return
+            return self._json(actions.course_options(root))
         if url.path == "/api/stats":
             # מסד הנתונים הסטטיסטי (stats/): כל המטלות, או ?course=<תיקיית הקורס>. מספרים בלבד
             root = self._root()
@@ -391,6 +397,13 @@ class Handler(SimpleHTTPRequestHandler):
         root = self._root()
         if not root:
             return
+        if url.path == "/api/course":
+            # הכפתור "הוספה": פותח קורס עם המטלות שלו (ואת השנה והסמסטרים, אם עוד אין). שום דבר לא נמחק
+            try:
+                return self._json(actions.add_course(root, body.get("year"), body.get("semester"), body.get("name"),
+                                                     body.get("title"), body.get("count"), body.get("start")))
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
         if url.path == "/api/refresh":
             # הכפתור "סנכרון": קורא מחדש את כל התיקייה ובודק ש-OneDrive מסנכרן אותה (מפעיל אותו אם הוא לא רץ)
             try:

@@ -5,6 +5,7 @@ import json
 from datetime import date
 
 from report import model, render, sources, tex
+from tests.layout import LINEAR_ID
 
 SHEET = r"""% ==============================================================================
 % אלגברה לינארית להנדסה (9321)
@@ -85,13 +86,18 @@ def test_a_drawing_is_dropped_not_printed_as_code():
     assert "tikz" not in tex.to_html(r"לפני \begin{tikzpicture}\draw (0,0);\end{tikzpicture} אחרי")
 
 
+def top_of(a):
+    """YallaLinearit: next to the data folder, which is four levels above an assignment (year, semester, course)."""
+    return a.parents[4]
+
+
 def make_course(tmp_path, sheet_name="דף וקטורים וגאומטריה ב-ℝ² וב-ℝ³"):
     """YallaLinearit/{For bot/new/03-...-sheet.tex, Exercise Checking System/<course>/<assignment>}"""
     top = tmp_path / "YallaLinearit"
     (top / "For bot" / "new").mkdir(parents=True)
     (top / "For bot" / "new" / "03-vectors-geometry-sheet.tex").write_text(SHEET, encoding="utf-8")
     (top / "For bot" / "01-sets-sheet.tex").write_text(SHEET.replace("03:", "01:").replace("וקטורים וגיאומטריה", "קבוצות"), encoding="utf-8")
-    a = top / "Exercise Checking System" / "Linear Algebra" / "Assignment 1 - Vectors"
+    a = top / "Exercise Checking System" / LINEAR_ID / "Assignment 1 - Vectors"
     a.mkdir(parents=True)
     (a / "Assignment details.json").write_text(json.dumps({"id": "7", "title": "הגשה 1", "questions": [{"sheet": sheet_name, "numbers": [8, 9]}]}), encoding="utf-8")
     return a
@@ -107,8 +113,8 @@ def test_the_sheet_of_an_assignment_is_found_by_its_name_even_with_a_different_s
 def test_without_the_for_bot_folder_or_a_matching_sheet_there_is_no_lookup_result(tmp_path):
     a = make_course(tmp_path, sheet_name="דף משהו אחר לגמרי")
     assert sources.sheet_lookup(a)("שאלה 8") is None
-    (a.parent.parent.parent / "For bot" / "new" / "03-vectors-geometry-sheet.tex").unlink()
-    (a.parent.parent.parent / "For bot" / "01-sets-sheet.tex").unlink()
+    (top_of(a) / "For bot" / "new" / "03-vectors-geometry-sheet.tex").unlink()
+    (top_of(a) / "For bot" / "01-sets-sheet.tex").unlink()
     assert sources.sheet_lookup(a)("שאלה 8") is None
 
 

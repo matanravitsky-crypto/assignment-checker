@@ -25,6 +25,8 @@ INTERFACE = {
     "send": ["prepare_batch", "run_batch", "current_batch", "MoodleDriver", "UploadResult", "UPLOAD_LOCK"],
     "send_grades": ["send_grades", "pending", "wait_for_worksheet", "WORKSHEET_WAIT_S"],
     "moodle_table": ["build", "save_worksheet"],
+    # opening a course (with its year, semesters and assignment folders) from the site
+    "new_folders": ["options", "add_course", "open_years", "hebrew_title", "NewFolderError", "MAX_ASSIGNMENTS"],
     # Claude Code and Chrome on this computer
     "claude_driver": ["ClaudeChromeDriver", "open_chrome", "find_claude", "auth_status", "NOT_INSTALLED",
                       "NOT_LOGGED_IN"],

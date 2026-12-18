@@ -55,7 +55,7 @@ def gather(assignment_dir: Path) -> dict:
         except (OSError, ValueError):
             pairs = None
     return {
-        "course": a.parent.name, "folder": a.name, "moodle_id": d.get("id"),
+        "course": paths.course_id_of(a), "folder": a.name, "moodle_id": d.get("id"),
         "title": str(d.get("title") or d.get("name") or a.name), "max_grade": ctx.max_grade,
         "questions": [{"label": q.label, "points": q.points, "deductions": q.deductions} for q in ctx.questions],
         "rows": grades.read(a), "notes": notes,
@@ -95,7 +95,7 @@ def sources(assignment_dir: Path) -> dict:
 
 
 def _root_of(assignment_dir: Path) -> Path:
-    return Path(assignment_dir).parent.parent
+    return paths.root_of(assignment_dir)
 
 
 def tag_students(assignment_dir: Path) -> dict:
@@ -114,7 +114,7 @@ def compute_assignment(assignment_dir: Path, by: str | None = None) -> dict:
 
 def file_for(assignment_dir: Path) -> Path:
     a = Path(assignment_dir)
-    return store.file_for(_root_of(a), a.parent.name, a.name)
+    return store.file_for(_root_of(a), paths.course_id_of(a), a.name)
 
 
 def build(assignment_dir: Path, by: str | None = None) -> dict:
@@ -132,7 +132,10 @@ def build(assignment_dir: Path, by: str | None = None) -> dict:
 
 
 def is_fresh(assignment_dir: Path, data: dict | None) -> bool:
-    return bool(data) and data.get("version") == _compute.VERSION and data.get("sources") == sources(assignment_dir)
+    # גם הקורס שרשום בקובץ חייב להתאים למקום של המטלה: אחרי העברה לשנה וסמסטר הקובץ זז כמו שהוא, והתוכן לא השתנה
+    return (bool(data) and data.get("version") == _compute.VERSION
+            and data.get("course") == paths.course_id_of(Path(assignment_dir))
+            and data.get("sources") == sources(assignment_dir))
 
 
 def read(assignment_dir: Path) -> dict:
@@ -145,9 +148,8 @@ def read(assignment_dir: Path) -> dict:
 
 
 def assignment_dirs(root: Path) -> list[Path]:
-    """כל תיקיות המטלות בתיקיית הנתונים (קורס/מטלה עם פרטי מטלה), בלי Statistics עצמה."""
-    root = Path(root)
-    return sorted(p.parent for p in root.glob(f"*/*/{paths.INFO}") if p.parent.parent.name != paths.STATISTICS)
+    """כל תיקיות המטלות בתיקיית הנתונים (שנה/סמסטר/קורס/מטלה עם פרטי מטלה)."""
+    return paths.assignment_dirs(root)
 
 
 def rebuild(root: Path) -> list[dict]:
@@ -158,7 +160,7 @@ def rebuild(root: Path) -> list[dict]:
 
 
 def read_all(root: Path, course: str | None = None) -> list[dict]:
-    return [read(a) for a in assignment_dirs(root) if course is None or a.parent.name == course]
+    return [read(a) for a in assignment_dirs(root) if course is None or paths.is_course(a, course)]
 
 
 # ---------- ייצוא לניתוח ----------

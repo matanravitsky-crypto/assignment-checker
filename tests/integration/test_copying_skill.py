@@ -13,12 +13,13 @@ import pytest
 from copying import check
 from moodle import paths
 from tests.copying.test_check import pdf_of, scan
+from tests.layout import LINEAR_ID
 from tools import extract_skill, modules as M
 
 
 @pytest.fixture
 def assignment(tmp_path):
-    a = tmp_path / "data" / "Linear Algebra" / "Assignment 0"
+    a = tmp_path / "data" / LINEAR_ID / "Assignment 0"
     (a / paths.TO_GRADE).mkdir(parents=True)
     same = pdf_of(scan(1), scan(2))
     for name, data in {"0001.pdf": same, "0002.pdf": same,                               # the same file
