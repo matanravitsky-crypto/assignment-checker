@@ -373,6 +373,10 @@ SYNC_REVIEW = "נקודות שירדו בלי סימון על העבודה, גם
 
 # ---------- מה שהקוד כותב לסטודנט כשעבודה לא נבדקת ----------
 NOT_GRADED_LONG_PAGE = "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה, ולכן הציון הוא 0."  # the user, 9.12, word for word
+# long_page = "split" with technical_note: the work was one long page, cut into pages and graded (Nadav, 18.12, hw6:
+# OneNote exports). Said once, on the grade page
+LONG_PAGE_SPLIT_NOTE = ("העבודה הוגשה כעמוד אחד ארוך (למשל ייצוא מ-OneNote). חילקנו אותה לעמודים ובדקנו אותה. "
+                        "בפעם הבאה יש להגיש בעמודים בגודל A4, שבהם הכתב קריא.")
 NOT_GRADED_ONE_PAGE = "העבודה לא נבדקה כי הוגשה כולה בעמוד אחד, ולא לפי כללי ההגשה (כל שאלה בעמוד נפרד)."
 NOT_GRADED_TYPED = ("רוב הפתרון הוגש כצילום של פתרון שהסטודנט לא כתב בעצמו, ולא בכתב ידו כנדרש בכללי "
                     "ההגשה, ולכן העבודה אינה נבדקת (ציון 0).")
