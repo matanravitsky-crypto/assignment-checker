@@ -3056,7 +3056,7 @@
     const ps = periodsList(), here = viewPeriod();
     state.year = here?.year || null;
     state.semester = here?.semester || null;
-    const years = [...new Set(ps.map((p) => p.year))].sort().reverse();
+    const years = [...new Set(ps.map((p) => p.year))].sort();   // הישנה למעלה, החדשה למטה
     const semesters = here ? Object.keys(SEM_TITLE) : [];   // בכל שנה שלושה סמסטרים, גם אם עוד אין בהם קורס
     const courses = D.courses.filter((c) => c.year === here?.year && c.semester === here?.semester);
     const list = D.assignments.filter((a) => a.courseId === state.courseId);
@@ -3585,7 +3585,7 @@
     }
     const here = viewPeriod();
     const yearIsNew = (y) => !opts.years.includes(y);
-    const yearOptions = [...opts.years].reverse().concat(opts.years.includes(opts.nextYear) ? [] : [opts.nextYear]).sort().reverse();
+    const yearOptions = [...new Set([...opts.years, opts.nextYear])].sort();   // הישנה למעלה, החדשה למטה
     const startYear = here && opts.years.includes(here.year) ? here.year : opts.nextYear;
     const counts = Array.from({ length: opts.maxAssignments }, (_, i) => i + 1);
     dlg.innerHTML = `
