@@ -1128,6 +1128,13 @@ def draw_marked(pdf: bytes, g: Graded, ctx: Context, pages: int) -> bytes:
     return mark_pdf(pdf, g, ctx) if len(g.marks) > n else marked
 
 
+def split_note(g: Graded) -> None:
+    """long_page = "split": the work was one long page, cut into pages and graded. The grade page says so, with how to
+    hand in next time (Nadav, 18.12.2026, hw6: OneNote exports), next to any technical note Claude wrote."""
+    if _options.LONG_PAGE_SPLIT_NOTE not in g.technical_note:
+        g.technical_note = " ".join(filter(None, [_options.LONG_PAGE_SPLIT_NOTE, g.technical_note]))
+
+
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     """The work is not graded (one long page, or a scan too poor all through): 0 by the rubric, nothing drawn on the
     pages, and `why` on the grade page. What was handed in (`submitted`, `typed`) stays as read: the course grade
@@ -3059,6 +3066,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
+    elif long_page and ctx.options["technical_note"]:
+        split_note(g)
     elif one_page and ctx.options["one_page"] and not g.not_graded and sum(map(bool, g.submitted)) > 1:
         set_not_graded(g, ctx, _options.NOT_GRADED_ONE_PAGE)  # הצוות, 7.12: כל העבודה בעמוד אחד, גם כשהוא לא ארוך
     g.marks = marks_to_page(g.marks, images)
@@ -3363,7 +3372,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
         try:
-            long_page = ctx.options["long_page"] == "not_graded" and one_long_page(files[n], ctx.options["long_page_ratio"])
+            long_page = one_long_page(files[n], ctx.options["long_page_ratio"])
             g, out = grade_one(pdf, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask, copies=copies.get(n),
                                long_page=long_page, one_page=page_count(files[n]) == 1)
         except Exception as e:
