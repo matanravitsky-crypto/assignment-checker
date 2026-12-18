@@ -1671,6 +1671,64 @@ _render_lock = threading.Lock()   # PDF אחד נבנה ועמוד אחד מצו
 _warm_cv = threading.Condition()
 _warm_jobs: deque = deque()       # (key, files) של עבודות שהעמודים שלהן מצוירים ברקע
 _warm_thread: threading.Thread | None = None
+_warm_failed: set = set()         # עבודות שהציור שלהן נכשל בחימום: לא מנסים שוב (העבודה עצמה, כשנפתחת, מנסה רגיל)
+# מה שאדם מחכה לו עכשיו (העבודה שעל המסך) קודם לכל חימום: כל עוד בקשה כזו פתוחה, החימום ברקע לא לוקח את
+# _render_lock (2026-12-16: חימום של 8 עבודות קדימה תפס את הנעילה, ומעבר רגיל לעבודה הבאה חיכה עד 14 שניות)
+_urgent = 0
+_urgent_cv = threading.Condition()
+
+
+class _Foreground:
+    def __enter__(self):
+        global _urgent
+        with _urgent_cv:
+            _urgent += 1
+
+    def __exit__(self, *exc):
+        global _urgent
+        with _urgent_cv:
+            _urgent -= 1
+            _urgent_cv.notify_all()
+
+
+_pool_obj = None
+_pool_lock = threading.Lock()
+DRAW_WORKERS = 3   # שניים מחממים, ואחד פנוי תמיד למה שעל המסך
+
+
+def _draw(key: str, files: list[Path], pages: list[int] | None) -> list:
+    """מצייר עמודים של הגשה למטמון בתהליך נפרד (dashboard/page_worker.py: pymupdf לא משחרר את ה-GIL, וציור בתוך
+    השרת עיכב כל בקשה אחרת). pages=None: כולם. מחזיר את הגדלים. תהליך שנפל: מציירים כאן, כמו קודם."""
+    global _pool_obj
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    from . import page_worker
+    args = (str(_page_dir(key)), [str(f) for f in files], PAGE_DPI, pages)
+    try:
+        with _pool_lock:
+            if _pool_obj is None:
+                import atexit
+                _pool_obj = ProcessPoolExecutor(max_workers=DRAW_WORKERS)
+                atexit.register(_pool_obj.shutdown, wait=False, cancel_futures=True)
+            pool = _pool_obj
+        return pool.submit(page_worker.build, *args).result(timeout=300)["sizes"]
+    except (BrokenProcessPool, OSError, RuntimeError):
+        with _pool_lock:
+            _pool_obj = None
+        with _render_lock:
+            sizes = _sizes(key, files)
+            for n in (range(1, len(sizes) + 1) if pages is None else pages):
+                if 1 <= n <= len(sizes) and not (_page_dir(key) / f"{n}.jpg").is_file():
+                    _render(key, files, n)
+            return sizes
+
+
+def _after_foreground(limit_s: float = 30) -> None:
+    """מחכה עד שאין בקשה שאדם מחכה לה (לכל היותר limit_s)."""
+    end = time.monotonic() + limit_s
+    with _urgent_cv:
+        while _urgent and time.monotonic() < end:
+            _urgent_cv.wait(0.2)
 _pruned_at = 0.0
 
 
@@ -1698,6 +1756,19 @@ def _doc(key: str, files: list[Path]) -> bytes:
             _docs.popitem(last=False)
     _docs.move_to_end(key)
     return _docs[key]
+
+
+def _doc_outside_lock(key: str, files: list[Path]) -> None:
+    """בונה את ה-PDF של ההגשה בלי להחזיק את _render_lock (לחימום): בנייה של עבודה ארוכה לוקחת שנייה ויותר, ובקשה
+    של העבודה שעל המסך לא צריכה לחכות לה."""
+    with _render_lock:
+        if key in _docs:
+            return
+    data = grading.submission_pdf(files)[0]
+    with _render_lock:
+        _docs[key] = data
+        while len(_docs) > 8:
+            _docs.popitem(last=False)
 
 
 def _submission_doc(root: Path, course: str, assignment: str, number: str) -> bytes:
@@ -1744,13 +1815,11 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
     try:
         sizes = json.loads(meta.read_text(encoding="utf-8"))["sizes"]
     except (OSError, ValueError, KeyError, TypeError):
-        with _render_lock:
-            data = _doc(key, files)
-            sizes = []
-            if data:
-                with pymupdf.open(stream=data, filetype="pdf") as doc:
-                    sizes = [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
-        _save(meta, json.dumps({"sizes": sizes}).encode("utf-8"))
+        if ahead:   # חימום: לא בונים כאן (זה תופס את הנעילה). התור ברקע בונה כשאין מי שמחכה, והאתר ישאל שוב
+            _warm(key, files, True)
+            return {"sizes": [], "v": key, "pending": True, "ready": 0}
+        with _Foreground():
+            sizes = _draw(key, files, [1])   # הגדלים, והעמוד הראשון כבר מצויר בדרך
     else:
         try:
             os.utime(meta.parent)   # נפתחה עכשיו: לא תימחק מהמטמון
@@ -1758,7 +1827,22 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
             pass
     if sizes:
         _warm(key, files, ahead)
-    return {"sizes": sizes, "v": key}
+    ready = 0
+    while ready < len(sizes) and (_page_dir(key) / f"{ready + 1}.jpg").is_file():
+        ready += 1
+    return {"sizes": sizes, "v": key, "ready": ready}
+
+
+def _sizes(key: str, files: list[Path]) -> list:
+    """[רוחב, גובה] של כל עמוד, ונשמר ב-meta.json."""
+    with _render_lock:
+        data = _doc(key, files)
+        sizes = []
+        if data:
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                sizes = [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc]
+    _save(_page_dir(key) / "meta.json", json.dumps({"sizes": sizes}).encode("utf-8"))
+    return sizes
 
 
 def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[list[float]]:
@@ -1774,11 +1858,12 @@ def page_image_v(root: Path, course: str, assignment: str, number: str, page: in
         return path.read_bytes(), key
     except OSError:
         pass
-    with _render_lock:
-        try:   # אולי צויר בזמן שחיכינו
-            return path.read_bytes(), key
-        except OSError:
-            return _render(key, files, int(page)), key
+    with _Foreground():
+        _draw(key, files, [int(page)])
+    try:
+        return path.read_bytes(), key
+    except OSError:
+        raise FileNotFoundError(f"אין עמוד {page}") from None
 
 
 def page_image(root: Path, course: str, assignment: str, number: str, page: int) -> bytes:
@@ -1813,23 +1898,29 @@ def _warm_loop() -> None:
             if not _warm_jobs:
                 _prune_pages()
                 continue
-            key, files = _warm_jobs[0]
-        try:
-            n = len(json.loads((_page_dir(key) / "meta.json").read_text(encoding="utf-8"))["sizes"])
-            todo = next((p for p in range(1, n + 1) if not (_page_dir(key) / f"{p}.jpg").is_file()), None)
-            if todo is not None:
-                with _render_lock:   # עמוד אחד בכל פעם: בקשה של הדפדפן מחכה לכל היותר עמוד אחד
-                    if not (_page_dir(key) / f"{todo}.jpg").is_file():
-                        _render(key, files, todo)
-                if not (_page_dir(key) / f"{todo}.jpg").is_file():
-                    todo = None   # לא נשמר (דיסק מלא?): לא מנסים שוב ושוב
-        except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
-            todo = None
-        if todo is None:
+            # קודם העמוד הראשון של כל העבודות בתור (מה שרואים מיד כשעוברים אליהן), שתיים במקביל; אחר כך שאר העמודים
+            first = [j for j in _warm_jobs if j[0] not in _warm_failed and not (_page_dir(j[0]) / "1.jpg").is_file()][:2]
+            batch, pages = (first, [1]) if first else ([_warm_jobs[0]], None)
+        _after_foreground()
+        threads = [threading.Thread(target=_warm_one, args=(k, f, pages), daemon=True) for k, f in batch]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if pages is None:
             with _warm_cv:
-                for job in [j for j in _warm_jobs if j[0] == key]:
+                for job in [j for j in _warm_jobs if j[0] == batch[0][0]]:
                     _warm_jobs.remove(job)
-        time.sleep(0.01)   # נותן לבקשה שמחכה לנעילה להיכנס
+
+
+def _warm_one(key: str, files: list[Path], pages: list[int] | None) -> None:
+    try:
+        _draw(key, files, pages)
+    except Exception:  # noqa: BLE001  קובץ פגום, תיקייה שנעלמה: מדלגים על העבודה הזו
+        with _warm_cv:
+            _warm_failed.add(key)   # כדי שלא ינסו אותה שוב ושוב בסבב העמודים הראשונים
+            for job in [j for j in _warm_jobs if j[0] == key]:
+                _warm_jobs.remove(job)
 
 
 def _prune_pages() -> None:
@@ -2063,7 +2154,21 @@ def _view_sig(a_dir: Path, *also) -> str:
 # המטלות כמו שהאתר מציג אותן נשמרות גם בדיסק, בתיקיית העבודה המקומית (אף פעם לא OneDrive): אחרי שהמערכת עולה
 # מחדש (עדכון עצמי, הפעלה של המחשב) מטלה שהתיקיות שלה לא השתנו נקראת משם, במקום חצי דקה של בנייה של הכול
 # (2026-12-16, אורי: "זה נראה כאילו זה נתקע"). החתימה כוללת גם את הקוד, אז קוד חדש בונה מחדש.
-_VIEW_CODE = hashlib.sha1(Path(__file__).read_bytes() + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+def _view_code() -> str:
+    """החתימה של הקוד שבונה את המטלות לאתר: רק הפונקציות שבונות אותן, כדי ששינוי אחר בקובץ לא יבנה הכול מחדש."""
+    import inspect
+    parts = [inspect.getsource(f) for f in (_assignment_view, _subs, sub_view, _activity, copying_state, rubric_file_state,
+                                            official_key_state, _grades_to_send, cached_notes, returned_numbers)]
+    return hashlib.sha1("".join(parts).encode("utf-8") + grading.submission_pdf_stamp().encode()).hexdigest()[:12]
+
+
+_VIEW_CODE: list = []
+
+
+def _vcode() -> str:
+    if not _VIEW_CODE:
+        _VIEW_CODE.append(_view_code())
+    return _VIEW_CODE[0]
 
 
 def _view_file(where: str) -> Path:
@@ -2073,7 +2178,7 @@ def _view_file(where: str) -> Path:
 def _view_from_disk(where: str, sig: str) -> dict | None:
     try:
         got = json.loads(_view_file(where).read_text(encoding="utf-8"))
-        return got["view"] if got.get("sig") == f"{_VIEW_CODE}:{sig}" else None
+        return got["view"] if got.get("sig") == f"{_vcode()}:{sig}" else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -2084,7 +2189,7 @@ def _view_to_disk(where: str, sig: str, view: dict) -> None:
             f = _view_file(where)
             f.parent.mkdir(parents=True, exist_ok=True)
             tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"sig": f"{_VIEW_CODE}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"sig": f"{_vcode()}:{sig}", "view": view}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, f)
         except OSError:
             pass  # בלי עותק בדיסק: הפעם הבאה אחרי הפעלה מחדש פשוט בונה

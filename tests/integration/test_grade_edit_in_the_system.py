@@ -103,3 +103,25 @@ def test_the_dashboard_connects_the_moodle_table_so_an_edit_reaches_the_right_st
     assert out["updated"] == ["database", "marked_pdf", "notes", "grades_csv", "moodle_table", "stats_db"]
     assert after["0001"]["grade"] == "100" and after["0001"]["moodle_identifier"] == "Participant 1001"
     assert after["0001"]["approved"].startswith("dana (PC)")
+
+
+def test_in_the_dashboard_a_save_does_not_wait_for_the_statistics(root, monkeypatch):
+    """אורי, 2026-12-16 ("שמור שינויים וזה איטי"): בדשבורד הסטטיסטיקה נבנית ברקע אחרי השמירה, והשמירה חוזרת בלי לחכות לה."""
+    import threading
+    import stats
+    from dashboard import web_server
+    gate, ran = threading.Event(), threading.Event()
+    def slow_build(assignment_dir, by=None):
+        gate.wait(10)
+        ran.set()
+    a = graded(root)   # ריצת הבדיקה עצמה בונה את הסטטיסטיקה בסופה, כרגיל: לפני שמחליפים את הבנייה
+    monkeypatch.setattr(stats, "build", slow_build)
+    web_server.connect_stores(background=True)
+    try:
+        out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
+        assert out["grade"] == 100 and "stats_db" in out["updated"] and not ran.is_set()   # חזרה בלי לחכות לסטטיסטיקה
+        gate.set()
+        assert ran.wait(10)   # והיא נבנתה ברקע
+    finally:
+        gate.set()
+        web_server.connect_stores()
