@@ -24,6 +24,11 @@ SINCE_MARGIN_S = 60 * 60  # a submission that came in while the last pull ran (t
 FILE_NAME = "Moodle pull script {id}.txt"  # in Downloads; not a name `ingest` takes (it takes "...-<id>.zip" / ".json")
 
 
+def grading_url(assignment_id: str) -> str:
+    """The page the script runs in: the assignment's grading table."""
+    return claude_driver.GRADING_URL.format(id=assignment_id)
+
+
 def since_ms(assignment_id: str) -> int:
     """From when to ask Moodle only for what changed (milliseconds since 1970): the last complete pull in
     "Pull log.csv", less an hour. 0 (everyone) for an assignment with no folder, no complete pull or no key yet."""
@@ -76,7 +81,7 @@ def to_clipboard(text: str) -> bool:
 
 def steps(assignment_id: str, since: int, limit: int, path: Path, copied: bool) -> str:
     """What the person does now, in Hebrew, as the command prints it."""
-    url = claude_driver.GRADING_URL.format(id=assignment_id)
+    url = grading_url(assignment_id)
     what = "את כל ההגשות" if not since else \
         "רק הגשות שהשתנו מאז " + datetime.fromtimestamp(since / 1000).strftime("%d/%m/%Y %H:%M")
     if limit:

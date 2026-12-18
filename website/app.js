@@ -70,6 +70,7 @@
     instr: { grade: store.get("instr.grade", DEFAULT_GRADE_INSTR) },  // נשלחות ל-Claude עם כל בדיקה
     claude: store.get("claude", { model: "claude-opus-5-5", parallel: 5, sendSolution: true }),
     loading: false,
+    pullScript: null,  // הסקריפט להדבקה ב-console של מודל, אחרי "משוך": { assignmentId, script, url, full, limit, started }
     pullPick: null,  // מזהה המטלה שחלונית "כמה הגשות למשוך" פתוחה בה
     pullLimit: 0,  // כמה הגשות למשוך (0 = את כולן). לא נשמר בין ביקורים: הגבלה ששכחו הייתה מפתיעה את המשיכה הבאה
     teamCount: store.get("teamCount", 20),  // כמה עבודות פנויות לוקחים בלחיצה אחת
@@ -595,6 +596,7 @@
     // האחוז מבודד גם הוא: אחרי "ZIP" הדפדפן היה מצמיד אותו למילה האנגלית ומזיז אותו
     const f = p.total ? Math.min(p.done / p.total, 1) : 0, pct = `⁦${Math.round(100 * f)}%⁩`;
     switch (p.phase) {
+      case "paste": return { step: 0, pct: null, short: "מחכה להדבקה במודל…", text: "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל", hint: "ההורדה מתחילה ברגע שמדביקים, והחלקים נספרים כאן לבד. אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." };
       case "connect": return { step: 0, pct: null, short: "בודק חיבור למודל…", text: "בודק שהתוסף של Claude בכרום מחובר ושכרום מחובר למודל (בדרך כלל עד דקה)…", hint: LONG_WAIT };
       case "claude": return { step: 0, pct: null, short: "Claude פותח את מודל…", text: "Claude פותח את מודל בכרום ומכין את ההורדה (בדרך כלל עד דקה)…", hint: LONG_WAIT };
       case "download": return {
@@ -627,10 +629,40 @@
     run.notes = ["הורד ממודל"];
     run.progress = [v.short, v.pct == null ? "" : `${v.pct}%`, v.soon ? `· ${v.soon}` : ""].filter(Boolean).join(" ");
   }
+  // "משוך" בסקריפט: מה עושים בעמוד של מודל, צעד אחרי צעד. הלחיצה על הכפתור מעתיקה, פותחת את העמוד ומתחילה לחכות
+  const PASTE_STEPS = `<ol class="paste-steps">
+      <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
+      <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+      <li>אם Chrome שואל אם לאפשר לאתר להוריד כמה קבצים: מאשרים.</li>
+      <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
+    </ol>`;
+  function pullScriptHTML() {
+    const A = cur(), s = state.pullScript;
+    if (!A || !s || s.assignmentId !== A.id || s.started) return "";
+    const what = s.since ? "רק הגשות שהשתנו מאז המשיכה הקודמת" : "את כל ההגשות";
+    return `<section class="panel report send-panel pull-script" aria-live="polite">
+      <div class="panel-head"><h3>משיכה ממודל: הסקריפט מוכן</h3><span class="meta">יוריד ${what}${s.limit ? `, עד ${s.limit} סטודנטים` : ""}</span></div>
+      <div class="panel-body">
+        <p class="send-line"><b>לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:</b></p>
+        ${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn primary" data-act="pull-script-go">${ICON.pull}העתק את הסקריפט ופתח את מודל</button>
+          <button class="btn ghost" data-act="pull-script-close">ביטול</button>
+        </div>
+        <p class="hint">הסקריפט רק מוריד, בחיבור שלך למודל. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.</p>
+      </div>
+    </section>`;
+  }
   function pullBarHTML(compact = false) {
     const A = cur(), run = A && state.run[A.id];
-    if (run?.stage !== "pull") return "";
+    if (run?.stage !== "pull") return compact ? "" : pullScriptHTML();
     const v = pullView(run.pull), known = v.pct != null;
+    const paste = run.pull?.phase === "paste" && state.pullScript?.assignmentId === A.id ? `${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn small" data-act="pull-script-copy">העתק שוב</button>
+          <a class="btn small" href="${esc(state.pullScript.url)}" target="_blank" rel="noopener">פתח שוב את מודל</a>
+          <button class="btn ghost small" data-act="pull-script-cancel">ביטול</button>
+        </div>` : "";
     const bar = `<div class="send-bar ${known ? "" : "indet"}" role="progressbar" aria-label="התקדמות המשיכה" aria-valuemin="0" aria-valuemax="100"
       ${known ? `aria-valuenow="${v.pct}"` : ""}><i style="width:${known ? v.pct : 30}%"></i></div>`;
     if (compact) return `<div class="pull-progress compact">${bar}<p>${known ? `<b class="num">${v.pct}%</b>` : ""}${esc(v.text)}</p></div>`;
@@ -639,6 +671,7 @@
       <div class="panel-body">
         <p class="send-line">${ICON.spin}<b>${esc(v.text)}</b></p>
         ${bar}
+        ${paste}
         <p class="hint">${esc(v.hint)}</p>
       </div>
     </section>`;
@@ -1132,7 +1165,66 @@
   // והתוסף Claude in Chrome בכרום שלו. מה שחסר מותקן או מתחבר כאן (התחברות נפתחת לבד; התקנה רק אחרי "כן"),
   // וכשהכול ✓ המשיכה מתחילה בלי לחיצה נוספת. בדיקה מ-30 הדקות האחרונות מספיקה, אז במחשב מחובר זה מיידי.
   // הגשה שעוד אין לה תיקייה (הגשה ריקה, משיכה ראשונה) הולכת ישר לשרת, וגם שם require_moodle בודק את כרום ומודל
+  // "משוך" (אורי, 2026-12-18): Claude לא פותח את מודל. השרת נותן את הסקריפט של המטלה ואת הכתובת של עמוד ההגשות,
+  // האדם מדביק אותו ב-console שם, והמשיכה (runLocalPull, byScript) מחכה לחלקים בתיקיית ההורדות וקולטת אותם.
+  // מערכת ישנה שעוד לא יודעת (אין pullByScript ב-/api/health) מושכת כמו קודם, דרך Claude בכרום
+  function draftMoodleId(A) {
+    const moodleId = A.empty ? parseMoodleId(state.moodleDraft[A.id]) : null;
+    if (A.empty && !moodleId) {
+      toast("קודם מדביקים את הקישור למטלה במודל (או את המספר שאחרי id=), ואז מושכים.", ICON.warn);
+      if (route() !== "/pull") location.hash = "#/pull";  // השדה נמצא בעמוד המשיכה
+      setTimeout(() => $("#moodle-id")?.focus(), 50);
+      return undefined;
+    }
+    return moodleId;
+  }
   async function startPullFlow({ full = false, limit = 0 } = {}) {
+    const A = cur();
+    if (!A || state.run[A.id] || !LOCAL.health?.root) return;
+    if (!LOCAL.health.pullByScript) { startClaudePullFlow({ full, limit }); return; }
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
+    try {
+      const s = await api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, script: true, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }) }) });
+      if (!s.script) throw new Error("המערכת במחשב הזה לא החזירה סקריפט. כדאי לרענן את הדף.");
+      state.pullScript = { ...s, assignmentId: A.id, full, limit, started: false };
+      if (route() !== "/pull") location.hash = "#/pull";
+      render();
+    } catch (e) {
+      toast(e.message, ICON.warn);
+    }
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {  // בלי הרשאת לוח: הדרך הישנה
+      const t = document.createElement("textarea");
+      t.value = text;
+      t.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(t);
+      t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      return ok;
+    }
+  }
+  async function pullScriptCopy() {
+    const ok = state.pullScript && await copyText(state.pullScript.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה לא הצליחה. כדאי לאשר ל-Chrome גישה ללוח ולנסות שוב.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  async function pullScriptGo() {
+    const A = cur(), s = state.pullScript;
+    if (!A || !s || s.assignmentId !== A.id || s.started || state.run[A.id]) return;
+    if (!(await pullScriptCopy())) return;
+    window.open(s.url, "_blank", "noopener");
+    s.started = true;
+    await runLocalPull(s.full, s.limit, true);
+    if (state.pullScript === s) state.pullScript = null;
+    render();
+  }
+  async function startClaudePullFlow({ full = false, limit = 0 } = {}) {
     const A = cur();
     if (!A || state.run[A.id] || !LOCAL.health?.root || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     if (A.empty) { runLocalPull(full, limit); return; }
@@ -3206,6 +3298,10 @@
       if (a === "pull-full") startPullFlow({ full: true });
       if (a === "pull-pick-go") { state.pullPick = null; startPullFlow({ limit: state.pullLimit }); state.pullLimit = 0; }  // כמה למשוך נשמר בזרימה
       if (a === "pull-pick-close") { state.pullPick = null; render(); }
+      if (a === "pull-script-go") pullScriptGo();
+      if (a === "pull-script-copy") pullScriptCopy();
+      if (a === "pull-script-close") { state.pullScript = null; render(); }
+      if (a === "pull-script-cancel") api("api/pull", { method: "POST", body: JSON.stringify({ cancel: true }) }).catch(() => {});
       if (a === "open-upload") openFolder("upload");
       if (a === "recheck") { if (LOCAL.on) location.reload(); else connect(true); }
       if (a === "copy-connect") {
@@ -3673,23 +3769,18 @@
   // "משוך הגשות" אמיתי: השרת מושך ממודל (אם יש טוקן) ומקובצי ZIP בקליטה, ישר לתיקיית OneDrive
   // full: את כל ההגשות ממודל. בלי: אחרי משיכה ראשונה, רק מי שההגשה שלו השתנתה מאז המשיכה הקודמת. limit: כמה למשוך (0 = הכול).
   // הכפתורים קוראים ל-startPullFlow, שבודק קודם שהמחשב מחובר ל-Claude
-  async function runLocalPull(full = false, limit = 0) {
+  async function runLocalPull(full = false, limit = 0, byScript = false) {
     const A = cur();
     if (!A || state.run[A.id] || !LOCAL.health?.root) return;
     // הגשה שעוד לא נמשכה: המשיכה הראשונה שומרת את מזהה המטלה במודל (dashboard/actions.py new_assignment)
-    const moodleId = A.empty ? parseMoodleId(state.moodleDraft[A.id]) : null;
-    if (A.empty && !moodleId) {
-      toast("קודם מדביקים את הקישור למטלה במודל (או את המספר שאחרי id=), ואז מושכים.", ICON.warn);
-      if (route() !== "/pull") location.hash = "#/pull";  // השדה נמצא בעמוד המשיכה
-      setTimeout(() => $("#moodle-id")?.focus(), 50);
-      return;
-    }
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
     const run = (state.run[A.id] = { stage: "pull", startedAt: Date.now() });
-    showPull(run, { phase: "find" });
+    showPull(run, { phase: byScript ? "paste" : "find" });
     render();
     // השרת עונה רק בסוף המשיכה (הורדה של ZIP גדול: כמה דקות). בינתיים שואלים אותו כל שנייה כמה התקדמה
     let settled = false;
-    const post = api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }) }) })
+    const post = api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }), ...(byScript && { byScript: true }) }) })
       .finally(() => { settled = true; });
     followPull(A, run, () => settled);
     try {

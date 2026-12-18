@@ -38,7 +38,7 @@ import pymupdf
 
 from copying import check as copying
 from grading import grade as grading, grade_edit
-from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, grades as moodle_grades, pull_check,
+from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
@@ -305,8 +305,10 @@ def _backup_dir(a: folder_view.Assignment) -> Path | None:
 
 
 def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None, full: bool = False,
-         limit: int = 0) -> dict:
-    """`full`: ask Moodle for everyone. Otherwise, after a first pull, only for students whose submission changed since
+         limit: int = 0, by_script: bool = False) -> dict:
+    """`by_script`: the person downloads, with the script they pasted into the grading page's console (pull_script);
+    this waits for its list in Downloads and takes it. Claude does not open Moodle.
+    `full`: ask Moodle for everyone. Otherwise, after a first pull, only for students whose submission changed since
     the last one (minutes instead of GBs); the others keep what they have. `limit`: at most that many students (the
     first in Moodle's grading table that have a submission); a later pull without it brings the rest."""
     global _pull
@@ -315,7 +317,8 @@ def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None,
                              started_at=datetime.now().isoformat(timespec="seconds"))
         job = _pull
     try:
-        rep = _do_pull(root, course, assignment, moodle_id, full, limit)
+        _script_wait.clear()
+        rep = _do_pull(root, course, assignment, moodle_id, full, limit, by_script)
         job.summary = rep["summary"]
         # the copying check no longer starts after a pull: the site dropped its page (Matan, 2026-11-10)
         return rep
@@ -328,7 +331,7 @@ def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None,
 
 
 def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, full: bool = False,
-             limit: int = 0) -> dict:
+             limit: int = 0, by_script: bool = False) -> dict:
     # Any computer may pull, a local data folder too (Ori, the pull owner, 2026-10-29): the key table of the folder it
     # pulls into is the one that counts, and anonymize.prepare keeps every number in it
     a = new_assignment(root, course, assignment, moodle_id) if moodle_id else find_assignment(root, course, assignment)
@@ -350,17 +353,18 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
         raise UserError(_hebrew_error(e, mid)) from e
     if target is None or target.resolve() != a.dir.resolve():
         raise UserError(f"מזהה המודל {mid} לא מוביל לתיקייה של {a.title}, ולכן לא משכתי. כדאי לרענן את הדף.")
-    _pull_report("connect")
-    try:
-        require_moodle(root, a.dir.parent.name, a.dir.name, "משכתי")
-    except RuntimeError as e:  # an upload or another check is using Chrome right now
-        raise UserError(str(e)) from e
+    if not by_script:
+        _pull_report("connect")
+        try:
+            require_moodle(root, a.dir.parent.name, a.dir.name, "משכתי")
+        except RuntimeError as e:  # an upload or another check is using Chrome right now
+            raise UserError(str(e)) from e
     old_rows = a.key_rows()
     before = {r["number"] for r in old_rows}
     lock = _take_lock(a)
     _pull_lock_state.update(path=lock, at=time.monotonic())
     try:
-        zip_path = _zip_from_moodle(a, mid, 0 if full else _since(a), limit)
+        zip_path = _list_from_script(mid) if by_script else _zip_from_moodle(a, mid, 0 if full else _since(a), limit)
         _title_from_zip(a, zip_path, mid)
         listing = _listing(zip_path)
         _due_from_moodle(a, listing)
@@ -379,7 +383,7 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
         lock.unlink(missing_ok=True)
     numbers = {r["number"] for r in rows}
     new = sorted(numbers - before)
-    worksheet_notes = _worksheet_with_pull(a, mid)
+    worksheet_notes = [] if by_script else _worksheet_with_pull(a, mid)  # the worksheet came through Claude in Chrome
     return {
         "course": course, "assignment": assignment,
         "result": {"total": len(numbers), "new": len(new), "files": len(rows)},
@@ -400,6 +404,62 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
                     if listed and listed < (known := len({r["participant_id"] for r in old_rows})) else []),
         "pulled_at": datetime.now().isoformat(timespec="seconds"),
     }
+
+
+# ---------- משיכה בסקריפט שהאדם מדביק (אורי, 2026-12-18) ----------
+# Claude לא פותח את מודל. האתר נותן לאדם את הסקריפט (moodle/console_script.py) ופותח לו את עמוד ההגשות; הוא מדביק
+# ב-console (F12), הסקריפט מוריד בחלקים לתיקיית ההורדות בחיבור שלו, והמשיכה כאן מחכה לרשימת החלקים וקולטת אותה
+SCRIPT_PASTE_WAIT_S = 10 * 60  # כמה מחכים שהחלק הראשון יגיע (האדם עוד לא הדביק); בינתיים שאר הכפתורים נעולים
+SCRIPT_PART_WAIT_S = 10 * 60  # כמה מחכים בין חלק לחלק לפני שמוותרים (הלשונית נסגרה)
+_script_wait = threading.Event()  # "ביטול" באתר בזמן ההמתנה
+
+
+def pull_script(root: Path, course: str, assignment: str, moodle_id: str | None = None, full: bool = False,
+                limit: int = 0) -> dict:
+    """הסקריפט של המטלה והכתובת של עמוד ההגשות שלה, לכפתור "משוך" באתר. לא מתחיל משיכה ולא נוגע במודל.
+    הגשה שעוד לא נמשכה (`moodle_id` מהשדה בעמוד המשיכה): את כולם."""
+    _use_root(root)
+    mid = str(moodle_id) if moodle_id else _moodle_id(find_assignment(root, course, assignment))
+    try:
+        since = 0 if full or moodle_id else console_script.since_ms(mid)
+        text = console_script.build(mid, since, limit)
+    except ValueError as e:
+        raise UserError(_hebrew_error(e, mid)) from e
+    return {"id": mid, "url": console_script.grading_url(mid), "script": text, "since": since, "limit": limit}
+
+
+def cancel_script_wait() -> dict:
+    """"ביטול" בזמן שהמשיכה מחכה לסקריפט: ההמתנה נגמרת, ושום דבר לא נקלט."""
+    _script_wait.set()
+    return {"ok": True}
+
+
+def _list_from_script(mid: str) -> Path:
+    """מחכה לרשימת החלקים שהסקריפט שומר אחרון בתיקיית ההורדות, ומחזיר אותה. עד שמגיע חלק ראשון השלב הוא "paste"."""
+    started = moved = time.time()
+    seen = 0
+    _pull_report("paste")
+    while True:
+        try:
+            newest = moodle_ingest.find_download(mid)
+        except FileNotFoundError:
+            newest = None
+        if newest is not None and newest.suffix.lower() == moodle_ingest.LIST and newest.stat().st_mtime >= started - 2:
+            return newest
+        arrived, planned = moodle_ingest.parts_progress(mid, started)
+        if arrived > seen:
+            seen, moved = arrived, time.time()
+        _pull_report("parts", arrived, planned) if arrived else _pull_report("paste")
+        if _script_wait.is_set():
+            raise UserError("המשיכה בוטלה. שום דבר לא נקלט ושום מספר לא השתנה."
+                            + (" הסקריפט עוד רץ בלשונית של מודל: סוגרים אותה." if seen else ""))
+        if not seen and time.time() - started > SCRIPT_PASTE_WAIT_S:
+            raise UserError("שום חלק לא הגיע לתיקיית ההורדות תוך 10 דקות, אז הפסקתי לחכות. לוחצים שוב \"משוך\", "
+                            "ומדביקים את הסקריפט ב-console של עמוד ההגשות (F12 ← Console ← Ctrl+V ← Enter).")
+        if seen and time.time() - moved > SCRIPT_PART_WAIT_S:
+            raise UserError(f"הגיעו {seen} חלקים ואז ההורדה נעצרה (10 דקות בלי חלק חדש ובלי רשימת החלקים). "
+                            "כנראה הלשונית של מודל נסגרה או שהפס שם אדום. שום דבר לא נקלט: לוחצים שוב \"משוך\".")
+        _script_wait.wait(DOWNLOAD_POLL_S)
 
 
 def _worksheet_with_pull(a: folder_view.Assignment, mid: str, downloader=None, downloads: Path | None = None,

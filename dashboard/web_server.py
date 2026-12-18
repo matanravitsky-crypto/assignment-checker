@@ -149,7 +149,8 @@ class Handler(SimpleHTTPRequestHandler):
             st, via = actions.quick_status(), actions.quick_via()
             return self._json({"ok": True, "root": str(root) if root else None, "error": err,
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
-                               "checking": st is None and via is None, "version": updater.version()})
+                               "checking": st is None and via is None, "version": updater.version(),
+                               "pullByScript": True})  # האתר: "משוך" נותן סקריפט להדבקה, Claude לא פותח את מודל
         if url.path == "/api/upload":
             return self._json(actions.send_status())
         if url.path == "/api/grades":
@@ -397,6 +398,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(actions.refresh(root))
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
+        if url.path == "/api/pull" and body.get("cancel") is True:  # "ביטול" בזמן שהמשיכה מחכה לסקריפט
+            return self._json(actions.cancel_script_wait())
+        if url.path == "/api/pull" and body.get("script") is True:
+            # הסקריפט שהאדם מדביק ב-console של מודל, והכתובת של עמוד ההגשות. לא מתחיל משיכה (אותה כתובת: אותה הרשאה)
+            if not body.get("course") or not body.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json(actions.pull_script(
+                    root, body["course"], body["assignment"], str(body["moodleId"]) if body.get("moodleId") else None,
+                    body.get("full") is True, body["limit"] if type(body.get("limit")) is int and body["limit"] > 0 else 0))
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path in _LOCKED_STEPS:
             # משיכה: moodle ingest. החזרה: moodle upload. הכנת העלאה: moodle send. אחת בכל פעם
             course, assignment = body.get("course"), body.get("assignment")
@@ -413,6 +428,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if url.path == "/api/pull" and not extra.get("full") and isinstance(body.get("limit"), int) \
                         and not isinstance(body.get("limit"), bool) and body["limit"] > 0:
                     extra["limit"] = body["limit"]  # רק כמה הגשות (למשל לניסוי), לא את כולן
+                if url.path == "/api/pull" and body.get("byScript") is True:  # האדם מוריד בסקריפט, Claude לא פותח את מודל
+                    extra["by_script"] = True
                 return self._json(getattr(actions, run)(root, course, assignment, **extra))
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
