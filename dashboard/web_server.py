@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 import stats
 from datastore import ledger
 from grading import grade as grading, grade_edit
-from moodle import access, moodle_table, paths, settings as cfg
+from moodle import access, claims, moodle_table, paths, settings as cfg
 
 from . import actions, auth, folder_view, permissions, public_status, scheduler, skills, sync, updater
 
@@ -202,6 +202,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if url.path == "/api/auth":
             return self._json(self._auth_view())
+        if url.path == "/api/access":  # מסך "הרשאות": רק מנהל מגיע לכאן (permissions.GET)
+            root = self._root()
+            return root and self._json(permissions.access_view(root, [c.name for c in folder_view.courses(root)]))
         if url.path == "/api/health":
             # עונה מיד: מצב Claude Code נבדק ברקע (quick_status). checking=true עד שיש תשובה, והאתר שואל שוב
             root, err = actions.root_info()
@@ -452,7 +455,24 @@ class Handler(SimpleHTTPRequestHandler):
                 got = auth.sign_in(root, body.get("credential") if isinstance(body, dict) else None, _google_keys(), _sessions)
             except auth.AuthError as e:
                 return self._json({"error": str(e), "reason": e.reason}, HTTPStatus.UNAUTHORIZED)
+            if got["person"].get("name") and not claims.name_set():
+                # מחשב שעוד לא נקבע בו שם בצוות: השם מרשימת ההרשאות (מי בדק, מי לקח). שם שכבר נקבע לא משתנה
+                try:
+                    actions.set_my_name(root, got["person"]["name"])
+                except actions.UserError:
+                    pass
             return self._json({"key": got["key"], "until": got["until"], "me": permissions.me(got["person"])})
+        if url.path == "/api/access":
+            root = actions.root_info()[0]
+            if not root or self._person is None:
+                return self._json({"error": "במערכת הזו עוד אין רשימת הרשאות."}, HTTPStatus.CONFLICT)
+            try:
+                permissions.access_change(root, self._person["email"], body)
+            except access.AccessError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except TypeError:
+                return self._json({"error": "בקשה לא תקינה."}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._json(permissions.access_view(root, [c.name for c in folder_view.courses(root)]))
         if url.path == "/api/auth/logout":
             _sessions.close(self.headers.get(permissions.HEADER))
             return self._json({"ok": True})

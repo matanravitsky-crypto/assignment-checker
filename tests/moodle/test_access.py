@@ -215,3 +215,24 @@ def test_onedrive_conflict_copies_are_reported(team):
     (team / paths.ACCESS / "Permissions-DESKTOP-ABC.json").write_text("{}", encoding="utf-8")
     assert access.conflicts(team) == ["Permissions-DESKTOP-ABC.json"]
 
+
+
+# ---------- transfer ----------
+def test_transfer_moves_the_admin_role_in_one_write(team):
+    new = access.transfer(team, ADMIN, EDITOR)
+    assert new["role"] == "admin" and "can" not in new and "courses" not in new
+    assert access.person(team, ADMIN)["role"] == "editor" and "can" not in access.person(team, ADMIN)
+    assert sum(p["role"] == "admin" for p in access.read(team)) == 1
+    assert access.history(team)[-1]["action"] == "transfer" and access.history(team)[-1]["by"] == ADMIN
+    with pytest.raises(access.AccessError):  # the old admin is an editor now
+        access.add(team, ADMIN, "new@post.bgu.ac.il")
+    access.transfer(team, EDITOR, ADMIN)     # and only the new admin can give it back
+    assert access.person(team, ADMIN)["role"] == "admin"
+
+
+def test_transfer_is_refused_to_a_stranger_to_oneself_and_by_a_non_admin(team):
+    before = access.read(team)
+    for by, to in ((ADMIN, STRANGER), (ADMIN, ADMIN), (EDITOR, VIEWER), (STRANGER, STRANGER)):
+        with pytest.raises(access.AccessError):
+            access.transfer(team, by, to)
+    assert access.read(team) == before

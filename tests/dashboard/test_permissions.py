@@ -341,3 +341,75 @@ def test_the_browser_may_send_the_session_header(team, server):
     r = conn.getresponse()
     r.read()
     assert r.status == 204 and permissions.HEADER in r.getheader("Access-Control-Allow-Headers")
+
+
+# ---------- the admin's page (step 5) ----------
+NEW = "new@post.bgu.ac.il"
+
+
+def test_only_the_admin_reads_and_changes_the_list(team, server):
+    for who in (None, EDITOR, VIEWER, OTHER):
+        assert get(server, "/api/access", who)[0] in (401, 403)
+        assert post(server, "/api/access", {"action": "add", "email": NEW, "role": "admin"}, who)[0] in (401, 403)
+    assert access.person(team, NEW) is None
+    code, view = get(server, "/api/access", ADMIN)
+    assert code == 200 and {p["email"] for p in view["people"]} == {ADMIN, EDITOR, VIEWER, OTHER}
+    assert view["courses"] == sorted([COURSE, DM]) or set(view["courses"]) == {COURSE, DM}
+    assert "sub" not in str(view["people"])
+
+
+def test_the_admin_adds_changes_and_removes(team, server):
+    code, view = post(server, "/api/access", {"action": "add", "email": NEW, "name": "חדש", "role": "viewer", "courses": [DM], "sees": ["stats", "works"]}, ADMIN)
+    assert code == 200 and access.person(team, NEW)["sees"] == ["progress", "stats", "works"]
+    assert get(server, "/api/pages?course=" + DM.replace(" ", "+") + "&assignment=x&number=0001", NEW)[0] != 403
+    assert post(server, "/api/access", {"action": "change", "email": NEW, "role": "editor", "courses": None, "can": ["pull"]}, ADMIN)[0] == 200
+    assert access.person(team, NEW)["can"] == ["pull"] and "courses" not in access.person(team, NEW)
+    code, view = post(server, "/api/access", {"action": "remove", "email": NEW}, ADMIN)
+    assert code == 200 and access.person(team, NEW) is None and get(server, "/api/state", NEW)[0] == 401
+    assert [e["action"] for e in view["log"][:3]] == ["remove", "change", "add"]
+
+
+@pytest.mark.parametrize("body", [
+    {"action": "add", "email": "not an email"}, {"action": "add", "email": EDITOR}, {"action": "add", "email": NEW, "role": "boss"},
+    {"action": "add", "email": NEW, "role": "editor", "can": ["everything"]}, {"action": "remove", "email": ADMIN},
+    {"action": "change", "email": ADMIN, "role": "viewer"}, {"action": "transfer", "email": NEW}, {"action": "nothing", "email": EDITOR},
+    {"action": "change", "email": EDITOR, "name": ["x"], "courses": "all"}, {"email": EDITOR}, {"action": "add", "email": NEW, "courses": ["../x"]},
+])
+def test_a_change_that_is_not_possible_changes_nothing(team, server, body):
+    before = access.read(team)
+    code, out = post(server, "/api/access", body, ADMIN)
+    assert code == 422 and out["error"]
+    assert access.read(team) == before
+
+
+def test_transfer_through_the_site(team, server):
+    old = as_(ADMIN)
+    assert post(server, "/api/access", {"action": "transfer", "email": EDITOR}, ADMIN)[0] == 200
+    assert call(server, "GET", "/api/access", headers=old)[0] == 403       # the same session, an editor from now on
+    assert call(server, "POST", "/api/access", {"action": "remove", "email": VIEWER}, headers=old)[0] == 403
+    assert get(server, "/api/access", EDITOR)[0] == 200
+    assert call(server, "GET", "/api/state", headers=old)[0] == 200
+
+
+def test_without_a_list_nobody_changes_one_through_the_site(root, server):
+    assert post(server, "/api/access", {"action": "add", "email": NEW, "role": "admin"})[0] == 409
+    assert not access.enabled(root)
+
+
+# ---------- first setup (step 7) ----------
+def test_the_setup_command(root, monkeypatch, capsys):
+    from dashboard.__main__ import main
+    monkeypatch.setenv("ASSIGNMENT_CHECKER_ROOT", str(root.parent))
+    monkeypatch.setattr("dashboard.__main__.cfg.load_env", lambda: None)
+    monkeypatch.setattr("dashboard.__main__.shared_folder.find_root", lambda: root)
+    assert main(["access"]) == 0 and "פתוח" in capsys.readouterr().out
+    monkeypatch.setattr(auth, "CLIENT_ID", "")
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    assert main(["access", "init", ADMIN]) == 2 and not access.enabled(root)   # nobody could sign in: no list is made
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "x.apps.googleusercontent.com")
+    assert main(["access", "init", "not an email"]) == 2 and not access.enabled(root)
+    assert main(["access", "init", ADMIN, "--name", "המרצה"]) == 0
+    assert access.person(root, ADMIN)["role"] == "admin"
+    assert main(["access", "init", EDITOR]) == 2 and access.person(root, EDITOR) is None  # a second init is refused
+    capsys.readouterr()
+    assert main(["access"]) == 0 and "1 מנהלים" in capsys.readouterr().out

@@ -27,6 +27,10 @@ def main(argv: list[str] | None = None) -> int:
     s_serve.add_argument("--no-open", action="store_true", help="לא לפתוח דפדפן")
     sub.add_parser("where", help="איפה נמצאת תיקיית המערכת")
     sub.add_parser("list", help="קורסים ומטלות")
+    s_access = sub.add_parser("access", help="התחברות והרשאות: מצב, או הקמה ראשונה עם המנהל הראשון")
+    s_access.add_argument("action", nargs="?", default="status", choices=["status", "init"])
+    s_access.add_argument("email", nargs="?", help="init: המייל האוניברסיטאי של המנהל הראשון")
+    s_access.add_argument("--name", default="", help="init: השם שיוצג")
     args = p.parse_args(argv)
 
     if args.cmd == "serve":
@@ -42,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "where":
         print(root)
+    elif args.cmd == "access":
+        return _access(root, args)
     elif args.cmd == "list":
         for course_dir in folder_view.courses(root):
             print(f"{course_dir.name} ({folder_view.course_title(course_dir)})")
@@ -51,6 +57,40 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {a.dir.name} (מזהה {a.details().get('id')}): {len(numbers)} הגשות")
             if not items:
                 print("  עוד אין מטלות")
+    return 0
+
+
+def _access(root, args) -> int:
+    """`python -m dashboard access`: מה המצב. `access init <מייל> --name "<שם>"`: יוצר את רשימת ההרשאות עם המנהל
+    הראשון, ומאותו רגע נכנסים לאתר רק בהתחברות. מכאן והלאה רק מנהל משנה, במסך "הרשאות" באתר."""
+    from moodle import access
+    from . import auth
+    if args.action == "init":
+        if not args.email:
+            print('חסר המייל של המנהל הראשון:  python -m dashboard access init <מייל> --name "<שם>"')
+            return 2
+        if not auth.client_id():
+            print("עוד אין רישום של בודק חכם ב-Google (GOOGLE_CLIENT_ID ב-.env, או CLIENT_ID ב-dashboard/auth.py).\n"
+                  "בלי הרישום אף אחד לא יוכל להתחבר, גם לא המנהל, ולכן הרשימה לא נוצרה.")
+            return 2
+        try:
+            first = access.init(root, args.email, args.name)
+        except access.AccessError as e:
+            print(e)
+            return 2
+        print(f"נוצרה רשימת הרשאות. המנהל הראשון: {first['email']}.\nמעכשיו נכנסים לאתר רק בהתחברות. הקובץ: {access.file(root)}")
+        return 0
+    try:
+        people = access.read(root)
+    except access.Broken as e:
+        print(f"רשימת ההרשאות לא תקינה, ולכן אף אחד לא נכנס: {e}\nהקובץ: {access.file(root)}")
+        return 1
+    if not people:
+        print("אין רשימת הרשאות: האתר פתוח כמו תמיד, בלי התחברות.")
+        return 0
+    count = {r: sum(p["role"] == r for p in people) for r in access.ROLES}
+    print(f"ההרשאות פעילות: {count['admin']} מנהלים, {count['editor']} עורכים, {count['viewer']} צופים.")
+    print("הרישום ב-Google: " + ("קיים." if auth.client_id() else "חסר, ולכן אי אפשר להתחבר."))
     return 0
 
 

@@ -1321,3 +1321,29 @@ span.rv-arrow { visibility: hidden; }
 .auth-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .auth-chip b { color: var(--ink); }
 @media (max-width: 720px) { .auth-who { display: none; } }
+
+/* ---------- המסך "הרשאות" של המנהל (access.js) ---------- */
+.nav a[hidden] { display: none; }
+.acc-scroll { overflow-x: auto; }
+.acc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.acc-table.small { font-size: 13px; }
+.acc-table th { text-align: start; font-weight: 600; color: var(--ink-3); padding: 8px 10px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.acc-table td { padding: 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.acc-table tr:last-child td { border-bottom: 0; }
+.acc-mail { display: block; color: var(--ink-3); font-size: 12.5px; text-align: right; }
+.acc-role { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--blue-soft); color: var(--blue); }
+.acc-role.admin { background: var(--blue); color: var(--on-blue); }
+.acc-role.viewer { background: var(--paper); color: var(--ink-2); border: 1px solid var(--rule-strong); }
+.acc-btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.acc-form { display: grid; gap: 14px; }
+.acc-form h2 { margin: 0; }
+.acc-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.acc-fields label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.acc-fields input, .acc-fields select { font: inherit; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }
+.acc-form fieldset { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 10px 14px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.acc-form legend { font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 0 6px; }
+.acc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14.5px; }
+.acc-panel { padding: 18px 20px; margin-bottom: 18px; }
+.acc-panel h2 { margin: 0 0 10px; font-size: 18px; }
+.acc-table .acc-btns { flex-wrap: nowrap; }
+.acc-table td:nth-child(5) { white-space: nowrap; }

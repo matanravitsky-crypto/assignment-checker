@@ -172,5 +172,5 @@
     draw();
   }
 
-  window.BodekAuth = { ensure, expired, headers, withKey, signOut, me: () => (view?.on ? view.me : null), on: () => !!view?.on };
+  window.BodekAuth = { ensure, expired, headers, withKey, signOut, key, me: () => (view?.on ? view.me : null), on: () => !!view?.on };
 })();

@@ -219,6 +219,31 @@ def remove(root: Path, by, email) -> dict:
         return old
 
 
+def transfer(root: Path, by, email) -> dict:
+    """מנהל מעביר את הניהול לאדם שכבר ברשימה: הוא נעשה מנהל, ומי שהעביר נעשה עורך של הכול, בכתיבה אחת
+    (אין רגע בלי מנהל, ואין רגע שבו רק אחד מהשניים נכתב). מי שרוצה שני מנהלים משנה תפקיד ב-`change`."""
+    with atomic.process_lock(str(file(root))):
+        people, by = _as_admin(root, by)
+        email = email_of(email)
+        if email == by:
+            raise AccessError("הניהול כבר אצלך.")
+        old = next((p for p in people if p["email"] == email), None)
+        if old is None:
+            raise AccessError("המייל הזה לא ברשימה. קודם מוסיפים את האדם, ואז מעבירים אליו את הניהול.")
+        new = {k: v for k, v in old.items() if k not in ("courses", "can", "sees")} | {"role": "admin"}
+        out = []
+        for p in people:
+            if p["email"] == email:
+                out.append(new)
+            elif p["email"] == by:
+                out.append({k: v for k, v in p.items() if k not in ("courses", "can", "sees")} | {"role": "editor"})
+            else:
+                out.append(p)
+        _write(root, out)
+        _log(root, by, "transfer", email, before=old, after=new)
+        return new
+
+
 def bind(root: Path, email, sub: str) -> bool:
     """בכניסה הראשונה: רושם את המספר הקבוע של החשבון (sub) ליד המייל. מחזיר True כשהחשבון הוא זה שרשום
     (או נרשם עכשיו), False כשליד המייל כבר רשום חשבון אחר: אותה כתובת, אדם אחר, ולא נכנסים עד שמנהל מאשר
@@ -303,6 +328,8 @@ def _courses(value) -> list[str] | None:
         return None
     if isinstance(value, str) or not all(isinstance(v, str) and v.strip() for v in value):
         raise AccessError("קורסים: צריך רשימה של שמות קורסים.")
+    if any(c in v for v in value for c in "/\\") or any(v.strip() in (".", "..") for v in value):
+        raise AccessError("קורסים: שם של קורס הוא שם של תיקייה אחת, בלי / ובלי נקודות בלבד.")
     return sorted({v.strip() for v in value})
 
 

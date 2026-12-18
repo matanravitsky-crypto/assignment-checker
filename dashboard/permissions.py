@@ -51,6 +51,7 @@ GET = {
     "/api/claims": STAFF,
     "/api/integrity": STAFF,
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
+    "/api/access": ADMIN,          # רשימת ההרשאות והיומן שלה: מסך "הרשאות" של המנהל
     "/api/sync/courses": ADMIN,
     "/api/sync/script.js": OPEN,   # קוד מהריפו, בלי נתונים
     "/api/sync/list": ADMIN,
@@ -86,6 +87,7 @@ POST = {
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
     "/api/integrity/fix": ADMIN,
+    "/api/access": ADMIN,
 }
 
 NOT_SIGNED_IN = "צריך להתחבר כדי להמשיך."
@@ -147,6 +149,36 @@ def me(person: dict | None) -> dict | None:
             "can": list(access.EDITOR_CAN) if role == "admin" else
                    [c for c in access.EDITOR_CAN if access.allows(person, f"can:{c}")],
             "sees": [s for s in access.VIEWER_SEES if access.allows(person, f"sees:{s}")]}
+
+
+# ---------- מסך "הרשאות" של המנהל ----------
+def access_view(root, course_names: list[str]) -> dict:
+    """הרשימה כולה, היומן שלה (מהחדש לישן) ומה אפשר לבחור. רק למנהל (GET /api/access)."""
+    people = [{k: v for k, v in p.items() if k != "sub"} | {"signedIn": bool(p.get("sub"))} for p in access.read(root)]
+    log = [{"at": e.get("at"), "by": e.get("by"), "action": e.get("action"), "email": e.get("email"),
+            "from": (e.get("before") or {}).get("role"), "to": (e.get("after") or {}).get("role")}
+           for e in reversed(access.history(root)[-200:])]
+    return {"people": people, "log": log, "courses": course_names, "editorCan": list(access.EDITOR_CAN),
+            "viewerSees": list(access.VIEWER_SEES)}
+
+
+def access_change(root, by: str, body: dict) -> dict:
+    """פעולה אחת של המנהל על הרשימה (POST /api/access). AccessError כשהיא לא אפשרית."""
+    if not isinstance(body, dict):
+        raise access.AccessError("בקשה לא תקינה.")
+    action, email = body.get("action"), body.get("email")
+    fields = {k: body[k] for k in ("name", "role", "courses", "can", "sees") if k in body}
+    if action == "add":
+        return access.add(root, by, email, fields.pop("name", ""), fields.pop("role", "viewer"), **fields)
+    if action == "change":
+        return access.change(root, by, email, **fields)
+    if action == "remove":
+        return access.remove(root, by, email)
+    if action == "transfer":
+        return access.transfer(root, by, email)
+    if action == "forget":
+        return access.forget_account(root, by, email)
+    raise access.AccessError("פעולה לא מוכרת.")
 
 
 # ---------- סינון תשובות ----------

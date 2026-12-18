@@ -8,6 +8,7 @@
   const BASE = ON_LOCAL_HOST ? "" : "http://127.0.0.1:8765/";
   // התחברות והרשאות (auth.js). בלי רשימת הרשאות במערכת הוא לא מוסיף דבר: בלי כותרת, בלי מפתח בכתובת, בלי מסך כניסה
   const AUTH = window.BodekAuth;
+  const ACCESS = window.BodekAccess;  // המסך "הרשאות" של המנהל, ומה כל תפקיד רואה (access.js)
   // אותו אתר, ישירות מהמערכת: עובד בלי הרשאת "גישה למכשיר" של כרום
   const LOCAL_SITE = "http://localhost:8765/";
   const REPO_URL = "https://github.com/matanravitsky-crypto/assignment-checker";
@@ -2878,6 +2879,7 @@
   }
 
   const views = {
+    "/access": () => ACCESS.view(),
     "/review": () => reviewView(),
     "/stats": () => statsView(),
     "/"() {
@@ -3016,6 +3018,7 @@
   const route = () => { const r = (location.hash.replace(/^#/, "") || "/").split("?")[0]; return views[r] ? r : "/"; };
 
   function renderNav() {
+    ACCESS.nav();
     $$(".nav a").forEach((a) => (a.dataset.route === route() ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     const A = cur();
     if (!A) { $$(".nav-badge").forEach((b) => (b.textContent = "")); return; }
@@ -3072,9 +3075,11 @@
 
     let html;
     if (state.loading && !booted) html = `<div class="loading">${ICON.spin}טוען…</div>`;
-    else if (!cur() && !["/settings", "/runs", "/stats"].includes(route())) html = offlineHTML();
+    else if (!ACCESS.routeOk(route())) html = ACCESS.denied();  // ההרשאות של מי שמחובר לא כוללות את המסך
+    else if (!cur() && !["/settings", "/runs", "/stats", "/access"].includes(route())) html = offlineHTML();
     else html = views[route()]();
     main.innerHTML = bannerHTML() + html;
+    ACCESS.prune(main);
     const view = `${route()}:${route() === "/review" ? `${cur()?.id}:${state.review.id}` : ""}`;
     if (main.dataset.view === view) {
       $$("img[data-keep]", main).forEach((im) => {
@@ -3514,6 +3519,11 @@
 
   window.addEventListener("hashchange", () => { closeDrawer(); render(); window.scrollTo(0, 0); $("#main").focus({ preventScroll: true }); });
 
+  ACCESS.init({
+    api: (path, body) => api(path, body ? { method: "POST", body: JSON.stringify(body) } : {}), render: () => render(), toast: (m) => toast(m),
+    courseName: (folder) => D.courses.find((c) => c.id === D.assignments.find((a) => a.courseFolder === folder)?.courseId)?.name || folder,
+  });
+
   // ---------- החיבור למערכת שבמחשב (dashboard/web_server.py) ----------
   function api(path, opts = {}) {
     return fetch(BASE + path, { cache: "no-store", ...opts, headers: { "Content-Type": "application/json", "X-Assignment-Checker": "1", ...AUTH.headers() } })
@@ -3607,7 +3617,8 @@
       try { const db = await snapDb(); db.transaction(SNAP_STORE, "readwrite").objectStore(SNAP_STORE).put(value, key); } catch { /* אין עותק: הפעם הבאה פשוט טוענת הכול */ }
     }, 1500);
   }
-  const snapKey = () => `${LOCAL.health?.root || ""}|${LOCAL.health?.version || ""}`;
+  // העותק השמור שייך למי שמחובר: אדם אחר באותו דפדפן לא מקבל לרגע את מה שהקודם ראה
+  const snapKey = () => `${LOCAL.health?.root || ""}|${LOCAL.health?.version || ""}${LOCAL.user ? `|${LOCAL.user.email}` : ""}`;
 
   async function loadLocal(given = null) {
     try {
@@ -4088,6 +4099,7 @@
       LOCAL.on = true;
       // כשבמערכת יש רשימת הרשאות: קודם מתחברים (מסך הכניסה של auth.js), ורק אז נטען משהו, גם לא העותק השמור
       LOCAL.user = LOCAL.health.access ? await AUTH.ensure(BASE) : null;
+      ACCESS.nav();  // הלשוניות של מי שמחובר, עוד לפני שהנתונים נטענו
       // מה שהיה בפעם הקודמת מוצג מיד, ואז מהשרת מגיע רק מה שהשתנה מאז
       const snap = LOCAL.health.root ? await snapGet(snapKey()) : null;
       if (snap?.assignments?.length) { state.loading = false; booted = true; await loadLocal(snap); }
