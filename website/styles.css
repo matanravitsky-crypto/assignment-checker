@@ -1302,3 +1302,8 @@ span.rv-arrow { visibility: hidden; }
 .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: rv-enter .18s ease-out; }
 @keyframes rv-enter { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: none; } }
+
+/* "משוך" בסקריפט שמדביקים ב-console של מודל: הצעדים */
+.paste-steps { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.5; }
+.paste-steps kbd { font: 600 13px ui-monospace, Consolas, monospace; padding: 1px 6px; border: 1px solid var(--rule-strong); border-radius: 5px; background: var(--paper, #fff); }
+.paste-steps .ltr { direction: ltr; unicode-bidi: isolate; font: 600 13px ui-monospace, Consolas, monospace; }

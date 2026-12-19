@@ -450,7 +450,7 @@ first time on an assignment with real students.
 
 **Claude never touches Moodle (Ori, 2026-11-16).** A person downloads and uploads in their own browser; the code checks,
 numbers, prepares, verifies and records. `python -m moodle list` (which data folder, which assignment is which id),
-`ingest [--expected N]` (every ZIP of the assignment waiting in Downloads, a page of the grading table each, numbered
+`script` (Ori, 2026-12-18: the pull script, `download_parts.js` inside `console_watch.js`, on the clipboard; the person pastes it into the Console of the grading page, F12, and it downloads in parts with their own session; `moodle/console_script.py`; the site's "משוך" does the same with two clicks: `POST /api/pull` `{script: true}` gives the script and the page, the button copies it and opens Moodle's grading page, and `{byScript: true}` waits for the parts in Downloads and takes them, `actions._list_from_script`, with no Claude and no Chrome check; a server without `pullByScript` in `/api/health` still pulls the old way), `ingest [--expected N]` (every ZIP of the assignment waiting in Downloads, a page of the grading table each, numbered
 once; `Pull report.txt`), `upload` (a batch of new or changed marked work in ZIPs of Moodle's size, the grades filled
 into a hand-downloaded worksheet by participant id, then `moodle/return_check.py` re-reads every ZIP from the disk and
 checks every file against the key, the marked file and the grade, or removes the batch; `Return check.txt`,
