@@ -126,7 +126,13 @@ class MarkedPdfTarget:
         if marked.exists() and "marks" not in edit.note:
             out = g_._resummarize(marked.read_bytes(), edit.graded, edit.ctx)  # נבדקה לפני שהיו Grading notes: הסימונים רק ב-PDF
         else:
-            pdf, _ = g_.submission_pdf(edit.files, guard=bool(edit.ctx.options["ink_guard"]))  # the pages it was graded on
+            try:
+                pdf, _ = g_.submission_pdf(edit.files, guard=bool(edit.ctx.options["ink_guard"]))  # the pages it was graded on
+            except g_.InkLost:
+                # The guard sent this work to a person because a page loses ink when it is redrawn. The person has now
+                # looked at the student's own file and decided, so their grade is saved on the pages as they can be
+                # drawn (until 2026-12-20 the save failed here, and such a work could never get a grade)
+                pdf, _ = g_.submission_pdf(edit.files, guard=False)
             out = g_.mark_pdf(pdf, edit.graded, edit.ctx) if pdf else None
         if out:
             marked.parent.mkdir(exist_ok=True)
@@ -167,7 +173,8 @@ class GradesCsvTarget:
                           {**edit.old, "number": edit.number, "grade": edit.new_grade, "feedback": edit.graded.feedback,
                            "points": ";".join(g_._pts(p) for p in edit.points),
                            "approved": f"{edit.by} {edit.at[:16].replace('T', ' ')}",
-                           "graded_at": edit.at, "graded_by": edit.by},
+                           "graded_at": edit.at, "graded_by": edit.by,
+                           **({} if edit.graded.course is None else {"course_grade": g_._pts(edit.graded.course)})},
                           max_grade=edit.ctx.max_grade, question_points=[q.points for q in edit.ctx.questions])
 
 
@@ -279,10 +286,13 @@ def history(assignment_dir: Path, number: str) -> list[dict]:
 
 def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
                reason: str = "", mistakes: list | None = None, targets: list[Target] | None = None,
-               marks: list | None = None) -> dict:
+               marks: list | None = None, submitted: list | None = None) -> dict:
     """עורכת ציון של עבודה אחת ומעדכנת אותו בכל היעדים (ראו בראש הקובץ). מחזירה {number, grade, from, updated}.
-    marks: מלבנים שאדם הזיז או שינה להם גודל בבדיקה הידנית, `[{"i": מקום הסימון ברשימה, "x0", "y0", "x1", "y1"}]`
-    (אלפיות של העמוד). הם נשמרים ב-Grading notes כ-fixed ומצוירים ב-PDF המסומן בדיוק שם."""
+    marks: סימונים שאדם שינה בבדיקה הידנית, `[{"i": מקום הסימון ברשימה, "x0", "y0", "x1", "y1"}]` (אלפיות של העמוד):
+    מלבן שהוזז או שגודלו שונה נשמר ב-Grading notes כ-fixed ומצויר ב-PDF המסומן בדיוק שם; עם `"text"` ההערה של הסימון
+    מוחלפת בנוסח של האדם, ועם `"remove": true` הסימון נמחק מהעבודה.
+    submitted: במטלה שהציון שלה במודל נקבע לפי מה שהוגש (grades.course_policy): לכל סעיף במחוון, האם הוגש, כמו שהאדם
+    קבע. ציון הקורס מחושב מחדש לפיו (הכול False: 0, הגשה לא תקינה). בלעדיו ציון הקורס נשאר כמו שהיה."""
     n = g_.number_key(number)
     files = g_.submission_files(assignment_dir)
     if n not in files:
@@ -304,7 +314,10 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         old = g_.read_grades(assignment_dir).get(n, {})
         kind = kind_of(old)
         note = g_.read_notes(assignment_dir, n)
-        note, moved = _move_marks(note, marks)
+        note, moved = _move_marks(note, marks, names)
+        handed = _submitted(submitted, ctx, len(pts))
+        if handed is not None:
+            note = {**note, "submitted": handed}
         graded = g_.Graded(pts, texts, g_.compute_grade(pts, ctx), str(feedback or "").strip()[:3000],
                            [g_.Mark(**{k: m[k] for k in m if k in _MARK_KEYS}) for m in note.get("marks") or []
                             if isinstance(m, dict) and _BOX_KEYS <= set(m)],
@@ -315,6 +328,10 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         # ציון הקורס לא תלוי בניקוד (מה שהוגש, מוקלדת, העתקה): העמוד הראשון שמצויר מחדש אומר את אותו ציון קורס
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")
+        course_was = graded.course
+        if handed is not None:  # the person said what was handed in: the course grade follows it
+            g_.course_grade(graded, ctx, grades.identical(assignment_dir).get(n))
+            note = {**note, "course_grade": graded.course, "course_why": graded.course_why}
         graded.technical_note = str(note.get("technical_note") or "")  # the note on the grade page stays through an edit
         graded.pasted_note = str(note.get("pasted_note") or "")
         g_.scrub_graded(graded, names)
@@ -323,7 +340,8 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         edit = GradeEdit(assignment_dir, n, ctx, graded, files[n], old, note, by, at, why, kind)
         base = {"number": n, "from": edit.old_grade, "to": edit.new_grade, "points_from": old.get("points") or None,
                 "points_to": ";".join(g_._pts(p) for p in pts), "reason": why, "kind": kind,
-                **({"marks_moved": moved} if moved else {})}
+                **({"marks_moved": moved} if moved else {}),
+                **({"course_from": course_was, "course_to": graded.course} if graded.course != course_was else {})}
         updated: list[str] = []
         not_updated: list[dict] = []  # יעדים optional שנכשלו: העריכה נשמרה, והם יתעדכנו בפעם הבאה
         for t in (TARGETS if targets is None else targets):
@@ -346,8 +364,10 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     out = {"number": n, "grade": graded.grade, "from": edit.old_grade, "updated": updated}
     if not_updated:
         out["not_updated"] = [_label(x["target"], targets) for x in not_updated]
-    if marks:  # האתר שלח סימונים שהוזזו: כמה מהם נשמרו (מערכת ישנה לא עונה על זה, והאתר אומר שהם לא נשמרו)
+    if marks:  # האתר שלח סימונים שהשתנו: כמה מהם נשמרו (מערכת ישנה לא עונה על זה, והאתר אומר שהם לא נשמרו)
         out["marks_moved"] = moved
+    if handed is not None:
+        out["course_grade"] = graded.course
     return out
 
 
@@ -359,8 +379,21 @@ def _number(v) -> bool:
         return False
 
 
-def _move_marks(note: dict, marks: list | None) -> tuple[dict, int]:
-    """ה-note עם המלבנים שאדם הזיז (fixed), וכמה הוזזו באמת. קלט לא תקין: GradingError, ושום דבר לא נשמר."""
+MAX_NOTE = 500  # כמו ההערה לשאלה
+
+
+def _submitted(submitted: list | None, ctx, count: int) -> list[bool] | None:
+    """מה שהאדם קבע שהוגש, לכל סעיף במחוון. None: לא נשלח, או שלמטלה אין ציון קורס לפי מה שהוגש."""
+    if submitted is None or ctx.policy is None:
+        return None
+    if not isinstance(submitted, list) or len(submitted) != count or not all(isinstance(x, bool) for x in submitted):
+        raise g_.GradingError("הסימון של מה שהוגש לא תקין.")
+    return list(submitted)
+
+
+def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -> tuple[dict, int]:
+    """ה-note עם הסימונים שאדם שינה, וכמה השתנו באמת: מלבן שהוזז (fixed), הערה שנכתבה מחדש (text) וסימון שנמחק
+    (remove). קלט לא תקין: GradingError, ושום דבר לא נשמר."""
     if not marks:
         return note, 0
     listed = note.get("marks")
@@ -368,13 +401,16 @@ def _move_marks(note: dict, marks: list | None) -> tuple[dict, int]:
     # כל סימון פעם אחת לכל היותר: רשימה ארוכה מהסימונים שיש, או אותו סימון פעמיים, אינה מהאתר
     if not isinstance(marks, list) or len(marks) > len(old):
         raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
-    new, moved, seen = [dict(m) for m in old], 0, set()
+    new, moved, seen, gone = [dict(m) for m in old], 0, set(), set()
     for item in marks:
         if not isinstance(item, dict):
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         i, raw = item.get("i"), [item.get(k) for k in ("x0", "y0", "x1", "y1")]
+        text = item.get("text")
         if isinstance(i, bool) or not isinstance(i, int) or i in seen or not 0 <= i < len(old) \
-                or not _BOX_KEYS <= set(old[i]) or not all(_number(v) for v in raw):
+                or not _BOX_KEYS <= set(old[i]) or not all(_number(v) for v in raw) \
+                or not (text is None or (isinstance(text, str) and text.strip())) \
+                or item.get("remove") not in (None, False, True):
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         seen.add(i)
         box = [min(1000.0, max(0.0, float(v))) for v in raw]
@@ -388,11 +424,22 @@ def _move_marks(note: dict, marks: list | None) -> tuple[dict, int]:
                 _number(s) and _number(w) and abs(s - w) < 0.5 for s, w in zip(shown, was))):
             raise g_.GradingError("העבודה השתנתה מאז שהדף נפתח, והסימונים שהוזזו כבר לא אותם סימונים. "
                                   "רעננו את הדף והזיזו שוב.")
-        if all(_number(w) and abs(w - b) < 0.5 for w, b in zip(was, box)):
+        if item.get("remove") is True:
+            gone.add(i)
+            moved += 1
             continue
-        new[i].update(x0=round(box[0], 1), y0=round(box[1], 1), x1=round(box[2], 1), y1=round(box[3], 1), fixed=True)
-        moved += 1
-    return ({**note, "marks": new}, moved) if moved else (note, 0)
+        changed = False
+        if not all(_number(w) and abs(w - b) < 0.5 for w, b in zip(was, box)):
+            new[i].update(x0=round(box[0], 1), y0=round(box[1], 1), x1=round(box[2], 1), y1=round(box[3], 1), fixed=True)
+            changed = True
+        if text is not None:
+            # the same last touch as a note Claude wrote (A^-1 -> A⁻¹): the marked PDF draws the text as it is
+            said = g_.plain(g_.scrub(" ".join(text.split())[:MAX_NOTE], list(names)))
+            if said and said != " ".join(str(old[i].get("text") or "").split()):
+                new[i]["text"] = said
+                changed = True
+        moved += changed
+    return ({**note, "marks": [m for i, m in enumerate(new) if i not in gone]}, moved) if moved else (note, 0)
 
 
 def _label(name: str, targets: list[Target] | None) -> str:

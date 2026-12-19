@@ -542,7 +542,8 @@ comments (the rubric's `deductions`, the assignment's common mistakes, Claude's 
 `grading.save_review`: it writes `approved = "<user> (<PC>) <time>"` in `Grades.csv` and redraws the marked PDF's summary page.
 
 **Editing a grade** ("ערוך ציון", Matan 2026-11-07): the same page, with an optional "סיבה לשינוי" (required until
-2026-12-16; Ori: "אל תעשה חובה"), logged when written. Next to every page of the work, on its right, each mark's note
+2026-12-16; Ori: "אל תעשה חובה"), logged when written. A mark's note can be rewritten or deleted there (`marks` with `text` / `remove`), and in an assignment whose Moodle grade
+is by submission the reviewer sets what was handed in (`submitted`; all off = 0, "הגשה לא תקינה"), since the points do not change that grade (Noa, 2026-12-20). Next to every page of the work, on its right, each mark's note
 (section, points, why) at the mark's height, so the mistakes are found by scrolling down. Every save goes through one function,
 `grading/grade_edit.edit_grade`, which updates each place in `TARGETS` in order (the event ledger, the marked PDF's summary
 page, `Grading notes`, the editor's `Grades by <name>.csv` as an approved row, which wins the merge and is what goes to

@@ -3497,13 +3497,14 @@ def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
 
 
 def save_review(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
-                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None,
+                submitted: list | None = None) -> dict:
     """מה שאדם החליט בבדיקה הידנית או בעריכת ציון: ניקוד והערה לכל שאלה, משוב, וסיבה (חובה כשמשנים ציון קיים).
     הכול עובר דרך grading/grade_edit.edit_grade: הציון מתעדכן בכל היעדים (PDF מסומן, Grading notes, קובץ הציונים
     של מי שבמחשב הזה כשורה מאושרת, ובעתיד מסד הנתונים), והשינוי נרשם ביומן. מחזיר את הציון."""
     from .grade_edit import edit_grade  # grade_edit מייבא את הקובץ הזה
     return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes,
-                      marks=marks)
+                      marks=marks, submitted=submitted)
 
 
 def _ledger(assignment_dir: Path, action: str, by: str, **details) -> None:
