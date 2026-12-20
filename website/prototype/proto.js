@@ -94,7 +94,7 @@
       "עבודה שהמערכת התלבטה בה מסומנת ⚑ בעמוד הסקירה, כדי שתסתכלו עליה קודם.",
       "בלי מחוון מאושר אפשר לבדוק לפי המחוון הנוכחי, עם אזהרה."]],
     gradeBasis: ["לפי מה בודקים", [
-      "שלושה דברים ביחד: <b>המחוון</b> של ההגשה, <b>ההכרעות</b> שלה ו<b>הגדרות הקורס</b>.",
+      "שלושה דברים ביחד: <b>המחוון</b> של ההגשה, <b>ההכרעות</b> שלה ו<b>הגדרות הקורס</b> (כולל מה שכתבתם במילים שלכם).",
       "שינוי באחד מהם חל על העבודות שנבדקות אחריו."]],
     rvStats: ["ממוצע וחציון", [
       "לפי הציון של הבדיקה (המחוון), לא לפי הציון שיופיע במודל.",
@@ -135,6 +135,12 @@
       "כשבדילמות או בבדיקה הידנית נקבע כלל שנוגע לכל הקורס, הוא נכנס לכאן <b>ובתוקף מיד</b>.",
       "אפשר לכבות, לערוך או למחוק. כל שינוי מעדכן את המחוון ואת הסקיל של כל ההגשות בקורס.",
       `<b>"הוספת הגדרה"</b> → כלל שלכם לכל הקורס.`]],
+    csFree: ["במילים שלי", [
+      "<b>כותבים בחופשיות</b> מה אתם מגדירים לבדיקה בקורס, כמו שהייתם מסבירים לבודק חדש. כל שורה היא הגדרה.",
+      `<b>"שמור"</b> → המערכת קוראת את הטקסט, מתרגמת כל שורה לכלל בדיקה, ומראה מתחת מה הבינה, כדי שתוכלו לוודא שהבינה נכון.`,
+      "הטקסט חל על <b>כל ההגשות</b> של הקורס: הוא נשלח לבדיקה של כל עבודה יחד עם המחוון וההגדרות, והמחוון והסקיל מתעדכנים מיד. שורה שמזכירה הגשה מסוימת חלה רק עליה.",
+      "שורה שהמערכת לא בטוחה בה, או שאלה שלכם (עם ?), הופכת ל<b>דילמה</b> ביצירת המחוון של ההגשה הפתוחה.",
+      "סתירה בין הטקסט להגדרה אחרת בעמוד ההגדרות: המערכת מסמנת אותה ושואלת מה נכון, ולא בוחרת לבד."]],
     same: ["המסך הזה", ["באב-טיפוס הוא נשאר כמו היום. השינוי היחיד: החיבור למודל נעשה לבד דרך התוסף, בלי רשימת מוכנות."]],
   };
   const lgOpen = (k) => S.logicAll || !!S.logicOpen[k];
@@ -151,7 +157,7 @@
     rb: {}, rv: {}, works: {}, samples: {}, counts: {},
     work: null, edit: null, placing: false, selMark: null,
     modal: null, pullRun: {}, gradeRun: {},
-    csSaved: 0, csTry: 73, csEditLearn: null, csAdd: false, csFresh: null,
+    csSaved: 0, csTry: 73, csEditLearn: null, csAdd: false, csFresh: null, freeBusy: false,
   };
 
   // מה שמשתנה במטלה (הגישו, נמשכו, נבדקו...) נשמר ב-S.counts, כדי שיחזור אחרי טעינה מחדש של הדף
@@ -165,6 +171,14 @@
   const course = (id = S.courseId) => PD.courses.find((c) => c.id === id);
   const courseAsgs = (cid = S.courseId) => PD.assignments.filter((a) => a.courseId === cid).map((a) => asg(a.id));
   const settings = (cid = S.courseId) => S.settings[cid];
+  // "המערכת מבינה" את המלל החופשי: באב-טיפוס כל שורה הופכת לכלל, ושורה עם ? או "לא בטוח" לדילמה
+  function understand(text) {
+    return String(text || "").split("\n").map((l) => l.replace(/^\s*([-•*]|\d+[.)])\s*/, "").trim()).filter(Boolean).map((l) => {
+      const m = l.match(/בהגש(?:ה|ות)\s+([0-9][0-9 ,ו-]*)/);
+      return { text: l, kind: /\?\s*$|לא בטוח/.test(l) ? "question" : "rule", scope: m ? (/^\d+$/.test(m[1].trim()) ? `רק הגשה ${m[1].trim()}` : `רק הגשות ${m[1].trim().replace(/ ו-?/g, " ו-")}`) : "כל ההגשות" };
+    });
+  }
+  Object.values(S.settings).forEach((s) => { s.free ||= { at: null, text: "" }; s.free.rules ||= understand(s.free.text); });
   const rubricOf = (A) => PD.rubrics[A.id] || PD.rubrics.la6;
   const pagesOf = (A) => PD.pages[A.id] || PD.pages.la6;
   const currentOf = (cid) => { const l = courseAsgs(cid); return l.find((a) => !a.closed) || l.find((a) => a.uploaded < a.graded || !a.graded) || l[l.length - 1]; };
@@ -603,6 +617,7 @@
           <div><dt>רמת הבדיקה</dt><dd>${lvl} · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
           <div><dt>מתעלמים מ</dt><dd>${[s.ignoreCalc && "טעויות חישוב", s.ignoreCopy && "טעויות בהעתקת השאלה"].filter(Boolean).join(", ") || "שום דבר"}</dd></div>
           <div><dt>כללים שנלמדו בקורס</dt><dd>${s.learned.filter((l) => l.on).length}</dd></div>
+          <div><dt>הגדרות במילים שלך</dt><dd>${s.free.rules.filter((r) => r.kind === "rule").length} · <a class="link" href="#course-free">עריכה</a></dd></div>
         </dl></div>`, { lg: "gradeBasis" })}</div>
       ${A.graded ? `<div class="row-end" style="margin-top:16px"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${A.graded} העבודות ←</a></div>` : ""}`;
   }
@@ -789,14 +804,18 @@
 
   // ---------- הגדרות הקורס ----------
   function courseSettingsView() {
-    const c = course(), s = settings(), n = courseAsgs().length;
+    const c = course(), s = settings(), n = courseAsgs().length, free = route() === "course-free";
     const lvl = (k, t, d, isNew) => `<label class="rcard"><input type="radio" name="cs-level" data-cs="level" value="${k}" ${s.level === k ? "checked" : ""}><b>${t}${isNew ? `<span class="new-badge">חדש</span>` : ""}</b><small>${d}</small></label>`;
     const md = (k, t, d, extra = "") => `<label class="rcard"><input type="radio" name="cs-md" data-cs="moodle.mode" value="${k}" ${s.moodle.mode === k ? "checked" : ""}><div><b>${t}</b><small>${d}</small></div>${s.moodle.mode === k ? extra : ""}</label>`;
     const saved = Date.now() - S.csSaved < 4000;
     return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}. ההגדרות חלות על כל ${n} ההגשות של הקורס, והבדיקה הולכת לפי המחוון, הסקיל וההגדרות האלה ביחד.</p></div>
         <span style="margin-inline-start:auto;display:flex;gap:10px;align-items:center">${saved ? `<span class="saved-note">${ICON.check}נשמר · המחוון והסקיל של ${n} ההגשות מתעדכנים</span>` : `<span class="muted" style="font-size:13px">נשמר לבד</span>`}${lgBtn("csScope")}</span></div>
       ${lgBox("csScope", true)}
-      <div class="cs-grid">
+      <div class="tabs cs-tabs" role="tablist">
+        <a class="tab" role="tab" href="#course-settings" aria-selected="${!free}">${ICON.sliders}ההגדרות</a>
+        <a class="tab" role="tab" href="#course-free" aria-selected="${free}">${ICON.pen}במילים שלי (מלל חופשי)${s.free.rules.length ? `<span class="c">${s.free.rules.length}</span>` : ""}</a>
+      </div>
+      ${free ? freeTextHTML(c, s, n) : `<div class="cs-grid">
         ${panel("רמת הבדיקה", `<div class="panel-body"><div class="levels">
             ${lvl("lenient", "מקלה", "מורידים פחות מ\"רגיל\" על כל טעות.", true)}
             ${lvl("normal", "רגילה", "כמו עמודת \"רגיל\" במחוון.")}
@@ -827,7 +846,28 @@
               <div class="row"><button class="btn ghost small" data-act="learn-add-cancel">ביטול</button><button class="btn primary small" data-act="learn-add">הוסף</button></div></div>`
             : `<div style="padding:4px 0 14px"><button class="btn secondary small" data-act="learn-add-open">${ICON.plus}הוספת הגדרה</button></div>`}</div>`,
           { lg: "csLearned", cls: "full", meta: `${s.learned.filter((l) => l.on).length} בתוקף` })}
-      </div>`;
+      </div>`}`;
+  }
+
+  function freeTextHTML(c, s, n) {
+    const f = s.free, draft = f.draft ?? f.text, dirty = draft !== f.text, qs = f.rules.filter((r) => r.kind === "question").length;
+    const status = S.freeBusy ? "קורא את הטקסט ומתרגם לכללים…" : dirty ? "יש שינויים שעוד לא נשמרו" : f.at ? `נשמר ${f.at} · המחוון והסקיל של ${n} ההגשות עודכנו` : "עוד לא נכתב כלום";
+    return `<div class="cs-grid">
+      ${panel("מה אני מגדיר, במילים שלי", `<div class="panel-body">
+          <p class="lead" style="margin:0 0 12px">כתבו כאן בחופשיות מה חשוב לכם בבדיקה של ${esc(c.name)}, כמו שהייתם מסבירים לבודק חדש. כל שורה היא הגדרה. אין צורך בניסוח מיוחד.</p>
+          <textarea id="cs-free" class="free-text" rows="9" placeholder="למשל:&#10;מי שכתב את ההסבר במילים במקום בסימונים לא מאבד נקודות.&#10;בהגשה 3 לא להוריד על סדר השורות במטריצה.&#10;מה עושים עם מי שהגיש את הדף הלא נכון?">${esc(draft)}</textarea>
+          <div class="free-foot"><span class="${dirty ? "warn-text" : "muted"}" id="free-status">${status}</span>
+            ${dirty ? `<button class="btn ghost" data-act="free-undo">ביטול השינויים</button>` : ""}
+            <button class="btn primary" data-act="free-save" ${S.freeBusy ? "disabled" : ""}>${S.freeBusy ? ICON.spin : ICON.check}${S.freeBusy ? "קורא ומבין…" : "שמור"}</button></div>
+        </div>`, { lg: "csFree", cls: "full" })}
+      ${panel("כך המערכת הבינה", `<div class="panel-body tight">${f.rules.length ? `<ul class="free-rules">${f.rules.map((r, i) => `<li class="${r.kind}">
+            <span class="fr-n">${i + 1}</span>
+            <div class="fr-t">${esc(r.text)}<small>${r.kind === "question"
+              ? `<span class="tag warn">${ICON.q}לא ברור למערכת</span>תעלה כדילמה ביצירת המחוון של ההגשה הפתוחה`
+              : `<span class="tag ok">${ICON.check}כלל בתוקף</span>חל על: ${esc(r.scope)}`}</small></div></li>`).join("")}</ul>`
+          : `<div class="empty slim">כשתשמרו, כאן יופיע מה המערכת הבינה מכל שורה, כדי שתוכלו לוודא שהבינה נכון.</div>`}</div>`,
+        { cls: "full", meta: f.rules.length ? `${f.rules.length - qs} כללים${qs ? ` · ${plural(qs, "שאלה אחת", "שאלות")} לדילמה` : ""}` : "" })}
+    </div>`;
   }
 
   function sameView(title, desc) {
@@ -838,7 +878,7 @@
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView, pull: pullView, rubric: rubricView, grade: gradeView, review: reviewView,
-    "course-settings": courseSettingsView,
+    "course-settings": courseSettingsView, "course-free": courseSettingsView,
     stats: () => sameView("סטטיסטיקה", "הנתונים המלאים של כל המטלות."),
     runs: () => sameView("יומן פעילות", "מי עשה מה ומתי."),
     connections: () => sameView("חיבורים והגדרות", "איך המערכת בנויה ומה מחובר עכשיו."),
@@ -857,6 +897,7 @@
       <p class="nav-group">הקורס</p>
       ${item("course", ICON.book, "ההגשות של הקורס")}
       ${item("course-settings", ICON.sliders, "הגדרות הקורס")}
+      ${item("course-free", ICON.pen, "הגדרות במילים שלי")}
       <p class="nav-group">מערכת</p>
       ${item("stats", ICON.chart, "סטטיסטיקה")}${item("runs", ICON.clock, "יומן פעילות")}${item("connections", ICON.sliders, "חיבורים והגדרות")}`;
     $("#me").innerHTML = `<span class="avatar">${esc(initials(S.user))}</span><span class="me-text"><b>שלום, ${esc(S.user)}</b><small>בודק/ת תרגילים</small></span>
@@ -1134,6 +1175,18 @@
       case "note-cancel": { const w = curWork(), m = w.marks.find((x) => x.id === btn.dataset.id); if (m.fresh) w.marks = w.marks.filter((x) => x !== m); S.edit = null; render(); break; }
       case "note-del": { const w = curWork(), m = w.marks.find((x) => x.id === btn.dataset.id); if (m.fresh) { w.marks = w.marks.filter((x) => x !== m); S.edit = null; render(); break; } m.gone = true; S.edit = null; afterWorkChange(`ההערה נמחקה${m.pts ? ` ו-${m.pts} הנקודות חזרו` : ""}.`, { q: m.q, text: `לא מורידים על "${m.text}"` }); break; }
       // הגדרות הקורס
+      case "free-save": {
+        const s = settings(), f = s.free, text = ($("#cs-free")?.value ?? f.draft ?? f.text).trim(), n = courseAsgs().length;
+        f.text = text; delete f.draft; S.freeBusy = true; render();
+        setTimeout(() => {
+          f.rules = understand(text); f.at = "20/12 " + new Date().toTimeString().slice(0, 5); S.freeBusy = false;
+          const qs = f.rules.filter((r) => r.kind === "question").length;
+          csSaved();
+          toast(`נשמר. המערכת הבינה ${f.rules.length - qs} כללים${qs ? ` ו${plural(qs, "שאלה אחת שתעלה", `שאלות שיעלו`)} כדילמה` : ""}. המחוון והסקיל של ${n} ההגשות עודכנו.`);
+        }, 1300);
+        break;
+      }
+      case "free-undo": delete settings().free.draft; render(); break;
       case "map-add": { const s = settings(); s.moodle.table.push([0, 0, 0]); csSaved(); break; }
       case "map-del": { const s = settings(); s.moodle.table.splice(Number(btn.dataset.i), 1); csSaved(); break; }
       case "learn-edit": S.csEditLearn = btn.dataset.id; render(); $("#learn-edit")?.focus(); break;
@@ -1167,6 +1220,12 @@
     const t = e.target;
     if (t.id === "rv-q") { const V = rvState(cur()); V.q = t.value; V.show = 30; render(); return; }
     if (t.id === "cs-try") { S.csTry = t.value; render(); return; }
+    if (t.id === "cs-free") {
+      const f = settings().free, was = (f.draft ?? f.text) !== f.text;
+      f.draft = t.value;
+      if ((f.draft !== f.text) !== was) render(); // מופיע או נעלם "ביטול השינויים"
+      return;
+    }
     if (t.dataset.dlOther) { const d = rb(cur()).dilemmas.find((x) => x.id === t.dataset.dlOther); d.other = t.value; if (d.pick !== "other") { d.pick = "other"; render(); } return; }
     if (t.id === "wk-fb" && S.work) curWork().fb = t.value;
   });

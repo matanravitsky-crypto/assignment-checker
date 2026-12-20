@@ -390,3 +390,22 @@
 .same-note svg { color: var(--blue); }
 
 @media (prefers-reduced-motion: reduce) { .ccard, .learned li.fresh { transition: none; animation: none; } }
+
+/* ---------- הגדרות הקורס: במילים שלי (מלל חופשי) ---------- */
+.cs-tabs { margin: 6px 0 16px; }
+.cs-tabs .tab { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+.cs-tabs .tab svg { width: 16px; height: 16px; }
+.cs-tabs .tab .c { font-size: 11.5px; font-weight: 700; background: var(--blue-soft); color: var(--blue); border-radius: 99px; padding: 0 7px; }
+.free-text { display: block; width: 100%; box-sizing: border-box; min-height: 220px; resize: vertical; padding: 14px 16px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-md); background: var(--sheet); color: var(--ink); font: 400 15.5px/1.85 var(--font-ui); }
+.free-text:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.free-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.free-foot > span { margin-inline-end: auto; font-size: 13px; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.free-rules { list-style: none; margin: 0; padding: 0; }
+.free-rules li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.free-rules li:last-child { border-bottom: 0; }
+.fr-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--ok-soft); color: var(--ok); }
+.free-rules li.question .fr-n { background: var(--warn-soft); color: var(--warn); }
+.fr-t { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.6; }
+.fr-t small { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
+.fr-t .tag svg { width: 13px; height: 13px; }
