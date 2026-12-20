@@ -1591,12 +1591,14 @@ def returned_numbers(assignment_dir: Path, marked: dict[str, list[Path]],
 
 # ---------- בדיקה ידנית ----------
 def save_review(root: Path, course: str, assignment: str, number: str, points: list, comments: list, feedback: str,
-                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None,
+                submitted: list | None = None) -> dict:
     """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר.
-    marks: המלבנים שהוא הזיז על העבודה (grade_edit.edit_grade)."""
+    marks: הסימונים שהוא שינה על העבודה (הזיז, כתב מחדש, מחק); submitted: מה הוגש, כשציון הקורס נקבע לפי זה
+    (grade_edit.edit_grade)."""
     a = find_assignment(root, course, assignment)
     out = grading.save_review(a.dir, number, points, comments, feedback, by=moodle_lock.me(), mistakes=mistakes,
-                              reason=reason, marks=marks)
+                              reason=reason, marks=marks, submitted=submitted)
     # השורה של העבודה כמו שהיא עכשיו בתיקייה: האתר מעדכן רק אותה ועובר מיד לעבודה הבאה, בלי לחכות למצב המלא
     try:
         sub = sub_view(root, course, assignment, number)
@@ -1877,6 +1879,10 @@ def _note_fields(note: dict, res: dict) -> dict:
         "gradedWith": {"model": str(note.get("model") or ""), "via": str(note.get("via") or ""),
                        "effort": str(note.get("effort") or ""), "at": str(note.get("graded_at") or "")} if note.get("model") else None,
         "missing": str(res.get("missing") or "") if review else "",
+        # ציון הקורס (מה שעולה למודל כשהוא נקבע לפי מה שהוגש), ומה הוגש לכל סעיף במחוון. None: לא ידוע
+        "courseGrade": _score(res.get("course_grade")),
+        "submitted": [x is True for x in note["submitted"]] if isinstance(note.get("submitted"), list) and note["submitted"] else None,
+        "courseWhy": str(note.get("course_why") or ""),
     }
 
 
@@ -1992,6 +1998,15 @@ def sub_view(root: Path, course: str, assignment: str, number: str) -> dict | No
     return subs[0] if subs else None
 
 
+def _course_policy(ctx) -> dict | None:
+    """מטלה שהציון שלה במודל נקבע לפי מה שהוגש (grades.course_policy): איך סופרים שאלה, ולאיזו שאלה כל סעיף במחוון
+    שייך. בבדיקה הידנית אדם מסמן מה הוגש, והאתר מראה את הציון שיעלה. None: למודל עולה ציון המחוון."""
+    if ctx.policy is None:
+        return None
+    return {"perQuestion": str(ctx.policy.get("per_question") or "share"),
+            "groups": [moodle_grades.question_of(q.label) for q in ctx.questions]}
+
+
 def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_view.Assignment, owners: dict,
                      grading_now: set) -> dict:
     """מטלה אחת כמו שהאתר מציג אותה."""
@@ -2011,7 +2026,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
         "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                    for q in ctx.questions],
-        "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "solution": (a.dir / grading.SOLUTION).is_file(),
+        "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "coursePolicy": _course_policy(ctx), "solution": (a.dir / grading.SOLUTION).is_file(),
         "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
         "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
         "warnings": [f"עותק כפול של טבלת המפתח: {c}" for c in key_conflicts(a)]

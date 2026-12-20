@@ -630,7 +630,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.save_review(root, course, assignment, number, points, body.get("comments") or [],
                                                       str(body.get("feedback") or ""), body.get("mistakes"),
-                                                      reason=str(body.get("reason") or ""), marks=body.get("marks")))
+                                                      reason=str(body.get("reason") or ""), marks=body.get("marks"),
+                                                      submitted=body.get("submitted")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except grade_edit.ReasonRequired as e:
