@@ -333,12 +333,18 @@
         ${lgBox("login", true)}
       </form>`;
   }
-  const NAMES = { matan: "מתן רביצקי", "מתן": "מתן רביצקי" };
+  // משתמשים לדוגמה: שם המשתמש ← השם שמוצג והברכה. כל שם אחר נכנס כמו שהוא, עם "שלום"
+  const USERS = {
+    matan: { name: "מתן רביצקי", hi: "ברוך הבא" },
+    shira: { name: "שירה טיקו", hi: "ברוכה הבאה" },
+  };
+  const ALIASES = { "מתן": "matan", "שירה": "shira", tikochin: "shira" };
+  const userOf = (u) => { const k = u.trim().toLowerCase(); return USERS[ALIASES[k] || k] || Object.values(USERS).find((x) => x.name === u.trim()); };
+  const hello = (name) => (Object.values(USERS).find((x) => x.name === name) || { hi: "שלום" }).hi;
 
   // ---------- הקורסים שלי ----------
   function coursesView() {
-    const first = S.user.split(" ")[0];
-    return `<div class="page-head"><div><h1>הקורסים שלי</h1><p>שלום ${esc(first)}. אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
+    return `<div class="page-head"><div><p class="hello">${hello(S.user)}, ${esc(S.user)}</p><h1>הקורסים שלי</h1><p>אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
         <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
       <div class="course-cards">${PD.courses.map((c) => {
         const list = courseAsgs(c.id), A = currentOf(c.id), done = list.filter((a) => stageDone(a).review).length;
@@ -896,12 +902,19 @@
         ${k === "review" && A.graded ? `<span class="nav-badge warn">${works(A).filter((w) => !w.seen).length || ""}</span>` : k === "rubric" && rb(A).phase === "dilemmas" ? `<span class="nav-badge warn">${rb(A).dilemmas.filter((d) => !d.answer).length || ""}</span>` : ""}</a>`).join("")}
       <p class="nav-group">הקורס</p>
       ${item("course", ICON.book, "ההגשות של הקורס")}
-      ${item("course-settings", ICON.sliders, "הגדרות הקורס")}
-      ${item("course-free", ICON.pen, "הגדרות במילים שלי")}
+      ${item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "")}
       <p class="nav-group">מערכת</p>
       ${item("stats", ICON.chart, "סטטיסטיקה")}${item("runs", ICON.clock, "יומן פעילות")}${item("connections", ICON.sliders, "חיבורים והגדרות")}`;
-    $("#me").innerHTML = `<span class="avatar">${esc(initials(S.user))}</span><span class="me-text"><b>שלום, ${esc(S.user)}</b><small>בודק/ת תרגילים</small></span>
+    $("#me").innerHTML = `<span class="avatar">${esc(initials(S.user))}</span><span class="me-text"><b>${hello(S.user)}, ${esc(S.user)}</b><small>בודק/ת תרגילים</small></span>
       <button type="button" class="link" data-act="logout">יציאה</button>`;
+  }
+  // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
+  function menu(open) {
+    $("#sidebar").classList.toggle("open", open);
+    $("#menu-btn").setAttribute("aria-expanded", open);
+    const s = $("#scrim");
+    s.hidden = !open;
+    requestAnimationFrame(() => s.classList.toggle("on", open));
   }
   function renderPickers() {
     const cs = $("#course-select"), as = $("#assignment-select");
@@ -1041,13 +1054,15 @@
     if (lg) { e.preventDefault(); const k = lg.dataset.logic; S.logicOpen[k] = !lgOpen(k); if (S.logicAll && !S.logicOpen[k]) { S.logicAll = false; Object.keys(LG).forEach((x) => (S.logicOpen[x] = x !== k)); } render(); return; }
     if (t.closest("#logic-all")) { S.logicAll = !S.logicAll; if (!S.logicAll) S.logicOpen = {}; render(); return; }
     if (t.closest("#theme-btn")) { const r = document.documentElement, dark = r.dataset.theme === "dark" || (!r.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches); r.dataset.theme = dark ? "light" : "dark"; return; }
-    if (t.closest("#menu-btn")) { $("#sidebar").classList.toggle("open"); return; }
+    if (t.closest("#menu-btn")) { menu(!$("#sidebar").classList.contains("open")); return; }
+    if (t.closest("#scrim")) { menu(false); return; }
 
     const cc = t.closest("[data-course]");
     if (cc) { S.courseId = cc.dataset.course; S.assignmentId = currentOf(S.courseId).id; S.work = null; }
     const ar = t.closest("[data-asg]");
     if (ar) { S.assignmentId = ar.dataset.asg; S.work = null; location.hash = "#home"; return; }
-    if (t.closest(".nav a")) { S.work = null; S.placing = false; $("#sidebar").classList.remove("open"); }
+    if (t.closest(".nav a")) { S.work = null; S.placing = false; }
+    if (t.closest("#sidebar a, #sidebar [data-act]")) menu(false);
 
     // הסקירה: בחירה, סינון, פתיחת עבודה
     const sel = t.closest("[data-sel]");
@@ -1233,12 +1248,13 @@
     if (e.target.id !== "login-form") return;
     e.preventDefault();
     const u = $("#lg-user").value.trim();
-    S.user = NAMES[u.toLowerCase()] || u || "מתן רביצקי";
+    S.user = userOf(u)?.name || u || "מתן רביצקי";
     try { sessionStorage.setItem("proto:user", S.user); } catch {}
     location.hash = "#courses";
     render();
   });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("#sidebar").classList.contains("open")) { menu(false); return; }
     if (e.key === "Escape") { if (S.modal && S.modal.phase !== "run") { S.modal = null; render(); } else if (S.placing) { S.placing = false; render(); } }
   });
   window.addEventListener("hashchange", () => { if (route() !== "review" && route() !== "rubric") S.work = null; render(); });
