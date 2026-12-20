@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>בודק חכם – אב-טיפוס לכל הבודקים</title>
+  <meta name="claude:search" content="אב-טיפוס לחיץ של מערכת לבדיקת תרגילי בית במתמטיקה. נכנסים עם שם משתמש, בוחרים קורס ומטלה, בונים מחוון עם דילמות ועבודות לדוגמה, עוברים על כל העבודות הבדוקות ומעלים למודל. כמו לוח בקרה של מערכת ניהול מטלות, בעברית ומימין לשמאל, עם נתוני דוגמה.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Frank+Ruhl+Libre:wght@500;700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- styles.css: העתק של website/styles.css של האתר (20/12). proto.css רק מוסיף את הרכיבים החדשים, באותם משתנים -->
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="proto.css">
+</head>
+<body>
+  <a class="skip" href="#main">דלג לתוכן</a>
+
+  <!-- מסך הכניסה: מוצג עד שנכנסים -->
+  <div class="login" id="login" hidden></div>
+
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar" id="sidebar" aria-label="ניווט ראשי">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M8 17l5 5 11-13" /></svg>
+        </span>
+        <span class="brand-text">
+          <strong>בודק חכם</strong>
+          <small>בדיקה אוטומטית של תרגילי בית</small>
+        </span>
+      </div>
+
+      <div class="me" id="me"></div>
+
+      <nav class="nav" id="nav"></nav>
+
+      <div class="sidebar-foot">
+        <a class="conn ok" href="#connections">
+          <span class="dot ok"></span>
+          <span>מודל</span>
+          <em>מחובר לבד, דרך התוסף</em>
+        </a>
+        <a class="conn ok" href="#connections">
+          <span class="dot ok"></span>
+          <span>Claude</span>
+          <em>מחובר</em>
+        </a>
+        <a class="conn ok" href="#connections">
+          <span class="dot ok"></span>
+          <span>OneDrive</span>
+          <em>מחובר</em>
+        </a>
+        <p class="proto-note">אב-טיפוס: נתוני דוגמה, בלי חיבור אמיתי.</p>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menu-btn" aria-label="פתח תפריט">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
+        <div class="pickers" id="pickers">
+          <label class="picker">
+            <span class="sr">קורס</span>
+            <select id="course-select"></select>
+          </label>
+          <label class="picker">
+            <span class="sr">מטלה</span>
+            <select id="assignment-select"></select>
+          </label>
+        </div>
+
+        <div class="top-actions">
+          <button class="btn secondary small logic-all" id="logic-all" aria-pressed="false" title="פותח את ההסבר 'מה קורה כאן' בכל החלונות">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.6v.4"/></svg>
+            <span>הלוגיקה בכל החלונות</span>
+          </button>
+          <span class="demo-badge ok">מחובר ל-OneDrive</span>
+          <button class="btn ghost" id="theme-btn" aria-label="החלף ערכת צבעים">
+            <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="modal-wrap" id="modal" hidden></div>
+  <div class="toast-wrap" id="toasts" role="status" aria-live="polite"></div>
+
+  <script src="proto-data.js"></script>
+  <script src="proto.js"></script>
+</body>
+</html>
