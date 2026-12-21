@@ -525,3 +525,38 @@ def test_a_course_that_cannot_be_added_changes_nothing(team, server, body):
 def test_no_course_is_added_without_a_list(root, server):
     assert post(server, "/api/courses", {"name": "Calculus 1", "title": "x"})[0] == 409
     assert not (root / "Calculus 1").exists()
+
+
+# ---------- the team from the command line: an email and a role each ----------
+def test_people_and_courses_are_added_from_the_command_line(root, monkeypatch, capsys):
+    from dashboard.__main__ import main
+    monkeypatch.setattr("dashboard.__main__.cfg.load_env", lambda: None)
+    monkeypatch.setattr("dashboard.__main__.shared_folder.find_root", lambda: root)
+    assert main(["access", "add", GRADER]) == 2 and not access.enabled(root)          # never before init
+    assert main(["access", "init", ADMIN, "--name", "המרצה"]) == 0
+    assert main(["access", "add", MANAGER, "--role", "manager", "--name", "מנהלת", "--course", COURSE]) == 0
+    assert main(["access", "add", GRADER, "--course", COURSE, "--course", DM]) == 0   # a grader is the default
+    assert main(["access", "add", "second@bgu.ac.il", "--role", "admin", "--course", COURSE]) == 0
+    assert main(["access", "add", GRADER]) == 2                                       # already there
+    assert main(["access", "add", "x@post.bgu.ac.il", "--course", "No Such Course"]) == 2
+    assert main(["access", "add", "someone@gmail.com x"]) == 2
+    assert access.person(root, MANAGER) | {"added_at": ""} == {"email": MANAGER, "name": "מנהלת", "role": "manager",
+                                                             "courses": [COURSE], "added_by": "setup", "added_at": ""}
+    assert access.person(root, GRADER)["role"] == "editor" and access.person(root, GRADER)["courses"] == sorted([COURSE, DM])
+    assert "courses" not in access.person(root, "second@bgu.ac.il") and access.person(root, "x@post.bgu.ac.il") is None
+    assert main(["access", "course", "Calculus 1", "--title", 'חדו"א 1', "--manager", MANAGER]) == 0
+    assert access.person(root, MANAGER)["courses"] == sorted(["Calculus 1", COURSE])
+    assert main(["access", "course", "Calculus 1", "--title", "x"]) == 2
+    assert main(["access", "remove", GRADER]) == 0 and access.person(root, GRADER) is None
+    assert [e["by"] for e in access.history(root)][-1] == "setup"
+    capsys.readouterr()
+    assert main(["access"]) == 0 and "2 אדמינים, 1 מנהלי קורס" in capsys.readouterr().out
+
+
+def test_the_site_cannot_pose_as_the_command_line(team, server):
+    """`by` is always the signed-in person's email; "setup" in a request's body changes nothing."""
+    body = {"action": "add", "email": "x@post.bgu.ac.il", "role": "admin", "by": "setup"}
+    assert post(server, "/api/access", body, EDITOR)[0] == 403
+    assert post(server, "/api/access", body)[0] == 401
+    with pytest.raises(access.AccessError):
+        access.add(team, "setup", "x@post.bgu.ac.il")            # an equal string is not the constant itself

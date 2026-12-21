@@ -32,7 +32,11 @@ GRANTS = ("admin", "manager")                                            # מי 
 EDITOR_CAN = ("pull", "grade", "review", "rubric", "reports", "return")  # מה עורך יכול לעשות
 VIEWER_SEES = ("progress", "stats", "reports", "works")                   # מה צופה יכול לראות
 NEW_VIEWER_SEES = ("progress", "stats")                                   # ברירת המחדל לצופה חדש
-SETUP = "setup"                                                           # מי "הוסיף" את המנהל הראשון
+class _Setup(str):
+    """מי שיושב ליד התיקייה עצמה (שורת הפקודה). נבדק לפי העצם עצמו (`is`), כך שמחרוזת "setup" שהגיעה מבחוץ אינה הוא."""
+
+
+SETUP = _Setup("setup")                                                   # מי "הוסיף" את האדמין הראשון
 
 _EMAIL = re.compile(r"^[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
@@ -400,6 +404,8 @@ def _as_granter(root: Path, by) -> tuple[list[dict], str, dict]:
     people = read(root)
     if not people:
         raise AccessError("עוד אין רשימת הרשאות.")
+    if by is SETUP:  # שורת הפקודה במחשב שהתיקייה בו (python -m dashboard access add). השרת אף פעם לא שולח את זה:
+        return people, SETUP, {"role": "admin"}  # הוא שולח את המייל של מי שמחובר, ו-SETUP אינו מייל
     try:
         by = email_of(by)
     except AccessError:

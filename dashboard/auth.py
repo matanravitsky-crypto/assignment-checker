@@ -35,8 +35,10 @@ from pathlib import Path
 
 from moodle import access, atomic, paths
 
-# מזהה האפליקציה שנרשמה ב-Google (לא סוד). ריק עד שרושמים אותה; GOOGLE_CLIENT_ID ב-.env גובר (לניסוי).
-CLIENT_ID = ""
+# מזהה האפליקציה שנרשמה ב-Google (לא סוד: הדפדפן של כל מי שנכנס רואה אותו). הפרויקט bodek-hacham בארגון
+# post.bgu.ac.il, פנימי לארגון; נרשם 2026-12-18. GOOGLE_CLIENT_ID ב-.env גובר (לניסוי, או לרישום אחר).
+# המזהה לבדו לא מפעיל דבר: כל עוד אין רשימת הרשאות (moodle/access.py) אין התחברות.
+CLIENT_ID = "485909408216-7k6uunkrojbrsqutoedtuccufrgamp2f.apps.googleusercontent.com"
 ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 KEYS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 KEYS_FILE = "Google sign-in keys.json"   # בתיקיית העבודה המקומית
@@ -45,7 +47,7 @@ KEYS_RETRY_S = 300                        # מפתח לא מוכר: לא שוא�
 DOMAINS = ("post.bgu.ac.il", "bgu.ac.il")  # הארגונים שמהם מותר להתחבר; SIGN_IN_DOMAINS ב-.env גובר, "*" = כל חשבון
 CLOCK_SKEW_S = 60
 MIN_KEY_BITS = 2048
-SESSION_HOURS = 12
+SESSION_HOURS = 24
 MAX_SESSIONS = 200
 MAX_TOKEN_CHARS = 8192
 # DigestInfo של SHA-256 (RFC 8017, 9.2): מה שבא לפני הגיבוב בתוך הבלוק החתום

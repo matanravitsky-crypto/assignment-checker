@@ -202,10 +202,10 @@ def test_no_network_keeps_the_keys_there_are(tmp_path):
 
 
 # ---------- sessions ----------
-def test_a_session_lasts_twelve_hours():
+def test_a_session_lasts_a_day():
     s = auth.Sessions()
     key, until = s.open(ADMIN, now=NOW)
-    assert until == NOW + 12 * 3600 and len(key) >= 40
+    assert until == NOW + 24 * 3600 and len(key) >= 40
     assert s.who(key, now=NOW + 1) == ADMIN
     assert s.who(key, now=until - 1) == ADMIN
     assert s.who(key, now=until) is None
@@ -265,7 +265,7 @@ def log(root):
 def test_someone_on_the_list_signs_in(team, google):
     s = auth.Sessions()
     got = auth.sign_in(team, token(), google, s, now=NOW)
-    assert got["person"]["email"] == ADMIN and got["person"]["role"] == "admin" and got["until"] == NOW + 12 * 3600
+    assert got["person"]["email"] == ADMIN and got["person"]["role"] == "admin" and got["until"] == NOW + 24 * 3600
     assert auth.current(team, got["key"], s, now=NOW + 5)["role"] == "admin"
     assert auth.current(team, "another key", s, now=NOW + 5) is None
     assert access.person(team, ADMIN)["sub"] == "1000001"  # the account is bound at the first sign-in
@@ -326,7 +326,8 @@ def test_a_damaged_list_locks_sign_in_too(team, google):
 
 def test_without_a_client_id_nobody_signs_in(team, google, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID")
-    assert auth.client_id() == ""                          # the code ships with no client id until Google registration
+    monkeypatch.setattr(auth, "CLIENT_ID", "")              # a system whose Google registration is missing
+    assert auth.client_id() == ""
     with pytest.raises(auth.AuthError) as e:
         auth.sign_in(team, token(), google, auth.Sessions(), now=NOW)
     assert e.value.reason == "not_configured"
