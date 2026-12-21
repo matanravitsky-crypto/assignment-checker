@@ -103,8 +103,8 @@
     },
     ret: {
       no: 3, route: "/return", name: "החזרה לאוניברסיטה",
-      desc: "העבודות המסומנות עולות למודל כקובצי משוב. המערכת אורזת רק מה שחדש או השתנה מאז ההעלאה הקודמת, בודקת שהמחשב מוכן, ואחרי אישור שלך Claude בכרום מעלה כל קובץ ZIP לעמוד \"העלאת מספר קובצי משוב\" במודל. אחרי כל קובץ המערכת בודקת שמודל קלט בדיוק את מספר העבודות שבו, ורושמת אותן ביומן ההעלאה.",
-      steps: ["הכנת קובצי ZIP", "העלאה למודל דרך Claude בכרום", "אימות מול מודל"],
+      desc: "העבודות המסומנות עולות למודל כקובצי משוב. המערכת אורזת רק מה שחדש או השתנה מאז ההעלאה הקודמת, ואחרי אישור שלך נותנת סקריפט שמדביקים בעמוד ההגשות במודל, בדפדפן שלך: הוא מעלה כל קובץ ZIP לטופס \"העלאת מספר קובצי משוב\". אחרי כל קובץ המערכת בודקת שמודל קלט בדיוק את מספר העבודות שבו, ורושמת אותן ביומן ההעלאה.",
+      steps: ["הכנת קובצי ZIP", "העלאה למודל (סקריפט בדפדפן שלך)", "אימות מול מודל"],
       tabs: [["list", "העבודות להעלאה"], ["instr", "מה עולה למודל"], ["conn", "חיבור למודל"]],
     },
   };
@@ -845,11 +845,28 @@
     if (S?.running) {
       if (!sendHere()) return `<div class="banner">${ICON.spin}<div>העלאה למודל רצה עכשיו במטלה אחרת. אפשר להכין העלאה חדשה כשהיא תסתיים.</div></div>`;
       const pct = S.total ? Math.round((100 * (S.done || 0)) / S.total) : 0;
+      if (S.by_script && S.script_state === "paste") {
+        const sc = LOCAL.sendScript?.batchId === S.batch_id ? LOCAL.sendScript : null;
+        return `<section class="panel report send-panel" aria-live="polite">
+        <div class="panel-head"><h3>${S.dry_run ? "בדיקה יבשה מול מודל" : "העלאה למודל"}: הסקריפט מוכן</h3><span class="end tag warn">מחכה שתדביקו</span></div>
+        <div class="panel-body">
+          <p class="send-line">${ICON.spin}<b>${sc ? "לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:" : "ההעלאה מחכה לסקריפט, אבל העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה."}</b></p>
+          ${sc ? UPLOAD_PASTE_STEPS : ""}
+          <div class="gp-act">
+            ${sc ? `<button class="btn primary" data-act="send-script-go">${ICON.upload}העתק את הסקריפט ופתח את מודל</button>
+            <button class="btn small" data-act="send-script-copy">העתק שוב</button>` : ""}
+            <button class="btn ghost" data-act="send-stop" ${LOCAL.stopping ? "disabled" : ""}>ביטול</button>
+          </div>
+          <p class="hint">${S.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את קובצי ה-ZIP שאישרת, למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה ציון או הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>
+        </div>
+      </section>`;
+      }
       return `<section class="panel report send-panel" aria-live="polite">
         <div class="panel-head"><h3>${S.phase === "grades" ? "העלאת ציונים למודל" : "העלאה למודל"}</h3>${S.phase === "grades" ? "" : `<span class="end tag">${S.done || 0} מתוך ${S.total} הועלו</span>`}</div>
         <div class="panel-body">
           <p class="send-line">${ICON.spin}<b>${sendProgressText()}</b></p>
           <div class="send-bar" role="progressbar" aria-label="התקדמות ההעלאה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+          ${S.by_script ? `<p class="hint">הסקריפט רץ בלשונית של מודל: לא סוגרים אותה עד שהפס שבראשה ירוק.</p>` : ""}
           ${LOCAL.stopping ? `<p class="hint">ביקשת לעצור: ההעלאה תיעצר אחרי הקובץ הנוכחי.</p>` : ""}
           ${S.phase === "grades" ? "" : `<div class="send-actions"><button class="btn secondary" data-act="send-stop" ${LOCAL.stopping ? "disabled" : ""}>עצור אחרי הקובץ הנוכחי</button></div>`}
         </div>
@@ -874,10 +891,12 @@
           <p class="send-line"><b>${esc(b.summary)}</b></p>
           <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span>${z.count} files, ${z.mb} MB</span></li>`).join("")}</ul>
           ${noteList}
+          ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך. הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}
           ${b.grades ? `<p class="hint">אחרי הקבצים עולים גם ${b.grades} ציונים: Claude מוריד ממודל גיליון ציונים טרי, המערכת ממלאת אותו לפי מזהה המשתתף מאותם ציונים שב-"Grades for Moodle.csv", ומודל שומר אותם רק אם רשימת השינויים שלו תואמת בדיוק. אחרת שום ציון לא משתנה.</p>` : ""}
-          <p class="send-warn">${ICON.warn}<span>אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף.</span></p>
+          <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>
           <div class="send-actions">
             <button class="btn primary" data-act="send-confirm" ${LOCAL.starting ? "disabled" : ""}>${LOCAL.starting ? ICON.spin : ICON.upload}העלה למודל</button>
+            ${b.by_script ? `<button class="btn secondary" data-act="send-dry" ${LOCAL.starting ? "disabled" : ""}>בדיקה יבשה</button>` : ""}
             <button class="btn secondary" data-act="send-cancel" ${LOCAL.starting ? "disabled" : ""}>ביטול</button>
           </div>
         </div>
@@ -918,6 +937,26 @@
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // העלאה בסקריפט שהאדם מדביק בעמוד של מודל (Claude לא פותח את מודל). מערכת ישנה שעוד לא יודעת מעלה כמו קודם
+  const byScriptUpload = () => !!LOCAL.health?.uploadByScript;
+  const UPLOAD_PASTE_STEPS = `<ol class="paste-steps">
+      <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
+      <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+      <li>אם Chrome שואל אם לאפשר למודל גישה לרשת המקומית או לאפליקציות במחשב הזה: מאשרים. כך הסקריפט מקבל את הקבצים מהמערכת שבמחשב.</li>
+      <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
+    </ol>`;
+  async function sendScriptCopy() {
+    const sc = LOCAL.sendScript;
+    if (!sc) return false;
+    const ok = await copyText(sc.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה נכשלה. לוחצים שוב על הכפתור.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  async function sendScriptGo() {
+    const sc = LOCAL.sendScript;
+    if (!sc || !(await sendScriptCopy())) return;
+    window.open(sc.url, "_blank", "noopener");
+  }
 
   // "העלה N למודל": רק מכינים אצווה ומראים חלון אישור. שום דבר לא עולה לפני ה"כן"
   async function prepareLocalSend() {
@@ -928,7 +967,7 @@
     LOCAL.batch = null;
     render();
     try {
-      const rep = await api("api/upload/prepare", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder }) });
+      const rep = await api("api/upload/prepare", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, byScript: byScriptUpload() }) });
       if (!rep.zips?.length && rep.grades) LOCAL.gradesAsk = { count: rep.grades, assignmentId: A.id, summary: `כל העבודות הבדוקות כבר במודל. ${rep.grades} ציונים יעלו עכשיו.` };
       else LOCAL.batch = { ...rep, assignmentId: A.id };
       delete state.run[A.id];
@@ -974,14 +1013,18 @@
   }
 
   // אחרי ה"כן" (או "המשך"): מתחילים, ושואלים את השרת על המצב כל 2 שניות, כמו בבדיקה
-  async function startLocalSend(batchId) {
+  async function startLocalSend(batchId, dryRun = false) {
     const A = cur();
     if (!A || !batchId || LOCAL.starting || LOCAL.sending?.running) return;
     LOCAL.starting = true;
     render();
     try {
-      LOCAL.sending = await api("api/upload/start", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, batchId }) });
-      LOCAL.batch = null;
+      const byScript = byScriptUpload();
+      const rep = await api("api/upload/start", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, batchId, byScript, dryRun: byScript && dryRun }) });
+      LOCAL.sendScript = rep.script ? { script: rep.script, url: rep.url, batchId } : null;
+      delete rep.script;
+      LOCAL.sending = rep;
+      if (!dryRun) LOCAL.batch = null;  // אחרי בדיקה יבשה חלון האישור נשאר, להעלאה עצמה
       LOCAL.stopping = false;
       render();
       followSend();
@@ -1049,6 +1092,7 @@
     if (!A || state.run[A.id] || LOCAL.sending?.running || LOCAL.starting || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     LOCAL.batch = null;
     LOCAL.gradesAsk = null;
+    if (then === "send" && byScriptUpload()) { prepareLocalSend(); return; }  // בסקריפט אין מה לבדוק ב-Claude ובכרום
     const rd = (LOCAL.rd = newReady(A, true, then));
     // הציונים: כפתור משלהם מראה "בודק שהמחשב מוכן…", וכפתור הקבצים לא מסתובב
     if (then === "send") state.run[A.id] = { stage: "ret", steps: RET_LOCAL_STEPS.map(() => "pending"), progress: "בודק שהמחשב מוכן…" };
@@ -3423,6 +3467,9 @@
           .catch(() => toast(`לא הצלחתי להעתיק. מסמנים את השורה ומעתיקים ביד (${IS_MAC ? "Cmd+C" : "Ctrl+C"}).`, ICON.warn));
       }
       if (a === "send-confirm" && LOCAL.batch?.assignmentId === cur().id) startLocalSend(LOCAL.batch.id);
+      if (a === "send-dry" && LOCAL.batch?.assignmentId === cur().id) startLocalSend(LOCAL.batch.id, true);
+      if (a === "send-script-go") sendScriptGo();
+      if (a === "send-script-copy") sendScriptCopy();
       if (a === "send-cancel") { LOCAL.batch = null; render(); }
       if (a === "grades-flow") startSendFlow("grades");
       if (a === "grades-confirm" && LOCAL.gradesAsk?.assignmentId === cur().id) startLocalGrades();

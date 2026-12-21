@@ -11,6 +11,7 @@ list from there, exactly as it took the site's.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 from . import anonymize, claude_driver, ingest, paths
 
 WATCH = Path(__file__).with_name("console_watch.js")
+UPLOAD = Path(__file__).with_name("console_upload.js")
 SINCE_MARGIN_S = 60 * 60  # a submission that came in while the last pull ran (the same hour as dashboard/actions._since)
 FILE_NAME = "Moodle pull script {id}.txt"  # in Downloads; not a name `ingest` takes (it takes "...-<id>.zip" / ".json")
 
@@ -53,6 +55,21 @@ def build(assignment_id: str, since: int = 0, limit: int = 0) -> str:
     lines = WATCH.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
     watch = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
     return watch.replace("__PARTS_SCRIPT__", parts.rstrip().rstrip(";")) + "\n"
+
+
+def build_upload(assignment_id: str, home: str, token: str) -> str:
+    """The text a person pastes to return a prepared batch (moodle/console_upload.js): it asks the system on this
+    computer, at `home` with the run's `token`, for each ZIP and puts it into Moodle's form with the person's own
+    session. It holds no file and no student; without a waiting upload on this computer it does nothing."""
+    if not str(assignment_id).isdigit():
+        raise ValueError(f"A Moodle assignment id is digits only, not {assignment_id!r}")
+    if not re.fullmatch(r"http://127\.0\.0\.1:\d{2,5}/[A-Za-z0-9/_-]+", home):
+        raise ValueError(f"The system's address must be on this computer, not {home!r}")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,}", token):
+        raise ValueError("The run's token is letters, digits, - and _ only")
+    lines = UPLOAD.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
+    text = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
+    return text.replace("__ASSIGNMENT_ID__", str(assignment_id)).replace("__HOME__", home).replace("__TOKEN__", token) + "\n"
 
 
 def save(assignment_id: str, text: str, downloads: Path | None = None) -> Path:

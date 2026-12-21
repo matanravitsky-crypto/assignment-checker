@@ -16,6 +16,7 @@ import base64
 import json
 import mimetypes
 import os
+import shutil
 import threading
 import webbrowser
 from http import HTTPStatus
@@ -38,6 +39,10 @@ SITE_ORIGINS = ("https://bodek-hacham.vercel.app",)
 # המקור הזה מקבל CORS רק לכתובות /api/sync/, ורק לקריאה
 SYNC_ORIGIN = "https://bgu365-my.sharepoint.com"
 SYNC_PREFIX = "/api/sync/"
+# מודל: הסקריפט שהאדם מדביק בעמוד ההגשות (moodle/console_upload.js) לוקח מכאן את קובצי ה-ZIP של ההעלאה ומדווח מה
+# מודל ענה. המקור הזה מקבל CORS רק לכתובות /api/upload/script/, וכל קריאה צריכה את האסימון של הריצה
+MOODLE_ORIGIN = "https://moodle.bgu.ac.il"
+SCRIPT_PREFIX = "/api/upload/script/"
 _lock = threading.Lock()  # משיכה אחת בכל פעם
 FILE_TYPES = (".pdf", ".jpg", ".jpeg", ".png")  # מה אפשר להוריד מ-"1 - Submissions to grade"
 STALE_UPLOAD = "הקבצים השתנו מאז ההכנה. צריך ללחוץ שוב על 'העלה למודל'."
@@ -77,7 +82,8 @@ class Handler(SimpleHTTPRequestHandler):
         # האתר הציבורי קורא את התשובות (CORS). אתרים אחרים לא
         headers = getattr(self, "headers", None)
         origin = headers.get("Origin") if headers else None
-        if origin in SITE_ORIGINS or (origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)):
+        if origin in SITE_ORIGINS or (origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)) \
+                or (origin == MOODLE_ORIGIN and self.path.startswith(SCRIPT_PREFIX)):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         if not urlparse(getattr(self, "path", "") or "").path.startswith("/api/"):
@@ -89,7 +95,8 @@ class Handler(SimpleHTTPRequestHandler):
         """בקשת ה-preflight של הדפדפן לפני שהאתר הציבורי פונה לשרת (כולל Private Network Access של Chrome)."""
         origin = self.headers.get("Origin")
         sync = origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)
-        if not self._host_ok() or (origin not in SITE_ORIGINS and not sync):
+        script = origin == MOODLE_ORIGIN and self.path.startswith(SCRIPT_PREFIX)
+        if not self._host_ok() or (origin not in SITE_ORIGINS and not sync and not script):
             return self.send_error(HTTPStatus.FORBIDDEN)
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Methods", "GET" if sync else "GET, POST")
@@ -150,7 +157,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "root": str(root) if root else None, "error": err,
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
                                "checking": st is None and via is None, "version": updater.version(),
-                               "pullByScript": True})  # האתר: "משוך" נותן סקריפט להדבקה, Claude לא פותח את מודל
+                               # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
+                               "pullByScript": True, "uploadByScript": True})
         if url.path == "/api/upload":
             return self._json(actions.send_status())
         if url.path == "/api/grades":
@@ -334,6 +342,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if url.path.startswith(SYNC_PREFIX):
             return self._sync(url)
+        if url.path.startswith(SCRIPT_PREFIX):
+            return self._script_upload(url)
         if url.path.startswith("/api/"):
             return self.send_error(HTTPStatus.NOT_FOUND)
         return super().do_GET()
@@ -373,8 +383,43 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.NOT_FOUND)
         return self.send_error(HTTPStatus.NOT_FOUND)
 
+    def _script_upload(self, url, body: dict | None = None) -> None:
+        """בשביל moodle/console_upload.js בלשונית של מודל: ה-ZIP הבא של ההעלאה שמחכה, הקובץ עצמו, ומה מודל ענה.
+        רק עם האסימון של הריצה (נוצר ב"העלה למודל" ונכתב לסקריפט), ורק ה-ZIP שהסקריפט מחזיק עכשיו."""
+        origin = self.headers.get("Origin")
+        local = origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
+        driver = actions.script_driver(parse_qs(url.query).get("token", [""])[0])
+        if driver is None or not (local or origin == MOODLE_ORIGIN):
+            return self.send_error(HTTPStatus.FORBIDDEN)
+        if body is not None:
+            if url.path != SCRIPT_PREFIX + "result":
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self._json({"ok": driver.result(body)})
+        if url.path == SCRIPT_PREFIX + "next":
+            return self._json(driver.next())
+        if url.path == SCRIPT_PREFIX + "zip":
+            path = driver.zip_path(parse_qs(url.query).get("name", [""])[0])
+            if path is None or not path.is_file():
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(path, "rb") as f:
+                shutil.copyfileobj(f, self.wfile, 1 << 20)
+            return
+        return self.send_error(HTTPStatus.NOT_FOUND)
+
     # ---------- POST ----------
     def do_POST(self):
+        if self._host_ok() and urlparse(self.path).path == SCRIPT_PREFIX + "result":
+            # מהסקריפט בלשונית של מודל: בלי הכותרת של האתר, עם האסימון של הריצה (נבדק ב-_script_upload)
+            try:
+                body = self._body()
+            except ValueError:
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            return self._script_upload(urlparse(self.path), body if isinstance(body, dict) else {})
         if not self._host_ok() or not self._write_ok():
             self._discard_body()  # else Windows may reset the connection before the client reads the 403
             return self.send_error(HTTPStatus.FORBIDDEN)
@@ -428,6 +473,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if url.path == "/api/pull" and not extra.get("full") and isinstance(body.get("limit"), int) \
                         and not isinstance(body.get("limit"), bool) and body["limit"] > 0:
                     extra["limit"] = body["limit"]  # רק כמה הגשות (למשל לניסוי), לא את כולן
+                if url.path == "/api/upload/prepare" and body.get("byScript") is True:
+                    extra["by_script"] = True  # קובצי ZIP בגודל של העלאה בסקריפט, בלי ציונים אחריהם
                 if url.path == "/api/pull" and body.get("byScript") is True:  # האדם מוריד בסקריפט, Claude לא פותח את מודל
                     extra["by_script"] = True
                 return self._json(getattr(actions, run)(root, course, assignment, **extra))
@@ -445,7 +492,12 @@ class Handler(SimpleHTTPRequestHandler):
             if not course or not assignment or not isinstance(batch_id, str) or not batch_id:
                 return self._json({"error": "חסרים קורס, מטלה ומזהה אצווה"}, HTTPStatus.BAD_REQUEST)
             try:
-                return self._json(actions.start_send(root, course, assignment, batch_id), HTTPStatus.ACCEPTED)
+                script = {}
+                if body.get("byScript") is True:  # האדם מדביק סקריפט בעמוד של מודל; Claude לא פותח את מודל
+                    port = self.server.server_address[1]
+                    script = {"by_script": True, "dry_run": body.get("dryRun") is True,
+                              "home": f"http://127.0.0.1:{port}{SCRIPT_PREFIX.rstrip('/')}"}
+                return self._json(actions.start_send(root, course, assignment, batch_id, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:  # למשל התוסף בכרום או מודל לא מחוברים (actions.require_moodle)
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except ValueError as e:
