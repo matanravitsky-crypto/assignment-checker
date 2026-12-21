@@ -874,26 +874,34 @@ def set_my_name(root: Path | None, name: str) -> dict:
     return me()
 
 
-_COURSE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,58}[A-Za-z0-9]$")
 
 
-def new_course(root: Path, name, title, by: str = "") -> dict:
-    """קורס חדש (אדמין, POST /api/courses): תיקייה בשם אנגלי בתיקיית הנתונים, עם קובץ הקורס (הכותרת בעברית, מי
-    ומתי). לא נוגע בשום דבר קיים: שם שכבר יש לו תיקייה נדחה. המטלות שלו נוצרות במשיכה הראשונה, כמו בכל קורס."""
-    name, title = " ".join(str(name or "").split()), " ".join(str(title or "").split())[:80]
-    if not _COURSE_NAME.match(name):
-        raise UserError("שם התיקייה של הקורס באנגלית: אותיות, ספרות, רווחים ומקף, 3 עד 60 תווים. למשל Calculus 1.")
-    if not title:
-        raise UserError("צריך את שם הקורס בעברית, כפי שיוצג באתר.")
-    taken = {p.name.lower() for p in root.iterdir()} | {n.lower() for n in paths.NOT_COURSES}
-    if name.lower() in taken:
-        raise UserError("כבר יש תיקייה בשם הזה.")
-    d = root / name
-    d.mkdir()
-    atomic.write_json_atomic(d / paths.COURSE_INFO, {"title": title, "created_by": by,
-                                                     "created_at": datetime.now().astimezone().isoformat(timespec="seconds")})
+def new_course(root: Path, name, title, by: str = "", year=None, semester=None, count=None, start=None) -> dict:
+    """קורס חדש (אדמין, POST /api/courses, מסך ההרשאות): נפתח בשנה ובסמסטר עם מטלה אחת (אפשר להגדיל אחר כך מהכפתור
+    "הוספה"), כמו כל קורס שנפתח משם. בלי שנה וסמסטר: הסמסטר האחרון שיש בו קורסים. שם שכבר יש לו קורס נדחה: קורס
+    קיים מוסיפים לו מטלות מהכפתור "הוספה", לא מכאן. השם בעברית והשם באנגלית נשמרים ב-`Course details.json`."""
+    name = " ".join(str(name or "").split())
+    taken = {c["name"].lower() for c in new_folders.options(root, folder_view.COURSE_TITLES)["courses"]}
+    if name.lower() in taken or name.lower() in {n.lower() for n in paths.NOT_COURSES}:
+        raise UserError("כבר יש קורס בשם הזה.")
+    if year is None or semester is None:
+        year, semester = _default_period(root)
+    try:
+        made = new_folders.add_course(root, year, semester, name, title, count or 1, 1 if start is None else start,
+                                      folder_view.COURSE_TITLES)
+    except (new_folders.NewFolderError, RuntimeError) as e:
+        raise UserError(str(e)) from None
     forget_views()
-    return {"folder": name, "title": title}
+    return {"folder": paths.course_name(made["course"]), "title": " ".join(str(title or "").split())[:80], **made}
+
+
+def _default_period(root: Path) -> tuple[str, str]:
+    """הסמסטר האחרון שיש בו קורסים (שם נפתח קורס חדש כשלא אמרו אחרת), ואם אין: הסמסטר הראשון של השנה האחרונה."""
+    with_courses = [p for p in paths.period_dirs(root) if any(c.is_dir() for c in p.iterdir())]
+    period = (with_courses or paths.period_dirs(root))
+    if not period:
+        raise UserError("אין שנה וסמסטר בתיקיית הנתונים. פותחים קורס מהכפתור \"הוספה\" ובוחרים שנה וסמסטר.")
+    return period[-1].parent.name, period[-1].name
 
 
 def _course_dir(root: Path, course: str) -> Path:

@@ -209,6 +209,12 @@ def course_of(assignment_dir: Path) -> str:
     return Path(assignment_dir).parent.name
 
 
+def course_name(course) -> str:
+    """The course's folder name from a course id: "Linear Algebra" from "2026-2027/A/Linear Algebra". A plain name stays
+    as it is. Permissions (moodle/access.py) are given per course name, so they hold in every semester."""
+    return str(course).replace("\\", "/").rstrip("/").rpartition("/")[2]
+
+
 def root_of(assignment_dir: Path) -> Path:
     """The data folder an assignment is in: <root>/<year>/<semester>/<course>/<assignment>."""
     return Path(assignment_dir).parent.parent.parent.parent

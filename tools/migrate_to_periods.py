@@ -59,7 +59,7 @@ def parse_period(text: str) -> tuple[str, str]:
 
 def is_course_dir(p: Path) -> bool:
     """A folder with at least one assignment (a folder with its details file) inside."""
-    if not p.is_dir() or p.name.startswith(".") or p.name == paths.STATISTICS or paths.YEAR_FOLDER.fullmatch(p.name):
+    if not p.is_dir() or p.name.startswith(".") or p.name in paths.NOT_COURSES or paths.YEAR_FOLDER.fullmatch(p.name):
         return False
     return any((a / paths.INFO).is_file() for a in p.iterdir() if a.is_dir())
 
@@ -93,7 +93,7 @@ def plan(data: Path, period: str, work: Path | None = None, *, data_too: bool = 
     moves: list[Move] = []
     skipped = [p.name for p in sorted(data.iterdir())
                if p.is_dir() and p not in courses and not p.name.startswith(".")
-               and p.name != paths.STATISTICS and not paths.YEAR_FOLDER.fullmatch(p.name)]
+               and p.name not in paths.NOT_COURSES and not paths.YEAR_FOLDER.fullmatch(p.name)]   # Statistics, Access: not courses
     names = [c.name for c in courses]
     if data_too:
         target = data / year / sem

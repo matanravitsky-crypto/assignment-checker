@@ -112,6 +112,7 @@ def test_the_title_must_be_clean(root):
     with pytest.raises(nf.NewFolderError, match="עד 60 תווים"):
         nf.add_course(root, "2027-2028", "A", "Calculus 1", "חדוא/1", 3, start=1)
     assert nf.clean_title("  חדוא   1 ") == "חדוא 1"
+    assert nf.clean_title('חדו"א 1') == 'חדו"א 1'   # gershayim is part of Hebrew names
 
 
 def test_options_list_years_courses_titles_and_counts(root):

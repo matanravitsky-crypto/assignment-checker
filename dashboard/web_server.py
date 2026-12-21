@@ -54,7 +54,7 @@ _SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
 
 def _course_names(root) -> list[str]:
     """הקורסים שאפשר לתת עליהם הרשאה: אלה שהאתר מציג."""
-    return [c.name for c in folder_view.courses(root) if folder_view.is_course(c)]
+    return sorted({c.name for c in folder_view.courses(root) if folder_view.is_course(c)})  # the same course every semester: once
 
 
 def _google_keys() -> auth.GoogleKeys:
@@ -549,7 +549,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if body.get("manager"):
                     permissions.course_manager(root, self._person["email"], body["manager"], None)
-                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"])
+                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"], body.get("year"),
+                                          body.get("semester"), body.get("count"), body.get("start"))
                 if body.get("manager"):  # מי שינהל את הקורס: מתווסף כמנהל קורס, או שהקורס מתווסף למנהל קורס קיים
                     permissions.course_manager(root, self._person["email"], body["manager"], made["folder"])
             except (actions.UserError, access.AccessError) as e:

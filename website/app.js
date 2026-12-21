@@ -3314,7 +3314,7 @@
       : hasAssignments ? ["יש לבחור מטלה", `${c.name}: בוחרים מטלה מהרשימה למעלה.`]
       : [`ב${c.name} עוד אין מטלות`, "אפשר להוסיף מטלות לקורס בכפתור ״הוספה״."];
     return `<section class="panel"><div class="empty"><strong>${esc(head)}</strong>${esc(text)}
-      <div class="empty-act"><button class="btn secondary" data-add-open>הוספה</button></div></div></section>`;
+      ${AUTH.on() && !ACCESS.admin() ? "" : `<div class="empty-act"><button class="btn secondary" data-add-open>הוספה</button></div>`}</div></section>`;
   }
 
   let rvDrag = null;   // סימון שנגרר עכשיו בבדיקה הידנית: עד שמשחררים אותו הדף לא מצויר מחדש
@@ -4456,7 +4456,7 @@
   const publicSync = () => !ON_LOCAL_HOST && !!PUBLIC_STATUS_URL;
 
   function renderSyncBtn() {
-    $("#add-btn").hidden = !LOCAL.on;   // פותח תיקיות בתיקייה המשותפת: רק כשיש מערכת במחשב
+    $("#add-btn").hidden = !LOCAL.on || (AUTH.on() && !ACCESS.admin());   // פותח תיקיות בתיקייה המשותפת: רק כשיש מערכת במחשב, ועם הרשאות: רק לאדמין (כמו "קורס חדש")
     const b = $("#sync-btn");
     b.hidden = !LOCAL.on && !publicSync();
     b.disabled = LOCAL.syncing;

@@ -20,7 +20,7 @@ from . import atomic, guide, paths
 MAX_ASSIGNMENTS = 15
 ASSIGNMENT_NAME = re.compile(r"Assignment (\d+)(?: - |$)")
 COURSE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 \-]{1,58}[A-Za-z0-9]")
-TITLE_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+TITLE_BAD = re.compile(r'[\\/:*?<>|\x00-\x1f]')   # gershayim (חדו"א) is allowed: the title is shown, never a folder name
 
 
 class NewFolderError(ValueError):
@@ -39,7 +39,7 @@ def clean_title(title) -> str:
     if not text:
         return ""
     if len(text) > 60 or TITLE_BAD.search(text):
-        raise NewFolderError("השם בעברית הוא עד 60 תווים, בלי / \\ : * ? \" < > |")
+        raise NewFolderError("השם בעברית הוא עד 60 תווים, בלי / \\ : * ? < > |")
     return text
 
 

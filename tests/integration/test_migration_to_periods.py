@@ -207,3 +207,12 @@ def test_the_years_can_be_chosen_and_a_bad_range_is_refused(old):
     assert mig.main(["--period", PERIOD, "--data", str(data), "--years", "2029"]) == 2
     assert mig.main(["--period", PERIOD, "--data", str(data), "--years", "2030-2031..2026-2027"]) == 2
     assert mig.main(["--period", PERIOD, "--data", str(data), "--years", "2026-2027..2090-2091"]) == 2
+
+
+def test_the_permissions_folder_stays_at_the_top_and_is_not_listed_as_left_behind(old, capsys):
+    data, _ = old
+    put(data / paths.ACCESS / paths.PERMISSIONS, "{}")
+    assert mig.main(["--period", PERIOD, "--data", str(data), "--apply", "--years", "none"]) == 0
+    assert (data / paths.ACCESS / paths.PERMISSIONS).is_file()
+    out = capsys.readouterr().out
+    assert "from nadav" in out and paths.ACCESS not in out.split("נשארות במקומן")[1].split("\n")[0]
