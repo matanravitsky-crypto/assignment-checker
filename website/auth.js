@@ -10,7 +10,7 @@
   "use strict";
   const STORE = "ac:session";
   const GSI = "https://accounts.google.com/gsi/client";
-  const ROLES = { admin: "מנהל", editor: "עורך", viewer: "צופה" };
+  const ROLES = { admin: "אדמין", manager: "מנהל קורס", editor: "בודק תרגילים", viewer: "צופה" };
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let base = "";
   let view = null;      // התשובה האחרונה של api/auth: { on, clientId, me, problem }
@@ -63,7 +63,7 @@
     return `<div id="auth-google" class="auth-google"></div>
       ${message ? `<p class="auth-note bad" role="alert">${esc(message)}</p>` : ""}
       <p class="auth-small">הסיסמה מוקלדת רק בדף של Google. המערכת מקבלת ממנו רק שם וכתובת מייל,
-        ונכנס רק מי שהמנהל הוסיף לרשימת ההרשאות.</p>`;
+        ונכנס רק מי שנוסף לרשימת ההרשאות.</p>`;
   }
 
   async function draw() {

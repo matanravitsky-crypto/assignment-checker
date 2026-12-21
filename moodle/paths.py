@@ -105,6 +105,7 @@ ACCESS = "Access"
 PERMISSIONS = "Permissions.json"
 PERMISSIONS_LOG = "Permissions log"
 SIGN_IN_LOG = "Sign-in log"                 # in Access: who signed in and when, a file per computer (dashboard/auth.py)
+COURSE_INFO = "Course details.json"         # in a course folder made from the site: its Hebrew title, who made it, when
 NOT_COURSES = (STATISTICS, ACCESS)            # folders of the data folder's top that are not a course
 FOR_BOT = "For bot"                           # next to the data folder in the lecturer's OneDrive: the exercise sheets with full solutions (NN-*-sheet.tex, the newer ones in "new/")
 REPORTS = "Reports"                         # in each assignment folder: the saved reports

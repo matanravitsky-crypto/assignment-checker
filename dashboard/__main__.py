@@ -89,7 +89,8 @@ def _access(root, args) -> int:
         print("אין רשימת הרשאות: האתר פתוח כמו תמיד, בלי התחברות.")
         return 0
     count = {r: sum(p["role"] == r for p in people) for r in access.ROLES}
-    print(f"ההרשאות פעילות: {count['admin']} מנהלים, {count['editor']} עורכים, {count['viewer']} צופים.")
+    print(f"ההרשאות פעילות: {count['admin']} אדמינים, {count['manager']} מנהלי קורס, {count['editor']} בודקי תרגילים"
+          + (f", {count['viewer']} צופים." if count["viewer"] else "."))
     print("הרישום ב-Google: " + ("קיים." if auth.client_id() else "חסר, ולכן אי אפשר להתחבר."))
     return 0
 

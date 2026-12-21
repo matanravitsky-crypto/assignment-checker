@@ -236,3 +236,36 @@ def test_transfer_is_refused_to_a_stranger_to_oneself_and_by_a_non_admin(team):
         with pytest.raises(access.AccessError):
             access.transfer(team, by, to)
     assert access.read(team) == before
+
+
+# ---------- a course manager (Ori, 2026-12-21: admin, course manager, grader) ----------
+def test_a_course_manager_does_everything_in_the_course_and_grants_only_there(team):
+    access.add(team, ADMIN, "boss@post.bgu.ac.il", "מנהלת", "manager", courses=["Linear Algebra"])
+    boss = access.person(team, "boss@post.bgu.ac.il")
+    assert all(access.allows(boss, f"can:{c}", "Linear Algebra") for c in access.EDITOR_CAN)
+    assert not access.allows(boss, "can:grade", "Discrete Mathematics") and not access.allows(boss, "admin")
+    assert access.manages(boss) and access.manages(boss, "Linear Algebra") and not access.manages(boss, "Discrete Mathematics")
+    assert not access.manages(access.person(team, EDITOR)) and access.manages(access.person(team, ADMIN), "x")
+    new = access.add(team, "boss@post.bgu.ac.il", "g@post.bgu.ac.il", "בודק", "editor", courses=["Linear Algebra"])
+    assert new["role"] == "editor" and new["courses"] == ["Linear Algebra"] and "can" not in new
+    assert all(access.allows(new, f"can:{c}", "Linear Algebra") for c in access.EDITOR_CAN)   # a grader does it all
+    with pytest.raises(access.AccessError):
+        access.add(team, "boss@post.bgu.ac.il", "h@post.bgu.ac.il", "", "editor", courses=["Discrete Mathematics"])
+    with pytest.raises(access.AccessError):
+        access.add(team, "boss@post.bgu.ac.il", "h@post.bgu.ac.il", "", "manager", courses=["Linear Algebra"])
+    with pytest.raises(access.AccessError):
+        access.change(team, "boss@post.bgu.ac.il", "g@post.bgu.ac.il", role="admin")
+    with pytest.raises(access.AccessError):
+        access.transfer(team, "boss@post.bgu.ac.il", "g@post.bgu.ac.il")
+    access.remove(team, "boss@post.bgu.ac.il", "g@post.bgu.ac.il")
+    assert access.person(team, "g@post.bgu.ac.il") is None
+    with pytest.raises(access.AccessError):
+        access.remove(team, "boss@post.bgu.ac.il", ADMIN)
+
+
+def test_two_writes_in_a_row_are_both_read(team):
+    for _ in range(20):   # same size, same coarse clock tick: the second must not be read from memory as the first
+        access.change(team, ADMIN, EDITOR, name="א")
+        assert access.person(team, EDITOR)["name"] == "א"
+        access.change(team, ADMIN, EDITOR, name="ב")
+        assert access.person(team, EDITOR)["name"] == "ב"

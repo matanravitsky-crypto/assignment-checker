@@ -47,6 +47,11 @@ _keys: auth.GoogleKeys | None = None
 _SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
 
 
+def _course_names(root) -> list[str]:
+    """הקורסים שאפשר לתת עליהם הרשאה: אלה שהאתר מציג."""
+    return [c.name for c in folder_view.courses(root) if folder_view.is_course(c)]
+
+
 def _google_keys() -> auth.GoogleKeys:
     global _keys
     if _keys is None:
@@ -204,7 +209,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(self._auth_view())
         if url.path == "/api/access":  # מסך "הרשאות": רק מנהל מגיע לכאן (permissions.GET)
             root = self._root()
-            return root and self._json(permissions.access_view(root, [c.name for c in folder_view.courses(root)]))
+            return root and self._json(permissions.access_view(root, _course_names(root), self._person))
         if url.path == "/api/health":
             # עונה מיד: מצב Claude Code נבדק ברקע (quick_status). checking=true עד שיש תשובה, והאתר שואל שוב
             root, err = actions.root_info()
@@ -472,7 +477,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except TypeError:
                 return self._json({"error": "בקשה לא תקינה."}, HTTPStatus.UNPROCESSABLE_ENTITY)
-            return self._json(permissions.access_view(root, [c.name for c in folder_view.courses(root)]))
+            return self._json(permissions.access_view(root, _course_names(root), access.person(root, self._person["email"])))
+        if url.path == "/api/courses":  # קורס חדש: רק אדמין מגיע לכאן (permissions.POST), ורק כשיש רשימת הרשאות
+            root = actions.root_info()[0]
+            if not root or self._person is None:
+                return self._json({"error": "במערכת הזו עוד אין רשימת הרשאות."}, HTTPStatus.CONFLICT)
+            try:
+                if body.get("manager"):
+                    permissions.course_manager(root, self._person["email"], body["manager"], None)
+                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"])
+                if body.get("manager"):  # מי שינהל את הקורס: מתווסף כמנהל קורס, או שהקורס מתווסף למנהל קורס קיים
+                    permissions.course_manager(root, self._person["email"], body["manager"], made["folder"])
+            except (actions.UserError, access.AccessError) as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._json(permissions.access_view(root, _course_names(root), self._person) | {"made": made})
         if url.path == "/api/auth/logout":
             _sessions.close(self.headers.get(permissions.HEADER))
             return self._json({"ok": True})

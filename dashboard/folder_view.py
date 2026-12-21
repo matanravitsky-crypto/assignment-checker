@@ -110,7 +110,7 @@ def is_course(course_dir: Path) -> bool:
     """האם התיקייה מוצגת באתר כקורס: קורס ידוע (COURSE_TITLES) או תיקייה שיש בה מטלה.
     תיקיות אחרות בשורש (שאריות של בדיקות, "from nadav") נשארות בדיסק ובסנכרון, ורק לא מופיעות בבחירת הקורס.
     זו החלטת תצוגה בלבד: `courses()` והמשיכה, הבדיקה והסנכרון לא משתמשים בה."""
-    return course_dir.name in COURSE_TITLES or any(
+    return course_dir.name in COURSE_TITLES or (course_dir / paths.COURSE_INFO).is_file() or any(
         p.is_dir() and (p / paths.INFO).exists() for p in course_dir.iterdir())
 
 
@@ -126,4 +126,10 @@ def course_title(course_dir: Path) -> str:
         t = a.details().get("course_title")
         if t:
             return t
+    try:  # קורס שנוסף מהאתר (actions.new_course): הכותרת שלו בקובץ הקורס
+        title = json.loads((course_dir / paths.COURSE_INFO).read_text(encoding="utf-8-sig")).get("title")
+        if isinstance(title, str) and title.strip():
+            return title.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
     return COURSE_TITLES.get(course_dir.name, course_dir.name)

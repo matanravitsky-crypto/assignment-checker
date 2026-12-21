@@ -3,11 +3,13 @@
 הרשימה היא קובץ אחד בתיקייה המשותפת, `Access/Permissions.json`, ורק מנהל משנה אותה (דרך הפונקציות כאן).
 כל שינוי נרשם גם ב-`Access/Permissions log/<מי>.jsonl`, קובץ לכל מנהל, רק מוסיפים שורות.
 
-שלושה תפקידים:
-    admin   מנהל: הכול, כולל שינוי הרשימה עצמה. תמיד יש לפחות אחד.
-    editor  עורך: עובד על המטלות בקורסים שלו. `can` אומר אילו פעולות (EDITOR_CAN); בלי `can` = כולן.
-    viewer  צופה: רק מסתכל, בקורסים שלו. `sees` אומר על מה (VIEWER_SEES); "progress" תמיד.
-`courses` חסר = כל הקורסים. למנהל אין הגבלות.
+התפקידים (Ori, 2026-12-21: "אדמין, מנהל קורס, בודק תרגילים"):
+    admin    אדמין: הכול, בכל הקורסים: הוספת קורס, מינוי מנהלי קורס, שינוי הרשימה כולה. תמיד יש לפחות אחד.
+    manager  מנהל קורס: כל העבודה בקורסים שלו, וגם הוספה והסרה של בודקים בקורסים שלו (ורק בהם).
+    editor   בודק תרגילים: כל העבודה בקורסים שלו (משיכה, מחוון, בדיקה, דוחות, החזרה). לא נותן הרשאות.
+             `can` (EDITOR_CAN) יכול לצמצם את הפעולות שלו; בלי `can` = כולן. האתר לא מציע את זה.
+    viewer   צופה: רק מסתכל, בקורסים שלו (`sees`, VIEWER_SEES). נשאר בשרת, והאתר לא מציע אותו כרגע.
+`courses` חסר = כל הקורסים. לאדמין אין הגבלות.
 
 כל עוד הקובץ לא קיים (`enabled` מחזיר False) אין הרשאות והמערכת עובדת כמו לפני כן. קובץ שקיים ולא נקרא
 נועל את כולם (`Broken`), ולא פותח: רשימה פגומה אף פעם לא נחשבת "אין רשימה".
@@ -25,7 +27,8 @@ from pathlib import Path
 
 from . import atomic, paths
 
-ROLES = ("admin", "editor", "viewer")
+ROLES = ("admin", "manager", "editor", "viewer")
+GRANTS = ("admin", "manager")                                            # מי נותן הרשאות (מנהל קורס: רק בקורסים שלו)
 EDITOR_CAN = ("pull", "grade", "review", "rubric", "reports", "return")  # מה עורך יכול לעשות
 VIEWER_SEES = ("progress", "stats", "reports", "works")                   # מה צופה יכול לראות
 NEW_VIEWER_SEES = ("progress", "stats")                                   # ברירת המחדל לצופה חדש
@@ -122,7 +125,7 @@ def allows(who: dict | None, need: str, course: str | None = None) -> bool:
     """האם לאדם הזה (שורה מהרשימה) מותר `need`, בקורס `course` אם הפעולה שייכת לקורס.
 
     need:  "signed"        כל מי שברשימה
-           "admin"         מנהל בלבד
+           "admin"         אדמין בלבד
            "can:<פעולה>"   פעולה של עורך (EDITOR_CAN)
            "sees:<דבר>"    דבר שצופה יכול לראות (VIEWER_SEES); עורך רואה הכול בקורסים שלו
     דרישה שלא מוכרת אסורה לכל מי שאינו מנהל.
@@ -139,10 +142,19 @@ def allows(who: dict | None, need: str, course: str | None = None) -> bool:
         return True
     kind, _, what = need.partition(":")
     if kind == "sees" and what in VIEWER_SEES:
-        return who["role"] == "editor" or what == "progress" or what in (who.get("sees") or ())
-    if kind == "can" and what in EDITOR_CAN and who["role"] == "editor":
-        return who.get("can") is None or what in who["can"]
+        return who["role"] in ("manager", "editor") or what == "progress" or what in (who.get("sees") or ())
+    if kind == "can" and what in EDITOR_CAN:
+        if who["role"] == "manager":
+            return True
+        return who["role"] == "editor" and (who.get("can") is None or what in who["can"])
     return False
+
+
+def manages(who: dict | None, course: str | None = None) -> bool:
+    """האם האדם נותן הרשאות (בקורס הזה, אם ניתן): אדמין בכול, מנהל קורס בקורסים שלו."""
+    if not who or who.get("role") not in GRANTS:
+        return False
+    return who["role"] == "admin" or course is None or who.get("courses") is None or course in who["courses"]
 
 
 def sees_course(who: dict | None, course: str) -> bool:
@@ -163,12 +175,24 @@ def init(root: Path, email, name: str = "") -> dict:
 
 
 def add(root: Path, by, email, name: str = "", role: str = "viewer", *, courses=None, can=None, sees=None) -> dict:
-    """מנהל מוסיף אדם. AccessError כשהמייל כבר ברשימה."""
+    """אדמין מוסיף אדם; מנהל קורס מוסיף בודק לקורסים שלו. AccessError כשהמייל כבר ברשימה.
+    מנהל קורס שמוסיף מי שכבר בודק בקורסים אחרים: הקורסים שלו מתווספים לבודק (הוא לא רואה אותו ברשימה שלו)."""
     with atomic.process_lock(str(file(root))):
-        people, by = _as_admin(root, by)
+        people, by, boss = _as_granter(root, by)
         email = email_of(email)
-        if any(p["email"] == email for p in people):
-            raise AccessError("המייל הזה כבר ברשימה. אפשר לשנות את התפקיד שלו.")
+        old = next((p for p in people if p["email"] == email), None)
+        if boss["role"] != "admin":
+            if role != "editor" or can is not None or sees is not None:
+                raise AccessError("מנהל קורס מוסיף רק בודקי תרגילים. תפקיד אחר נותן האדמין.")
+            courses = _own(boss, _courses(courses))
+            if old is not None and old["role"] == "editor" and old.get("courses") is not None:
+                new = dict(old, courses=sorted(set(old["courses"]) | set(courses)))
+                _write(root, [new if p["email"] == email else p for p in people])
+                _log(root, by, "change", email, before=old, after=new)
+                return new
+        if old is not None:
+            raise AccessError("המייל הזה כבר ברשימה. אפשר לשנות את התפקיד שלו." if boss["role"] == "admin" else
+                              "המייל הזה כבר ברשימה בתפקיד אחר או בכל הקורסים. רק האדמין יכול לשנות אותו.")
         new = _person(email, name, role, courses, can, sees, by)
         _write(root, people + [new])
         _log(root, by, "add", email, after=new)
@@ -176,16 +200,19 @@ def add(root: Path, by, email, name: str = "", role: str = "viewer", *, courses=
 
 
 def change(root: Path, by, email, **fields) -> dict:
-    """מנהל משנה שם, תפקיד, קורסים או הגדרות של אדם. רק השדות שניתנו משתנים. מסרב להוריד את המנהל האחרון."""
+    """אדמין משנה שם, תפקיד, קורסים או הגדרות של אדם. רק השדות שניתנו משתנים. מסרב להוריד את האדמין האחרון.
+    מנהל קורס משנה רק בודק תרגילים: מוסיף או מוריד לו את הקורסים שלו עצמו, ושם רק למי שכל הקורסים שלו אצלו."""
     unknown = set(fields) - {"name", "role", "courses", "can", "sees"}
     if unknown:
         raise AccessError(f"אי אפשר לשנות: {', '.join(sorted(unknown))}.")
     with atomic.process_lock(str(file(root))):
-        people, by = _as_admin(root, by)
+        people, by, boss = _as_granter(root, by)
         email = email_of(email)
         old = next((p for p in people if p["email"] == email), None)
-        if old is None:
+        if old is None or (boss["role"] != "admin" and not _shares(boss, old)):
             raise AccessError("המייל הזה לא ברשימה.")
+        if boss["role"] != "admin":
+            fields = _manager_change(boss, old, fields)
         role = fields.get("role", old["role"])
         new = _person(email, fields.get("name", old.get("name", "")), role,
                       fields.get("courses", old.get("courses")),
@@ -204,13 +231,16 @@ def change(root: Path, by, email, **fields) -> dict:
 
 
 def remove(root: Path, by, email) -> dict:
-    """מנהל מסיר אדם מהרשימה. מסרב להסיר את המנהל האחרון."""
+    """אדמין מסיר אדם מהרשימה. מסרב להסיר את האדמין האחרון. מנהל קורס מסיר רק בודק שכל הקורסים שלו אצלו;
+    בודק שעובד גם בקורס אחר הוא מוריד רק מהקורסים שלו (`change`)."""
     with atomic.process_lock(str(file(root))):
-        people, by = _as_admin(root, by)
+        people, by, boss = _as_granter(root, by)
         email = email_of(email)
         old = next((p for p in people if p["email"] == email), None)
-        if old is None:
+        if old is None or (boss["role"] != "admin" and not _shares(boss, old)):
             raise AccessError("המייל הזה לא ברשימה.")
+        if boss["role"] != "admin" and not (old["role"] == "editor" and _within(boss, old)):
+            raise AccessError("אפשר להסיר רק בודק תרגילים שעובד רק בקורסים שלך. אחרת מורידים אותו מהקורס שלך, או פונים לאדמין.")
         rest = [p for p in people if p["email"] != email]
         if not any(p["role"] == "admin" for p in rest):
             raise AccessError("זה המנהל האחרון. קודם ממנים מנהל אחר, ואז אפשר להסיר אותו.")
@@ -336,7 +366,7 @@ def _courses(value) -> list[str] | None:
 def _person(email: str, name, role: str, courses, can, sees, added_by: str) -> dict:
     """שורה תקינה ברשימה. למנהל אין הגבלות; לעורך רק `can`; לצופה רק `sees` (ו-"progress" תמיד)."""
     if role not in ROLES:
-        raise AccessError("התפקיד צריך להיות מנהל, עורך או צופה.")
+        raise AccessError("התפקיד צריך להיות אדמין, מנהל קורס או בודק תרגילים.")
     who = {"email": email, "name": str(name or "").strip()[:80], "role": role}
     can, sees = _names(can, EDITOR_CAN, "פעולות"), _names(sees, VIEWER_SEES, "מה רואים")  # נבדקים בכל תפקיד
     if role != "admin":
@@ -365,6 +395,63 @@ def _checked(raw) -> dict:
     return who
 
 
+def _as_granter(root: Path, by) -> tuple[list[dict], str, dict]:
+    """הרשימה, המייל של מי שמבקש והשורה שלו, אחרי שנבדק שהוא אדמין או מנהל קורס ברשימה כפי שהיא עכשיו על הדיסק."""
+    people = read(root)
+    if not people:
+        raise AccessError("עוד אין רשימת הרשאות.")
+    try:
+        by = email_of(by)
+    except AccessError:
+        by = ""
+    boss = next((p for p in people if p["email"] == by and p["role"] in GRANTS), None)
+    if boss is None:
+        raise AccessError("רק אדמין או מנהל קורס יכולים לשנות הרשאות.")
+    return people, by, boss
+
+
+def _within(boss: dict, who: dict) -> bool:
+    """האם כל הקורסים של האדם הם קורסים של מנהל הקורס."""
+    if boss.get("courses") is None:
+        return True
+    return who.get("courses") is not None and set(who["courses"]) <= set(boss["courses"])
+
+
+def _shares(boss: dict, who: dict) -> bool:
+    """האם לאדם יש קורס משותף עם מנהל הקורס (ואז המנהל רואה אותו ברשימה שלו)."""
+    if boss.get("courses") is None or who.get("courses") is None:
+        return True
+    return bool(set(who["courses"]) & set(boss["courses"]))
+
+
+def _own(boss: dict, courses: list[str] | None) -> list[str] | None:
+    """הקורסים שמנהל קורס נותן: רק משלו, ולפחות אחד. מנהל של כל הקורסים נותן מה שירצה."""
+    if boss.get("courses") is None:
+        return courses
+    if not courses:
+        raise AccessError("צריך לבחור לפחות קורס אחד מהקורסים שלך.")
+    if not set(courses) <= set(boss["courses"]):
+        raise AccessError("אפשר לתת הרשאה רק בקורסים שאתה מנהל.")
+    return courses
+
+
+def _manager_change(boss: dict, old: dict, fields: dict) -> dict:
+    """מה מנהל קורס רשאי לשנות בבודק: להוסיף ולהוריד את הקורסים שלו עצמו; שם, רק כשכל הקורסים של הבודק אצלו."""
+    if old["role"] != "editor" or set(fields) - {"name", "courses"}:
+        raise AccessError("מנהל קורס משנה רק בודקי תרגילים, ורק את הקורסים והשם שלהם. שינוי אחר עושה האדמין.")
+    if "name" in fields and not _within(boss, old):
+        raise AccessError("הבודק הזה עובד גם בקורסים אחרים, ולכן את השם שלו משנה האדמין.")
+    if "courses" in fields and boss.get("courses") is not None:
+        new = _courses(fields["courses"])
+        if old.get("courses") is None or new is None:
+            raise AccessError("הבודק הזה (או הבקשה) על כל הקורסים. את זה משנה רק האדמין.")
+        if not (set(new) ^ set(old["courses"])) <= set(boss["courses"]):
+            raise AccessError("אפשר להוסיף ולהוריד רק קורסים שאתה מנהל.")
+        if not new:
+            raise AccessError("זה הקורס האחרון שלו. כדי להוציא אותו מהמערכת לוחצים על \"הסר מהמערכת\".")
+    return fields
+
+
 def _as_admin(root: Path, by) -> tuple[list[dict], str]:
     """הרשימה, והמייל של מי שמבקש, אחרי שנבדק שהוא מנהל ברשימה כפי שהיא עכשיו על הדיסק."""
     people = read(root)
@@ -375,12 +462,13 @@ def _as_admin(root: Path, by) -> tuple[list[dict], str]:
     except AccessError:
         by = ""
     if not any(p["email"] == by and p["role"] == "admin" for p in people):
-        raise AccessError("רק מנהל יכול לשנות הרשאות.")
+        raise AccessError("רק אדמין יכול לעשות את זה.")
     return people, by
 
 
 def _write(root: Path, people: list[dict]) -> None:
     atomic.write_json_atomic(file(root), {"changed_at": _now(), "people": people})
+    _read_cache.pop(str(file(root)), None)  # שתי כתיבות צמודות באותו גודל ובאותה שעה (שעון גס) לא יחזירו את הישנה
 
 
 def _log(root: Path, by: str, action: str, email: str, **details) -> None:

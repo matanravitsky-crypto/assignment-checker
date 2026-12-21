@@ -4,7 +4,8 @@
 
     OPEN            בלי התחברות: האתר עצמו, מצב המערכת, וההתחברות
     SIGNED          כל מי שברשימת ההרשאות
-    STAFF           מנהל או עורך
+    STAFF           מי שעובד: אדמין, מנהל קורס או בודק תרגילים
+    MANAGE          מי שנותן הרשאות: אדמין, או מנהל קורס (בקורסים שלו בלבד; moodle/access.py אוכף)
     "sees:<דבר>"    מה שצופה רואה רק אם סומן לו (moodle/access.py, VIEWER_SEES); עורך ומנהל תמיד
     "can:<פעולה>"   פעולה של עורך, אם סומנה לו (EDITOR_CAN); מנהל תמיד
     ADMIN           מנהל בלבד
@@ -23,7 +24,7 @@ import posixpath
 
 from moodle import access
 
-OPEN, SIGNED, STAFF, ADMIN = "open", "signed", "staff", "admin"
+OPEN, SIGNED, STAFF, MANAGE, ADMIN = "open", "signed", "staff", "manage", "admin"
 HEADER = "X-Session"   # המפתח של הכניסה, בכל בקשה של האתר
 QUERY = "s"            # ובכתובת, לתמונות ולקבצים שהדפדפן מבקש בעצמו (GET בלבד)
 
@@ -51,7 +52,7 @@ GET = {
     "/api/claims": STAFF,
     "/api/integrity": STAFF,
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
-    "/api/access": ADMIN,          # רשימת ההרשאות והיומן שלה: מסך "הרשאות" של המנהל
+    "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
     "/api/sync/courses": ADMIN,
     "/api/sync/script.js": OPEN,   # קוד מהריפו, בלי נתונים
     "/api/sync/list": ADMIN,
@@ -87,9 +88,11 @@ POST = {
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
     "/api/integrity/fix": ADMIN,
-    "/api/access": ADMIN,
+    "/api/access": MANAGE,
+    "/api/courses": ADMIN,         # קורס חדש
 }
 
+STAFF_ROLES = ("admin", "manager", "editor")
 NOT_SIGNED_IN = "צריך להתחבר כדי להמשיך."
 NOT_ALLOWED = "אין לך הרשאה לפעולה הזו. אפשר לפנות למנהל."
 
@@ -108,7 +111,9 @@ def allowed(person: dict | None, what: str, course: str | None = None) -> bool:
     if person is None:
         return False
     if what == STAFF:
-        return person.get("role") in ("admin", "editor") and (course is None or access.sees_course(person, course))
+        return person.get("role") in STAFF_ROLES and (course is None or access.sees_course(person, course))
+    if what == MANAGE:
+        return access.manages(person)
     return access.allows(person, what, course)
 
 
@@ -145,33 +150,54 @@ def me(person: dict | None) -> dict | None:
         return None
     role = person["role"]
     return {"email": person["email"], "name": person.get("name") or person["email"].split("@")[0], "role": role,
-            "courses": None if role == "admin" else person.get("courses"),
+            "courses": None if role == "admin" else person.get("courses"), "manages": access.manages(person),
             "can": list(access.EDITOR_CAN) if role == "admin" else
                    [c for c in access.EDITOR_CAN if access.allows(person, f"can:{c}")],
             "sees": [s for s in access.VIEWER_SEES if access.allows(person, f"sees:{s}")]}
 
 
 # ---------- מסך "הרשאות" של המנהל ----------
-def access_view(root, course_names: list[str]) -> dict:
-    """הרשימה כולה, היומן שלה (מהחדש לישן) ומה אפשר לבחור. רק למנהל (GET /api/access)."""
+def access_view(root, course_names: list[str], person: dict | None = None) -> dict:
+    """הרשימה, היומן שלה (מהחדש לישן) ומה אפשר לבחור (GET /api/access). אדמין (או person=None) מקבל הכול.
+    מנהל קורס מקבל רק את הבודקים שיש להם קורס משלו, מכל בודק רק את הקורסים שלו עצמו (`elsewhere` אומר שיש
+    לבודק עוד קורסים, בלי שמותיהם), רק את הקורסים שלו לבחירה, ובלי היומן."""
     people = [{k: v for k, v in p.items() if k != "sub"} | {"signedIn": bool(p.get("sub"))} for p in access.read(root)]
-    log = [{"at": e.get("at"), "by": e.get("by"), "action": e.get("action"), "email": e.get("email"),
-            "from": (e.get("before") or {}).get("role"), "to": (e.get("after") or {}).get("role")}
-           for e in reversed(access.history(root)[-200:])]
-    return {"people": people, "log": log, "courses": course_names, "editorCan": list(access.EDITOR_CAN),
-            "viewerSees": list(access.VIEWER_SEES)}
+    mine = None if person is None or person.get("role") == "admin" else person.get("courses")
+    if person is None or person.get("role") == "admin":
+        log = [{"at": e.get("at"), "by": e.get("by"), "action": e.get("action"), "email": e.get("email"),
+                "from": (e.get("before") or {}).get("role"), "to": (e.get("after") or {}).get("role")}
+               for e in reversed(access.history(root)[-200:])]
+    else:
+        log, shown = [], []
+        for p in people:
+            if p["role"] != "editor" or p["email"] == person["email"]:
+                continue
+            if mine is not None:
+                if p.get("courses") is None:
+                    p = {**p, "elsewhere": True, "allCourses": True}
+                elif set(p["courses"]) & set(mine):
+                    p = {**p, "elsewhere": not set(p["courses"]) <= set(mine),
+                         "courses": [c for c in p["courses"] if c in mine]}
+                else:
+                    continue
+            shown.append({k: v for k, v in p.items() if k not in ("can", "sees", "added_by")})
+        people = shown
+        course_names = [c for c in course_names if mine is None or c in mine]
+    return {"people": people, "log": log, "courses": course_names, "roles": list(access.ROLES),
+            "full": person is None or person.get("role") == "admin"}
 
 
 def access_change(root, by: str, body: dict) -> dict:
-    """פעולה אחת של המנהל על הרשימה (POST /api/access). AccessError כשהיא לא אפשרית."""
+    """פעולה אחת על הרשימה (POST /api/access), של אדמין או של מנהל קורס. מה מותר לכל אחד מהם נקבע
+    ב-moodle/access.py. AccessError כשהיא לא אפשרית."""
     if not isinstance(body, dict):
         raise access.AccessError("בקשה לא תקינה.")
     action, email = body.get("action"), body.get("email")
     fields = {k: body[k] for k in ("name", "role", "courses", "can", "sees") if k in body}
     if action == "add":
-        return access.add(root, by, email, fields.pop("name", ""), fields.pop("role", "viewer"), **fields)
+        return access.add(root, by, email, fields.pop("name", ""), fields.pop("role", "editor"), **fields)
     if action == "change":
-        return access.change(root, by, email, **fields)
+        return access.change(root, by, email, **_merged(root, by, email, fields))
     if action == "remove":
         return access.remove(root, by, email)
     if action == "transfer":
@@ -179,6 +205,32 @@ def access_change(root, by: str, body: dict) -> dict:
     if action == "forget":
         return access.forget_account(root, by, email)
     raise access.AccessError("פעולה לא מוכרת.")
+
+
+def course_manager(root, by: str, email, course: str | None) -> None:
+    """האדמין ממנה מנהל לקורס: אדם חדש נוסף כמנהל של הקורס הזה, ומנהל קורס קיים מקבל גם אותו. מי שכבר ברשימה
+    בתפקיד אחר לא משתנה כאן (התפקיד הוא לאדם, לא לקורס): AccessError, והאדמין מחליט בכרטיס שלו.
+    course=None רק בודק שהמינוי אפשרי, לפני שהקורס נוצר."""
+    old = access.person(root, access.email_of(email))
+    if old is not None and old["role"] not in ("admin", "manager"):
+        raise access.AccessError("האדם הזה כבר ברשימה כבודק תרגילים. קודם משנים את התפקיד שלו למנהל קורס בכרטיס שלו.")
+    if course is None or (old is not None and (old["role"] == "admin" or old.get("courses") is None)):
+        return
+    if old is None:
+        access.add(root, by, email, "", "manager", courses=[course])
+    else:
+        access.change(root, by, email, courses=old["courses"] + [course])
+
+
+def _merged(root, by: str, email, fields: dict) -> dict:
+    """מנהל קורס רואה ושולח רק את הקורסים שלו. הקורסים האחרים של הבודק, שהוא לא רואה, נשארים כמו שהם."""
+    boss = access.person(root, by)
+    if "courses" not in fields or not boss or boss.get("role") != "manager" or boss.get("courses") is None:
+        return fields
+    old, sent = access.person(root, email), fields["courses"]
+    if not old or old.get("courses") is None or not isinstance(sent, list) or not all(isinstance(c, str) for c in sent):
+        return fields
+    return {**fields, "courses": [c for c in old["courses"] if c not in boss["courses"]] + sent}
 
 
 # ---------- סינון תשובות ----------
@@ -205,7 +257,7 @@ def state(person: dict | None, st: dict) -> dict:
     for k in ("grading", "sending", "copyCheck"):  # מה שרץ במחשב הזה על קורס שאינו שלו: בלי שם המטלה ובלי הפרטים
         if k in kept:
             kept[k] = job(person, kept[k])
-    if person.get("role") != "editor":  # מה שרץ במחשב הזה, והשימוש ב-Claude: של מי שעובד, לא של צופה
+    if person.get("role") not in STAFF_ROLES:  # מה שרץ במחשב הזה, והשימוש ב-Claude: של מי שעובד, לא של צופה
         for k in ("grading", "sending", "copyCheck", "usage"):
             kept.pop(k, None)
     return kept
