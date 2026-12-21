@@ -135,19 +135,19 @@ def test_a_write_from_another_site_is_refused_and_writes_nothing(server, root):
 
 
 def test_a_folder_that_is_not_a_course_is_refused_and_nothing_is_written_in_it(server, root):
-    """Folders in the data root that the site does not show as a course: Statistics, a hidden one, leftovers with no
-    assignment ("from nadav"), "Course settings" made at the root by mistake, and a file."""
-    for name in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
+    """Folders in the data root that the site does not show as a course: Statistics, the permissions list's Access, a
+    hidden one, leftovers with no assignment ("from nadav"), "Course settings" made at the root by mistake, and a file."""
+    for name in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
         (root / name).mkdir()
     (root / "notes.txt").write_text("x", encoding="utf-8")
-    for bad in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS, "notes.txt", "Linear Algebra:x", "C:x"):
+    for bad in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS, "notes.txt", "Linear Algebra:x", "C:x"):
         st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": HW, "numbers": ["0001"], "seen": True}, HDR)
         assert st == 404, bad
-    for name in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
+    for name in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
         assert not (root / name / paths.COURSE_SETTINGS).exists(), name
         assert list((root / name).iterdir()) == [], name
     assert (root / "notes.txt").read_text(encoding="utf-8") == "x"

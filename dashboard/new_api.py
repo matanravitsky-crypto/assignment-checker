@@ -33,9 +33,9 @@ def _plain_name(name) -> bool:
 
 def _course_dir(root: Path, course) -> Path:
     """The course FOLDER directly under the data root, one the site shows as a course (folder_view.courses and
-    is_course: not Statistics, not hidden, a known course or one with an assignment); anything else is
-    FileNotFoundError, before a path is built, so nothing is written there."""
-    if not _plain_name(course) or course == paths.STATISTICS:
+    is_course: not Statistics or Access (paths.NOT_COURSES), not hidden, a known course or one with an assignment);
+    anything else is FileNotFoundError, before a path is built, so nothing is written there."""
+    if not _plain_name(course) or course in paths.NOT_COURSES:
         raise FileNotFoundError("הקורס לא נמצא בתיקייה")
     d = root / course
     try:
