@@ -7,7 +7,7 @@ newest one by "at" wins, laid over DEFAULT key by key (the nested dicts "ignore"
 """
 
 import copy
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import atomic, claims, paths
@@ -38,6 +38,17 @@ def _overlay(base: dict, top: dict) -> dict:
     return out
 
 
+_OLDEST = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _when(at) -> datetime:
+    """"at" as an aware time, to compare. Naive = local time. Unparseable = the oldest, so a bad file never wins or raises."""
+    try:
+        return datetime.fromisoformat(str(at)).astimezone()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return _OLDEST
+
+
 def read(course_dir: Path) -> dict:
     """DEFAULT with the newest saved settings over it, plus "at" and "by" (None when nothing was saved)."""
     folder = Path(course_dir) / paths.COURSE_SETTINGS
@@ -46,7 +57,7 @@ def read(course_dir: Path) -> dict:
         data = atomic.read_json(path, None)
         if not isinstance(data, dict):  # broken or half-synced: skip it until it is whole
             continue
-        key = (str(data.get("at") or ""), path.stem)
+        key = (_when(data.get("at")), path.stem)
         if newest is None or key > newest[0]:
             newest = (key, data)
     if newest is None:

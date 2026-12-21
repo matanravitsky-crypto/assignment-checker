@@ -63,3 +63,31 @@ def test_the_table_is_sorted_and_checked(tmp_path):
                 [{"from": "a", "to": 5}], "x"):
         with pytest.raises(ValueError):
             cs.save(tmp_path, "dana", {"moodle": {"table": bad}})
+
+
+def _write(tmp_path, name, level, at):
+    d = tmp_path / paths.COURSE_SETTINGS
+    d.mkdir(exist_ok=True)
+    (d / f"{name}.json").write_text(json.dumps({"level": level, "at": at, "by": name}), encoding="utf-8")
+
+
+def test_the_later_at_wins_over_the_later_name(tmp_path):
+    _write(tmp_path, "zed", "lenient", "2026-12-21T10:00:00+02:00")
+    _write(tmp_path, "amy", "strict", "2026-12-21T10:00:01+02:00")  # alphabetically first, but one second later
+    got = cs.read(tmp_path)
+    assert got["level"] == "strict" and got["by"] == "amy"
+
+
+def test_times_are_compared_across_offsets(tmp_path):
+    """Israel's fall-back hour: 01:10+02:00 is LATER than 01:50+03:00 although it reads earlier as text."""
+    _write(tmp_path, "zed", "lenient", "2026-10-25T01:50:00+03:00")
+    _write(tmp_path, "amy", "strict", "2026-10-25T01:10:00+02:00")
+    assert cs.read(tmp_path)["by"] == "amy"
+
+
+def test_a_bad_time_is_the_oldest_and_equal_times_go_by_name(tmp_path):
+    _write(tmp_path, "zed", "lenient", "not a time")
+    _write(tmp_path, "amy", "strict", "2026-12-21T10:00:00")  # naive = local time
+    assert cs.read(tmp_path)["by"] == "amy"
+    _write(tmp_path, "bob", "normal", "2026-12-21T10:00:00")
+    assert cs.read(tmp_path)["by"] == "bob"
