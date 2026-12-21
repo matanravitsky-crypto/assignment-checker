@@ -22,7 +22,7 @@
   function savedHTML(ctx, v) {
     const s = v.saved;
     if (!s) return "";
-    const url = `${ctx.base}api/report/file?course=${enc(ctx.course)}&assignment=${enc(ctx.assignment)}`;
+    const url = (window.BodekAuth ? window.BodekAuth.withKey : (u) => u)(`${ctx.base}api/report/file?course=${enc(ctx.course)}&assignment=${enc(ctx.assignment)}`);
     return `<p><a class="btn secondary small" href="${url}">הורד את הדוח האחרון (${esc(when(s.generated_at))})</a></p>`;
   }
 
@@ -94,7 +94,7 @@
 
   async function post(ctx, path, body) {
     const r = await fetch(ctx.base + path, {
-      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Assignment-Checker": "1" },
+      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Assignment-Checker": "1", ...(window.BodekAuth ? window.BodekAuth.headers() : {}) },
       body: JSON.stringify({ course: ctx.course, assignment: ctx.assignment, ...body }),
     });
     if (!r.ok) {
