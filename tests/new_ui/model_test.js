@@ -547,18 +547,17 @@ test("moodleTry: a grade typed into the preview; one Moodle would not take does 
   assert.strictEqual(NM.moodleTry(s({ mode: "share" }), "73"), null);
   assert.strictEqual(NM.moodleTry(s({ mode: "table", table: [{ from: 0, to: 33.333333 }] }), "50"), 33.3333);
 });
-test("ownMoodlePolicy: the course's assignments that keep a Moodle policy of their own (coursePolicy in /api/state)", () => {
-  const a0 = { id: "a0", coursePolicy: { perQuestion: "share", groups: [] } }, a1 = { id: "a1", coursePolicy: { perQuestion: "any", groups: [] } };
-  const a2 = { id: "a2", coursePolicy: null }, a3 = { id: "a3", empty: true, coursePolicy: null }, a4 = { id: "a4" };
-  const all = [a0, a1, a2, a3, a4], ids = (xs) => xs.map((a) => a.id);
-  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "table")), ["a0", "a1"]);
-  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "grade")), ["a0", "a1"]);
-  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "fixed")), ["a0", "a1"]);
-  // under the course's "share" every assignment without one of its own has {perQuestion: "share"} too: only one that
-  // counts a question otherwise can be told apart
-  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "share")), ["a1"]);
-  assert.deepStrictEqual(NM.ownMoodlePolicy(null, "table"), []);
-  assert.deepStrictEqual(ids(NM.ownMoodlePolicy([{ id: "x", empty: true, coursePolicy: { perQuestion: "any" } }], "table")), []);
+test("ownMoodlePolicy: the names of the assignments the server lists in ownPolicy (GET course-settings); null without the list", () => {
+  assert.deepStrictEqual(NM.ownMoodlePolicy([
+    { folder: "Assignment 0 - Sets", slot: 0, title: "הגשה 0 - קבוצות ומרוכבים" },
+    { folder: "Assignment 6", slot: 6, title: "הגשה 6" },
+    { folder: "Extra work", slot: null, title: "עבודה נוספת - בונוס" },
+    { folder: "Other", slot: null, title: "" },
+    null, "x",
+  ]), ["הגשה 0", "הגשה 6", "עבודה נוספת", "Other"]);
+  assert.deepStrictEqual(NM.ownMoodlePolicy([]), []);
+  assert.strictEqual(NM.ownMoodlePolicy(undefined), null);  // an older server: no line rather than a guess
+  assert.strictEqual(NM.ownMoodlePolicy({}), null);
 });
 test("csConflict: someone's save since the form was read, mine (another tab, a reply that was lost) or someone else's", () => {
   const base = { at: "2026-12-21T10:00:00+02:00", by: "מתן" };

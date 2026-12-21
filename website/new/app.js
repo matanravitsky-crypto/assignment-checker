@@ -186,6 +186,7 @@
     // (NM.csDraft), busy, error: a refusal, notice, conflict: what someone saved since base, adding/newText: a rule
     // being written, editI/editText: a rule being changed}; csTry: the grade typed into the Moodle preview
     csEdit: {}, csTry: 73,
+    csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
@@ -1732,11 +1733,13 @@
     || (E.adding && E.newText.trim() !== "") || (E.editI != null && E.editText !== (E.draft.learned[E.editI] || {}).text));
   const csDirtyAny = () => Object.values(S.csEdit).some(csDirtyOf);
   const csFresh = (r) => ({ base: r, draft: NM.csDraft(r), busy: false, error: "", notice: "", conflict: null, adding: false, newText: "", editI: null, editText: "" });
+  // GET course-settings says which assignments keep their own Moodle policy; the save's answer doesn't, so it is kept apart
+  const csKeepOwn = (folder, r) => { S.csOwn[folder] = r && Array.isArray(r.ownPolicy) ? r.ownPolicy : null; };
   // coming to the page from elsewhere reads the settings again (another computer's save doesn't reload the state)
   const csForget = () => Object.keys(S.csEdit).forEach((k) => { const E = S.csEdit[k]; if (!E.loading && !csDirtyOf(E)) delete S.csEdit[k]; });
   function csLoad(folder) {
     S.csEdit[folder] = { loading: true };
-    NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; },
+    NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; csKeepOwn(folder, r); },
       (e) => { S.csEdit[folder] = { loadError: NA.describeError(e) }; })
       .then(() => { if (CS_ROUTES.includes(route())) render(); });
   }
@@ -1755,15 +1758,16 @@
   // "נסו ציון": what Moodle gets for the grade typed, or that it doesn't go up (NM.moodleTry)
   const tryOutHTML = (s, raw) => { const got = NM.moodleTry(s, raw); return got === null
     ? `<b class="warn-text">לא עולה למודל</b> <span class="muted">(רק ציון מ-0 עד 100)</span>` : `<b>${nums(got)}</b> במודל`; };
-  // the assignments of the course that keep their own Moodle policy (NM.ownMoodlePolicy): no mode here touches them
-  function ownPolicyHTML(E) {
-    const own = NM.ownMoodlePolicy((course() || {}).assignments, NM.csDraft(E.base).moodle.mode);
-    if (!own.length) return "";
-    return `<p class="muted cs-own">לא חל על: ${own.map((a) => esc(shortTitle(a))).join(", ")} (${own.length === 1 ? "מדיניות ציון משלה במודל" : "לכל אחת מדיניות ציון משלה במודל"}).</p>`;
+  // the assignments of the course that keep their own Moodle policy, as the server lists them (NM.ownMoodlePolicy): no
+  // mode here touches them. An older server sends no list, and then nothing is said
+  function ownPolicyHTML() {
+    const own = NM.ownMoodlePolicy(S.csOwn[courseFolder()]);
+    if (!own || !own.length) return "";
+    return `<p class="muted cs-own">לא חל על: ${own.map(esc).join(", ")} (${own.length === 1 ? "מדיניות ציון משלה במודל" : "לכל אחת מדיניות ציון משלה במודל"}).</p>`;
   }
   // a few grades and what Moodle gets for each under the form as it is; under share, what share does to works graded before
   function csPreviewHTML(E) {
-    const s = NM.csBody(E.draft), m = s.moodle, own = ownPolicyHTML(E);
+    const s = NM.csBody(E.draft), m = s.moodle, own = ownPolicyHTML();
     if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>${own}`;
     if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>${own}`;
     if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>${own}`;
@@ -1907,6 +1911,7 @@
       let mine = null;  // a newer save under my name (another tab, a save whose answer was lost): mine to replace
       if (!force) {
         const now = await NA.courseSettings(folder), who = NM.csConflict(E.base, now, myName());
+        csKeepOwn(folder, now);
         if (who === "theirs") { E.conflict = now; return; }
         if (who === "mine") mine = now;
       }

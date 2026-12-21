@@ -8,9 +8,9 @@ from __future__ import annotations
 from http import HTTPStatus
 from pathlib import Path
 
-from moodle import course_settings, reviewed
+from moodle import course_settings, grades, reviewed
 
-from . import actions
+from . import actions, folder_view
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
 MAX_NUMBERS = 5000
@@ -34,6 +34,30 @@ def _course_dir(root: Path, course) -> Path:
     return d
 
 
+def _own_policy(course_dir: Path) -> list[dict]:
+    """The course's assignments whose Assignment details.json has a truthy `moodle_grade`: the condition on which
+    grades.to_moodle leaves an assignment out of the course's Moodle setting (fixed, table, share). Each one is
+    {"folder", "slot" (its number in "Assignment N", or None), "title" (its Hebrew title, else "הגשה N", else the folder)}.
+    The details are read as grades.details reads them, so a missing or broken file counts as no policy; nothing raises."""
+    try:
+        items = folder_view.assignments(course_dir)
+    except OSError:
+        return []
+    out = []
+    for a in items:
+        try:
+            d = grades.details(a.dir)
+            if not d.get("moodle_grade"):
+                continue
+            n = folder_view.slot(a.dir.name)
+            title = d.get("title") if isinstance(d.get("title"), str) and d.get("title").strip() else None
+            out.append({"folder": a.dir.name, "slot": n,
+                        "title": title or (folder_view.slot_title(n) if n is not None else a.dir.name)})
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+    return out
+
+
 def _assignment(root: Path, course, assignment) -> Path:
     if not isinstance(course, str) or not isinstance(assignment, str) or not course or not assignment:
         raise ValueError("חסרים קורס ומטלה")
@@ -48,7 +72,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             a_dir = _assignment(root, first("course"), first("assignment"))
             return _reviewed_view(a_dir, actions.me()["name"]), OK
         if path == "/api/new/course-settings":
-            return course_settings.read(_course_dir(root, first("course"))), OK
+            course_dir = _course_dir(root, first("course"))
+            return {**course_settings.read(course_dir), "ownPolicy": _own_policy(course_dir)}, OK
     except FileNotFoundError as e:
         return _err(str(e), NOT_FOUND)
     except ValueError as e:

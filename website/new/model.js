@@ -394,15 +394,14 @@
     return isNum(got) && got >= 0 && got <= max ? gNum(got) : null;
   }
 
-  // The course's assignments whose Moodle grade keeps a policy of their own (moodle_grade in Assignment details.json):
-  // the course's setting does not touch them (grades.course_policy, to_moodle). /api/state shows the policy as
-  // `coursePolicy`, built with the course's settings of when the assignment's view was built: under the course's
-  // "share" (`courseMode`, the mode read now) every assignment without one of its own shows {perQuestion: "share"} too,
-  // so then only a policy that counts a question otherwise ("any") can be told apart. An own `moodle_grade` that is not
-  // a policy at all doesn't show in the state, so it is not listed
-  function ownMoodlePolicy(assignments, courseMode) {
-    return (Array.isArray(assignments) ? assignments : []).filter((a) => a && !a.empty && a.coursePolicy
-      && (courseMode !== "share" || (a.coursePolicy.perQuestion || "share") !== "share"));
+  // The names of the course's assignments that keep a Moodle policy of their own, from `ownPolicy` in GET
+  // api/new/course-settings (dashboard/new_api._own_policy: a truthy moodle_grade in Assignment details.json, which
+  // grades.to_moodle leaves out of the course's setting): "הגשה N" by its slot, else its title up to " - ", else its
+  // folder. null when the answer has no list (an older server): the page then says nothing rather than guess
+  function ownMoodlePolicy(list) {
+    if (!Array.isArray(list)) return null;
+    return list.filter((x) => x && typeof x === "object").map((x) => (Number.isInteger(x.slot) && x.slot >= 0 ? `הגשה ${x.slot}`
+      : String(x.title || "").split(" - ")[0].trim() || String(x.folder || "")));
   }
 
   // what the page finds when it reads the settings again before a save: "" nobody saved since `base` was read, "mine"
