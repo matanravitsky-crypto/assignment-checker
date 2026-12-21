@@ -1,0 +1,126 @@
+"""The made-up folder of the new interface (fake_folder.py) as the real server reads it (actions.state), and the
+isolation of the test server (serve.py). The folder is built once for the module: its 24 works are graded by the real
+grading code with a fake Claude, about a minute."""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from dashboard import actions
+from grading import grade as grading
+from moodle import claude_code, claude_driver, paths
+from tests.new_ui import fake_folder, serve
+
+
+def _refuse(*a, **k):
+    raise AssertionError("the fake folder is graded only by its fake Claude")
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory) -> Path:
+    tmp = tmp_path_factory.mktemp("fake-folder")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ASSIGNMENT_WORK", str(tmp / "work"))
+        mp.setenv("ASSIGNMENT_DATA", str(tmp / "shared" / fake_folder.SYSTEM))
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        mp.delenv("GRADER_NAME", raising=False)
+        mp.setattr(claude_code, "find_claude", lambda: None)
+        mp.setattr(grading, "claude_ask", _refuse)
+        return fake_folder.build(tmp / "shared")
+
+
+@pytest.fixture(scope="module")
+def state(built) -> dict:
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ASSIGNMENT_DATA", str(built))
+        mp.setenv("ASSIGNMENT_WORK", str(built.parent.parent / "work"))
+        mp.setenv("GRADER_NAME", fake_folder.ME)
+        mp.setattr(claude_driver, "auth_status", lambda *a, **k: {"logged_in": False, "message": "fake"})
+        mp.setattr(actions, "refresh_status_soon", lambda: None)
+        return actions.state(built)
+
+
+def _course(state: dict, name: str) -> list[dict]:
+    (cid,) = [c["id"] for c in state["courses"] if c["name"] == name]
+    return [a for a in state["assignments"] if a["courseId"] == cid]
+
+
+def test_two_courses_ten_slots_each(state):
+    assert sorted(c["name"] for c in state["courses"]) == ["אלגברה לינארית", "מתמטיקה בדידה"]
+    assert all(a["empty"] for a in _course(state, "מתמטיקה בדידה"))
+    la = _course(state, "אלגברה לינארית")
+    assert len(la) == 10
+    assert [bool(a.get("empty")) for a in la] == [False, False] + [True] * 8
+    assert la[fake_folder.EMPTY_SLOT]["empty"] and la[fake_folder.EMPTY_SLOT]["subs"] == []
+
+
+def test_slot_0_has_24_graded_works_that_vary(state):
+    a = _course(state, "אלגברה לינארית")[0]
+    subs = a["subs"]
+    assert a["folder"] == fake_folder.GRADED and a["moodleId"] == "3519204" and not a["noRubric"]
+    assert len(subs) == fake_folder.N_GRADED
+    assert Counter(s["status"] for s in subs) == {"graded": 22, "returned": 2}
+    assert {s["id"] for s in subs if s["status"] == "returned"} == set(fake_folder.RETURNED)
+    assert {s["id"] for s in subs if s["reviewKind"]} == fake_folder.UNREADABLE
+    assert {s["id"] for s in subs if s["approved"]} == set(fake_folder.APPROVED)
+    assert {s["claim"]["who"] for s in subs} == {fake_folder.ME, fake_folder.OTHER}
+    assert len({s["score"] for s in subs}) > 5          # the points vary
+    assert sum(1 for s in subs if s["marks"]) > 15      # and so do the marks
+    assert all(m["part"] and m["deduct"] > 0 for s in subs for m in s["marks"])
+
+
+def test_slot_1_is_pulled_and_not_graded(state):
+    a = _course(state, "אלגברה לינארית")[1]
+    assert a["folder"] == fake_folder.PULLED and not a["noRubric"]
+    assert len(a["subs"]) == fake_folder.N_PULLED
+    assert {s["status"] for s in a["subs"]} == {"pulled"}
+    assert sorted(s["id"] for s in a["subs"] if s["claim"]) == fake_folder.TAKEN_BY_OTHER
+    assert a["pulledAt"] == "2026-12-05T00:09"
+
+
+def test_no_student_name_anywhere(built):
+    for key in built.rglob(paths.KEY):
+        for line in key.read_text(encoding="utf-8-sig").splitlines()[1:]:
+            number, anon, pid, folder, original = line.split(",")
+            assert re.fullmatch(r"Student \d{4}_\d{6}_assignsubmission_file", folder) and folder.startswith(f"Student {number}_")
+    assert not list(built.rglob("*@*"))
+
+
+def test_fake_answer_is_the_same_for_the_same_seed_and_valid():
+    one, two = fake_folder.fake_answer(5), fake_folder.fake_answer(5)
+    assert one == two
+    d = json.loads(fake_folder.fake_answer(2))
+    assert d["needs_review"] and d["review_kind"] == "unreadable"
+    assert [q["label"] for q in d["questions"]] == [q["label"] for q in fake_folder.RUBRIC0]
+    assert all(q["comment"] for q in d["questions"])
+
+
+def test_serve_refuses_the_real_port(capsys):
+    assert serve.main(["--port", "8765"]) == 2
+    assert "8765" in capsys.readouterr().err
+
+
+def test_serve_points_this_process_only_into_its_temp_dir(tmp_path, monkeypatch):
+    for k in ("ASSIGNMENT_CHECKER_ROOT", "ASSIGNMENT_DATA", "ASSIGNMENT_WORK", "DOWNLOADS_DIR", "INSTALL_SKILLS",
+              "AUTO_UPDATE", "SCHEDULE_PULL", "PUBLIC_STATUS_GIST", "ANTHROPIC_API_KEY", "GRADER_NAME"):
+        monkeypatch.setenv(k, "kept by monkeypatch")
+    serve.isolate(tmp_path, None)
+    assert serve.inside(paths.data_dir(), tmp_path) and serve.inside(paths.work_dir(), tmp_path)
+    assert serve.inside(paths.downloads_dir(), tmp_path)
+    import os
+    assert "GRADER_NAME" not in os.environ and "ANTHROPIC_API_KEY" not in os.environ
+    assert os.environ["SCHEDULE_PULL"] == "off" and os.environ["AUTO_UPDATE"] == "off"
+    serve.isolate(tmp_path, "מתן")
+    assert os.environ["GRADER_NAME"] == "מתן"
+
+
+def test_the_fake_claude_of_the_server_answers_by_the_assignments_rubric():
+    req = {"system": [{"text": f"... {fake_folder.RUBRIC1[0]['label']} ..."}],
+           "messages": [{"content": [{"type": "image", "source": {"data": "AAAA"}}]}]}
+    d = json.loads(serve.fake_ask(req))
+    assert [q["label"] for q in d["questions"]] == [q["label"] for q in fake_folder.RUBRIC1]
+    assert serve.fake_ask(req) == serve.fake_ask(req)

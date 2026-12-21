@@ -1,0 +1,197 @@
+"""A made-up shared folder for the new interface (website/new): for its tests and for trying its screens against the
+real server (tests/new_ui/serve.py). Product code never imports it.
+
+    build(target) -> target / "Exercise Checking System"
+
+Linear Algebra:
+  slot 0  "Assignment 0 - Sets and Complex Numbers": 24 works, all graded by the real grading.grade_assignment with
+          a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
+          4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
+  slot 1  "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER.
+  slot 2  no folder: the server shows it as an empty slot (as it does slots 3 to 9).
+Discrete Mathematics: an empty course folder.
+
+Every name is made up (CLAUDE.md), students are numbers only, and no file holds a name, an ID number or an email:
+the key's participant ids and the Moodle ids are invented, and its "original folder" carries a number, not a name.
+"""
+from __future__ import annotations
+
+import contextlib
+import csv
+import json
+import os
+import random
+from pathlib import Path
+
+import pymupdf
+
+from grading import grade as grading
+from moodle import claims, paths, upload_log
+
+SYSTEM = "Exercise Checking System"
+LA, DM = "Linear Algebra", "Discrete Mathematics"
+GRADED = "Assignment 0 - Sets and Complex Numbers"
+PULLED = "Assignment 1 - Vectors"
+EMPTY_SLOT = 2
+ME, OTHER = "מתן", "יוסי"
+N_GRADED, N_PULLED = 24, 18
+
+MINE = [f"{i:04d}" for i in range(1, 15)]            # graded by ME
+THEIRS = [f"{i:04d}" for i in range(15, N_GRADED + 1)]  # graded by OTHER
+UNREADABLE = {"0003", "0008", "0017", "0021"}        # a part nobody can read: waits for a person
+APPROVED = {"0001": ME, "0002": ME, "0005": ME, "0016": OTHER}
+RETURNED = ["0001", "0002"]
+TAKEN_BY_OTHER = [f"{i:04d}" for i in range(14, N_PULLED + 1)]  # in Assignment 1
+
+RUBRIC0 = [
+    {"label": "דף קבוצות 11", "points": 25, "deductions": [{"text": "חסר נימוק להכלה", "points": 5}]},
+    {"label": "דף קבוצות 12", "points": 25, "deductions": [{"text": "הפרכה בלי דוגמה נגדית", "points": 10}]},
+    {"label": "דף מספרים מרוכבים 6", "points": 25, "deductions": [{"text": "טעות חישוב בצורה הקוטבית", "points": 3}]},
+    {"label": "דף מספרים מרוכבים 7", "points": 25, "deductions": [{"text": "חסר שורש אחד מבין השורשים", "points": 5}]},
+]
+RUBRIC1 = [
+    {"label": "דף וקטורים 3", "points": 30, "deductions": [{"text": "מכפלה סקלרית שגויה", "points": 5}]},
+    {"label": "דף וקטורים 5", "points": 30, "deductions": [{"text": "חסר נימוק לאי-תלות", "points": 5}]},
+    {"label": "דף וקטורים 8", "points": 40, "deductions": [{"text": "טעות בהיטל", "points": 5}]},
+]
+COMMENTS = ["חסר נימוק", "טעות חישוב בשורה השנייה", "ההכלה בכיוון אחד בלבד", "חסר מקרה של קבוצה ריקה",
+            "הזווית בצורה הקוטבית שגויה"]
+FEEDBACK = ["עבודה טובה ומסודרת.", "רוב הפתרונות נכונים, שימו לב לנימוקים.", "כדאי לבדוק שוב את החישובים.",
+            "עבודה יפה. חסרים נימוקים בכמה מקומות."]
+
+TOPS = (100, 550)  # where each question of a page starts, in thousandths of the page (fake_answer marks there)
+LINES = ["A ∩ B ⊆ A, כי כל x ∈ A ∩ B שייך גם ל-A.", "נראה הכלה בכיוון השני: x ∈ A ∪ B ⇒ x ∈ A או x ∈ B.",
+         "z = 1 + i = √2·(cos 45° + i·sin 45°)", "z⁴ = 4·(cos 180° + i·sin 180°) = −4", "לכן הטענה נכונה."]
+
+_FONTS = Path("C:/Windows/Fonts")
+_CSS = "@font-face {font-family: heb; src: url(arial.ttf);} * {font-family: heb, sans-serif; font-size: 13px; line-height: 1.6;}"
+
+
+def fake_answer(seed: int, rubric: list[dict] = RUBRIC0, unreadable: bool | None = None) -> str:
+    """What a fake Claude answers for one work, in the grading schema (tests/grading/test_grade.py answer()). The same
+    seed gives the same answer. Points, marks and the feedback vary with it; `unreadable` (default: one seed in six)
+    asks for a person, the only kind the grading code queues."""
+    rnd = random.Random(seed)
+    unreadable = (seed % 6 == 2) if unreadable is None else unreadable
+    questions, marks = [], []
+    for i, q in enumerate(rubric):
+        lost = rnd.choice([0, 0, 0, 2, 3, 5, 8, 12])
+        page, y0 = 1 + i // 2, TOPS[i % 2]  # two questions a page, where work_pdf writes them
+        comment = rnd.choice(COMMENTS) if lost else "נכון"
+        questions.append({"label": q["label"], "points": q["points"] - lost, "comment": comment, "submitted": True,
+                          "page": page, "x0": 80, "y0": y0, "x1": 920, "y1": y0 + 200})
+        if lost:
+            marks.append({"page": page, "x0": 100, "y0": y0 + 50, "x1": 900, "y1": y0 + 110, "text": comment,
+                          "part": q["label"], "deduct": lost})
+    why = f"סעיף {rubric[-1]['label']} בעמוד 2 לא קריא גם בהגדלה." if unreadable else ""
+    return json.dumps({"questions": questions, "feedback": rnd.choice(FEEDBACK), "annotations": marks,
+                       "needs_review": unreadable, "review_reason": why, "review_kind": "unreadable" if unreadable else ""},
+                      ensure_ascii=False)
+
+
+def work_pdf(number: str, title: str, pages: int = 2) -> bytes:
+    """A typed "submission": two questions a page, a few lines of math each, and the work's number. No name."""
+    doc = pymupdf.open()
+    archive = pymupdf.Archive(str(_FONTS)) if (_FONTS / "arial.ttf").exists() else None
+    for p in range(pages):
+        page = doc.new_page()
+        h = page.rect.height
+        page.insert_htmlbox(pymupdf.Rect(50, 20, 545, 70), f'<div dir="rtl"><b>{title}</b> · עבודה {number}</div>',
+                            css=_CSS, archive=archive)
+        for k, top in enumerate(TOPS):
+            n = 2 * p + k + 1
+            lines = "".join(f"<p>{LINES[(n + j) % len(LINES)]}</p>" for j in range(5))
+            page.insert_htmlbox(pymupdf.Rect(50, h * top / 1000, 545, h * (top + 300) / 1000),
+                                f'<div dir="rtl"><b>שאלה {n}</b>{lines}</div>', css=_CSS, archive=archive)
+    doc.subset_fonts()
+    data = doc.tobytes(garbage=3, deflate=True)
+    doc.close()
+    return data
+
+
+@contextlib.contextmanager
+def _as(name: str):
+    """GRADER_NAME for a moment: an approval is written into the file of whoever is "on this computer"."""
+    old = os.environ.get("GRADER_NAME")
+    os.environ["GRADER_NAME"] = name
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("GRADER_NAME", None)
+        else:
+            os.environ["GRADER_NAME"] = old
+
+
+def _questions(rubric: list[dict]) -> list[dict]:
+    sheets: dict[str, list[int]] = {}
+    for q in rubric:
+        sheet, num = q["label"].rsplit(" ", 1)
+        sheets.setdefault(sheet, []).append(int(num))
+    return [{"sheet": s, "numbers": nums} for s, nums in sheets.items()]
+
+
+def _assignment(course_dir: Path, folder: str, details: dict, pulled: str, count: int, seed: int) -> Path:
+    a = course_dir / folder
+    for sub in (paths.TO_GRADE, paths.MARKED, paths.UPLOAD):
+        (a / sub).mkdir(parents=True, exist_ok=True)
+    (a / paths.INFO).write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
+    rnd = random.Random(seed)
+    pids = rnd.sample(range(200000, 299999), count)
+    rows = []
+    for i, pid in enumerate(pids, start=1):
+        n = f"{i:04d}"
+        (a / paths.TO_GRADE / f"{n}.pdf").write_bytes(work_pdf(n, details["title"]))
+        rows.append({"number": n, "anon_file": f"{n}.pdf", "participant_id": str(pid),
+                     "original_folder": f"Student {n}_{pid}_assignsubmission_file", "original_file": "hw.pdf"})
+    with (a / paths.KEY).open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["number", "anon_file", "participant_id", "original_folder", "original_file"])
+        w.writeheader()
+        w.writerows(rows)
+    with (a / paths.PULL_LOG).open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["pulled_at", "by", "students", "new", "files", "parts", "partial"])
+        w.writeheader()
+        w.writerow({"pulled_at": pulled, "by": f"{OTHER} (PC)", "students": count, "new": count,
+                    "files": count, "parts": 1, "partial": ""})
+    return a
+
+
+def _details(moodle_id: str, folder: str, title: str, rubric: list[dict], due: str) -> dict:
+    return {"id": moodle_id, "course": LA, "course_id": "90417", "name": folder, "title": title,
+            "course_title": "אלגברה לינארית", "questions": _questions(rubric),
+            "submission_rules": ["כתב יד, קובץ PDF אחד", "כל שאלה בעמוד משלה"], "max_grade": 100,
+            "rubric": {"questions": rubric}, "due": due}
+
+
+def build(target: Path) -> Path:
+    """The made-up data folder under `target`. Returns `target / "Exercise Checking System"`."""
+    root = Path(target) / SYSTEM
+    la, dm = root / LA, root / DM
+    dm.mkdir(parents=True, exist_ok=True)
+
+    a0 = _assignment(la, GRADED, _details("3519204", GRADED, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
+                                          "2026-11-20T23:59:00"), "2026-11-21T00:12:00", N_GRADED, seed=7)
+    for who, numbers in ((ME, MINE), (OTHER, THEIRS)):
+        for n in numbers:
+            seed = int(n)
+            grading.grade_assignment(a0, [n], who=who, parallel=1,
+                                     ask=lambda req, s=seed, u=(n in UNREADABLE): fake_answer(s, RUBRIC0, u))
+    for n, who in APPROVED.items():
+        note = json.loads((a0 / paths.NOTES / f"{n}.json").read_text(encoding="utf-8"))
+        row = grading.read_grades(a0)[n]
+        points = [float(p) for p in row["points"].split(";")]
+        with _as(who):
+            grading.save_review(a0, n, points, note.get("comments") or [], row.get("feedback") or "", by=f"{who} (PC)")
+    log = a0 / paths.UPLOAD / upload_log.LOG_FILE
+    with log.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=upload_log.LOG_FIELDS)
+        w.writeheader()
+        for n in RETURNED:
+            marked = a0 / paths.MARKED / f"{n}.pdf"
+            w.writerow({"number": n, "file": marked.name, "sha256": upload_log.file_hash(marked),
+                        "zip": "Graded - part 01.zip", "uploaded_at": "2026-12-01T10:30:00", "by": f"{ME} (PC)"})
+
+    a1 = _assignment(la, PULLED, _details("3527718", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
+                                          "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
+    claims.take(a1, TAKEN_BY_OTHER, OTHER)
+    return root
