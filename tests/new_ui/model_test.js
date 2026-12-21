@@ -25,6 +25,7 @@ test("coursesOf groups assignments in state order, empty slots included", () => 
   assert.strictEqual(c.length, 1);
   assert.deepStrictEqual(c[0].assignments.map((a) => a.id), ["la0", "la1", "la2"]);
   assert.strictEqual(c[0].name, "אלגברה לינארית");
+  assert.strictEqual(c[0].folder, "Linear Algebra");  // the course settings are asked by it
 });
 
 test("countsOf", () => {
@@ -391,6 +392,135 @@ test("moodleGrade in each mode", () => {
   assert.strictEqual(NM.moodleGrade(t, 59.9, 100), 50);
   assert.strictEqual(NM.moodleGrade(t, 95, 100), 100);
   assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: [{ from: 50, to: 80 }] }), 10, 100), 10);
+});
+test("moodleGrade reads a bad value as course_settings.moodle_grade does", () => {
+  const s = (moodle) => ({ moodle });
+  // fixed without a number is "grade"; an unknown mode too; no settings at all too
+  assert.strictEqual(NM.moodleGrade(s({ mode: "fixed", fixed: null }), 73), 73);
+  assert.strictEqual(NM.moodleGrade(s({ mode: "fixed", fixed: "100" }), 73), 73);
+  assert.strictEqual(NM.moodleGrade(s({ mode: "fixed", fixed: true }), 73), 73);
+  assert.strictEqual(NM.moodleGrade(s({ mode: "harsh" }), 73), 73);
+  assert.strictEqual(NM.moodleGrade(null, 73), 73);
+  assert.strictEqual(NM.moodleGrade({ moodle: "x" }, 73), 73);
+  // the same "from" twice: the larger "to" (the server sorts by (from, to) and takes the last)
+  assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: [{ from: 60, to: 90 }, { from: 60, to: 70 }] }), 80), 90);
+  assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: [{ from: 60, to: 70 }, { from: 60, to: 90 }] }), 80), 90);
+  // a row that is not a dict with a numeric from and to is skipped
+  assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: [{ from: 50, to: "x" }, null, { from: 20, to: 30 }] }), 80), 30);
+  assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: "x" }), 80), 80);
+});
+
+// ---------- the course settings page ----------
+const csRead = (over = {}) => ({ level: "normal", ignore: { calc: false, copy: false }, moodle: { mode: "grade", fixed: null, table: [] },
+  learned: [], free: { text: "" }, at: null, by: null, ...over });
+
+test("csDraft: the form from GET course-settings, as grading and Moodle read it", () => {
+  const d = NM.csDraft(csRead({ level: "strict", ignore: { calc: true, copy: false }, at: "2026-12-21T10:00:00+02:00", by: "דנה",
+    moodle: { mode: "table", fixed: 100, table: [{ from: 0, to: 0 }, { from: 60, to: 100 }] },
+    learned: [{ text: "כלל", at: "2026-12-20T09:00:00+02:00", by: "אורי" }], free: { text: "שורה" } }));
+  assert.deepStrictEqual(d, { level: "strict", ignore: { calc: true, copy: false },
+    moodle: { mode: "table", fixed: 100, table: [{ from: 0, to: 0 }, { from: 60, to: 100 }] },
+    learned: [{ text: "כלל", at: "2026-12-20T09:00:00+02:00", by: "אורי" }], free: { text: "שורה" } });
+  // a copy: editing the form never changes what was read
+  const r = csRead({ moodle: { mode: "table", fixed: null, table: [{ from: 1, to: 2 }] } });
+  NM.csDraft(r).moodle.table[0].from = 9;
+  assert.strictEqual(r.moodle.table[0].from, 1);
+});
+test("csDraft: a value grading or Moodle doesn't know shows as what is in effect", () => {
+  const d = NM.csDraft({ level: "harsh", ignore: { calc: "yes", copy: 1 }, moodle: { mode: "x", fixed: "7", table: [{ from: "1", to: 2 }, null, { from: 5, to: 6 }] },
+    learned: [{ text: "  " }, null, { text: "כלל", at: 5 }], free: { text: 9 } });
+  assert.deepStrictEqual(d, { level: "normal", ignore: { calc: false, copy: false }, moodle: { mode: "grade", fixed: null, table: [{ from: 5, to: 6 }] },
+    learned: [{ text: "כלל", at: "", by: "" }], free: { text: "" } });
+  // fixed without a number, or a table without a row, sends the grade itself (moodle_grade): the form says so
+  assert.strictEqual(NM.csDraft(csRead({ moodle: { mode: "fixed", fixed: null, table: [] } })).moodle.mode, "grade");
+  assert.strictEqual(NM.csDraft(csRead({ moodle: { mode: "table", fixed: null, table: [] } })).moodle.mode, "grade");
+  assert.deepStrictEqual(NM.csDraft(null), NM.csDraft(csRead()));
+});
+test("csBody: exactly the keys save accepts; what is not in effect goes only when save would take it", () => {
+  const d = NM.csDraft(csRead());
+  assert.deepStrictEqual(NM.csBody(d), { level: "normal", ignore: { calc: false, copy: false }, moodle: { mode: "grade", fixed: null, table: [] },
+    learned: [], free: { text: "" } });
+  d.moodle = { mode: "fixed", fixed: 150, table: [{ from: 0, to: 0 }, { from: null, to: 5 }, { from: 200, to: 1 }] };
+  d.learned = [{ text: "  כלל  ", at: "t", by: "דנה" }];
+  const b = NM.csBody(d);
+  assert.strictEqual(b.moodle.fixed, 150);  // in effect: sent, and refused below
+  assert.deepStrictEqual(b.moodle.table, [{ from: 0, to: 0 }]);  // not in effect: only rows save takes
+  assert.deepStrictEqual(b.learned, [{ text: "כלל", at: "t", by: "דנה" }]);
+  d.moodle.mode = "table";
+  assert.strictEqual(NM.csBody(d).moodle.fixed, null);  // a fixed save would refuse, not in effect
+  assert.deepStrictEqual(NM.csBody(d).moodle.table, [{ from: 0, to: 0 }, { from: null, to: 5 }, { from: 200, to: 1 }]);
+  d.moodle.fixed = 40;
+  assert.strictEqual(NM.csBody(d).moodle.fixed, 40);  // kept for when fixed is chosen again
+  d.moodle = { mode: "fixed", fixed: NaN, table: [] };
+  assert.strictEqual(NM.csBody(d).moodle.fixed, null);
+});
+test("csCheck: the refusals of course_settings.save, in Hebrew, before anything is sent", () => {
+  const ok = NM.csBody(NM.csDraft(csRead()));
+  const with_ = (moodle, rest = {}) => ({ ...ok, moodle: { ...ok.moodle, ...moodle }, ...rest });
+  assert.strictEqual(NM.csCheck(ok), "");
+  assert.strictEqual(NM.csCheck({ ...ok, level: "harsh" }), "רמת הבדיקה לא תקינה: lenient / normal / strict");
+  assert.strictEqual(NM.csCheck({ ...ok, ignore: { calc: 1, copy: false } }), "ההגדרה ״התעלמות״ (calc) צריכה להיות כן או לא");
+  assert.strictEqual(NM.csCheck(with_({ mode: "x" })), "מצב ההעלאה למודל לא תקין: grade / fixed / share / table");
+  assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: 150 })), "הציון הקבוע: צריך להיות מספר בין 0 ל-100");
+  assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: -1 })), "הציון הקבוע: צריך להיות מספר בין 0 ל-100");
+  assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: 100 })), "");
+  assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: 0.5 })), "");
+  assert.strictEqual(NM.csCheck(with_({ mode: "table", table: [{ from: 0, to: 0 }, { from: 60, to: 120 }] })),
+    "טבלת ההמרה, שורה 2: הציון במודל צריך להיות מספר בין 0 ל-100");
+  assert.strictEqual(NM.csCheck(with_({ mode: "table", table: [{ from: null, to: 0 }] })),
+    "טבלת ההמרה, שורה 1: הציון בבדיקה צריך להיות מספר בין 0 ל-100");
+  // a row "from" above its "to" is a real table (from 50 and up -> 1 in Moodle): save takes it, and so does the page
+  assert.strictEqual(NM.csCheck(with_({ mode: "table", table: [{ from: 0, to: 0 }, { from: 50, to: 1 }] })), "");
+  assert.strictEqual(NM.csCheck(with_({ mode: "share" })), "");
+  assert.strictEqual(NM.csCheck({ ...ok, learned: [{ text: "x".repeat(501), at: "", by: "" }] }), "כלל 1 ארוך מדי: 501 תווים, עד 500.");
+  assert.strictEqual(NM.csCheck({ ...ok, learned: Array.from({ length: 201 }, () => ({ text: "x", at: "", by: "" })) }), "יש יותר מדי כללים: 201, עד 200.");
+  assert.strictEqual(NM.csCheck({ ...ok, free: { text: "א".repeat(5001) } }), "המלל החופשי ארוך מדי: 5001 תווים, עד 5000.");
+  assert.strictEqual(NM.csCheck({ ...ok, free: { text: "א".repeat(5000) } }), "");
+  assert.strictEqual(NM.csCheck({ ...ok, free: { text: "😀".repeat(5000) } }), "");  // characters, as Python counts them
+});
+test("csCheck: what the page refuses besides save, so a saved setting does what it says", () => {
+  const ok = NM.csBody(NM.csDraft(csRead()));
+  const with_ = (moodle) => ({ ...ok, moodle: { ...ok.moodle, ...moodle } });
+  // save takes these and Moodle would get the grade itself, or one of two rows
+  assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: null })), "בחרתם ציון קבוע במודל: כתבו אותו, מספר בין 0 ל-100.");
+  assert.strictEqual(NM.csCheck(with_({ mode: "table", table: [] })), "בטבלת ההמרה אין אף שורה: מוסיפים שורה, או בוחרים דרך אחרת.");
+  assert.strictEqual(NM.csCheck(with_({ mode: "table", table: [{ from: 60, to: 100 }, { from: 60, to: 90 }] })),
+    "בטבלת ההמרה יש שתי שורות מציון 60: משאירים אחת.");
+  assert.strictEqual(NM.csCheck({ ...ok, learned: [{ text: "  ", at: "", by: "" }] }), "כלל 1 ריק: כותבים אותו או מוחקים אותו.");
+});
+test("csDirty: the form against what was read", () => {
+  const base = csRead({ moodle: { mode: "table", fixed: null, table: [{ from: 0, to: 0 }] }, at: "2026-12-21T10:00:00+02:00", by: "דנה" });
+  const d = NM.csDraft(base);
+  assert.strictEqual(NM.csDirty(d, base), false);
+  d.level = "strict";
+  assert.strictEqual(NM.csDirty(d, base), true);
+  d.level = "normal";
+  d.moodle.table.push({ from: null, to: null });
+  assert.strictEqual(NM.csDirty(d, base), true);
+  d.moodle.table.pop();
+  d.free.text = "x";
+  assert.strictEqual(NM.csDirty(d, base), true);
+  assert.strictEqual(NM.csDirty(null, base), false);
+});
+test("tableRanges: the table as ranges, the way Moodle gets it", () => {
+  assert.deepStrictEqual(NM.tableRanges([{ from: 60, to: 100 }, { from: 30, to: 50 }, { from: 60, to: 90 }]),
+    { under: 30, rows: [{ from: 30, until: 60, to: 50 }, { from: 60, until: null, to: 100 }] });
+  assert.deepStrictEqual(NM.tableRanges([{ from: 0, to: 0 }, { from: null, to: 3 }]), { under: null, rows: [{ from: 0, until: null, to: 0 }] });
+  assert.deepStrictEqual(NM.tableRanges([]), { under: null, rows: [] });
+  assert.deepStrictEqual(NM.tableRanges(null), { under: null, rows: [] });
+});
+test("moodleSamples: a few grades and what Moodle gets for each; null under share", () => {
+  const s = (moodle) => ({ moodle });
+  assert.deepStrictEqual(NM.moodleSamples(s({ mode: "fixed", fixed: 1 })), [{ grade: 100, moodle: 1 }, { grade: 85, moodle: 1 }, { grade: 60, moodle: 1 }, { grade: 30, moodle: 1 }, { grade: 0, moodle: 0 }]);
+  assert.deepStrictEqual(NM.moodleSamples(s({ mode: "grade" })).map((x) => x.moodle), [100, 85, 60, 30, 0]);
+  assert.strictEqual(NM.moodleSamples(s({ mode: "share" })), null);
+});
+test("localIso: a time as course_settings writes it (local, with its offset)", () => {
+  const at = (y, mo, d, h, mi, s, off) => ({ getFullYear: () => y, getMonth: () => mo - 1, getDate: () => d, getHours: () => h,
+    getMinutes: () => mi, getSeconds: () => s, getTimezoneOffset: () => off });
+  assert.strictEqual(NM.localIso(at(2026, 12, 21, 9, 5, 7, -120)), "2026-12-21T09:05:07+02:00");
+  assert.strictEqual(NM.localIso(at(2026, 1, 2, 23, 59, 0, 330)), "2026-01-02T23:59:00-05:30");
+  assert.strictEqual(NM.localIso(at(2026, 6, 1, 0, 0, 0, 0)), "2026-06-01T00:00:00+00:00");
 });
 
 

@@ -6,9 +6,10 @@
 // the pull, the grading and the return, the same way it does them (website/app.js: the same calls, bodies and checks).
 // What is written: my name (POST api/me), a note's text and points and a note of my own (POST api/review, as "ערוך ציון"
 // in website/app.js: every save is an approval), "עברתי" (POST api/new/reviewed), claims (POST api/claims), a grading
-// run (POST api/grade), a pull by a pasted script (POST api/pull) and an upload by a pasted script, only after a
-// person's yes on the prepared batch (POST api/upload/prepare, then api/upload/start). The rubric and the course
-// settings pages say they are not connected yet.
+// run (POST api/grade), a pull by a pasted script (POST api/pull), an upload by a pasted script, only after a
+// person's yes on the prepared batch (POST api/upload/prepare, then api/upload/start), and the course settings with
+// their free text, after "שמור" (POST api/new/course-settings: my own file in the course folder, the newest wins).
+// The rubric page says it is not connected yet.
 (() => {
   const NM = window.NM, NA = window.NA;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -46,7 +47,11 @@
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
     stop: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
     redo: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>',
+    pen: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>',
   };
+  // the course settings page: the two lines it says on both tabs and under "לפי החלק שהוגש" (the plan's Task 10, verbatim)
+  const CS_SCOPE = "ההגדרות חלות על כל עבודה שנבדקת מעכשיו בקורס הזה. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן שוב. הציון במודל לפי ההגדרה נכנס בהעלאה הבאה.";
+  const CS_SHARE = "עבודות שנבדקו לפני השינוי לא עולות למודל עד שבודקים אותן שוב או עורכים אותן.";
 
   // ---------- "מה קורה כאן": מה כל חלון עושה באמת, במילים ----------
   const LG = {
@@ -100,6 +105,38 @@
       `<b>"בדיקה יבשה"</b> → הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. בפעם הראשונה כדאי להתחיל בה.`,
       "הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד.",
       `העלאה של חלק מהעבודות ("רק מה שעברתי", "רק מה שסימנתי") מחכה להחלטה על מודל, ועוד לא נתמכת.`]],
+    csScope: ["הגדרות הקורס", [
+      "<b>מה נשמר כאן:</b> רמת הבדיקה, ממה להתעלם, הציון במודל, הכללים לקורס והמלל החופשי (בלשונית \"במילים שלי\"). הכול חל על כל ההגשות של הקורס.",
+      `<b>"שמור"</b> כותב קובץ משלך בתיקיית הקורס בתיקייה המשותפת (Course settings/&lt;השם שלך&gt;.json). כל אחד בצוות כותב רק לקובץ שלו, וההגדרות שנשמרו אחרונות (לפי השעה) הן שבתוקף, בכל המחשבים.`,
+      "<b>הבדיקה</b> קוראת את הרמה, ממה להתעלם, הכללים והמלל החופשי בכל עבודה שהיא בודקת, ושולחת אותם ל-Claude יחד עם המחוון. עבודה שכבר נבדקה לא משתנה עד שבודקים אותה שוב.",
+      "<b>הציון במודל</b> נקבע לפי ההגדרה כשמכינים את ההעלאה הבאה. הגשה שיש לה מדיניות ציון משלה (כמו הגשה 0 באלגברה לינארית) נשארת איתה.",
+      "קורס שאף אחד לא שמר לו הגדרות נבדק ועולה למודל בדיוק כמו היום. סקיל בדיקה של מחוון (grade-&lt;קורס&gt;-&lt;מספר&gt;) שנבנה לפני השינוי בודק לפי ההגדרות שהיו כשנבנה, עד שבונים אותו מחדש.",
+      "לפני כל שמירה הדף בודק שאף אחד לא שמר בינתיים. אם מישהו שמר, שום דבר לא נשמר עד שבוחרים: לשמור את שלך מעל, או לטעון את מה שנשמר."]],
+    csLevel: ["רמת הבדיקה", [
+      `<b>רגילה</b>: כל טעות מורידה את מה שכתוב בעמודת "רגיל" של המחוון. כך נבדק היום.`,
+      `<b>מקלה</b>: כל ניכוי של "רגיל" פחות נקודה, ולא פחות מ-0. טעות שהניכוי שלה יורד ל-0 עדיין מסומנת במקומה עם הערה.`,
+      `<b>מחמירה</b>: עמודת "מחמיר" של המחוון, כלומר "רגיל" ועוד נקודה, ולא יותר מהניקוד של הסעיף.`,
+      "כשהרמה סותרת את המחוון בכמה מורידים, הרמה קובעת."]],
+    csIgnore: ["ממה להתעלם", [
+      "<b>טעות חישוב</b> (טעות חשבון באמצע דרך נכונה, למשל 3·4=13): מסומנת במקומה עם הערה ולא מורידה נקודות, והבדיקה ממשיכה לפי מה שהסטודנט קיבל.",
+      "<b>טעות בהעתקת השאלה</b>: בודקים לפי הנתון שהסטודנט העתיק. ההעתקה מסומנת עם הערה ולא מורידה נקודות.",
+      "כבוי: הטעויות האלה מורידות נקודות לפי המחוון, כמו היום."]],
+    csMoodle: ["הציון שמתפרסם במודל", [
+      "<b>הציון של הבדיקה</b>: מה שהעבודה קיבלה לפי המחוון. כך היום.",
+      "<b>ציון קבוע</b>: כל עבודה שהציון שלה מעל 0 מקבלת במודל את המספר שבחרתם, ועבודה עם 0 מקבלת 0.",
+      `<b>לפי החלק שהוגש</b>: לכל שאלה חלק שווה מהציון, לפי החלק מהסעיפים שלה שהוגש. עבודה מוקלדת, או זהה לעבודה אחרת, מקבלת 0. הציון הזה נקבע בזמן הבדיקה, ולכן ${CS_SHARE}`,
+      `<b>טבלת המרה</b>: כל שורה היא "מציון X ומעלה" והציון שעולה למודל. ציון בבדיקה מקבל את השורה הגבוהה ביותר שהוא מגיע אליה, וציון מתחת לשורה הראשונה עולה כמו שהוא.`,
+      "ציון קבוע וטבלת המרה חלים על כל עבודה שנבדקה, גם לפני השמירה, מההעלאה הבאה. ציון גבוה מהציון המרבי של ההגשה (בדרך כלל 100) לא עולה למודל.",
+      "בקובצי הציונים וב-PDF שהסטודנט מקבל נשאר הציון של המחוון. הגשה עם מדיניות ציון משלה לא משתנה."]],
+    csLearned: ["כללים לקורס", [
+      `כל כלל נשלח לבודק כמו שנכתב, תחת "כללים שהצוות קבע לקורס", בכל עבודה שנבדקת בקורס אחרי השמירה.`,
+      `<b>"הוספת הגדרה"</b> מוסיפה כלל לטופס, עם השם שלך והשעה. הוא בתוקף רק אחרי "שמור", וכך גם עריכה ומחיקה.`,
+      "עד 200 כללים, כל אחד עד 500 תווים."]],
+    csFree: ["במילים שלי", [
+      `הטקסט נשלח לבודק בדיוק כמו שנכתב, תחת "מה שהצוות כתב על הקורס במילים שלו", בכל עבודה שנבדקת בקורס אחרי השמירה. אין כאן תרגום לכללים.`,
+      `<b>"כך זה יגיע לבודק"</b> מפרק את הטקסט לשורות, כדי שתוכלו לבדוק כל אחת. שורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
+      `שורה שנגמרת ב-? או שכתוב בה "לא בטוח" נשמעת כמו שאלה. הבודק לא יענה עליה, ולכן כדאי לכתוב מה עושים.`,
+      `נשמר עם שאר ההגדרות ב"שמור". עד 5000 תווים.`]],
     notYet: ["עוד לא מחובר", [
       "המסך הזה עוד לא מחובר למערכת בממשק החדש, ולכן אין בו מספרים.",
       "באב-טיפוס רואים איך הוא ייראה, עם נתוני דוגמה. בינתיים עושים את זה באתר הנוכחי."]],
@@ -145,6 +182,10 @@
     naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
     health: null, healthErr: null,  // GET api/health, once: does the system here pull and upload by a pasted script
     cset: {},  // course folder → its settings (GET api/new/course-settings): null while it loads, {data} or {error}
+    // the settings page, per course folder: {loading} | {loadError} | {base: what was read or saved, draft: the form
+    // (NM.csDraft), busy, error: a refusal, notice, conflict: what someone saved since base, adding/newText: a rule
+    // being written, editI/editText: a rule being changed}; csTry: the grade typed into the Moodle preview
+    csEdit: {}, csTry: 73,
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, claimBusy: false, job: null, follow: false, stopping: false },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
@@ -1547,8 +1588,10 @@
     if (W && !W.edit && !W.placing && !(A && s && fbOf(A, s) !== (s.feedback ?? ""))) W.base = null;
   };
   const OPEN_FIRST = "קודם שומרים או מבטלים את ההערה הפתוחה.";
-  // what holds the page on this work: a note open or being placed, or feedback not saved ("" = nothing)
-  const openFirst = () => {
+  // what holds the page on this work: a note open or being placed, or feedback not saved ("" = nothing). The course
+  // settings form not saved holds every page but its own two tabs (`to`: the route asked for; none: any move)
+  const openFirst = (to) => {
+    if (csDirtyAny() && !CS_ROUTES.includes(to)) return csOpenRule(csOf()) ? LEARN_FIRST : CS_FIRST;
     const W = S.work;
     if (!W) return "";
     if (W.edit || W.placing) return OPEN_FIRST;
@@ -1612,6 +1655,245 @@
     saveWork({ edits: {}, adds: [], feedback: fbOf(A, s) }, "המשוב נשמר.");
   }
 
+  // ---------- הגדרות הקורס ו"במילים שלי" ----------
+  // One form per course folder (S.csEdit), on both tabs, saved whole by "שמור" (POST api/new/course-settings): the
+  // server writes it as my file in the course's "Course settings" folder and answers with what is in effect now
+  // (moodle/course_settings.read: the newest file wins). Before a save the page asks again, and someone else's save since
+  // the form was read stops it (E.conflict) until the person chooses. An unsaved form holds the page like an open note.
+  const CS_ROUTES = ["course-settings", "course-free"];
+  const CS_FIRST = "קודם שומרים או מבטלים את השינויים בהגדרות הקורס.";
+  const LEARN_FIRST = "קודם מוסיפים או מבטלים את הכלל הפתוח.";
+  const courseFolder = () => { const c = course(); return c ? c.folder || ((c.assignments || [])[0] || {}).courseFolder || null : null; };
+  const csOf = (folder = courseFolder()) => (folder ? S.csEdit[folder] || null : null);
+  const csOpenRule = (E) => !!E && (E.adding || E.editI != null);
+  // what leaving or reloading the page would lose: a save under way, a form not saved, a rule typed and not added
+  const csDirtyOf = (E) => !!E && !!E.draft && (E.busy || NM.csDirty(E.draft, E.base)
+    || (E.adding && E.newText.trim() !== "") || (E.editI != null && E.editText !== (E.draft.learned[E.editI] || {}).text));
+  const csDirtyAny = () => Object.values(S.csEdit).some(csDirtyOf);
+  const csFresh = (r) => ({ base: r, draft: NM.csDraft(r), busy: false, error: "", notice: "", conflict: null, adding: false, newText: "", editI: null, editText: "" });
+  // coming to the page from elsewhere reads the settings again (another computer's save doesn't reload the state)
+  const csForget = () => Object.keys(S.csEdit).forEach((k) => { const E = S.csEdit[k]; if (!E.loading && !csDirtyOf(E)) delete S.csEdit[k]; });
+  function csLoad(folder) {
+    S.csEdit[folder] = { loading: true };
+    NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; },
+      (e) => { S.csEdit[folder] = { loadError: NA.describeError(e) }; })
+      .then(() => { if (CS_ROUTES.includes(route())) render(); });
+  }
+  const csChanged = (E) => { E.error = ""; E.notice = ""; };
+  const numOf = (v) => (String(v).trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const nums = (v) => `<span class="num">${esc(v)}</span>`;
+  // "21/12 16:42" stays in that order inside a Hebrew sentence (two numbers in a row flip there)
+  const whenLtr = (at) => `\u2066${when(at)}\u2069`;
+
+  // the table as Moodle gets it, under the rows (NM.tableRanges)
+  function rangesHTML(table) {
+    const R = NM.tableRanges(table);
+    if (!R.rows.length) return "";
+    return `<span class="muted">כך יעלה למודל:</span><ul>${R.under != null ? `<li>מתחת ל-${nums(R.under)} ← הציון עצמו</li>` : ""}${R.rows.map((r) => `<li>${r.until == null ? `${nums(r.from)} ומעלה` : `${nums(r.from)} עד פחות מ-${nums(r.until)}`} ← <b>${nums(r.to)}</b></li>`).join("")}</ul>`;
+  }
+  // a few grades and what Moodle gets for each under the form as it is; under share, what share does to works graded before
+  function csPreviewHTML(E) {
+    const s = NM.csBody(E.draft), m = s.moodle;
+    if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>`;
+    if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>`;
+    if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>`;
+    return `<div class="cs-samples">${NM.moodleSamples(s).map((x) => `<span class="cs-sample">${nums(x.grade)} בבדיקה ← <b>${nums(x.moodle)}</b> במודל</span>`).join("")}</div>
+      <div class="example">נסו ציון: <input type="number" id="cs-try" value="${esc(S.csTry)}" min="0" max="100" step="any" aria-label="ציון לדוגמה"> בבדיקה ← <b id="cs-try-out">${esc(NM.moodleGrade(s, Number(S.csTry) || 0))}</b> במודל</div>`;
+  }
+
+  function csSettingsHTML(E) {
+    const d = E.draft, m = d.moodle, dis = E.busy ? "disabled" : "";
+    const lvl = (k, t, desc, isNew) => `<label class="rcard"><input type="radio" name="cs-level" data-cs="level" value="${k}" ${d.level === k ? "checked" : ""} ${dis}><b>${t}${isNew ? `<span class="new-badge">חדש</span>` : ""}</b><small>${desc}</small></label>`;
+    const sw = (k, t, desc, label) => `<div class="switch-row"><div><b>${t}</b><small>${desc}</small></div><label class="switch"><input type="checkbox" data-cs="${k}" ${d.ignore[k] ? "checked" : ""} aria-label="${label}" ${dis}><i></i></label></div>`;
+    const md = (k, t, desc, extra = "") => `<label class="rcard"><input type="radio" name="cs-md" data-cs="mode" value="${k}" ${m.mode === k ? "checked" : ""} ${dis}><div><b>${t}</b><small>${desc}</small></div>${m.mode === k ? extra : ""}</label>`;
+    const fixedExtra = `<div class="md-extra">ציון במודל: <input type="number" id="cs-fixed" value="${esc(m.fixed ?? "")}" min="0" max="100" step="any" aria-label="הציון הקבוע" ${dis}> <span class="muted">(למשל 100, או 1)</span></div>`;
+    const tableExtra = `<div class="map-rows">${m.table.map((r, i) => `<div class="map-row">מציון <input type="number" id="map-${i}-from" data-map="${i}" data-k="from" value="${esc(r.from ?? "")}" min="0" max="100" step="any" aria-label="מציון, שורה ${i + 1}" ${dis}> ומעלה <span class="arrow">←</span> במודל <input type="number" id="map-${i}-to" data-map="${i}" data-k="to" value="${esc(r.to ?? "")}" min="0" max="100" step="any" aria-label="הציון במודל, שורה ${i + 1}" ${dis}>
+        ${m.table.length > 1 ? `<button type="button" class="icon-act del" data-act="map-del" data-i="${i}" title="הסר שורה" aria-label="הסרת שורה ${i + 1}" ${dis}>${ICON.trash}</button>` : ""}</div>`).join("")}
+        <div><button type="button" class="btn ghost small" data-act="map-add" ${dis}>${ICON.plus}שורה</button></div>
+        <div class="map-ranges" id="cs-ranges">${rangesHTML(m.table)}</div></div>`;
+    return `<div class="cs-grid">
+        ${panel("רמת הבדיקה", `<div class="panel-body"><div class="levels">
+            ${lvl("lenient", "מקלה", "כל ניכוי של \"רגיל\" פחות נקודה, ולא פחות מ-0.", true)}
+            ${lvl("normal", "רגילה", "כמו עמודת \"רגיל\" במחוון.")}
+            ${lvl("strict", "מחמירה", "כמו עמודת \"מחמיר\": רגיל + 1.")}</div></div>`, { lg: "csLevel" })}
+        ${panel("ממה להתעלם", `<div class="panel-body tight">
+            ${sw("calc", "טעות חישוב", "טעות חשבון באמצע דרך נכונה לא מורידה נקודות", "להתעלם מטעות חישוב")}
+            ${sw("copy", "טעות בהעתקת השאלה", "נתון שהועתק לא נכון מהשאלה: בודקים לפי מה שהסטודנט העתיק", "להתעלם מטעות בהעתקת השאלה")}
+          </div>`, { lg: "csIgnore" })}
+        ${panel("הציון שמתפרסם במודל", `<div class="panel-body"><div class="md-opts">
+            ${md("grade", "הציון של הבדיקה", "מה שהעבודה קיבלה לפי המחוון.")}
+            ${md("fixed", "ציון קבוע לכל הגשה שהציון שלה לא 0", "כל עבודה שהציון שלה מעל 0 מקבלת במודל את אותו ציון, ועבודה עם 0 מקבלת 0.", fixedExtra)}
+            ${md("share", "לפי החלק שהוגש", "לכל שאלה חלק שווה מהציון, לפי החלק מהסעיפים שלה שהוגש (כמו בהגשה 0 באלגברה לינארית). עבודה מוקלדת או זהה לעבודה אחרת מקבלת 0.")}
+            ${md("table", "טבלת המרה (כלל כללי)", "כל טווח של ציונים בבדיקה מקבל ציון במודל, כמו שתגדירו.", tableExtra)}
+          </div>
+          <div class="cs-preview" id="cs-preview">${csPreviewHTML(E)}</div></div>`, { lg: "csMoodle", cls: "full" })}
+        ${csLearnedHTML(E)}
+      </div>`;
+  }
+
+  function csLearnedHTML(E) {
+    const d = E.draft, dis = E.busy ? "disabled" : "";
+    const saved = new Set(NM.csDraft(E.base).learned.map((x) => JSON.stringify(x)));
+    const inForce = d.learned.filter((x) => saved.has(JSON.stringify(x))).length;
+    const items = d.learned.map((l, i) => (E.editI === i
+      ? `<li><div class="add-form" style="flex:1;margin:0"><label for="learn-edit">שינוי הכלל</label><textarea id="learn-edit" rows="2">${esc(E.editText)}</textarea>
+          <div class="row"><button class="btn ghost small" data-act="learn-cancel">ביטול</button><button class="btn primary small" data-act="learn-save" data-i="${i}">עדכן</button></div></div></li>`
+      : `<li><div class="lt">${esc(l.text)}<small>${[l.by, l.at ? whenLtr(l.at) : ""].filter(Boolean).map(esc).join(" · ")}${l.by || l.at ? " · " : ""}${saved.has(JSON.stringify(l)) ? "בתוקף" : `<span class="warn-text">עוד לא נשמר</span>`}</small></div>
+          <button class="icon-act" data-act="learn-edit" data-i="${i}" title="עריכה" aria-label="עריכת כלל ${i + 1}" ${dis}>${ICON.pen}</button><button class="icon-act del" data-act="learn-del" data-i="${i}" title="מחיקה" aria-label="מחיקת כלל ${i + 1}" ${dis}>${ICON.trash}</button></li>`)).join("")
+      || `<li><span class="muted">עוד אין כללים בקורס הזה.</span></li>`;
+    const add = E.adding
+      ? `<div class="add-form" style="margin-bottom:14px"><label for="learn-new">הגדרה חדשה לכל הקורס</label><textarea id="learn-new" rows="2" placeholder="למשל: מקבלים גם סימון [v]B לווקטור קואורדינטות">${esc(E.newText)}</textarea>
+          <div class="row"><button class="btn ghost small" data-act="learn-add-cancel">ביטול</button><button class="btn primary small" data-act="learn-add">הוסף</button></div></div>`
+      : `<div style="padding:4px 0 14px"><button class="btn secondary small" data-act="learn-add-open" ${dis}>${ICON.plus}הוספת הגדרה</button></div>`;
+    return panel("כללים לקורס", `<div class="panel-body tight"><ul class="learned">${items}</ul>${add}</div>`, { lg: "csLearned", cls: "full", meta: `${inForce} בתוקף` });
+  }
+
+  // "במילים שלי": the text, and its lines as the grader gets them (NM.freeLines)
+  const freeMeta = (lines) => { const qs = lines.filter((r) => r.kind === "question").length; return lines.length ? `${plural(lines.length - qs, "הגדרה אחת", "הגדרות")}${qs ? ` · ${plural(qs, "שאלה אחת", "שאלות")}` : ""}` : ""; };
+  const freeRulesHTML = (lines) => (lines.length ? `<ul class="free-rules">${lines.map((r, i) => `<li class="${r.kind}">
+      <span class="fr-n">${i + 1}</span>
+      <div class="fr-t">${esc(r.text)}<small>${r.kind === "question"
+        ? `<span class="tag warn">${ICON.q}נשמע כמו שאלה</span>הבודק יקבל אותה כמו שהיא ולא יענה עליה. כדאי לכתוב מה עושים.`
+        : `<span class="tag ok">${ICON.check}הגדרה</span>חל על: ${esc(r.scope)}`}</small></div></li>`).join("")}</ul>`
+    : `<div class="empty slim">כשתכתבו, כאן תופיע כל שורה כמו שהבודק יקבל אותה, כדי שתוכלו לוודא שהיא ברורה.</div>`);
+  const freeCountHTML = (text) => { const n = [...text].length, max = NM.CS_MAX.freeText; return `<span class="${n > max ? "warn-text" : "muted"}" id="cs-free-n">${n} / ${max} תווים</span>`; };
+  function csFreeHTML(E, c) {
+    const text = E.draft.free.text, lines = NM.freeLines(text);
+    return `<div class="cs-grid">
+      ${panel("מה אני מגדיר, במילים שלי", `<div class="panel-body">
+          <p class="lead" style="margin:0 0 12px">כתבו כאן בחופשיות מה חשוב לכם בבדיקה של ${esc(c.name)}, כמו שהייתם מסבירים לבודק חדש. כל שורה היא הגדרה. אין צורך בניסוח מיוחד.</p>
+          <textarea id="cs-free" class="free-text" rows="9" aria-label="המלל החופשי" ${E.busy ? "disabled" : ""} placeholder="למשל:&#10;מי שכתב את ההסבר במילים במקום בסימונים לא מאבד נקודות.&#10;בהגשה 3 לא להוריד על סדר השורות במטריצה.&#10;מה עושים עם מי שהגיש את הדף הלא נכון?">${esc(text)}</textarea>
+          <div class="free-foot">${freeCountHTML(text)}</div>
+        </div>`, { lg: "csFree", cls: "full" })}
+      ${panel("כך זה יגיע לבודק", `<div class="panel-body tight" id="cs-free-rules">${freeRulesHTML(lines)}</div>`, { cls: "full", meta: `<span id="cs-free-meta">${freeMeta(lines)}</span>` })}
+    </div>`;
+  }
+
+  // the bar under both tabs: someone else's save since the form was read, a refusal, and "שמור"
+  function csBarHTML(E) {
+    const dirty = csDirtyOf(E), C = E.conflict;
+    const status = E.busy ? "שומר…" : dirty ? "יש שינויים שעוד לא נשמרו" : "אין שינויים שלא נשמרו";
+    const cls = ["cs-bar", dirty && "dirty", (dirty || C || E.error || E.notice) && "stick"].filter(Boolean).join(" ");
+    return `<div class="${cls}" id="cs-bar">
+        ${C ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>${esc(C.by || "מישהו בצוות")} שמר/ה את הגדרות הקורס${C.at ? ` ב-${esc(whenLtr(C.at))}` : ""}, אחרי שהדף נפתח.</b> השינויים שלך עוד לא נשמרו.</div>
+          <div class="cs-bar-row"><button class="btn secondary small" data-act="cs-take" ${E.busy ? "disabled" : ""}>לבטל את שלי ולטעון את מה שנשמר</button><button class="btn primary small" data-act="cs-force" ${E.busy ? "disabled" : ""}>לשמור את שלי במקום</button></div></div>` : ""}
+        ${E.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נשמר.</b> ${esc(E.error)}</div></div>` : ""}
+        ${E.notice ? `<div class="banner" role="status">${ICON.warn}<div>${esc(E.notice)}</div><button type="button" class="icon-act" data-act="cs-notice-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
+        <div class="cs-bar-row"><span class="${dirty ? "warn-text" : "muted"}" role="status">${status}</span>
+          ${dirty && !E.busy ? `<button class="btn ghost" data-act="cs-undo">ביטול השינויים</button>` : ""}
+          <button class="btn primary" data-act="cs-save" ${dirty && !E.busy ? "" : "disabled"}>${E.busy ? ICON.spin : ICON.check}${E.busy ? "שומר…" : "שמור"}</button></div>
+      </div>`;
+  }
+
+  function courseSettingsView() {
+    const c = course(), folder = courseFolder();
+    if (!c || !folder) return coursesView();
+    const free = route() === "course-free";
+    if (!S.csEdit[folder]) csLoad(folder);
+    const E = S.csEdit[folder], ready = !!E.draft;
+    const lines = ready ? NM.freeLines(E.draft.free.text).length : 0;
+    const savedBy = !ready ? "" : E.base.at
+      ? `<span class="muted cs-saved">נשמר לאחרונה על ידי ${esc(E.base.by || "—")}, ${esc(whenLtr(E.base.at))}</span>`
+      : `<span class="muted cs-saved">עוד לא נשמרו הגדרות לקורס הזה</span>`;
+    const body = E.loading ? `<div class="banner">${ICON.spin}<div>טוען את הגדרות הקורס…</div></div>`
+      : E.loadError ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>ההגדרות לא נטענו.</b> ${esc(E.loadError)}.</div><button class="btn secondary small" data-act="cs-retry">לנסות שוב</button></div>`
+      : `${free ? csFreeHTML(E, c) : csSettingsHTML(E)}${csBarHTML(E)}`;
+    return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}. ${CS_SCOPE}</p></div>
+        <span class="cs-head-side">${savedBy}${lgBtn("csScope")}</span></div>
+      ${lgBox("csScope", true)}
+      <div class="tabs cs-tabs" role="tablist">
+        <a class="tab" role="tab" href="#course-settings" aria-selected="${!free}">${ICON.sliders}ההגדרות</a>
+        <a class="tab" role="tab" href="#course-free" aria-selected="${free}">${ICON.pen}במילים שלי (מלל חופשי)<span class="c" id="cs-free-count" ${lines ? "" : "hidden"}>${lines}</span></a>
+      </div>
+      ${body}`;
+  }
+
+  // after typing (a number, the free text, a rule being written): only what depends on it, so the field keeps its caret
+  function csRefresh() {
+    const E = csOf();
+    if (!E || !E.draft) return;
+    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    const bar = $("#cs-bar");
+    if (bar) bar.outerHTML = csBarHTML(E);
+    set("cs-preview", csPreviewHTML(E));
+    set("cs-ranges", rangesHTML(E.draft.moodle.table));
+    const lines = NM.freeLines(E.draft.free.text);
+    set("cs-free-rules", freeRulesHTML(lines));
+    set("cs-free-meta", freeMeta(lines));
+    const n = $("#cs-free-n");
+    if (n) n.outerHTML = freeCountHTML(E.draft.free.text);
+    const c = $("#cs-free-count");
+    if (c) { c.textContent = lines.length; c.hidden = !lines.length; }
+  }
+
+  async function csSave(force = false) {
+    const folder = courseFolder(), E = csOf(folder);
+    if (!E || !E.draft || E.busy) return;
+    if (csOpenRule(E)) { toast(LEARN_FIRST, ICON.warn); return; }
+    const body = NM.csBody(E.draft), why = NM.csCheck(body);
+    if (why) { E.error = why; render(); return; }
+    E.busy = true; E.error = ""; E.notice = ""; render();
+    try {
+      if (!force) {
+        const now = await NA.courseSettings(folder);
+        if ((now.at || null) !== (E.base.at || null) || (now.by || null) !== (E.base.by || null)) { E.conflict = now; return; }
+      }
+      const saved = await NA.saveCourseSettings(folder, body);
+      E.base = saved; E.draft = NM.csDraft(saved); E.conflict = null;
+      S.cset[folder] = { data: saved };  // the grading page's line
+      if (saved.by && saved.by !== myName()) {
+        E.notice = `נשמר, אבל ההגדרות ש${saved.by} שמר/ה${saved.at ? ` ב-${whenLtr(saved.at)}` : ""} חדשות יותר, ולכן הן שבתוקף ומוצגות כאן.`;
+      } else toast("ההגדרות נשמרו. כל עבודה שנבדקת מעכשיו בקורס הולכת לפיהן.");
+    } catch (e) {
+      E.error = NA.describeError(e);
+    } finally {
+      E.busy = false;
+      render();
+    }
+  }
+  function csUndo(E, to = E.base) {
+    Object.assign(E, csFresh(to));
+    render();
+  }
+  function csLearned(act, i) {
+    const E = csOf(), d = E && E.draft;
+    if (!d || E.busy) return;
+    const tooLong = (t) => [...t].length > NM.CS_MAX.learnedText;
+    switch (act) {
+      case "learn-add-open":
+        if (csOpenRule(E)) { toast(LEARN_FIRST, ICON.warn); return; }
+        E.adding = true; E.newText = ""; render(); $("#learn-new")?.focus(); return;
+      case "learn-add-cancel": E.adding = false; E.newText = ""; render(); return;
+      case "learn-add": {
+        const text = E.newText.trim();
+        if (!text) { toast("כתבו את הכלל.", ICON.warn); $("#learn-new")?.focus(); return; }
+        if (tooLong(text)) { toast(`הכלל ארוך מדי: ${[...text].length} תווים, עד ${NM.CS_MAX.learnedText}.`, ICON.warn); return; }
+        d.learned.push({ text, at: NM.localIso(new Date()), by: myName() });
+        E.adding = false; E.newText = ""; csChanged(E); render();
+        return;
+      }
+      case "learn-edit":
+        if (csOpenRule(E)) { toast(LEARN_FIRST, ICON.warn); return; }
+        if (!d.learned[i]) return;
+        E.editI = i; E.editText = d.learned[i].text; render(); $("#learn-edit")?.focus(); return;
+      case "learn-cancel": E.editI = null; E.editText = ""; render(); return;
+      case "learn-save": {
+        const text = E.editText.trim(), old = d.learned[E.editI];
+        if (!old) { E.editI = null; render(); return; }
+        if (!text) { toast("הטקסט ריק. כדי להוריד את הכלל לוחצים על סמל המחיקה.", ICON.warn); $("#learn-edit")?.focus(); return; }
+        if (tooLong(text)) { toast(`הכלל ארוך מדי: ${[...text].length} תווים, עד ${NM.CS_MAX.learnedText}.`, ICON.warn); return; }
+        if (text !== old.text) { d.learned[E.editI] = { text, at: NM.localIso(new Date()), by: myName() }; csChanged(E); }
+        E.editI = null; E.editText = ""; render();
+        return;
+      }
+      case "learn-del":
+        if (csOpenRule(E)) { toast(LEARN_FIRST, ICON.warn); return; }
+        d.learned.splice(i, 1); csChanged(E); render();
+        return;
+      default:
+    }
+  }
+
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
@@ -1619,8 +1901,7 @@
     rubric: stagePage(2, "יצירת מחוון", "המחוון שלפיו נבדקות כל העבודות של ההגשה."),
     grade: gradeView,
     review: reviewView,
-    "course-settings": () => notYetView("הגדרות הקורס", `${course() ? `${esc(course().name)}. ` : ""}חלות על כל ההגשות של הקורס.`),
-    "course-free": () => notYetView("הגדרות הקורס: במילים שלי", `${course() ? `${esc(course().name)}. ` : ""}מה שמגדירים לבדיקה בקורס, בחופשיות.`),
+    "course-settings": courseSettingsView, "course-free": courseSettingsView,
   };
   const route = () => { const r = location.hash.replace(/^#/, ""); return VIEWS[r] ? r : "courses"; };
 
@@ -1727,8 +2008,8 @@
     return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && Date.now() - touchedAt < FIELD_IDLE_MS;
   };
   // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
-  // a note being edited or placed, a save under way, feedback not saved
-  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim())
+  // a note being edited or placed, a save under way, feedback not saved, the course settings form not saved
+  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny()
     || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length
     || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
@@ -1802,8 +2083,9 @@
     if (cc) { S.courseId = cc.dataset.course; S.assignmentId = (currentOf(S.courseId) || {}).id || null; S.work = null; }
     const ar = t.closest("[data-asg]");
     if (ar) { S.assignmentId = ar.dataset.asg; S.work = null; location.hash = "#home"; return; }
-    if (t.closest("#nav a")) {
-      const why = openFirst();
+    const navA = t.closest("#sidebar a");
+    if (navA) {
+      const why = openFirst((navA.getAttribute("href") || "").replace(/^#/, ""));
       if (why) { e.preventDefault(); toast(why, ICON.warn); return; }
       S.work = null;
     }
@@ -1896,12 +2178,53 @@
       case "note-del": deleteNote(); return;
       case "fb-save": saveFeedback(); return;
       case "fb-undo": if (W && !W.busy) { delete S.fb[workKey(W.aid, W.id)]; releaseBase(); render(); } return;
+      // the course settings
+      case "cs-save": csSave(); return;
+      case "cs-force": csSave(true); return;
+      case "cs-undo": { const E = csOf(); if (E && E.draft && !E.busy) csUndo(E); return; }
+      case "cs-take": {
+        const E = csOf();
+        if (E && E.conflict && !E.busy) { S.cset[courseFolder()] = { data: E.conflict }; csUndo(E, E.conflict); }
+        return;
+      }
+      case "cs-retry": delete S.csEdit[courseFolder()]; render(); return;
+      case "cs-notice-close": { const E = csOf(); if (E) { E.notice = ""; render(); } return; }
+      case "map-add": {
+        const E = csOf();
+        if (!E || !E.draft || E.busy) return;
+        E.draft.moodle.table.push({ from: null, to: null });
+        csChanged(E); render();
+        $(`#map-${E.draft.moodle.table.length - 1}-from`)?.focus();
+        return;
+      }
+      case "map-del": {
+        const E = csOf();
+        if (!E || !E.draft || E.busy) return;
+        E.draft.moodle.table.splice(Number(btn.dataset.i), 1);
+        csChanged(E); render();
+        return;
+      }
+      case "learn-add-open": case "learn-add": case "learn-add-cancel": case "learn-edit": case "learn-save": case "learn-cancel": case "learn-del":
+        csLearned(btn.dataset.act, Number(btn.dataset.i));
+        return;
       default:
     }
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
-    if ((t.id === "course-select" || t.id === "assignment-select") && openFirst()) { toast(openFirst(), ICON.warn); renderPickers(); return; }
+    // the course settings are per course: another assignment of the same course keeps the form, another course waits for it
+    const to = t.id === "assignment-select" ? route() : undefined;
+    if ((t.id === "course-select" || t.id === "assignment-select") && openFirst(to)) { toast(openFirst(to), ICON.warn); renderPickers(); return; }
+    if (t.dataset && t.dataset.cs) {  // the radios and switches of the course settings
+      const E = csOf();
+      if (!E || !E.draft || E.busy) return;
+      const d = E.draft, k = t.dataset.cs;
+      if (k === "level") d.level = t.value;
+      else if (k === "mode") { d.moodle.mode = t.value; if (t.value === "table" && !d.moodle.table.length) d.moodle.table.push({ from: null, to: null }); }
+      else if (k === "calc" || k === "copy") d.ignore[k] = t.checked;
+      csChanged(E); render();
+      return;
+    }
     if (t.id === "course-select") { S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null; render(); return; }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
     if (t.dataset && t.dataset.upPick) { S.up.scope = t.dataset.upPick; render(); return; }
@@ -1933,6 +2256,25 @@
     if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
+    // the course settings: the numbers, the free text and a rule being written go into the form; the rest of the page
+    // that depends on them is drawn again, not the field (csRefresh)
+    if (t.id === "cs-try") {
+      S.csTry = t.value;
+      const E = csOf(), out = $("#cs-try-out");
+      if (E && E.draft && out) out.textContent = NM.moodleGrade(NM.csBody(E.draft), Number(t.value) || 0);
+      return;
+    }
+    if (t.id === "cs-fixed" || t.dataset.map !== undefined || t.id === "cs-free" || t.id === "learn-new" || t.id === "learn-edit") {
+      const E = csOf();
+      if (!E || !E.draft) return;
+      if (t.id === "cs-fixed") E.draft.moodle.fixed = numOf(t.value);
+      else if (t.dataset.map !== undefined) { const r = E.draft.moodle.table[Number(t.dataset.map)]; if (r) r[t.dataset.k] = numOf(t.value); }
+      else if (t.id === "cs-free") E.draft.free.text = t.value;
+      else if (t.id === "learn-new") E.newText = t.value;
+      else E.editText = t.value;
+      if (t.id !== "learn-new" && t.id !== "learn-edit") csChanged(E);
+      csRefresh();
+    }
     if (t.id === "wk-fb" && S.work) {
       // the feedback is kept per work until it is saved; the bar "שמור משוב" shows once it differs
       const A = asg(S.work.aid), s = curSub();
@@ -1967,11 +2309,13 @@
   // back, forward or a typed address: refused like the menu while a note or feedback is open on this work
   let lastHash = location.hash;
   window.addEventListener("hashchange", () => {
-    const why = openFirst();
+    const why = openFirst(route());
     if (why) { history.replaceState(null, "", lastHash || location.pathname + location.search); toast(why, ICON.warn); return; }
+    const was = lastHash.replace(/^#/, "");
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") S.cset = {};
+    if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits
     render();
   });
 

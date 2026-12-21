@@ -10,7 +10,7 @@
   const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 
   const coursesOf = (state) => (state.courses || []).map((c) => ({
-    id: c.id, name: c.name, assignments: (state.assignments || []).filter((a) => a.courseId === c.id),
+    id: c.id, name: c.name, folder: c.folder, assignments: (state.assignments || []).filter((a) => a.courseId === c.id),
   }));
 
   const countsOf = (a) => {
@@ -267,21 +267,125 @@
     });
   }
 
-  // same rule as moodle/course_settings.moodle_grade; `max` is kept for the signature and unused by the step rule
+  // what moodle/course_settings.py reads as a number (_num: not a bool, finite), and what save takes (0 to 100)
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+  const inRange = (v) => isNum(v) && v >= 0 && v <= 100;
+  const validRow = (r) => !!r && typeof r === "object" && isNum(r.from) && isNum(r.to);
+
+  // same rule as moodle/course_settings.moodle_grade, bad values too: "fixed" without a number and an unknown mode are
+  // "grade"; a table row that is not a dict with a numeric from and to is skipped; of the rows with the largest "from"
+  // not above the grade, the larger "to" (the server sorts by (from, to) and takes the last). `max` is unused
   function moodleGrade(settings, grade, max) { // eslint-disable-line no-unused-vars
-    const m = (settings && settings.moodle) || { mode: "grade" };
+    const m = settings && typeof settings === "object" && settings.moodle && typeof settings.moodle === "object" ? settings.moodle : {};
     const g = Number(grade);
-    if (m.mode === "fixed") return g > 0 ? Number(m.fixed) : 0;
     if (m.mode === "share") return null;
-    if (m.mode === "table") {
+    if (m.mode === "fixed" && isNum(m.fixed)) return g > 0 ? m.fixed : 0;
+    if (m.mode === "table" && Array.isArray(m.table)) {
       let best = null;
-      for (const r of m.table || []) {
-        const from = Number(r.from);
-        if (from <= g && (best === null || from > Number(best.from))) best = r;
+      for (const r of m.table) {
+        if (validRow(r) && r.from <= g && (!best || r.from > best.from || (r.from === best.from && r.to > best.to))) best = r;
       }
-      return best ? Number(best.to) : g;
+      if (best) return best.to;
     }
     return g;
+  }
+
+  // ---------- the course settings page (moodle/course_settings.py: DEFAULT, LEVELS, MODES, save) ----------
+  const CS_LEVELS = ["lenient", "normal", "strict"], CS_MODES = ["grade", "fixed", "share", "table"];
+  const CS_MAX = { learned: 200, learnedText: 500, freeText: 5000 };
+  const chars = (s) => [...String(s)].length;  // as Python's len: an emoji is one
+
+  // The form, from GET api/new/course-settings (course_settings.read: DEFAULT with the newest file over it, not checked).
+  // A value grading or Moodle doesn't know shows as the one in effect (grading/course_rules.text, moodle_grade): an
+  // unknown level is normal, an `ignore` not exactly true is off, an unknown mode, "fixed" without a number and "table"
+  // without a row are "grade", a row or a rule they skip is not there. A copy: the form never changes what was read
+  function csDraft(r) {
+    r = r && typeof r === "object" ? r : {};
+    const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+    const ig = obj(r.ignore), m = obj(r.moodle), free = obj(r.free);
+    const table = (Array.isArray(m.table) ? m.table : []).filter(validRow).map((x) => ({ from: x.from, to: x.to }));
+    let mode = CS_MODES.includes(m.mode) ? m.mode : "grade";
+    if ((mode === "fixed" && !isNum(m.fixed)) || (mode === "table" && !table.length)) mode = "grade";
+    return {
+      level: CS_LEVELS.includes(r.level) ? r.level : "normal",
+      ignore: { calc: ig.calc === true, copy: ig.copy === true },
+      moodle: { mode, fixed: isNum(m.fixed) ? m.fixed : null, table },
+      learned: (Array.isArray(r.learned) ? r.learned : []).filter((x) => x && typeof x === "object" && nonBlank(x.text))
+        .map((x) => ({ text: x.text, at: typeof x.at === "string" ? x.at : "", by: typeof x.by === "string" ? x.by : "" })),
+      free: { text: typeof free.text === "string" ? free.text : "" },
+    };
+  }
+
+  // The body's `settings` for POST api/new/course-settings: exactly the keys save takes. The fixed grade and the table
+  // of a mode that is not chosen go along only when save would take them (so switching back finds them), and are
+  // never a reason to refuse: nobody sees them
+  function csBody(d) {
+    const m = d.moodle, row = (r) => ({ from: r.from, to: r.to });
+    const fixed = m.mode === "fixed" ? (isNum(m.fixed) ? m.fixed : null) : inRange(m.fixed) ? m.fixed : null;
+    const table = m.mode === "table" ? m.table.map(row) : m.table.filter((r) => inRange(r.from) && inRange(r.to)).map(row);
+    return {
+      level: d.level, ignore: { calc: d.ignore.calc === true, copy: d.ignore.copy === true }, moodle: { mode: m.mode, fixed, table },
+      learned: d.learned.map((x) => ({ text: String(x.text ?? "").trim(), at: String(x.at ?? ""), by: String(x.by ?? "") })),
+      free: { text: String(d.free.text ?? "") },
+    };
+  }
+
+  // Why save would refuse this body ("" = it takes it): course_settings._validate's refusals, in its words, and a few
+  // more of the page's, so that what is saved does what it says: "fixed" with no grade and "table" with no row (Moodle
+  // would get the grade itself), two rows from the same grade (only one of them counts), a rule with no text (grading
+  // skips it). A row whose "from" is above its "to" is fine: from 50 and up, 1 in Moodle
+  function csCheck(b) {
+    const range = "צריך להיות מספר בין 0 ל-100";
+    if (!CS_LEVELS.includes(b.level)) return `רמת הבדיקה לא תקינה: ${CS_LEVELS.join(" / ")}`;
+    for (const k of ["calc", "copy"]) if (typeof b.ignore[k] !== "boolean") return `ההגדרה ״התעלמות״ (${k}) צריכה להיות כן או לא`;
+    const m = b.moodle;
+    if (!CS_MODES.includes(m.mode)) return `מצב ההעלאה למודל לא תקין: ${CS_MODES.join(" / ")}`;
+    if (m.mode === "fixed" && m.fixed == null) return "בחרתם ציון קבוע במודל: כתבו אותו, מספר בין 0 ל-100.";
+    if (m.fixed != null && !inRange(m.fixed)) return `הציון הקבוע: ${range}`;
+    if (m.mode === "table" && !m.table.length) return "בטבלת ההמרה אין אף שורה: מוסיפים שורה, או בוחרים דרך אחרת.";
+    for (const [i, r] of m.table.entries()) {
+      if (!inRange(r.from)) return `טבלת ההמרה, שורה ${i + 1}: הציון בבדיקה ${range}`;
+      if (!inRange(r.to)) return `טבלת ההמרה, שורה ${i + 1}: הציון במודל ${range}`;
+    }
+    if (m.mode === "table") {
+      const seen = new Set();
+      for (const r of m.table) {
+        if (seen.has(r.from)) return `בטבלת ההמרה יש שתי שורות מציון ${r.from}: משאירים אחת.`;
+        seen.add(r.from);
+      }
+    }
+    if (b.learned.length > CS_MAX.learned) return `יש יותר מדי כללים: ${b.learned.length}, עד ${CS_MAX.learned}.`;
+    for (const [i, x] of b.learned.entries()) {
+      if (!nonBlank(x.text)) return `כלל ${i + 1} ריק: כותבים אותו או מוחקים אותו.`;
+      if (chars(x.text) > CS_MAX.learnedText) return `כלל ${i + 1} ארוך מדי: ${chars(x.text)} תווים, עד ${CS_MAX.learnedText}.`;
+    }
+    if (chars(b.free.text) > CS_MAX.freeText) return `המלל החופשי ארוך מדי: ${chars(b.free.text)} תווים, עד ${CS_MAX.freeText}.`;
+    return "";
+  }
+
+  // the form differs from what was read (no form: no)
+  const csDirty = (d, read) => !!d && JSON.stringify(csBody(d)) !== JSON.stringify(csBody(csDraft(read)));
+
+  // The table as Moodle gets it: each row from its grade until the next row's ("until" null: and up), the same grade
+  // twice is the larger "to"; `under`: grades below the first row go as they are (null: the first row starts at 0)
+  function tableRanges(table) {
+    const rows = (Array.isArray(table) ? table : []).filter(validRow).slice().sort((p, q) => p.from - q.from || p.to - q.to);
+    const one = [];
+    rows.forEach((r) => { if (one.length && one[one.length - 1].from === r.from) one[one.length - 1] = r; else one.push(r); });
+    return { under: one.length && one[0].from > 0 ? one[0].from : null,
+      rows: one.map((r, i) => ({ from: r.from, until: i + 1 < one.length ? one[i + 1].from : null, to: r.to })) };
+  }
+
+  // a few grades and what Moodle gets for each (moodleGrade); null under share: there the grade is by what was handed in
+  const MOODLE_SAMPLES = [100, 85, 60, 30, 0];
+  const moodleSamples = (s) => (moodleGrade(s, 0) === null ? null : MOODLE_SAMPLES.map((grade) => ({ grade, moodle: moodleGrade(s, grade) })));
+
+  // a time as course_settings writes "at": local, to the second, with its offset ("2026-12-21T09:05:07+02:00")
+  const pad2 = (n) => String(n).padStart(2, "0");
+  function localIso(d) {
+    const off = -d.getTimezoneOffset(), a = Math.abs(off);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+      + `${off >= 0 ? "+" : "-"}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`;
   }
 
   // ---------- the grading page ----------
@@ -430,6 +534,7 @@
 
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
+    CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
