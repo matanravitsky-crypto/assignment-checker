@@ -103,6 +103,9 @@ def test_only_the_moodle_page_with_the_token_is_answered(root, server):
     assert ask(server, "next", "x" * 32)[0] == 403  # another token
     assert ask(server, "next", token, headers={"Origin": "https://example.com"})[0] == 403  # another site
     st, job, headers = ask(server, "next", token)
+    while job["state"] == "wait":  # the run has not reached its first ZIP yet
+        time.sleep(0.02)
+        st, job, headers = ask(server, "next", token)
     assert st == 200 and job["state"] == "zip"
     assert headers["Access-Control-Allow-Origin"] == web_server.MOODLE_ORIGIN
     assert ask(server, "zip?name=Upload%20log.csv", token)[0] == 404  # only the ZIP it holds now
