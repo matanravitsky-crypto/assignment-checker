@@ -111,6 +111,11 @@
     setReviewed: (body) => post("api/new/reviewed", body),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
+    // the "הרשאות" page, as website/access.js calls them: the list (GET api/access), one change of it (POST api/access,
+    // NM.accBody / accAddBody), a new course (POST api/courses, the admin). Each answers with the list as it is now
+    access: () => call("api/access"),
+    accessChange: (body) => post("api/access", body),
+    newCourse: (body) => post("api/courses", body),
   };
 
   if (typeof module === "object") module.exports = NA; else root.NA = NA;

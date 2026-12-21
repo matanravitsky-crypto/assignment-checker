@@ -42,6 +42,7 @@
     grid: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
     book: '<svg viewBox="0 0 24 24"><path d="M12 7c-2-1.6-4.5-2-8-2v12.5c3.5 0 6 .4 8 2 2-1.6 4.5-2 8-2V5c-3.5 0-6 .4-8 2zM12 7v12.5"/></svg>',
     sliders: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+    users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.2a3 3 0 010 5.6M17.5 14.4c1.6.7 2.7 2.3 3 4.6"/></svg>',
     clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>',
     warn: '<svg viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>',
     q: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.6v.4"/></svg>',
@@ -295,7 +296,7 @@
     return `${at}הוחזרו <b>${c.returned}</b> מתוך ${c.graded}`;
   }
   function coursesView() {
-    const greeting = NM.greeting(S.me && S.me.name);
+    const greeting = NM.hello(person(), S.me && S.me.name);  // signed in: "שלום, <first name>" from the permissions list
     return `<div class="page-head"><div>${greeting ? `<p class="hello">${esc(greeting)}</p>` : ""}<h1>הקורסים שלי</h1><p>אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
         <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
       ${courses().length ? `<div class="course-cards">${courses().map((c) => {
@@ -2208,6 +2209,163 @@
     }
   }
 
+  // ---------- הרשאות: website/access.js in /new's look ----------
+  // The same calls and bodies (NA.access / accessChange / newCourse, built by NM.acc*), the same questions before a
+  // change. Every click saves at once: no edit mode, no "save". The server decides (permissions.MANAGE, moodle/access.py):
+  // the admin sees everyone, a course manager only the graders of their courses; what the server refuses, does not happen.
+  const ACC = { data: null, loading: false, error: "", busy: false, open: {},
+    draft: { email: "", name: "", role: "editor", courses: [] }, course: { name: "", title: "", manager: "" } };
+  const accTitle = (folder) => (courses().find((c) => c.folder === folder) || {}).name || folder;
+  async function accLoad() {
+    if (ACC.loading) return;
+    ACC.loading = true;
+    try { ACC.data = await NA.access(); ACC.error = ""; }
+    catch (e) { ACC.error = e.message || "לא הצלחתי לקרוא את רשימת ההרשאות."; }
+    ACC.loading = false;
+    if (route() === "access") render();
+  }
+  const accChip = (act, email, value, label, on) => `<button type="button" class="acc-chip${on ? " on" : ""}" data-acc="${act}" data-email="${esc(email)}" data-value="${esc(value)}" aria-pressed="${on}">${on ? "✓ " : ""}${esc(label)}</button>`;
+  const accSeg = (act, email, current) => `<div class="acc-seg" role="group" aria-label="תפקיד">${NM.ACC_OFFERED.map((r) =>
+    `<button type="button" class="${r === current ? "on" : ""}" data-acc="${act}" data-email="${esc(email)}" data-value="${r}" aria-pressed="${r === current}">${NM.ROLE_NAMES[r]}</button>`).join("")}</div>`;
+
+  function accPersonHTML(p) {
+    const d = ACC.data, c = NM.accCard(p, d, person()), mail = esc(p.email);
+    return `<article class="panel acc-person">
+      <header>
+        <div class="acc-who"><b>${esc(c.name)}</b>${c.mine ? ' <span class="muted">(אני)</span>' : ""}
+          ${c.rename ? `<button type="button" class="acc-link" data-acc="rename" data-email="${mail}">שינוי שם</button>` : ""}
+          <span class="acc-mail" dir="ltr">${mail}</span></div>
+        <div class="acc-rolebox">${c.roles ? accSeg("role", p.email, p.role) : `<b>${NM.ROLE_NAMES[p.role]}</b>`}<span class="acc-hint">${NM.ACC_ROLE_TEXT[p.role] || ""}</span></div>
+      </header>
+      ${p.role === "admin" ? "" : c.fixed ? '<p class="muted">בודק בכל הקורסים. רק האדמין משנה אותו.</p>' : `
+        <div class="acc-line"><span class="acc-label">${p.role === "manager" ? "אילו קורסים מנהל" : "באילו קורסים"}</span><div class="acc-chips">
+          ${c.full ? accChip("course", p.email, "", "כל הקורסים", c.all) : ""}${d.courses.map((x) => accChip("course", p.email, x, accTitle(x), !c.all && p.courses.includes(x))).join("")}</div>
+          ${!c.full && p.elsewhere ? '<span class="acc-hint">בודק גם בקורס אחר, שלא אתה מנהל.</span>' : ""}</div>`}
+      <footer>
+        <span class="muted">${p.signedIn ? "כבר נכנס למערכת" : "עוד לא נכנס"}</span>
+        <span class="acc-btns">
+          ${c.transfer ? `<button type="button" class="acc-link" data-acc="transfer" data-email="${mail}" title="האדם הזה יהיה האדמין, ואתה תהיה בודק תרגילים">העבר אליו את האדמין</button>` : ""}
+          ${c.forget ? `<button type="button" class="acc-link" data-acc="forget" data-email="${mail}" title="רק כשהכתובת עברה לחשבון Google אחר">אפס חשבון</button>` : ""}
+          ${c.out === "leave" ? `<button type="button" class="btn small danger" data-acc="leave" data-email="${mail}">הורד מהקורסים שלי</button>`
+            : c.out === "remove" ? `<button type="button" class="btn small danger" data-acc="remove" data-email="${mail}">הסר מהמערכת</button>` : ""}
+        </span>
+      </footer>
+    </article>`;
+  }
+  function accAddHTML() {
+    const d = ACC.draft, full = ACC.data.full, cs = ACC.data.courses;
+    return `<form class="panel acc-add" id="acc-add" data-acc-form="person">
+      <h2>${full ? "הוספת אדם" : "הוספת בודק תרגילים"}</h2>
+      <div class="acc-fields">
+        <label>המייל האוניברסיטאי שלו<input id="acc-email" name="email" type="email" dir="ltr" required value="${esc(d.email)}" placeholder="name@post.bgu.ac.il"></label>
+        <label>שם שיוצג<input id="acc-name" name="name" type="text" maxlength="80" value="${esc(d.name)}" placeholder="למשל: נועה"></label>
+      </div>
+      ${full ? `<div class="acc-line"><span class="acc-label">תפקיד</span><div class="acc-rolebox">${accSeg("draft-role", "", d.role)}<span class="acc-hint">${NM.ACC_ROLE_TEXT[d.role]}</span></div></div>` : ""}
+      ${d.role !== "admin" && (full || cs.length > 1) ? `<div class="acc-line"><span class="acc-label">באילו קורסים</span><div class="acc-chips">
+        ${cs.map((c) => accChip("draft-course", "", c, accTitle(c), d.courses.includes(c))).join("")}</div>
+        ${full ? '<span class="acc-hint">בלי בחירה: כל הקורסים.</span>' : ""}</div>` : ""}
+      <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>הוסף</button>
+        <span class="muted">הכול ניתן לשינוי בכל רגע, בכרטיס שלו למטה.</span></div>
+    </form>`;
+  }
+  function accCourseHTML() {
+    const c = ACC.course, open = ACC.open.course || c.name || c.title || c.manager;
+    return `<details class="panel acc-panel" data-acc-open="course"${open ? " open" : ""}><summary>קורס חדש</summary>
+      <form class="acc-add" data-acc-form="course">
+        <div class="acc-fields">
+          <label>שם הקורס בעברית<input id="acc-c-title" name="title" type="text" maxlength="80" required value="${esc(c.title)}" placeholder="למשל: חדו&quot;א 1"></label>
+          <label>שם התיקייה באנגלית<input id="acc-c-name" name="name" type="text" dir="ltr" maxlength="60" required value="${esc(c.name)}" placeholder="Calculus 1"></label>
+          <label>המייל של מנהל הקורס (אפשר גם אחר כך)<input id="acc-c-manager" name="manager" type="email" dir="ltr" value="${esc(c.manager)}" placeholder="name@bgu.ac.il"></label>
+        </div>
+        <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>צור קורס</button>
+          <span class="muted">נוצרת תיקייה ריקה לקורס בתיקייה המשותפת. המטלות שלו נוצרות במשיכה הראשונה.</span></div>
+      </form></details>`;
+  }
+  function accLogRows() {
+    const when = (t) => { const d = new Date(t); return isNaN(d) ? esc(t) : d.toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }); };
+    return ACC.data.log.map((e) => `<tr><td>${when(e.at)}</td><td dir="ltr">${esc(e.by === "setup" ? "הקמה" : e.by)}</td>
+      <td>${esc(NM.ACC_ACTIONS[e.action] || e.action)}</td><td dir="ltr">${esc(e.email)}</td><td>${esc(NM.accLogRole(e))}</td></tr>`).join("");
+  }
+  function accessView() {
+    if (!NM.accManages(person())) return `<div class="page-head"><div><h1>אין הרשאה למסך הזה</h1>
+      <p>ההרשאות שלך לא כוללות את המסך הזה. האדמין או מנהל הקורס יכולים להוסיף אותן.</p></div></div>`;
+    if (!ACC.data) {
+      if (ACC.error) return `<div class="page-head"><div><h1>הרשאות</h1><p>${esc(ACC.error)}</p></div></div>
+        <button type="button" class="btn secondary" data-acc="reload">${ICON.redo}נסה שוב</button>`;
+      accLoad();
+      return '<div class="loading">טוען…</div>';
+    }
+    const d = ACC.data, full = d.full, people = NM.accPeople(d);
+    return `<div class="page-head"><div><h1>הרשאות</h1>
+        <p>${full ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של הכתובת הזאת. לוחצים על תפקיד או קורס כדי לשנות, והשינוי נשמר מיד."
+                 : `הבודקים של ${d.courses.map((c) => esc(accTitle(c))).join(", ")}. רק מי שמופיע כאן נכנס לקורס, עם חשבון Google של הכתובת הזאת.`}</p></div></div>
+      ${ACC.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(ACC.error)}</div></div>` : ""}
+      ${accAddHTML()}
+      ${full ? accCourseHTML() : ""}
+      <h2 class="acc-title">${full ? "מי במערכת" : "הבודקים שלי"} (${people.length})</h2>
+      ${people.map(accPersonHTML).join("") || '<p class="muted">עוד אין בודקים בקורס. מוסיפים אותם למעלה.</p>'}
+      ${full ? `<details class="panel acc-panel" data-acc-open="log"${ACC.open.log ? " open" : ""}><summary>יומן השינויים (${d.log.length})</summary><div class="acc-scroll"><table class="acc-table small">
+        <thead><tr><th>מתי</th><th>מי שינה</th><th>מה</th><th>את מי</th><th>תפקיד</th></tr></thead>
+        <tbody>${accLogRows()}</tbody></table></div></details>` : ""}`;
+  }
+  async function accSend(body, done, newCourse = false) {
+    if (ACC.busy) return false;
+    ACC.busy = true; ACC.error = "";
+    let ok = true;
+    try { ACC.data = await (newCourse ? NA.newCourse(body) : NA.accessChange(body)); toast(done); }
+    catch (e) { ACC.error = e.message || "השינוי לא נשמר."; ok = false; }
+    ACC.busy = false;
+    render();
+    return ok;
+  }
+  function accLeave(p, name) {
+    if (confirm(NM.accAsk.leave(name))) accSend(NM.accBody.leave(p.email), "הורד מהקורסים שלך");
+    return true;
+  }
+  // a click on the page: true when it was one of its controls
+  function accClick(t) {
+    const sm = t.closest("details[data-acc-open] > summary");  // an open "קורס חדש" or log stays open on the next drawing
+    if (sm) { ACC.open[sm.parentElement.dataset.accOpen] = !sm.parentElement.open; return false; }
+    const b = t.closest("[data-acc]");
+    if (!b) return false;
+    const act = b.dataset.acc;
+    if (act === "reload") { ACC.error = ""; ACC.data = null; render(); return true; }
+    if (!ACC.data) return true;
+    const email = b.dataset.email, value = b.dataset.value, p = ACC.data.people.find((x) => x.email === email);
+    const me = person(), name = p ? p.name || p.email : "", mine = !!me && email === me.email, full = ACC.data.full;
+    ACC.error = "";
+    if (act === "draft-role") { ACC.draft.role = value; render(); return true; }
+    if (act === "draft-course") { ACC.draft.courses = NM.accToggled(ACC.draft.courses, value); render(); return true; }
+    if (!p) return true;
+    if (act === "role") {
+      const asks = NM.accRoleAsks(p, value, mine, name);
+      if (!asks || !asks.every((q) => confirm(q))) return true;
+      accSend(NM.accBody.role(email, value), `${name}: ${NM.ROLE_NAMES[value]}`).then((ok) => { if (ok && mine) location.reload(); });
+    } else if (act === "course") {
+      const r = NM.accCourseClick(p, value, full);
+      if (r.leave) return accLeave(p, name);
+      if (r.error) { ACC.error = r.error; render(); return true; }
+      accSend(r.body, "נשמר");
+    } else if (act === "leave") accLeave(p, name);
+    else if (act === "rename") { const n = prompt("השם שיוצג:", p.name || ""); if (n !== null) accSend(NM.accBody.rename(email, n.trim()), "השם שונה"); }
+    else if (act === "remove") { if (confirm(NM.accAsk.remove(name))) accSend(NM.accBody.remove(email), "הוסר מהמערכת"); }
+    else if (act === "forget") { if (confirm(NM.accAsk.forget(name))) accSend(NM.accBody.forget(email), "החשבון אופס"); }
+    else if (act === "transfer") {
+      if (confirm(NM.accAsk.transfer(name))) accSend(NM.accBody.transfer(email), "האדמין הועבר").then((ok) => { if (ok) location.reload(); });
+    }
+    return true;
+  }
+  function accSubmit(f) {
+    if (f.dataset.accForm === "course") {
+      accSend(NM.accCourseBody(ACC.course), "הקורס נוצר", true).then((ok) => { if (ok) { ACC.course = { name: "", title: "", manager: "" }; location.reload(); } });
+      return;
+    }
+    const r = NM.accAddBody(ACC.draft, ACC.data || {});
+    if (!r) return;
+    if (r.error) { ACC.error = r.error; render(); return; }
+    accSend(r.body, "נוסף למערכת").then((ok) => { if (ok) { ACC.draft = { email: "", name: "", role: "editor", courses: [] }; render(); } });
+  }
+
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
@@ -2216,6 +2374,7 @@
     grade: gradeView,
     review: reviewView,
     "course-settings": courseSettingsView, "course-free": courseSettingsView,
+    access: accessView,
   };
   const route = () => { const r = location.hash.replace(/^#/, ""); return VIEWS[r] ? r : "courses"; };
 
@@ -2232,9 +2391,15 @@
       ${item("course", ICON.book, "ההגשות של הקורס")}
       ${item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "")}` : ""}
       <p class="nav-group">מערכת</p>
+      ${NM.accManages(person()) ? item("access", ICON.users, "הרשאות") : ""}
       <a href="../">${ICON.chart}האתר הנוכחי</a>`;
-    const name = S.me && S.me.name;
-    $("#me").innerHTML = `<span class="avatar">${esc(initials(name))}</span><span class="me-text"><b>${esc(NM.greeting(name))}</b><small>בודק/ת תרגילים</small></span>
+    // who is signed in (the permissions list), with the role as the current site words it; with no list, the name of
+    // this computer (GRADER_NAME) as before
+    const who = person(), name = S.me && S.me.name;
+    $("#me").innerHTML = who
+      ? `<span class="avatar">${esc(initials(who.name || who.email))}</span><span class="me-text"><b title="${esc(who.email)}">${esc(who.name || who.email)}</b><small>${esc(NM.roleName(who))}</small></span>
+      <button type="button" class="link" data-act="sign-out">התנתקות</button>`
+      : `<span class="avatar">${esc(initials(name))}</span><span class="me-text"><b>${esc(NM.greeting(name))}</b><small>בודק/ת תרגילים</small></span>
       <button type="button" class="link" data-act="rename">שינוי שם</button>`;
     const s = S.state || {};
     const conn = (ok, label, text) => `<a class="conn ${ok ? "ok" : ""}" href="../"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
@@ -2418,6 +2583,8 @@
     if (act && act.dataset.act === "retry") { S.loading = true; S.error = null; render(); load(); return; }
     if (act && act.dataset.act === "rename") { menu(false); S.naming = true; S.nameDraft = (S.me && S.me.name) || ""; S.nameError = ""; render(); $("#nm-name")?.focus(); return; }
     if (act && act.dataset.act === "name-cancel") { S.naming = false; S.nameError = ""; render(); return; }
+    if (act && act.dataset.act === "sign-out") { menu(false); if (window.BodekAuth) window.BodekAuth.signOut(); return; }
+    if (route() === "access" && accClick(t)) { e.preventDefault(); return; }
 
     const cc = t.closest("[data-course]");
     if (cc) { S.courseId = cc.dataset.course; S.assignmentId = (currentOf(S.courseId) || {}).id || null; S.work = null; }
@@ -2625,6 +2792,8 @@
     touched(e);
     const t = e.target;
     if (t.id === "nm-name") S.nameDraft = t.value;
+    const accForm = t.closest && t.closest("[data-acc-form]");
+    if (accForm) { const into = accForm.dataset.accForm === "course" ? ACC.course : ACC.draft; if (t.name in into) into[t.name] = t.value; }
     if (t.id === "grade-count") {
       S.grade.count = Math.max(1, parseInt(t.value, 10) || 1);
       store.set("gradeCount", S.grade.count);
@@ -2696,6 +2865,8 @@
     }
   });
   document.addEventListener("submit", (e) => {
+    const accForm = e.target.closest && e.target.closest("[data-acc-form]");
+    if (accForm) { e.preventDefault(); accSubmit(accForm); return; }
     if (e.target.id !== "name-form") return;
     e.preventDefault();
     if (!S.nameBusy) saveName($("#nm-name").value);
@@ -2732,6 +2903,7 @@
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") S.cset = {};
+    if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits
     render();
   });

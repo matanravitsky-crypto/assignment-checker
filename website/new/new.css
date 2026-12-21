@@ -548,3 +548,29 @@ tr.slot-empty td b { font-weight: 500; }
 .plain-set[disabled] { opacity: .75; }
 .banner.perm-note { margin-bottom: 12px; }
 .panel-body .banner.perm-note, .cs-bar .banner.perm-note { margin: 10px 0 0; }
+
+/* ---------- the sign-in of the current site (website/auth.js) in /new's look ----------
+   auth.js draws #auth-gate (.auth-mark, #auth-title "בודק חכם", .auth-lead, the Google button, .auth-small) and is not
+   changed: these rules (this file is loaded by /new only) dress it as the prototype's login card (loginHTML, proto.css
+   .login / .login-card): the background, the mark and the name side by side with the line under it, "כניסה", the note. */
+#auth-gate { background: radial-gradient(1200px 500px at 80% -10%, var(--blue-soft), transparent 60%), var(--paper); padding: 32px 16px; }
+#auth-gate .auth-card { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; text-align: start;
+  padding: 30px 30px 26px; }
+#auth-gate .auth-card > * { grid-column: 1 / -1; }
+#auth-gate .auth-mark { grid-column: 1; display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 22px; }
+#auth-gate .auth-mark svg { width: 38px; height: 38px; display: block; }
+#auth-gate .auth-mark rect { rx: 11px; }
+#auth-gate .auth-card h1 { grid-column: 2; margin: 0 0 22px; font: 700 19px/1.15 var(--font-display); }
+#auth-gate .auth-card h1::after { content: "בדיקה אוטומטית של תרגילי בית"; display: block; margin-top: 3px; font: 400 12.5px/1.2 var(--font-ui); color: var(--ink-3); }
+#auth-gate .auth-lead { margin: 0 0 20px; font-size: 14px; color: var(--ink-2); }
+#auth-gate .auth-lead::before { content: "כניסה"; display: block; margin: 0 0 4px; font: 700 28px/1.2 var(--font-display); color: var(--ink); }
+#auth-gate .auth-google { margin: 6px 0 0; }
+#auth-gate .auth-note { margin: 12px 0 0; }
+#auth-gate .auth-small { margin: 16px 0 0; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+#auth-gate .auth-card > .btn { justify-self: center; margin-top: 12px; }
+/* who is signed in, and "התנתקות", are in the side menu (#me), as in the prototype: not twice */
+#auth-chip { display: none; }
+
+/* ---------- "הרשאות" (the current site's access.js cards, styles.css .acc-*), in /new's width ---------- */
+.acc-person, .acc-add, .acc-panel { max-width: 920px; }
+.acc-add h2 { font-family: var(--font-display); }
