@@ -44,7 +44,7 @@ Each folder has a README.md that explains it, with a `## ממשק` section (what
 **Modularity** (docs/Modularity.md, checked by `tests/test_modularity.py`): the parts are layered
 `moodle` ← `activity_log` ← `copying` ← `grading` ← `stats` ← `report` ← `datastore` ← `dashboard`, and a part uses only parts
 below it, and from them only what their `INTERFACE` (in `__init__.py`) declares. The **core** (`moodle/paths.py`,
-`settings`, `shared_folder`, `atomic`, `schema`, `grades`, `claims`, `lock`, `claude_code`) uses nothing outside itself.
+`settings`, `shared_folder`, `atomic`, `schema`, `grades`, `claims`, `reviewed`, `lock`, `claude_code`) uses nothing outside itself.
 `grading` never imports `stats`, `datastore` or `moodle.moodle_table`: the dashboard connects them at start
 (`web_server.connect_stores`). `python -m grading` doesn't, so after it `Grades for Moodle.csv` may be older than the
 grades until the next upload rebuilds it; nothing reaches Moodle from a stale table (see `grading/README.md`).
