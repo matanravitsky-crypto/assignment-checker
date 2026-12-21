@@ -3,6 +3,7 @@
   folder_view.py    קריאה של המבנה, לתצוגה באתר (השמות מוגדרים ב-moodle/paths.py)
   actions.py        משיכה (moodle ingest), הכנת החזרה (moodle upload), והמצב לאתר
   web_server.py     שרת מקומי: מגיש את האתר ואת הכפתורים
+  auth.py           התחברות: בדיקת האישור החתום של Google וכניסות (עדיין לא מחובר לשרת)
 
 הפעלה: start.bat, או python -m dashboard serve
 """

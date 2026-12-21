@@ -199,9 +199,12 @@
 
   // ---------- המחשב ----------
   // הקובץ מהמחשב: מהתיקייה שנבחרה, או מהשרת המקומי
+  // כשבמערכת יש רשימת הרשאות, הקבצים נמסרים רק למנהל מחובר: המפתח של הכניסה שלו (window.__ecsKey) מצורף לכתובת
+  const signed = (url) => (window.__ecsKey ? `${url}${url.includes("?") ? "&" : "?"}s=${encodeURIComponent(window.__ecsKey)}` : url);
+
   async function localBytes(f) {
     if (f.file) return f.file.arrayBuffer();
-    const r = await fetch(LOCAL + `file?course=${encodeURIComponent(f.course)}&path=${encodeURIComponent(f.path)}`);
+    const r = await fetch(signed(LOCAL + `file?course=${encodeURIComponent(f.course)}&path=${encodeURIComponent(f.path)}`));
     if (!r.ok) throw new Error(`${r.status} local ${f.path}`);
     return r.arrayBuffer();
   }
@@ -224,7 +227,8 @@
       `המטלה): ${p.join("; ")}. צריך לאחד את הטבלאות לפני שמעלים, אחרת סטודנטים היו נעלמים או מקבלים מספר של מישהו אחר.`);
 
   async function localJson(what) {
-    const r = await fetch(LOCAL + what);
+    const r = await fetch(signed(LOCAL + what));
+    if (r.status === 401 || r.status === 403) throw new Error("המערכת במחשב דורשת התחברות של מנהל: מתחברים באתר, ומעבירים את מפתח הכניסה ב-window.__ecsKey");
     if (!r.ok) throw new Error(`${r.status} local ${what}`);
     return r.json();
   }

@@ -1351,6 +1351,76 @@ body.rv-on main > .banner.integrity { display: none; }
 @keyframes rv-enter { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: none; } }
 
+/* ---------- התחברות (auth.js): מסך הכניסה, ומי מחובר בסרגל העליון ---------- */
+#auth-gate { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px;
+  background: var(--paper); overflow: auto; }
+.auth-card { width: min(420px, 100%); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg);
+  box-shadow: var(--lift); padding: 36px 32px 28px; text-align: center; }
+.auth-mark svg { width: 52px; height: 52px; }
+.auth-mark rect { fill: var(--blue); }
+.auth-mark path { stroke: var(--on-blue); stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.auth-card h1 { font-family: var(--font-display); font-size: 30px; margin: 10px 0 4px; color: var(--ink); }
+.auth-lead { margin: 0 0 22px; color: var(--ink-2); font-size: 15.5px; }
+.auth-google { display: flex; justify-content: center; min-height: 44px; margin-bottom: 14px; }
+.auth-note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn);
+  font-weight: 600; font-size: 14.5px; }
+.auth-note.bad { background: var(--red-soft); color: var(--red); }
+.auth-small { margin: 0 0 14px; color: var(--ink-3); font-size: 13px; line-height: 1.6; }
+.auth-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.auth-chip b { color: var(--ink); }
+@media (max-width: 720px) { .auth-who { display: none; } }
+
+/* ---------- המסך "הרשאות" של המנהל (access.js) ---------- */
+.nav a[hidden] { display: none; }
+.acc-scroll { overflow-x: auto; }
+.acc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.acc-table.small { font-size: 13px; }
+.acc-table th { text-align: start; font-weight: 600; color: var(--ink-3); padding: 8px 10px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.acc-table td { padding: 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.acc-table tr:last-child td { border-bottom: 0; }
+.acc-mail { display: block; color: var(--ink-3); font-size: 12.5px; text-align: right; }
+.acc-role { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--blue-soft); color: var(--blue); }
+.acc-role.admin { background: var(--blue); color: var(--on-blue); }
+.acc-role.viewer { background: var(--paper); color: var(--ink-2); border: 1px solid var(--rule-strong); }
+.acc-btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.acc-form { display: grid; gap: 14px; }
+.acc-form h2 { margin: 0; }
+.acc-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.acc-fields label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.acc-fields input, .acc-fields select { font: inherit; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }
+.acc-form fieldset { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 10px 14px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.acc-form legend { font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 0 6px; }
+.acc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14.5px; }
+.acc-panel { padding: 18px 20px; margin-bottom: 18px; }
+.acc-panel h2 { margin: 0 0 10px; font-size: 18px; }
+.acc-table .acc-btns { flex-wrap: nowrap; }
+.acc-table td:nth-child(5) { white-space: nowrap; }
+
+/* כרטיס לכל אדם: הכול נלחץ ונשמר מיד */
+.acc-title { font-size: 18px; margin: 22px 0 10px; }
+.acc-add, .acc-person { padding: 16px 20px; margin-bottom: 12px; display: grid; gap: 12px; }
+.acc-add h2 { margin: 0; font-size: 18px; }
+.acc-person header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; flex-wrap: wrap; }
+.acc-who b { font-size: 17px; }
+.acc-rolebox { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.acc-hint { color: var(--ink-3); font-size: 13px; }
+.acc-seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 999px; overflow: hidden; }
+.acc-seg button { font: inherit; font-size: 14px; font-weight: 600; padding: 6px 16px; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
+.acc-seg button + button { border-inline-start: 1px solid var(--rule-strong); }
+.acc-seg button:hover { background: var(--blue-soft); }
+.acc-seg button.on { background: var(--blue); color: var(--on-blue); }
+.acc-line { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: center; }
+.acc-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.acc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.acc-chip { font: inherit; font-size: 13.5px; padding: 5px 12px; border-radius: 999px; border: 1px dashed var(--rule-strong); background: none; color: var(--ink-3); cursor: pointer; }
+.acc-chip:hover { border-color: var(--blue); color: var(--ink); }
+.acc-chip.on { border-style: solid; border-color: var(--blue); background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.acc-chip:disabled { cursor: default; opacity: .75; }
+.acc-person footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 10px; font-size: 13px; }
+.acc-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 2px 4px; color: var(--blue); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.acc-panel summary { cursor: pointer; font-weight: 600; }
+.acc-panel[open] summary { margin-bottom: 10px; }
+@media (max-width: 640px) { .acc-line { grid-template-columns: 1fr; } }
 /* "משוך" בסקריפט שמדביקים ב-console של מודל: הצעדים */
 .paste-steps { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.5; }
 .paste-steps kbd { font: 600 13px ui-monospace, Consolas, monospace; padding: 1px 6px; border: 1px solid var(--rule-strong); border-radius: 5px; background: var(--paper, #fff); }

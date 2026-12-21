@@ -6,6 +6,9 @@
   // באתר הציבורי (Vercel) פונים למערכת שבמחשב. כשהאתר נפתח מהמערכת עצמה, לאותה כתובת
   const ON_LOCAL_HOST = ["localhost", "127.0.0.1"].includes(location.hostname);
   const BASE = ON_LOCAL_HOST ? "" : "http://127.0.0.1:8765/";
+  // התחברות והרשאות (auth.js). בלי רשימת הרשאות במערכת הוא לא מוסיף דבר: בלי כותרת, בלי מפתח בכתובת, בלי מסך כניסה
+  const AUTH = window.BodekAuth;
+  const ACCESS = window.BodekAccess;  // המסך "הרשאות" של המנהל, ומה כל תפקיד רואה (access.js)
   // אותו אתר, ישירות מהמערכת: עובד בלי הרשאת "גישה למכשיר" של כרום
   const LOCAL_SITE = "http://localhost:8765/";
   const REPO_URL = "https://github.com/matanravitsky-crypto/assignment-checker";
@@ -178,7 +181,7 @@
   const fmt = (x) => (x == null ? "—" : String(Math.round(x * 10) / 10));
 
   // ---------- קבצים, בדיקה ידנית וטעויות ----------
-  const fileUrl = (f, download = false) => `${BASE}api/file?path=${encodeURIComponent(f.path)}${download ? "&download=1" : ""}`;
+  const fileUrl = (f, download = false) => AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(f.path)}${download ? "&download=1" : ""}`);
   const origFiles = (s) => s.files.filter((f) => !f.marked);
   const markedFiles = (s) => s.files.filter((f) => f.marked);
   // עבודה בתור הבדיקה הידנית: Claude ביקש שאדם יבדוק, או שהבדיקה האוטומטית נכשלה. יוצאת מהתור כשמישהו מאשר
@@ -1652,7 +1655,7 @@
       <div class="panel-body"><p class="lead" style="margin:0">עוד אין מחוון למטלה הזאת.${r.md === "council" ? " יש בתיקייה \"פדגוגי\" Rubric.md ישן, והבוט עובד לפיו בינתיים." : ""}
         <span class="muted" style="display:block">בונים אותו ב-Claude Code בתיקיית הריפו: "מחוון לדף תרגילים X, תמשוך Y עבודות". כשייבנה, ה-PDF יופיע כאן.</span></p></div>
     </section>`;
-    const url = `${BASE}api/file?path=${encodeURIComponent(r.path)}`;
+    const url = AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(r.path)}`);
     const bot = r.md === "rendered" ? "הבוט בודק לפי אותו מחוון (Rubric.md מיוצר מאותו מקור)."
       : r.md === "council" ? "שימו לב: Rubric.md של הבוט ישן ולא מאותו מקור." : "אין Rubric.md לבוט.";
     return `<section class="panel">
@@ -1677,7 +1680,7 @@
     const k = A.officialKey, d = keyDraft(A), qs = A.rubric?.length ? A.rubric : (A.questionLabels || []).map((l) => ({ label: l, points: 0 }));
     const missing = qs.filter((q) => !(Number(d.points[q.label]) > 0) && !(q.points > 0));
     const files = (k?.files || []).map((f) => f.path
-      ? `<a class="btn secondary small" href="${BASE}api/file?path=${encodeURIComponent(f.path)}" target="_blank" rel="noopener">${ICON.folder}${esc(f.name)}</a>`
+      ? `<a class="btn secondary small" href="${AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(f.path)}`)}" target="_blank" rel="noopener">${ICON.folder}${esc(f.name)}</a>`
       : `<span class="tag">${esc(f.name)}</span>`).join(" ");
     return `<section class="panel" id="official-key">
       <div class="panel-head"><h2>המכוון הרשמי</h2><span class="end tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span></div>
@@ -2182,7 +2185,7 @@
 
   // עבודה אמיתית: מציגים את הקובץ עצמו. אחרי הבדיקה, את העבודה המסומנת
   function localDrawerHTML(s, head) {
-    const url = (f) => `${BASE}api/file?path=${encodeURIComponent(f.path)}`;
+    const url = (f) => AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(f.path)}`);
     const pdf = s.files.find((f) => f.marked) || s.files.find((f) => f.name.toLowerCase().endsWith(".pdf") && f.size);
     const qs = rubric().questions;
     const busy = s.status === "grading";
@@ -2360,7 +2363,7 @@
 
   // העמודים של ההגשה כתמונות (api/page), והסימונים של Claude מצוירים מעליהם במקום שלהם
   // v: המפתח של ההגשה כמו שהיא עכשיו (api/pages). עמוד שמתבקש איתו נשמר בדפדפן, אז חזרה לעבודה לא טוענת אותו שוב
-  const pageUrl = (A, id, p, v) => `${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}${v ? `&v=${v}` : ""}`;
+  const pageUrl = (A, id, p, v) => AUTH.withKey(`${BASE}api/page?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}&page=${p}${v ? `&v=${v}` : ""}`);
   const pagesUrl = (A, id) => `api/pages?course=${encodeURIComponent(A.courseFolder)}&assignment=${encodeURIComponent(A.folder)}&number=${id}`;
   const pagesFrom = (r) => ({ n: r.pages || 0, sizes: r.sizes || [], v: r.v || "" });
   // { n: כמה עמודים, sizes: [רוחב, גובה] לכל עמוד, v }. הגודל שומר לכל תמונה את המקום שלה לפני שהיא נטענת
@@ -3075,6 +3078,7 @@
   }
 
   const views = {
+    "/access": () => ACCESS.view(),
     "/review": () => reviewView(),
     "/stats": () => statsView(),
     "/"() {
@@ -3213,6 +3217,7 @@
   const route = () => { const r = (location.hash.replace(/^#/, "") || "/").split("?")[0]; return views[r] ? r : "/"; };
 
   function renderNav() {
+    ACCESS.nav();
     $$(".nav a").forEach((a) => (a.dataset.route === route() ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     const A = cur();
     if (!A) { $$(".nav-badge").forEach((b) => (b.textContent = "")); return; }
@@ -3269,9 +3274,11 @@
 
     let html;
     if (state.loading && !booted) html = `<div class="loading">${ICON.spin}טוען…</div>`;
-    else if (!cur() && !["/settings", "/runs", "/stats"].includes(route())) html = offlineHTML();
+    else if (!ACCESS.routeOk(route())) html = ACCESS.denied();  // ההרשאות של מי שמחובר לא כוללות את המסך
+    else if (!cur() && !["/settings", "/runs", "/stats", "/access"].includes(route())) html = offlineHTML();
     else html = views[route()]();
     main.innerHTML = bannerHTML() + html;
+    ACCESS.prune(main);
     const view = `${route()}:${route() === "/review" ? `${cur()?.id}:${state.review.id}` : ""}`;
     if (main.dataset.view === view) {
       $$("img[data-keep]", main).forEach((im) => {
@@ -3765,11 +3772,17 @@
 
   window.addEventListener("hashchange", () => { closeDrawer(); render(); window.scrollTo(0, 0); $("#main").focus({ preventScroll: true }); });
 
+  ACCESS.init({
+    api: (path, body) => api(path, body ? { method: "POST", body: JSON.stringify(body) } : {}), render: () => render(), toast: (m) => toast(m),
+    courseName: (folder) => D.courses.find((c) => c.id === D.assignments.find((a) => a.courseFolder === folder)?.courseId)?.name || folder,
+  });
+
   // ---------- החיבור למערכת שבמחשב (dashboard/web_server.py) ----------
   function api(path, opts = {}) {
-    return fetch(BASE + path, { cache: "no-store", ...opts, headers: { "Content-Type": "application/json", "X-Assignment-Checker": "1" } })
+    return fetch(BASE + path, { cache: "no-store", ...opts, headers: { "Content-Type": "application/json", "X-Assignment-Checker": "1", ...AUTH.headers() } })
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
+        if (r.status === 401 && data.signIn) AUTH.expired();  // הכניסה פגה, או שהמנהל הסיר את האדם: חוזרים למסך הכניסה
         if (!r.ok) throw Object.assign(new Error(data.error || `המערכת במחשב החזירה שגיאה ${r.status}`), { status: r.status });
         return data;
       }, () => { throw new Error("אין חיבור למערכת במחשב. אם המחשב נדלק עכשיו, מחכים דקה; אחרת מפעילים את " + START_FILE + "."); });
@@ -3857,7 +3870,8 @@
       try { const db = await snapDb(); db.transaction(SNAP_STORE, "readwrite").objectStore(SNAP_STORE).put(value, key); } catch { /* אין עותק: הפעם הבאה פשוט טוענת הכול */ }
     }, 1500);
   }
-  const snapKey = () => `${LOCAL.health?.root || ""}|${LOCAL.health?.version || ""}`;
+  // העותק השמור שייך למי שמחובר: אדם אחר באותו דפדפן לא מקבל לרגע את מה שהקודם ראה
+  const snapKey = () => `${LOCAL.health?.root || ""}|${LOCAL.health?.version || ""}${LOCAL.user ? `|${LOCAL.user.email}` : ""}`;
 
   async function loadLocal(given = null) {
     try {
@@ -4331,6 +4345,9 @@
     LOCAL.access = await localAccess();
     if (ok) {
       LOCAL.on = true;
+      // כשבמערכת יש רשימת הרשאות: קודם מתחברים (מסך הכניסה של auth.js), ורק אז נטען משהו, גם לא העותק השמור
+      LOCAL.user = LOCAL.health.access ? await AUTH.ensure(BASE) : null;
+      ACCESS.nav();  // הלשוניות של מי שמחובר, עוד לפני שהנתונים נטענו
       // מה שהיה בפעם הקודמת מוצג מיד, ואז מהשרת מגיע רק מה שהשתנה מאז
       const snap = LOCAL.health.root ? await snapGet(snapKey()) : null;
       if (snap?.assignments?.length) { state.loading = false; booted = true; await loadLocal(snap); }

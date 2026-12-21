@@ -2,7 +2,7 @@
 
 Two things live here (see moodle/README.md):
 - the core: the shared folder's names and rules, which every part uses and which uses nothing outside itself:
-  paths, settings, shared_folder, atomic, schema, grades, claims, reviewed, course_settings, lock, claude_code (tools/modules.py, CORE);
+  paths, settings, shared_folder, atomic, schema, grades, claims, lock, claude_code, access, reviewed, course_settings (tools/modules.py, CORE);
 - the Moodle steps: pull (ingest, anonymize, pull_check), return (upload, upload_log, send, send_grades,
   moodle_table) and the Claude-in-Chrome driver (claude_driver).
 """
@@ -12,7 +12,8 @@ Two things live here (see moodle/README.md):
 INTERFACE = {
     # the core
     "paths": "*", "settings": "*", "shared_folder": "*", "atomic": "*", "schema": "*",
-    "grades": "*", "claims": "*", "reviewed": "*", "course_settings": "*", "lock": "*", "claude_code": "*",
+    "grades": "*", "claims": "*", "lock": "*", "claude_code": "*", "access": "*",
+    "reviewed": "*", "course_settings": "*",
     # the pull
     "console_script": ["build", "build_upload", "since_ms", "grading_url"],
     "ingest": ["ingest", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
