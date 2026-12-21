@@ -12,6 +12,7 @@ import json
 import pytest
 
 from moodle import ingest, paths, shared_folder
+from tests.layout import LINEAR_ID
 
 COURSE = "נדב מאיר - YallaLinearit"
 
@@ -29,8 +30,8 @@ def mac_home(tmp_path, monkeypatch):
 
 def _system(course: shared_folder.Path) -> shared_folder.Path:
     system = course / paths.DATA_FOLDER
-    (system / "Linear Algebra" / "Assignment 0").mkdir(parents=True)
-    (system / "Linear Algebra" / "Assignment 0" / paths.INFO).write_text(json.dumps({"id": "1"}), encoding="utf-8")
+    (system / LINEAR_ID / "Assignment 0").mkdir(parents=True)
+    (system / LINEAR_ID / "Assignment 0" / paths.INFO).write_text(json.dumps({"id": "1"}), encoding="utf-8")
     return system
 
 

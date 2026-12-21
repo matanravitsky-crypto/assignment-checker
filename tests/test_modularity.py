@@ -116,7 +116,7 @@ def test_every_part_says_what_goes_in_and_what_comes_out(part):
     assert "## ממשק" in readme.read_text(encoding="utf-8"), f"ב-{part}/README.md אין \"## ממשק\" (מה נכנס, מה יוצא, במה תלוי)"
 
 
-HELPERS = {"tests", "tests.sample_files", "tests.fakes"}  # עזרים של כל הבדיקות; fakes משתמש רק ב-moodle
+HELPERS = {"tests", "tests.sample_files", "tests.fakes", "tests.layout"}  # עזרים של כל הבדיקות; fakes משתמש רק ב-moodle, layout בכלום
 
 
 @pytest.mark.parametrize("part", M.LAYERS)

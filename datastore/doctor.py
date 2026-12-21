@@ -96,7 +96,7 @@ def check(assignment_dir: Path) -> Report:
         problems.append(Problem("details_missing", f"אין {paths.INFO}", REJECT, paths.INFO))
     details = details if isinstance(details, dict) else {}
     problems += check_details(details) if details else []
-    rep = Report(a.parent.name, a.name, str(details.get("id")) if details.get("id") is not None else None, problems, fixable,
+    rep = Report(paths.course_id_of(a), a.name, str(details.get("id")) if details.get("id") is not None else None, problems, fixable,
                  datetime.now().isoformat(timespec="seconds"))
     max_grade, q_points = _question_points(a, details)
 
@@ -173,7 +173,7 @@ def check(assignment_dir: Path) -> Report:
                                     copy.relative_to(a).as_posix()))
             if kind in ("grades", "claims"):
                 fixable.append(f"conflict_copy_{kind}")
-    stats_dir = a.parent.parent / paths.STATISTICS / a.parent.name
+    stats_dir = paths.root_of(a) / paths.STATISTICS / paths.course_id_of(a)
     for copy, _original in conflict_copies(stats_dir):
         problems.append(Problem("conflict_copy_stats", f"עותק מתנגש של סטטיסטיקה: {copy.name} (נגזר, יימחק)", INFO, copy.name))
         fixable.append("conflict_copy_stats")
@@ -269,7 +269,7 @@ def fix(assignment_dir: Path, dry_run: bool = True) -> list[str]:
             keep.mkdir(parents=True, exist_ok=True)
             os.replace(copy, keep / f"{datetime.now():%Y-%m-%d %H-%M-%S} {copy.name}")
 
-    stats_dir = a.parent.parent / paths.STATISTICS / a.parent.name
+    stats_dir = paths.root_of(a) / paths.STATISTICS / paths.course_id_of(a)
     for copy, _ in conflict_copies(stats_dir):
         done.append(f"{verb} מוחק עותק מתנגש של סטטיסטיקה: {copy.name} (יחושב מחדש)")
         if not dry_run:
@@ -282,10 +282,8 @@ def fix(assignment_dir: Path, dry_run: bool = True) -> list[str]:
 
 def check_all(root: Path) -> list[Report]:
     out = []
-    for p in sorted(Path(root).glob(f"*/*/{paths.INFO}")):
-        if p.parent.parent.name == paths.STATISTICS:
-            continue
-        out.append(check(p.parent))
+    for a in paths.assignment_dirs(root):
+        out.append(check(a))
     return out
 
 

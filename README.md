@@ -74,18 +74,20 @@ curl -fsSL https://bodek-hacham.vercel.app/connect.sh | bash
 
 ```
 Exercise Checking System/
-  <קורס>/                             למשל "Linear Algebra"
-    <מטלה>/                           למשל "Assignment 0 - Sets and Complex Numbers"
-      Assignment details.json         מזהה במודל, מועד הגשה, שאלות, שם בעברית
-      Key - number to student.csv     טבלת המפתח: מספר ↔ סטודנט. השמות נמצאים רק כאן
-      1 - Submissions to grade/       0001.pdf, 0002.pdf... ממוספרות, בלי שמות
-      2 - Graded with comments/       אותו מספר, עם ההערות (שלב הבדיקה)
-      Official solution.pdf           הפתרון הרשמי, אם יש. נשלח ל-Claude עם כל הגשה
-      3 - Ready to upload to Moodle/  מה שמוכן להעלאה (שלב ההחזרה)
-      Grades.csv                      number,grade,feedback (ציונים ישנים ואישורים ביד)
-      Grades by <שם>.csv              הציונים שכל בודק כתב (מה שהבדיקה מחזירה)
-      Who grades what/<שם>.json       אילו עבודות כל בודק לקח (חלוקה בצוות)
-      Pull log.csv                    מתי משכו, מי וכמה (מספרים בלבד). ה-ZIP של מודל נשאר במחשב שמשך
+  <שנה>/                              למשל "2026-2027", ובתוכה תמיד A, B, C
+    <סמסטר>/                          A = סתיו, B = אביב, C = קיץ
+      <קורס>/                             למשל "Linear Algebra"
+        <מטלה>/                           למשל "Assignment 0 - Sets and Complex Numbers"
+          Assignment details.json         מזהה במודל, מועד הגשה, שאלות, שם בעברית
+          Key - number to student.csv     טבלת המפתח: מספר ↔ סטודנט. השמות נמצאים רק כאן
+          1 - Submissions to grade/       0001.pdf, 0002.pdf... ממוספרות, בלי שמות
+          2 - Graded with comments/       אותו מספר, עם ההערות (שלב הבדיקה)
+          Official solution.pdf           הפתרון הרשמי, אם יש. נשלח ל-Claude עם כל הגשה
+          3 - Ready to upload to Moodle/  מה שמוכן להעלאה (שלב ההחזרה)
+          Grades.csv                      number,grade,feedback (ציונים ישנים ואישורים ביד)
+          Grades by <שם>.csv              הציונים שכל בודק כתב (מה שהבדיקה מחזירה)
+          Who grades what/<שם>.json       אילו עבודות כל בודק לקח (חלוקה בצוות)
+          Pull log.csv                    מתי משכו, מי וכמה (מספרים בלבד). ה-ZIP של מודל נשאר במחשב שמשך
 ```
 
 השמות של כל התיקיות והקבצים מוגדרים במקום אחד: [`moodle/paths.py`](moodle/paths.py).

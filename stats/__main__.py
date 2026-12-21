@@ -27,7 +27,7 @@ def _targets(args) -> list[Path]:
         return [a]
     dirs = assignment_dirs(paths.data_dir())
     if getattr(args, "course", None):
-        dirs = [d for d in dirs if d.parent.name == args.course]
+        dirs = [d for d in dirs if paths.is_course(d, args.course)]
         if not dirs:
             raise SystemExit(f"אין קורס \"{args.course}\" בתוך {paths.data_dir()}")
     return dirs

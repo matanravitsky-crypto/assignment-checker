@@ -12,9 +12,14 @@ from dashboard import auth, permissions, web_server
 from moodle import access, paths
 from tests.dashboard import auth_key as K
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
+from tests.layout import DISCRETE_ID, PERIOD
 from tests.dashboard.test_auth import AUD, jwks, token
 
-DM = "Discrete Mathematics"
+# The permissions list holds a course by its NAME (it holds in every semester); requests, files and the site say the
+# course ID ("2026-2027/A/Linear Algebra"): NAME for access.add/change, ID in paths and parameters.
+LA, DM = paths.course_name(COURSE), "Discrete Mathematics"
+DMID = DISCRETE_ID
+UP = "../../.."   # from a course folder up to the data folder
 ADMIN, EDITOR, VIEWER, OTHER = "admin@post.bgu.ac.il", "editor@post.bgu.ac.il", "viewer@post.bgu.ac.il", "dm@post.bgu.ac.il"
 LA_FILE = f"{COURSE}/{HW}/{paths.TO_GRADE}/0001.pdf"
 
@@ -30,8 +35,8 @@ def team(root):
     """The lecturer is the admin; an editor of Linear Algebra who grades and reviews; a viewer of Linear Algebra with
     the defaults; and an editor of Discrete Mathematics only."""
     access.init(root, ADMIN, "מנהל")
-    access.add(root, ADMIN, EDITOR, "עורכת", "editor", courses=[COURSE], can=["grade", "review"])
-    access.add(root, ADMIN, VIEWER, "צופה", "viewer", courses=[COURSE])
+    access.add(root, ADMIN, EDITOR, "עורכת", "editor", courses=[LA], can=["grade", "review"])
+    access.add(root, ADMIN, VIEWER, "צופה", "viewer", courses=[LA])
     access.add(root, ADMIN, OTHER, "דיסקרטית", "editor", courses=[DM])
     return root
 
@@ -136,14 +141,14 @@ def test_another_course_is_closed(team, server):
     assert get(server, "/api/file?path=/" + LA_FILE.replace(" ", "%20"), OTHER)[0] == 403
     for path in ["/api/grade", "/api/claims", "/api/review", "/api/pull"]:
         assert post(server, path, BODY, OTHER)[0] == 403, path
-    assert post(server, "/api/claims", {"course": DM}, OTHER)[0] != 403
+    assert post(server, "/api/claims", {"course": DMID}, OTHER)[0] != 403
 
 
 def test_a_path_that_climbs_into_another_course_is_refused(team, server):
-    climb = "/api/file?path=" + f"{DM}/../{LA_FILE}".replace(" ", "%20")
+    climb = "/api/file?path=" + f"{DMID}/{UP}/{LA_FILE}".replace(" ", "%20")
     assert get(server, climb, ADMIN)[0] == 200             # the admin may; the file exists
     assert get(server, climb, OTHER)[0] == 403             # the editor of the other course may not
-    for course, assignment in [(f"{DM}/../{COURSE}", HW), (DM, f"../{COURSE}/{HW}"), (f"{DM}\\..\\{COURSE}", HW),
+    for course, assignment in [(f"{DMID}/{UP}/{COURSE}", HW), (DMID, f"{UP}/{COURSE}/{HW}"), (f"{DMID}\\..\\..\\..\\{COURSE}", HW),
                                (".", f"{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW), ("..", HW)]:
         from urllib.parse import urlencode
         path = "/api/pages?" + urlencode({"course": course, "assignment": assignment, "number": "0001"})
@@ -157,12 +162,14 @@ def test_a_path_that_climbs_into_another_course_is_refused(team, server):
 def test_course_of():
     f = permissions.course_of
     assert f("/api/state", {}) is None
-    assert f("/api/claims", {"course": COURSE, "assignment": HW}) == COURSE
-    assert f("/api/claims", {"course": COURSE}) == COURSE
-    assert f("/api/claims", {"course": DM, "assignment": f"../{COURSE}/x"}) == COURSE
-    assert f("/api/claims", {"course": f"{DM}/../../x"}) == permissions.NO_COURSE
-    assert f("/api/file", {"path": f"{COURSE}/{HW}/x.pdf"}) == COURSE
-    assert f("/api/file", {"path": f"{DM}/../{COURSE}/x.pdf"}) == COURSE
+    assert f("/api/claims", {"course": COURSE, "assignment": HW}) == LA
+    assert f("/api/claims", {"course": COURSE}) == LA
+    assert f("/api/claims", {"course": DMID, "assignment": f"{UP}/{COURSE}/x"}) == LA
+    assert f("/api/claims", {"course": f"{DMID}/{UP}/../x"}) == permissions.NO_COURSE
+    assert f("/api/claims", {"course": "2026-2027/A"}) == permissions.NO_COURSE   # a semester is not a course
+    assert f("/api/claims", {"course": "2026-2027"}) == permissions.NO_COURSE
+    assert f("/api/file", {"path": f"{COURSE}/{HW}/x.pdf"}) == LA
+    assert f("/api/file", {"path": f"{DMID}/{UP}/{COURSE}/x.pdf"}) == LA
     assert f("/api/file", {"path": "../x"}) == permissions.NO_COURSE
     assert f("/api/file", {}) == permissions.NO_COURSE
 
@@ -170,12 +177,12 @@ def test_course_of():
 # ---------- what the answers hide ----------
 def test_state_shows_only_the_persons_courses(team, server):
     full = get(server, "/api/state", ADMIN)[1]
-    assert {c["folder"] for c in full["courses"]} == {COURSE, DM}
+    assert {c["folder"] for c in full["courses"]} == {COURSE, DMID}
     mine = get(server, "/api/state", EDITOR)[1]
     assert [c["folder"] for c in mine["courses"]] == [COURSE]
     assert all(a.get("courseFolder", COURSE) == COURSE for a in mine["assignments"]) and hw(mine)["subs"][0]["files"]
     other = get(server, "/api/state", OTHER)[1]
-    assert [c["folder"] for c in other["courses"]] == [DM]
+    assert [c["folder"] for c in other["courses"]] == [DMID]
     assert not any(a.get("folder") == HW for a in other["assignments"])
     assert HW not in str(other) and "0001.pdf" not in str(other)
 
@@ -217,27 +224,27 @@ def test_a_job_on_another_course_is_not_named(team, server, monkeypatch):
         assert (HW in str(st)) is shown and (HW in str(alone)) is shown, who
         assert st["copyCheck"]["running"] is shown and alone["running"] is shown
         assert set(alone) == set(actions.copying_status())  # the same shape, so the site reads it as "nothing runs"
-    assert permissions.job(access.person(team, OTHER), {"course": DM, "assignment": "x", "running": True})["running"] is True
+    assert permissions.job(access.person(team, OTHER), {"course": DMID, "assignment": "x", "running": True})["running"] is True
     assert permissions.job(None, {"course": COURSE}) == {"course": COURSE}
 
 
 def test_refresh_is_filtered_like_state(team, server):
     got = post(server, "/api/refresh", {}, OTHER)[1]
-    assert [c["folder"] for c in got["state"]["courses"]] == [DM]
+    assert [c["folder"] for c in got["state"]["courses"]] == [DMID]
 
 
 def test_stats_only_when_set_and_only_the_persons_courses(team, server):
     assert all(r["course"] == COURSE for r in get(server, "/api/stats", VIEWER)[1])
-    assert all(r["course"] == DM for r in get(server, "/api/stats", OTHER)[1])
-    assert get(server, "/api/stats?course=Linear%20Algebra", OTHER)[0] == 403
+    assert all(r["course"] == DMID for r in get(server, "/api/stats", OTHER)[1])
+    assert get(server, f"/api/stats?course={COURSE.replace(' ', '%20')}", OTHER)[0] == 403
     access.change(team, ADMIN, VIEWER, sees=[])
     assert get(server, "/api/stats", VIEWER)[0] == 403
-    assert all(r["course"] == DM for r in get(server, "/api/integrity", OTHER)[1])
+    assert all(r["course"] == DMID for r in get(server, "/api/integrity", OTHER)[1])
 
 
 def test_what_the_site_is_told_about_me(team, server):
     me = get(server, "/api/auth", EDITOR)[1]["me"]
-    assert me == {"email": EDITOR, "name": "עורכת", "role": "editor", "courses": [COURSE], "manages": False,
+    assert me == {"email": EDITOR, "name": "עורכת", "role": "editor", "courses": [LA], "manages": False,
                   "can": ["grade", "review"], "sees": ["progress", "stats", "reports", "works"]}
     assert get(server, "/api/auth", VIEWER)[1]["me"]["sees"] == ["progress", "stats"]
     assert get(server, "/api/auth", VIEWER)[1]["me"]["can"] == []
@@ -355,14 +362,14 @@ def test_only_the_admin_reads_and_changes_the_list(team, server):
     assert access.person(team, NEW) is None
     code, view = get(server, "/api/access", ADMIN)
     assert code == 200 and {p["email"] for p in view["people"]} == {ADMIN, EDITOR, VIEWER, OTHER}
-    assert view["courses"] == sorted([COURSE, DM]) or set(view["courses"]) == {COURSE, DM}
+    assert view["courses"] == sorted([LA, DM])   # names, each once (a course comes back every semester)
     assert "sub" not in str(view["people"])
 
 
 def test_the_admin_adds_changes_and_removes(team, server):
     code, view = post(server, "/api/access", {"action": "add", "email": NEW, "name": "חדש", "role": "viewer", "courses": [DM], "sees": ["stats", "works"]}, ADMIN)
     assert code == 200 and access.person(team, NEW)["sees"] == ["progress", "stats", "works"]
-    assert get(server, "/api/pages?course=" + DM.replace(" ", "+") + "&assignment=x&number=0001", NEW)[0] != 403
+    assert get(server, "/api/pages?course=" + DMID.replace(" ", "+") + "&assignment=x&number=0001", NEW)[0] != 403
     assert post(server, "/api/access", {"action": "change", "email": NEW, "role": "editor", "courses": None, "can": ["pull"]}, ADMIN)[0] == 200
     assert access.person(team, NEW)["can"] == ["pull"] and "courses" not in access.person(team, NEW)
     code, view = post(server, "/api/access", {"action": "remove", "email": NEW}, ADMIN)
@@ -422,50 +429,50 @@ MANAGER, GRADER = "manager@post.bgu.ac.il", "grader@post.bgu.ac.il"
 
 @pytest.fixture
 def managed(team):
-    access.add(team, ADMIN, MANAGER, "מנהלת קורס", "manager", courses=[COURSE])
+    access.add(team, ADMIN, MANAGER, "מנהלת קורס", "manager", courses=[LA])
     return team
 
 
 def test_a_course_manager_works_in_the_course_and_not_outside_it(managed, server):
     me = get(server, "/api/auth", MANAGER)[1]["me"]
-    assert me["role"] == "manager" and me["manages"] and me["can"] == list(access.EDITOR_CAN) and me["courses"] == [COURSE]
+    assert me["role"] == "manager" and me["manages"] and me["can"] == list(access.EDITOR_CAN) and me["courses"] == [LA]
     assert get(server, q("/api/claims"), MANAGER)[0] == 200
-    assert post(server, "/api/claims", {"course": DM, "assignment": HW}, MANAGER)[0] == 403
+    assert post(server, "/api/claims", {"course": DMID, "assignment": HW}, MANAGER)[0] == 403
     assert post(server, "/api/integrity/fix", {"course": COURSE, "assignment": HW}, MANAGER)[0] == 403
     assert post(server, "/api/courses", {"name": "Calculus 1", "title": "חדו\"א 1"}, MANAGER)[0] == 403
 
 
 def test_a_grader_does_everything_in_the_course_but_gives_no_permissions(managed, server):
-    access.add(managed, ADMIN, GRADER, "בודק", "editor", courses=[COURSE])
+    access.add(managed, ADMIN, GRADER, "בודק", "editor", courses=[LA])
     me = get(server, "/api/auth", GRADER)[1]["me"]
     assert me["can"] == list(access.EDITOR_CAN) and me["manages"] is False
     assert get(server, "/api/access", GRADER)[0] == 403
-    assert post(server, "/api/access", {"action": "add", "email": "x@post.bgu.ac.il", "role": "editor", "courses": [COURSE]}, GRADER)[0] == 403
+    assert post(server, "/api/access", {"action": "add", "email": "x@post.bgu.ac.il", "role": "editor", "courses": [LA]}, GRADER)[0] == 403
 
 
 def test_a_course_manager_sees_only_the_graders_of_the_course(managed, server):
     status, view = get(server, "/api/access", MANAGER)
-    assert status == 200 and view["full"] is False and view["log"] == [] and view["courses"] == [COURSE]
+    assert status == 200 and view["full"] is False and view["log"] == [] and view["courses"] == [LA]
     assert [p["email"] for p in view["people"]] == [EDITOR]      # not the admin, the viewer, the other course, herself
     assert "can" not in view["people"][0]
 
 
 def test_a_course_manager_adds_and_removes_graders_of_the_course(managed, server):
-    add = {"action": "add", "email": GRADER, "name": "בודק", "role": "editor", "courses": [COURSE]}
+    add = {"action": "add", "email": GRADER, "name": "בודק", "role": "editor", "courses": [LA]}
     status, view = post(server, "/api/access", add, MANAGER)
     assert status == 200 and GRADER in [p["email"] for p in view["people"]]
     assert access.person(managed, GRADER) | {"added_at": ""} == {"email": GRADER, "name": "בודק", "role": "editor",
-                                                               "courses": [COURSE], "added_by": MANAGER, "added_at": ""}
+                                                               "courses": [LA], "added_by": MANAGER, "added_at": ""}
     assert post(server, "/api/access", {"action": "remove", "email": GRADER}, MANAGER)[0] == 200
     assert access.person(managed, GRADER) is None
 
 
 @pytest.mark.parametrize("body", [
-    {"action": "add", "email": GRADER, "role": "manager", "courses": [COURSE]},      # only graders
+    {"action": "add", "email": GRADER, "role": "manager", "courses": [LA]},      # only graders
     {"action": "add", "email": GRADER, "role": "admin"},
     {"action": "add", "email": GRADER, "role": "editor", "courses": [DM]},           # only her own course
     {"action": "add", "email": GRADER, "role": "editor"},                            # not every course
-    {"action": "add", "email": GRADER, "role": "editor", "courses": [COURSE, DM]},
+    {"action": "add", "email": GRADER, "role": "editor", "courses": [LA, DM]},
     {"action": "change", "email": EDITOR, "role": "manager"},
     {"action": "change", "email": EDITOR, "can": ["pull"]},
     {"action": "change", "email": EDITOR, "courses": None},
@@ -485,9 +492,9 @@ def test_what_a_course_manager_may_not_change(managed, server, body):
 
 
 def test_a_grader_of_two_courses_keeps_the_other_course(managed, server):
-    access.change(managed, ADMIN, EDITOR, courses=[COURSE, DM])
+    access.change(managed, ADMIN, EDITOR, courses=[LA, DM])
     row = next(p for p in get(server, "/api/access", MANAGER)[1]["people"] if p["email"] == EDITOR)
-    assert row["courses"] == [COURSE] and row["elsewhere"] is True       # the other course's name is not shown
+    assert row["courses"] == [LA] and row["elsewhere"] is True       # the other course's name is not shown
     assert post(server, "/api/access", {"action": "remove", "email": EDITOR}, MANAGER)[0] == 422
     assert post(server, "/api/access", {"action": "change", "email": EDITOR, "name": "x"}, MANAGER)[0] == 422
     assert post(server, "/api/access", {"action": "change", "email": EDITOR, "courses": []}, MANAGER)[0] == 200
@@ -495,20 +502,22 @@ def test_a_grader_of_two_courses_keeps_the_other_course(managed, server):
 
 
 def test_a_manager_adding_a_grader_of_another_course_adds_the_course(managed, server):
-    assert post(server, "/api/access", {"action": "add", "email": OTHER, "role": "editor", "courses": [COURSE]}, MANAGER)[0] == 200
-    assert access.person(managed, OTHER)["courses"] == sorted([COURSE, DM]) and access.person(managed, OTHER)["name"] == "דיסקרטית"
+    assert post(server, "/api/access", {"action": "add", "email": OTHER, "role": "editor", "courses": [LA]}, MANAGER)[0] == 200
+    assert access.person(managed, OTHER)["courses"] == sorted([LA, DM]) and access.person(managed, OTHER)["name"] == "דיסקרטית"
 
 
 # ---------- a new course (the admin) ----------
 def test_the_admin_adds_a_course_with_its_manager(team, server):
     status, view = post(server, "/api/courses", {"name": "Calculus 1", "title": "חדו\"א 1", "manager": "calc@post.bgu.ac.il"}, ADMIN)
-    assert status == 200 and view["made"] == {"folder": "Calculus 1", "title": "חדו\"א 1"} and "Calculus 1" in view["courses"]
-    assert (team / "Calculus 1" / paths.COURSE_INFO).is_file()
+    made = view["made"]
+    assert status == 200 and (made["folder"], made["title"]) == ("Calculus 1", "חדו\"א 1") and "Calculus 1" in view["courses"]
+    assert made["course"] == f"{PERIOD}/Calculus 1"           # opened in the last semester that has courses
+    assert (team / PERIOD / "Calculus 1" / paths.COURSE_INFO).is_file() and (team / PERIOD / "Calculus 1" / "Assignment 1").is_dir()
     who = access.person(team, "calc@post.bgu.ac.il")
     assert who["role"] == "manager" and who["courses"] == ["Calculus 1"]
-    course = next(c for c in get(server, "/api/state", ADMIN)[1]["courses"] if c["folder"] == "Calculus 1")
+    course = next(c for c in get(server, "/api/state", ADMIN)[1]["courses"] if c["folder"] == f"{PERIOD}/Calculus 1")
     assert course["name"] == "חדו\"א 1"
-    assert "Calculus 1" not in [c["folder"] for c in get(server, "/api/state", EDITOR)[1]["courses"]]
+    assert f"{PERIOD}/Calculus 1" not in [c["folder"] for c in get(server, "/api/state", EDITOR)[1]["courses"]]
 
 
 @pytest.mark.parametrize("body", [
@@ -518,14 +527,14 @@ def test_the_admin_adds_a_course_with_its_manager(team, server):
     {"name": "Calculus 1", "title": "x", "manager": "not an email"},
 ])
 def test_a_course_that_cannot_be_added_changes_nothing(team, server, body):
-    folders = sorted(p.name for p in team.iterdir())
+    folders = sorted(p.relative_to(team).as_posix() for p in team.rglob("*") if p.is_dir())
     assert post(server, "/api/courses", body, ADMIN)[0] == 422
-    assert sorted(p.name for p in team.iterdir()) == folders
+    assert sorted(p.relative_to(team).as_posix() for p in team.rglob("*") if p.is_dir()) == folders
 
 
 def test_no_course_is_added_without_a_list(root, server):
     assert post(server, "/api/courses", {"name": "Calculus 1", "title": "x"})[0] == 409
-    assert not (root / "Calculus 1").exists()
+    assert not (root / PERIOD / "Calculus 1").exists()
 
 
 # ---------- the team from the command line: an email and a role each ----------
@@ -535,18 +544,18 @@ def test_people_and_courses_are_added_from_the_command_line(root, monkeypatch, c
     monkeypatch.setattr("dashboard.__main__.shared_folder.find_root", lambda: root)
     assert main(["access", "add", GRADER]) == 2 and not access.enabled(root)          # never before init
     assert main(["access", "init", ADMIN, "--name", "המרצה"]) == 0
-    assert main(["access", "add", MANAGER, "--role", "manager", "--name", "מנהלת", "--course", COURSE]) == 0
-    assert main(["access", "add", GRADER, "--course", COURSE, "--course", DM]) == 0   # a grader is the default
-    assert main(["access", "add", "second@bgu.ac.il", "--role", "admin", "--course", COURSE]) == 0
+    assert main(["access", "add", MANAGER, "--role", "manager", "--name", "מנהלת", "--course", LA]) == 0
+    assert main(["access", "add", GRADER, "--course", LA, "--course", DM]) == 0   # a grader is the default
+    assert main(["access", "add", "second@bgu.ac.il", "--role", "admin", "--course", LA]) == 0
     assert main(["access", "add", GRADER]) == 2                                       # already there
     assert main(["access", "add", "x@post.bgu.ac.il", "--course", "No Such Course"]) == 2
     assert main(["access", "add", "someone@gmail.com x"]) == 2
     assert access.person(root, MANAGER) | {"added_at": ""} == {"email": MANAGER, "name": "מנהלת", "role": "manager",
-                                                             "courses": [COURSE], "added_by": "setup", "added_at": ""}
-    assert access.person(root, GRADER)["role"] == "editor" and access.person(root, GRADER)["courses"] == sorted([COURSE, DM])
+                                                             "courses": [LA], "added_by": "setup", "added_at": ""}
+    assert access.person(root, GRADER)["role"] == "editor" and access.person(root, GRADER)["courses"] == sorted([LA, DM])
     assert "courses" not in access.person(root, "second@bgu.ac.il") and access.person(root, "x@post.bgu.ac.il") is None
     assert main(["access", "course", "Calculus 1", "--title", 'חדו"א 1', "--manager", MANAGER]) == 0
-    assert access.person(root, MANAGER)["courses"] == sorted(["Calculus 1", COURSE])
+    assert access.person(root, MANAGER)["courses"] == sorted(["Calculus 1", LA])
     assert main(["access", "course", "Calculus 1", "--title", "x"]) == 2
     assert main(["access", "remove", GRADER]) == 0 and access.person(root, GRADER) is None
     assert [e["by"] for e in access.history(root)][-1] == "setup"

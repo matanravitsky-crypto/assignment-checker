@@ -140,6 +140,8 @@ def allows(who: dict | None, need: str, course: str | None = None) -> bool:
         return True
     if need == "admin":
         return False
+    if course is not None:
+        course = paths.course_name(course)   # a course id ("2026-2027/A/Linear Algebra") or its name: the same course
     if course is not None and who.get("courses") is not None and course not in who["courses"]:
         return False
     if need == "signed":
@@ -158,7 +160,8 @@ def manages(who: dict | None, course: str | None = None) -> bool:
     """האם האדם נותן הרשאות (בקורס הזה, אם ניתן): אדמין בכול, מנהל קורס בקורסים שלו."""
     if not who or who.get("role") not in GRANTS:
         return False
-    return who["role"] == "admin" or course is None or who.get("courses") is None or course in who["courses"]
+    return (who["role"] == "admin" or course is None or who.get("courses") is None
+            or paths.course_name(course) in who["courses"])
 
 
 def sees_course(who: dict | None, course: str) -> bool:

@@ -1,11 +1,13 @@
 """Where student data lives, and what every folder and file is called.
 
-The shared folder (the lecturer's OneDrive) has a folder per course and, in it,
-a folder per assignment, with plain English names that say what each one is
-(the README files inside explain them in Hebrew):
+The shared folder (the lecturer's OneDrive) has a folder per academic year, in it a folder per semester
+(A = fall, B = spring, C = summer), in it a folder per course and, in it, a folder per assignment, with plain
+English names that say what each one is (the README files inside explain them in Hebrew):
 
     Exercise Checking System/                    data folder (ASSIGNMENT_DATA)
-      Linear Algebra/                              course
+     2026-2027/                                    academic year
+      A/                                           semester (A fall, B spring, C summer): the "period"
+       Linear Algebra/                              course
         Assignment 0 - Sets and Complex Numbers/   assignment
           1 - Submissions to grade/   0001.pdf ...   numbered submissions, for grading
           2 - Graded with comments/   0001.pdf ...   marked by the grader
@@ -36,6 +38,7 @@ TO_GRADE = "1 - Submissions to grade"
 MARKED = "2 - Graded with comments"
 UPLOAD = "3 - Ready to upload to Moodle"
 INFO = "Assignment details.json"
+COURSE_INFO = "Course details.json"      # in the COURSE folder, written when the site opens a course: its Hebrew name for the site
 GRADES = "Grades.csv"
 GRADES_BY = "Grades by {}.csv"           # one per grader, so two graders never write the same file (grades.py)
 CLAIMS = "Who grades what"               # folder: one "<name>.json" per grader, the numbers they took (claims.py)
@@ -167,9 +170,79 @@ def downloads_dir() -> Path:
     return Path(os.environ.get("DOWNLOADS_DIR") or Path.home() / "Downloads")
 
 
-def assignment_dirs() -> list[Path]:
-    """Every <course>/<assignment> folder that has its details file."""
-    return sorted(p.parent for p in data_dir().glob(f"*/*/{INFO}"))
+# A semester ("period") folder is <year>/<semester>, e.g. 2026-2027/A. Inside it the layout is what the data folder used to
+# be: <course>/<assignment>, plus "Statistics". So the period folder is the "root" the course and assignment code works on
+SEMESTERS = ("A", "B", "C")                  # A = fall, B = spring, C = summer
+SEMESTER_NAMES = {"A": "סמסטר א׳", "B": "סמסטר ב׳", "C": "סמסטר קיץ"}
+YEAR_FOLDER = re.compile(r"\d{4}-\d{4}")
+
+
+def period_dirs(root: Path | None = None) -> list[Path]:
+    """Every <year>/<semester> folder that exists under the data folder (or under `root`), oldest first."""
+    root = Path(root) if root is not None else data_dir()
+    if not root.is_dir():
+        return []
+    out = []
+    for year in sorted(p for p in root.iterdir() if p.is_dir() and YEAR_FOLDER.fullmatch(p.name)):
+        out += [year / s for s in SEMESTERS if (year / s).is_dir()]
+    return out
+
+
+def period_dir(year: str, semester: str) -> Path:
+    """The folder of one semester, e.g. period_dir("2026-2027", "A")."""
+    return data_dir() / year / semester
+
+
+def period_dir_of(assignment_dir: Path) -> Path:
+    """The semester folder an assignment is in: <year>/<semester>."""
+    return Path(assignment_dir).parent.parent
+
+
+def period_of(assignment_dir: Path) -> tuple[str, str]:
+    """("2026-2027", "A") for an assignment in that semester."""
+    p = period_dir_of(assignment_dir)
+    return p.parent.name, p.name
+
+
+def course_of(assignment_dir: Path) -> str:
+    """The course folder's name, e.g. "Linear Algebra"."""
+    return Path(assignment_dir).parent.name
+
+
+def course_name(course) -> str:
+    """The course's folder name from a course id: "Linear Algebra" from "2026-2027/A/Linear Algebra". A plain name stays
+    as it is. Permissions (moodle/access.py) are given per course name, so they hold in every semester."""
+    return str(course).replace("\\", "/").rstrip("/").rpartition("/")[2]
+
+
+def root_of(assignment_dir: Path) -> Path:
+    """The data folder an assignment is in: <root>/<year>/<semester>/<course>/<assignment>."""
+    return Path(assignment_dir).parent.parent.parent.parent
+
+
+def period_label(year: str, semester: str) -> str:
+    """For people: "2026-2027 · סמסטר א׳"."""
+    return f"{year} · {SEMESTER_NAMES.get(semester, semester)}"
+
+
+def course_id(course_dir: Path) -> str:
+    """What names a course everywhere (the site, the statistics, the tasks): "2026-2027/A/Linear Algebra".
+    A course comes back every semester, so its name alone is not enough."""
+    return "/".join(Path(course_dir).parts[-3:])
+
+
+def course_id_of(assignment_dir: Path) -> str:
+    return course_id(Path(assignment_dir).parent)
+
+
+def is_course(assignment_dir: Path, course: str) -> bool:
+    """Is this assignment in the course `course`: given as the full id, or (on the command line) by its name alone?"""
+    return course in (course_id_of(assignment_dir), course_of(assignment_dir))
+
+
+def assignment_dirs(root: Path | None = None) -> list[Path]:
+    """Every <year>/<semester>/<course>/<assignment> folder that has its details file."""
+    return sorted(p.parent for period in period_dirs(root) for p in period.glob(f"*/*/{INFO}"))
 
 
 def read_info(assignment_dir: Path) -> dict:

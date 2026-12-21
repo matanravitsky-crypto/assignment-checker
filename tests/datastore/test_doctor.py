@@ -12,6 +12,7 @@ import pytest
 from datastore import doctor, schema
 from datastore.__main__ import main
 from moodle import grades, lock, paths
+from tests.layout import LINEAR, LINEAR_ID
 
 NAMES = {"1001": "נועה כהן", "1002": "איתי לוי", "1003": "מאיה מזרחי"}
 
@@ -23,10 +24,10 @@ def row(n, grade, pts="40;60", by="אורי", at="2026-11-01T10:00:00", approved
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     r = tmp_path / "Exercise Checking System"
-    a = r / "Linear Algebra" / "Assignment 2 - Matrices"
+    a = r / LINEAR_ID / "Assignment 2 - Matrices"
     for sub in (paths.TO_GRADE, paths.MARKED, paths.NOTES, paths.CLAIMS, paths.UPLOAD):
         (a / sub).mkdir(parents=True)
-    (a / paths.INFO).write_text(json.dumps({"id": "555", "course": "Linear Algebra", "name": a.name, "max_grade": 100,
+    (a / paths.INFO).write_text(json.dumps({"id": "555", "course": LINEAR, "name": a.name, "max_grade": 100,
                                             "rubric": {"questions": [{"label": "א", "points": 40}, {"label": "ב", "points": 60}]}}, ensure_ascii=False), encoding="utf-8")
     with (a / paths.KEY).open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["number", "anon_file", "participant_id", "original_folder", "original_file"])
@@ -41,7 +42,7 @@ def root(tmp_path, monkeypatch):
 
 
 def a_of(root) -> Path:
-    return root / "Linear Algebra" / "Assignment 2 - Matrices"
+    return root / LINEAR_ID / "Assignment 2 - Matrices"
 
 
 def test_a_sound_assignment_has_no_problems(root):
@@ -89,7 +90,7 @@ def break_everything(a: Path) -> None:
     grades.write_file(a / "Grades by אורי-DESKTOP-ABC.csv", {"0005": row("0005", "95", at="2026-11-03T10:00:00"), "0002": row("0002", "77", at="2026-10-01T10:00:00")})
     (a / paths.CLAIMS / "אורי.json").write_text(json.dumps({"0001": "2026-11-01T10:00:00"}), encoding="utf-8")
     (a / paths.CLAIMS / "אורי-DESKTOP-ABC.json").write_text(json.dumps({"0001": "2026-11-01T09:00:00", "0006": "2026-11-01T11:00:00"}), encoding="utf-8")
-    stats_dir = a.parent.parent / paths.STATISTICS / a.parent.name
+    stats_dir = paths.root_of(a) / paths.STATISTICS / paths.course_id_of(a)
     stats_dir.mkdir(parents=True, exist_ok=True)
     (stats_dir / "Assignment 2.json").write_text("{}", encoding="utf-8")
     (stats_dir / "Assignment 2-DESKTOP-ABC.json").write_text("{}", encoding="utf-8")
@@ -137,7 +138,7 @@ def test_fix_dry_run_changes_nothing_and_fix_repairs_only_what_is_safe(root):
     claims = json.loads((a / paths.CLAIMS / "אורי.json").read_text(encoding="utf-8"))
     assert claims == {"0001": "2026-11-01T09:00:00", "0006": "2026-11-01T11:00:00"}
     # statistics copy gone, key copy untouched, notes copy untouched
-    assert not (a.parent.parent / paths.STATISTICS / a.parent.name / "Assignment 2-DESKTOP-ABC.json").exists()
+    assert not (root / paths.STATISTICS / LINEAR_ID / "Assignment 2-DESKTOP-ABC.json").exists()
     assert (a / "Key - number to student-DESKTOP-ABC.csv").exists() and (a / paths.NOTES / "0004-DESKTOP-ABC.json").exists()
     rep = doctor.check(a)
     assert rep.fixable == [] and "conflict_copy_key" in {p.code for p in rep.problems}
@@ -175,7 +176,7 @@ def test_broken_details_and_missing_key_are_reported_not_raised(root):
 
 def test_check_all_skips_the_statistics_folder_and_cli_exit_codes(root, capsys):
     a = a_of(root)
-    s = root / paths.STATISTICS / "Linear Algebra"
+    s = root / paths.STATISTICS / LINEAR_ID
     s.mkdir(parents=True, exist_ok=True)
     (s / paths.INFO).write_text("{}", encoding="utf-8")
     assert [r.folder for r in doctor.check_all(root)] == [a.name]

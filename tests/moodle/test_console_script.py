@@ -29,7 +29,7 @@ setTimeout(() => log(JSON.stringify(said)), 50);
 
 def assignment(tmp_path, monkeypatch, mid="3438636"):
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path / "data"))
-    target = tmp_path / "data" / "Linear Algebra" / "Assignment 0"
+    target = tmp_path / "data" / "2026-2027" / "A" / "Linear Algebra" / "Assignment 0"
     target.mkdir(parents=True)
     (target / paths.INFO).write_text(json.dumps({"id": mid}), encoding="utf-8")
     return target

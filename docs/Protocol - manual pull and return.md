@@ -34,7 +34,7 @@
 python -m moodle list                      # איזו תיקיית נתונים המחשב רואה, ואיזו מטלה היא איזה מזהה
 python -m moodle ingest <מזהה> --expected <כמה "הוגש" מודל מראה>
 ```
-מטלה חדשה (עוד אין לה תיקייה): `python -m moodle ingest <מזהה> --course "Linear Algebra" --name "Assignment 2 - Linear systems"`.
+מטלה חדשה (עוד אין לה תיקייה): `python -m moodle ingest <מזהה> --course "2026-2027/A/Linear Algebra" --name "Assignment 2 - Linear systems"` (שנה/סמסטר/קורס).
 
 מה קורה: הקוד מדפיס אילו ZIP-ים הוא לוקח (כל ZIP של המטלה ב-Downloads, גם העותקים), בודק כל אחד עם 7-Zip, מחלץ
 את כולם לתיקייה אחת במחשב (`Moodle originals`, לא בשיתוף), וממספר: כל סטודנט שכבר בטבלת המפתח שומר על המספר שלו,

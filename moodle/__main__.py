@@ -1,6 +1,6 @@
 """Command line for the Moodle steps. Assignments are named by their Moodle id.
 
-    python -m moodle ingest <assignment id> [--course "Linear Algebra" --name "Assignment 1 - Vectors"] [--zip PATH ...]
+    python -m moodle ingest <assignment id> [--course "2026-2027/A/Linear Algebra" --name "Assignment 1 - Vectors"] [--zip PATH ...]
         Downloaded ZIP(s) -> the assignment's folder, numbered for grading. By default every ZIP of the assignment
         waiting in Downloads: one "download all", or a ZIP per page of the grading table downloaded by hand.
         --course and --name (folder names) are needed the first time an assignment comes in.
@@ -93,7 +93,7 @@ def print_list(only_id: str | None = None) -> None:
         returned = len({r["number"] for r in upload_log.read_log(folder)})
         pulled = ingest.pulls(folder)
         slot = re.match(r"Assignment (\d+)", folder.name)
-        print(f"{folder.parent.name} / {folder.name}" + (f"  (הגשה {slot.group(1)})" if slot else ""))
+        print(f"{paths.course_id_of(folder)} / {folder.name}" + (f"  (הגשה {slot.group(1)})" if slot else ""))
         print(f"    מזהה מודל: {mid or 'עוד אין'}   כותרת: {info.get('title') or '-'}   מועד: {(info.get('due') or '-')[:16].replace('T', ' ')}")
         print(f"    נמשכו: {rep['to_grade']}   בדוקות: {rep['marked']}   הוחזרו: {returned}   "
               f"משיכה אחרונה: {pulled[-1] if pulled else 'אף פעם'}")
@@ -162,7 +162,7 @@ def main() -> None:
 
     ingest_cmd = commands.add_parser("ingest", help="prepare a downloaded submissions ZIP")
     ingest_cmd.add_argument("assignment_id")
-    ingest_cmd.add_argument("--course", help="course folder name in English, for a new assignment")
+    ingest_cmd.add_argument("--course", help="<year>/<semester>/<course> in English, e.g. 2026-2027/A/Linear Algebra, for a new assignment")
     ingest_cmd.add_argument("--name", help="assignment folder name in English, for a new assignment")
     ingest_cmd.add_argument("--expected", type=int, help="how many submitted, as Moodle's page shows (the report compares)")
     ingest_cmd.add_argument("--zip", type=Path, action="append", dest="zips",

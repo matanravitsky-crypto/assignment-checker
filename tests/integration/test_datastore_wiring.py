@@ -13,22 +13,23 @@ import pytest
 
 from dashboard import actions
 from moodle import guide, lock, paths, upload, upload_log
+from tests.layout import DISCRETE_ID, LINEAR, LINEAR_ID
 
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     r = tmp_path / "Exercise Checking System"
-    for course, folder, mid in (("Linear Algebra", "Assignment 0 - Sets", "100"), ("Linear Algebra", "Assignment 1", "101"), ("Discrete Mathematics", "Assignment 0", "200")):
+    for course, folder, mid in ((LINEAR_ID, "Assignment 0 - Sets", "100"), (LINEAR_ID, "Assignment 1", "101"), (DISCRETE_ID, "Assignment 0", "200")):
         a = r / course / folder
         for sub in (paths.TO_GRADE, paths.MARKED, paths.UPLOAD):
             (a / sub).mkdir(parents=True)
-        (a / paths.INFO).write_text(json.dumps({"id": mid, "course": course, "name": folder}), encoding="utf-8")
+        (a / paths.INFO).write_text(json.dumps({"id": mid, "course": Path(course).name, "name": folder}), encoding="utf-8")
     monkeypatch.setenv("ASSIGNMENT_DATA", str(r))
     return r
 
 
 def test_batch_file_is_atomic_and_a_broken_one_is_a_hebrew_error(root):
-    a = root / "Linear Algebra" / "Assignment 1"
+    a = root / LINEAR_ID / "Assignment 1"
     upload_log.write_batch(a, {"id": "b1", "zips": []})
     assert upload_log.read_batch(a) == {"id": "b1", "zips": []}
     assert [p.name for p in (a / paths.UPLOAD).iterdir()] == ["Upload batch.json"]  # no temp file
@@ -41,10 +42,10 @@ def test_batch_file_is_atomic_and_a_broken_one_is_a_hebrew_error(root):
 
 
 def test_one_broken_details_file_does_not_break_find_assignment(root):
-    (root / "Discrete Mathematics" / "Assignment 0" / paths.INFO).write_text("{broken", encoding="utf-8")
-    assert paths.find_assignment("101") == root / "Linear Algebra" / "Assignment 1"
+    (root / DISCRETE_ID / "Assignment 0" / paths.INFO).write_text("{broken", encoding="utf-8")
+    assert paths.find_assignment("101") == root / LINEAR_ID / "Assignment 1"
     assert paths.find_assignment("200") is None
-    assert paths.read_info_or_none(root / "Discrete Mathematics" / "Assignment 0") is None
+    assert paths.read_info_or_none(root / DISCRETE_ID / "Assignment 0") is None
 
 
 def test_worksheet_never_gets_an_invalid_grade(tmp_path):
@@ -69,7 +70,7 @@ def test_worksheet_never_gets_an_invalid_grade(tmp_path):
 
 
 def test_readmes_are_written_only_when_their_text_changed(root):
-    a = root / "Linear Algebra" / "Assignment 1"
+    a = root / LINEAR_ID / "Assignment 1"
     guide.write_guides(root) if hasattr(guide, "write_guides") else None
     readme = a / paths.README
     if not readme.exists():
@@ -82,14 +83,14 @@ def test_readmes_are_written_only_when_their_text_changed(root):
 
 def test_details_are_written_atomically_by_the_dashboard(root):
     from dashboard import folder_view
-    a = folder_view.Assignment(root / "Linear Algebra" / "Assignment 1")
-    actions._write_info(a, {"id": "101", "course": "Linear Algebra", "name": "Assignment 1", "title": "הגשה 1"})
+    a = folder_view.Assignment(root / LINEAR_ID / "Assignment 1")
+    actions._write_info(a, {"id": "101", "course": LINEAR, "name": "Assignment 1", "title": "הגשה 1"})
     assert a.details()["title"] == "הגשה 1"
     assert [p.name for p in a.dir.iterdir() if p.suffix == ".tmp"] == []
 
 
 def test_a_stuck_pull_lock_is_not_in_progress(root):
-    a = root / "Linear Algebra" / "Assignment 1"
+    a = root / LINEAR_ID / "Assignment 1"
     p = a / paths.PULL_LOCK
     p.write_text("דנה (PC) pid=7", encoding="utf-8")
     assert actions._fresh_lock_holder(p) == "דנה (PC)"
@@ -100,7 +101,7 @@ def test_a_stuck_pull_lock_is_not_in_progress(root):
 
 
 def test_pull_lock_heartbeat_refreshes_at_most_once_a_minute(root, monkeypatch):
-    a = root / "Linear Algebra" / "Assignment 1"
+    a = root / LINEAR_ID / "Assignment 1"
     p = lock.take(a, paths.PULL_LOCK)
     t = (datetime.now() - timedelta(minutes=5)).timestamp()
     os.utime(p, (t, t))

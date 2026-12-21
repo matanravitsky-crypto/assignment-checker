@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 
 from moodle import anonymize, ingest, paths
+from tests.layout import PERIOD
 
-MID, COURSE, NAME = "9990001", "Test Course", "Assignment 0 - Repeat"
+MID, COURSE, NAME = "9990001", f"{PERIOD}/Test Course", "Assignment 0 - Repeat"
 
 
 @pytest.fixture

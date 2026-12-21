@@ -99,3 +99,13 @@ def test_finder_files_from_a_mac_never_upload():
               f(f"{A}/2 - Graded with comments/0001.pdf")], {})
     assert uploaded(p) == [f"{A}/2 - Graded with comments/0001.pdf"]
     assert sorted(p["skipped"]) == sorted([f"{A}/.DS_Store", ".DS_Store", f"{A}/2 - Graded with comments/._0001.pdf"])
+
+
+def test_the_archive_rule_works_when_the_synced_folder_is_a_year():
+    """Since the year/semester layout the synced folder is a year: paths are "<semester>/<course>/<assignment>/...",
+    and the archive of an assignment is found at any depth."""
+    deep = f"A/Linear Algebra/{A}"
+    remote = {f"{deep}/Old test grading/README.txt": {"size": 900, "mtime": MOVED}}
+    old, new = f"{deep}/Grading notes/0001.json", f"{deep}/Grading notes/0002.json"
+    p = plan([f(old), f(new, mtime=AFTER)], remote)
+    assert p["archived"] == [old] and uploaded(p) == [new]

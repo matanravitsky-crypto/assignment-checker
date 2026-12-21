@@ -14,6 +14,7 @@ import pytest
 
 from datastore import schema
 from moodle import grades, lock, paths
+from tests.layout import LINEAR_ID
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -86,7 +87,7 @@ def test_four_real_processes_race_for_one_lock_and_exactly_one_wins(tmp_path):
 
 # ---------- grades.update_own ----------
 def make_assignment(tmp_path) -> Path:
-    a = tmp_path / "Exercise Checking System" / "Linear Algebra" / "Assignment 2"
+    a = tmp_path / "Exercise Checking System" / LINEAR_ID / "Assignment 2"
     (a / paths.TO_GRADE).mkdir(parents=True)
     (a / paths.INFO).write_text('{"id": "555", "course": "Linear Algebra", "name": "Assignment 2"}', encoding="utf-8")
     return a

@@ -17,11 +17,12 @@ from copying import __main__ as copying_cli
 from moodle import settings, shared_folder
 from grading import __main__ as grading_cli
 from moodle import __main__ as moodle_cli, paths
+from tests.layout import LINEAR_ID
 
 MID = "3438636"
 
 
-def _assignment(system, course="Linear Algebra", name="Assignment 0"):
+def _assignment(system, course=LINEAR_ID, name="Assignment 0"):
     a = system / course / name
     a.mkdir(parents=True)
     (a / paths.INFO).write_text(json.dumps({"id": MID}), encoding="utf-8")
@@ -79,7 +80,7 @@ def test_the_root_in_env_file_counts_for_the_commands_too(synced, tmp_path, monk
     """Ori keeps a local copy and names it in the repo's .env (ASSIGNMENT_CHECKER_ROOT), as the site reads it."""
     local = _assignment(tmp_path / "Local copy" / "Exercise Checking System")
     (tmp_path / "repo").mkdir()
-    (tmp_path / "repo" / ".env").write_text(f"ASSIGNMENT_CHECKER_ROOT={local.parent.parent}\n", encoding="utf-8")
+    (tmp_path / "repo" / ".env").write_text(f"ASSIGNMENT_CHECKER_ROOT={paths.root_of(local)}\n", encoding="utf-8")
     seen = []
     monkeypatch.setattr(copying_cli.check, "check_assignment", lambda folder, **k: seen.append(folder) or
                         SimpleNamespace(summary=lambda: "", pairs=[], repeated=[]))
@@ -131,7 +132,7 @@ def test_everything_the_server_starts_works_in_the_synced_folder(synced, monkeyp
     monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
     web_server.serve(port=0, open_browser=False)
     assert len(seen) == 5
-    assert set(seen.values()) == {synced.parent.parent}, seen
+    assert set(seen.values()) == {paths.root_of(synced)}, seen
 
 
 def test_the_assignment_skills_install_from_the_synced_folder(synced, tmp_path, monkeypatch):
@@ -142,7 +143,7 @@ def test_the_assignment_skills_install_from_the_synced_folder(synced, tmp_path, 
     seen = []
     monkeypatch.setattr(assignment_skill, "install_all", lambda home, data=None: seen.append(data) or [])
     assert skills.assignment_skills(tmp_path / "skills") == []
-    assert seen == [synced.parent.parent]
+    assert seen == [paths.root_of(synced)]
 
 
 def test_no_shared_folder_is_said_not_silent(tmp_path, monkeypatch):
