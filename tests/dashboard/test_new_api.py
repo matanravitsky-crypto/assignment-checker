@@ -154,6 +154,34 @@ def test_a_folder_that_is_not_a_course_is_refused_and_nothing_is_written_in_it(s
     _nothing_written(root)
 
 
+def test_a_folder_that_is_not_a_course_is_refused_in_any_case_of_its_name(server, root):
+    """Windows and macOS find "access" as the Access folder, so NOT_COURSES is compared by casefold: even an Access
+    folder that holds something that looks like an assignment (so folder_view.is_course would show it) is no course."""
+    for name in (paths.ACCESS, paths.STATISTICS):
+        (root / name / "Assignment 0").mkdir(parents=True)
+        (root / name / "Assignment 0" / paths.INFO).write_text("{}", encoding="utf-8")
+    for bad in ("access", "ACCESS", "aCCess", "statistics", "STATISTICS"):
+        st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": "Assignment 0", "numbers": ["0001"], "seen": True}, HDR)
+        assert st == 404, bad
+    for name in (paths.ACCESS, paths.STATISTICS):
+        assert sorted(p.name for p in (root / name).iterdir()) == ["Assignment 0"], name
+        assert [p.name for p in (root / name / "Assignment 0").iterdir()] == [paths.INFO], name
+
+
+def test_course_settings_take_a_course_and_never_an_assignment(server, root):
+    """The gate takes the course of course + "/" + assignment, these act on `course`: any `assignment` is refused."""
+    st, got = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "assignment": HW, "settings": {"level": "strict"}}, HDR)
+    assert st == 400 and got["error"] == "להגדרות הקורס לא שולחים מטלה, רק קורס"
+    st, got = call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}&assignment={quote('../' + COURSE)}")
+    assert st == 400 and got["error"]
+    assert not (root / COURSE / paths.COURSE_SETTINGS).exists()
+    assert call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}")[0] == 200
+
+
 def test_an_assignment_name_that_leaves_its_course_folder_is_refused_and_writes_nothing(server, root):
     """The assignment is a folder directly in the course folder, with its details: not a path into another course,
     not the course itself, not the course's settings or another folder of the system."""

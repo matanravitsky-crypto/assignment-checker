@@ -14,6 +14,10 @@ from . import actions, folder_view
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
 MAX_NUMBERS = 5000
+# The course settings belong to a course, never to an assignment. The gate (permissions.course_of) takes the course of
+# course + "/" + assignment after "..", so an `assignment` that climbs ("../<another course>") would be gated as one
+# course while these act on `course`, another one. A request for them that carries `assignment` at all is refused.
+NO_ASSIGNMENT_HERE = "להגדרות הקורס לא שולחים מטלה, רק קורס"
 
 
 def _err(text: str, status=BAD):
@@ -35,7 +39,7 @@ def _course_dir(root: Path, course) -> Path:
     """The course FOLDER directly under the data root, one the site shows as a course (folder_view.courses and
     is_course: not Statistics or Access (paths.NOT_COURSES), not hidden, a known course or one with an assignment);
     anything else is FileNotFoundError, before a path is built, so nothing is written there."""
-    if not _plain_name(course) or course in paths.NOT_COURSES:
+    if not _plain_name(course) or course.casefold() in {n.casefold() for n in paths.NOT_COURSES}:
         raise FileNotFoundError("הקורס לא נמצא בתיקייה")
     d = root / course
     try:
@@ -99,6 +103,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             a_dir = _assignment(root, first("course"), first("assignment"))
             return _reviewed_view(a_dir, actions.me()["name"]), OK
         if path == "/api/new/course-settings":
+            if "assignment" in query:
+                return _err(NO_ASSIGNMENT_HERE)
             course_dir = _course_dir(root, first("course"))
             return {**course_settings.read(course_dir), "ownPolicy": _own_policy(course_dir)}, OK
     except FileNotFoundError as e:
@@ -123,6 +129,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             reviewed.set_seen(a_dir, who, numbers, seen)
             return _reviewed_view(a_dir, who), OK
         if path == "/api/new/course-settings":
+            if "assignment" in body:
+                return _err(NO_ASSIGNMENT_HERE)
             course_dir = _course_dir(root, body.get("course"))
             return course_settings.save(course_dir, actions.me()["name"], body.get("settings")), OK
     except FileNotFoundError as e:

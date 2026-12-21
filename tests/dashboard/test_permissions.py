@@ -656,6 +656,42 @@ def test_the_new_interface_keeps_to_the_persons_courses(managed, server):
     assert (managed / DM / paths.COURSE_SETTINGS).is_dir()
 
 
+def test_course_settings_cannot_be_reached_through_an_assignment_that_climbs(managed, server):
+    """The gate takes the course of course + "/" + assignment after "..", while the course settings act on `course`
+    alone: {"course": DM, "assignment": "../Linear Algebra"} was gated as Linear Algebra and read or wrote Discrete
+    Mathematics' settings for a manager of Linear Algebra only. Any `assignment` there is refused now (400)."""
+    trick = {"assignment": f"../{COURSE}"}
+    status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": DM, **trick}, MANAGER)
+    assert status == 400 and got["error"], (status, got)
+    status, got = get(server, nq("/api/new/course-settings", course=DM, **trick), MANAGER)
+    assert status == 400 and got["error"], (status, got)
+    assert not (managed / DM / paths.COURSE_SETTINGS).exists()
+    for extra in ({"assignment": HW}, {"assignment": ""}, {"assignment": None}):  # any assignment key, even its own course's
+        assert post(server, "/api/new/course-settings", {**SETTINGS, **extra}, MANAGER)[0] == 400, extra
+    assert get(server, nq("/api/new/course-settings", assignment=HW), MANAGER)[0] == 400
+    assert not (managed / COURSE / paths.COURSE_SETTINGS).exists()
+    # its own course with no assignment, as /new asks, still works
+    assert get(server, nq("/api/new/course-settings"), MANAGER)[0] == 200
+    assert post(server, "/api/new/course-settings", SETTINGS, MANAGER)[0] == 200
+
+
+def test_reviewed_refuses_an_assignment_that_climbs_to_another_course(managed, server):
+    """/api/new/reviewed acts on course + assignment, and _assignment refuses any "..", separator or drive in either,
+    so the same trick reaches nothing there, for a person whose own course is the one the climb is gated as."""
+    root = managed
+    (root / DM / HW).mkdir(parents=True, exist_ok=True)
+    (root / DM / HW / paths.INFO).write_text("{}", encoding="utf-8")
+    for course, assignment in [(DM, f"../{COURSE}/{HW}"), (DM, f"..\\{COURSE}\\{HW}"), (f"{DM}/../{COURSE}", HW),
+                               (COURSE, f"{HW}/../../{DM}/{HW}"), (COURSE, f"../{DM}/{HW}")]:
+        body = {**REVIEWED, "course": course, "assignment": assignment}
+        status, got = post(server, "/api/new/reviewed", body, EDITOR)
+        assert status in (403, 404), (course, assignment, status, got)
+        status, got = get(server, nq("/api/new/reviewed", course=course, assignment=assignment), EDITOR)
+        assert status in (403, 404), (course, assignment, status, got)
+    assert not (root / DM / HW / paths.REVIEWED).exists()
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+
+
 def test_course_of_the_new_interface():
     f = permissions.course_of
     assert f("/api/new/course-settings", {"course": COURSE}) == COURSE
