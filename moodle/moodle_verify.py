@@ -24,7 +24,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from . import atomic, paths, send, send_grades, upload, upload_log
+from . import atomic, lock, paths, send, send_grades, upload, upload_log
 
 JSON_FILE = paths.UPLOAD_VERIFICATION
 TEXT_FILE = paths.UPLOAD_VERIFICATION_REPORT
@@ -239,6 +239,23 @@ def report_text(report: dict) -> str:
             if s[key]:
                 lines.append(f"  {label}: {len(s[key])}: {_list(s[key])}")
     return "\n".join(lines) + "\n"
+
+
+NOT_IN_MOODLE = "not in Moodle (verification)"  # the `zip` of a log row that takes an upload back
+
+
+def mark_missing(assignment_dir: Path, report: dict) -> int:
+    """The files Moodle left out go back to "not uploaded": a log row with no hash for each, so the next batch takes
+    them again and every reader of the log (the site's counts, `prepare_batch`) sees them as waiting. Returns how many."""
+    missing = set(report["files"]["missing"])
+    now = datetime.now().isoformat(timespec="seconds")
+    rows = [{"number": n, "file": name, "sha256": "", "zip": NOT_IN_MOODLE, "uploaded_at": now, "by": lock.me()}
+            for name, sha in upload_log.last_hashes(assignment_dir).items()
+            for n in [Path(name).stem.split("-")[0]] if sha and n in missing]
+    if rows:
+        with open(assignment_dir / paths.UPLOAD / upload_log.LOG_FILE, "a", encoding="utf-8-sig", newline="") as f:
+            csv.DictWriter(f, fieldnames=upload_log.LOG_FIELDS).writerows(rows)
+    return len(rows)
 
 
 def write(assignment_dir: Path, report: dict) -> None:

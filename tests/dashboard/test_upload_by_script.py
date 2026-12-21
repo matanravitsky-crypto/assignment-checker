@@ -363,15 +363,38 @@ def test_a_file_that_sits_with_another_student_turns_the_run_red(root, server):
     assert "קובץ אצל סטודנט אחר: 2" in done["message"]
 
 
-def test_a_file_moodle_left_out_is_named_by_its_number(root, server):
+def test_a_file_moodle_left_out_goes_up_again_in_the_same_run(root, server):
+    """One paste, end to end: Moodle did not keep 0002 the first time; the run sends it again by itself and checks
+    everyone again, and only then is the bar green."""
     two_grades(root)
     _, token = start(server, root)
-    sheets = iter([lambda: SHEET, lambda: in_moodle(root)[0]])
-    browser(server, token, IMPORTED, sheet=lambda: next(sheets)(),
-            verify=lambda: in_moodle(root, lambda rows: rows["0002"].update(feedback=[]))[1])
+    sheets = iter([lambda: SHEET] + [lambda: in_moodle(root)[0]] * 5)
+    checks = []
+
+    def moodle_now():
+        checks.append(1)
+        drop = (lambda rows: rows["0002"].update(feedback=[])) if len(checks) == 1 else (lambda rows: None)
+        return in_moodle(root, drop)[1]
+    jobs = browser(server, token, IMPORTED, sheet=lambda: next(sheets)(), verify=moodle_now)
     done = idle()
+    assert [j["state"] for j in jobs] == ["zip", "worksheet", "grades", "worksheet", "verify", "zip", "worksheet", "verify", "done"]
+    assert jobs[5]["expected"] == 1 and jobs[-1]["ok"] is True
+    assert done["stopped"] is None and done["verify"]["complete"] is True and done["verify"]["files"]["ok"] == 2
+    assert all(logged(root).values())
+
+
+def test_a_file_moodle_never_keeps_stops_red_with_its_number(root, server, monkeypatch):
+    monkeypatch.setattr(actions, "AGAIN_ROUNDS", 1)
+    two_grades(root)
+    _, token = start(server, root)
+    sheets = iter([lambda: SHEET] + [lambda: in_moodle(root)[0]] * 5)
+    jobs = browser(server, token, IMPORTED, sheet=lambda: next(sheets)(),
+                   verify=lambda: in_moodle(root, lambda rows: rows["0002"].update(feedback=[]))[1])
+    done = idle()
+    assert [j["state"] for j in jobs].count("zip") == 2 and jobs[-1]["ok"] is False
     assert done["verify"]["ok"] is True and done["verify"]["complete"] is False and done["verify"]["files"]["missing"] == 1
     assert "0002" in (root / COURSE / HW / paths.UPLOAD_VERIFICATION_REPORT).read_text(encoding="utf-8")
+    assert logged(root)["0002.pdf"] == "" and logged(root)["0001.pdf"]  # it waits for the next upload
 
 
 def test_a_check_that_could_not_run_says_so_and_is_not_a_pass(root, server):

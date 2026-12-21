@@ -1263,6 +1263,43 @@ def _grades_after_files(a: folder_view.Assignment, driver, job: SendJob, dry_run
             job.message = " ".join(x for x in (job.message, gr.message if gr.status != "nothing" else "") if x)
 
 
+AGAIN_ROUNDS = 3  # כמה פעמים באותה ריצה מעלים שוב קבצים שמודל לא שמר, לפני שעוצרים עם המספרים
+
+
+def _missing_again(a: folder_view.Assignment, base_driver, tracked, job: SendJob) -> None:
+    """הדבקה אחת, מקצה לקצה (Ori, 2026-12-21): קובץ שהווידוא מצא שמודל לא שמר עולה שוב באותה ריצה, ואחריו וידוא
+    נוסף של כולם, עד שהכול במקום או אחרי AGAIN_ROUNDS סבבים. עולים רק הקבצים שכבר אושרו ועלו בריצה הזו: אם
+    בינתיים מחכה להעלאה עבודה אחרת (נבדקה עכשיו), היא לא עולה בלי "כן" של אדם, והסבב נעצר."""
+    for _ in range(AGAIN_ROUNDS):
+        rep = moodle_verify.read(a.dir) or {}
+        missing = set((rep.get("files") or {}).get("missing") or [])
+        with _send_lock:
+            fine = bool(job.verify and job.verify.get("ok")) and job.stopped is None
+        if not missing or not fine or _stop.is_set():
+            return
+        moodle_send.prepare_batch(a.dir, max_bytes=SCRIPT_MAX_ZIP_BYTES)
+        batch = upload_log.read_batch(a.dir) or {}
+        numbers = {f["number"] for z in batch.get("zips", []) for f in z["files"]}
+        if not numbers or not numbers <= missing:
+            with _send_lock:
+                job.message += (" הקבצים החסרים לא הועלו שוב אוטומטית, כי מחכות להעלאה גם עבודות אחרות: "
+                                "לוחצים \"העלה למודל\" ומאשרים.")
+            return
+        with _send_lock:
+            job.phase, job.batch_id, job.total = "files", batch["id"], job.total + len(batch["zips"])
+            job.message = f"{len(numbers)} קבצים שמודל לא שמר הועלו שוב."
+        if isinstance(base_driver, script_upload.ScriptDriver):
+            base_driver.total += len(batch["zips"])
+        again = moodle_send.run_batch(a.dir, batch["id"], tracked, should_stop=_stop.is_set)
+        if again.stopped is not None:
+            with _send_lock:
+                job.stopped, job.message = again.stopped, again.message
+            return
+        with _send_lock:
+            job.done += len(again.done_zips)
+        _verify_after(a, base_driver, job)
+
+
 def _checked(job: SendJob) -> bool:
     """הפס במודל ירוק רק כשהווידוא מול מודל רץ, הכול נבדק והכול תואם (או כשלא היה וידוא: בדיקה יבשה)."""
     return job.verify is None or bool(job.verify.get("ok") and job.verify.get("complete"))
@@ -1286,13 +1323,16 @@ def _verify_after(a: folder_view.Assignment, driver, job: SendJob) -> None:
         finally:
             path.unlink(missing_ok=True)  # יש בו שמות
         moodle_verify.write(a.dir, rep)
+        again = moodle_verify.mark_missing(a.dir, rep)
         with _send_lock:
             job.verify = {"ok": rep["ok"], "complete": rep["complete"], "at": rep["at"],
                           "files": {k: len(v) for k, v in rep["files"].items()},
                           "grades": {k: len(v) for k, v in rep["grades"].items()},
                           "submissions": {k: len(v) for k, v in (rep["submissions"] or {}).items()},
                           "wrong_student": len(rep["wrong_student"])}
-            job.message = " ".join(x for x in (job.message, moodle_verify.summary(rep)) if x)
+            job.message = " ".join(x for x in (job.message, moodle_verify.summary(rep),
+                                               f"{again} קבצים שמודל לא קיבל חזרו לרשימת ההעלאה: לוחצים שוב \"העלה למודל\"."
+                                               if again else "") if x)
             if not rep["ok"] and job.stopped is None:
                 job.stopped = "mismatch"
     except Exception as e:  # ההעלאה עצמה הסתיימה: וידוא שלא רץ נאמר במפורש, ולא נראה כמו וידוא שעבר
@@ -1430,6 +1470,8 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 _grades_after_files(a, base_driver, job, dry_run)
                 if job.stopped is None and not dry_run and not _stop.is_set():
                     _verify_after(a, base_driver, job)
+                    if by_script:
+                        _missing_again(a, base_driver, tracked, job)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
                 job.stopped, job.message = "error", f"ההעלאה נכשלה: {e}"
