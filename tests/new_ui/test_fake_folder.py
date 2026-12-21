@@ -95,7 +95,10 @@ def test_no_student_name_anywhere(built):
     texts = [f for f in built.rglob("*") if f.is_file() and f.suffix.lower() in {".csv", ".json", ".jsonl", ".txt"}]
     assert len(texts) > 20
     for f in texts:
-        text = re.sub(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b", "", f.read_text(encoding="utf-8-sig"))
+        # an activity log event's id (activity_log.event_id: sha256[:16] of an entry with microseconds) is all digits
+        # about once in 1,850 events, so it is dropped by its key, letters or not
+        text = re.sub(r'"id": "[0-9a-f]{16}"', "", f.read_text(encoding="utf-8-sig"))
+        text = re.sub(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b", "", text)
         assert "@" not in text, f
         assert not re.search(r"(?<![\d.])\d{9,}", text), (f, re.search(r"(?<![\d.])\d{9,}", text))
 
