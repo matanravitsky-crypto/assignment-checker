@@ -670,5 +670,59 @@ test("sendFor, sendText, sendPct and RESUMABLE (website/app.js sendHere, sendPro
   assert.deepStrictEqual(NM.RESUMABLE, ["needs_login", "user", "error"]);
 });
 
+test("settingsLine: a level that is not a string counts as the normal one", () => {
+  assert.strictEqual(NM.settingsLine({ level: ["strict"] }), "רמה רגילה");
+  assert.strictEqual(NM.settingsLine({ level: "strict" }), "רמה מחמירה");
+  assert.strictEqual(NM.settingsLine({ level: "toString" }), "רמה רגילה");
+});
+test("gradeOff: grading waits for Claude only when the check finished and said no (website/app.js stageButton)", () => {
+  assert.strictEqual(NM.gradeOff({ claude: false }, { checking: false }), true);
+  assert.strictEqual(NM.gradeOff({ claude: false }, { checking: true }), false);  // still checking: the server decides
+  assert.strictEqual(NM.gradeOff({ claude: false }, null), false);                // health not asked yet
+  assert.strictEqual(NM.gradeOff({ claude: true }, { checking: false }), false);
+  assert.strictEqual(NM.gradeOff(null, { checking: false }), false);
+  assert.ok(NM.GRADE_NO_KEY.includes("claude auth login") && NM.GRADE_NO_KEY.includes("\n"));
+});
+test("gradeIds: my works first, then free ones at random; nothing is claimed before the server takes the run", () => {
+  const sub = (id, status, who) => ({ id, status, claim: who ? { who, at: "x" } : null });
+  const A = { subs: [sub("0001", "pulled", "מתן"), sub("0002", "pulled"), sub("0003", "pulled", "יוסי"), sub("0004", "pulled"),
+    sub("0005", "graded"), sub("0006", "pulled"), sub("0007", "pulled", "מתן")] };
+  assert.deepStrictEqual(NM.gradeIds(A, "מתן", 2, () => 0), ["0001", "0007"]);
+  const three = NM.gradeIds(A, "מתן", 3, () => 0);
+  assert.deepStrictEqual(three.slice(0, 2), ["0001", "0007"]);
+  assert.ok(["0002", "0004", "0006"].includes(three[2]));
+  assert.deepStrictEqual(NM.gradeIds(A, "מתן", 9, Math.random).sort(), ["0001", "0002", "0004", "0006", "0007"]);
+  assert.ok(!NM.gradeIds(A, "מתן", 9).includes("0003"));  // someone else's: never sent
+  assert.deepStrictEqual(NM.gradeIds(A, "מתן", 0), ["0001"]);  // at least one
+});
+test("sendResume: a stopped dry run goes on as a dry run; a real upload needs the confirm panel's yes", () => {
+  assert.deepStrictEqual(NM.sendResume({ batch_id: "b1", dry_run: true, stopped: "user" }), { batchId: "b1", dryRun: true, label: "המשך הבדיקה היבשה" });
+  assert.deepStrictEqual(NM.sendResume({ batch_id: "b2", dry_run: false, stopped: "error" }), { batchId: "b2", dryRun: false, label: "המשך" });
+  assert.strictEqual(NM.sendResume({ batch_id: "b3", stopped: "mismatch" }), null);  // a person checks Moodle first
+  assert.strictEqual(NM.sendResume({ batch_id: "b4", stopped: "" }), null);
+  assert.strictEqual(NM.sendResume({ stopped: "user" }), null);
+  assert.strictEqual(NM.sendResume(null), null);
+});
+test("runBlock: one run of an assignment at a time (website/app.js stageButton busy)", () => {
+  assert.strictEqual(NM.runBlock("grade", { pull: true }), "רצה עכשיו משיכה של המטלה הזו. אפשר להמשיך כשהיא תסתיים.");
+  assert.strictEqual(NM.runBlock("pull", { upload: true }), "רצה עכשיו העלאה למודל של המטלה הזו. אפשר להמשיך כשהיא תסתיים.");
+  assert.strictEqual(NM.runBlock("upload", { grade: true }), "רצה עכשיו בדיקה של המטלה הזו. אפשר להמשיך כשהיא תסתיים.");
+  assert.strictEqual(NM.runBlock("grade", { grade: true }), "");  // its own run: the page shows it
+  assert.strictEqual(NM.runBlock("grade", {}), "");
+});
+test("returnOwner: someone else's return keeps its button with them (website/app.js ownerOf)", () => {
+  const A = { owners: { return: { who: "דנה", at: "2026-12-21T10:00:00" }, pull: { who: "יוסי", at: "x" } } };
+  assert.deepStrictEqual(NM.returnOwner(A, "מתן"), { who: "דנה", at: "2026-12-21T10:00:00" });
+  assert.strictEqual(NM.returnOwner(A, "דנה"), null);
+  assert.strictEqual(NM.returnOwner({ owners: { pull: { who: "יוסי" } } }, "מתן"), null);
+  assert.strictEqual(NM.returnOwner({}, "מתן"), null);
+});
+test("pullManualCmd: an empty slot's first ingest names its folders (CLAUDE.md, a new assignment)", () => {
+  assert.strictEqual(NM.pullManualCmd({ moodleId: "3438636", empty: false, courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" }),
+    "python -m moodle ingest 3438636");
+  assert.strictEqual(NM.pullManualCmd({ moodleId: null, empty: true, courseFolder: "Linear Algebra", folder: "Assignment 2", slot: 2 }),
+    'python -m moodle ingest <מזהה> --course "Linear Algebra" --name "Assignment 2"');
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

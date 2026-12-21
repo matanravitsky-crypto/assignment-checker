@@ -400,7 +400,7 @@
     const ignored = IGNORE_NAME.filter(([k]) => ig[k] === true).map(([, t]) => t);
     const rules = Array.isArray(s.learned) ? s.learned.filter((x) => x && typeof x === "object" && nonBlank(x.text)).length : 0;
     return [
-      `רמה ${LEVEL_NAME[Object.prototype.hasOwnProperty.call(LEVEL_NAME, s.level) ? s.level : "normal"]}`,
+      `רמה ${LEVEL_NAME[typeof s.level === "string" && Object.prototype.hasOwnProperty.call(LEVEL_NAME, s.level) ? s.level : "normal"]}`,
       ignored.length ? `מתעלמים מ${ignored.join(" ומ")}` : "",
       rules ? (rules === 1 ? "כלל אחד" : `${rules} כללים`) : "",
       s.free && typeof s.free === "object" && nonBlank(s.free.text) ? "הגדרות במילים שלך" : "",
@@ -428,6 +428,25 @@
       mine: people.get(me) || { who: me, all: 0, left: 0 },
       others: [...people.values()].filter((p) => p.who !== me).sort((x, y) => y.all - x.all),
     };
+  }
+  // "בדוק" without Claude (website/app.js stageButton: "צריך מפתח Claude"): only when the check on this computer finished
+  // and said no. While it still checks (or health was not asked yet) the server decides, and says what is missing
+  const gradeOff = (state, health) => !!state && state.claude === false && !!health && health.checking === false;
+  // what the server answers then (grading/grade.py NO_KEY), shown on the page as it is, with its lines
+  const GRADE_NO_KEY = "אין חיבור ל-Claude, ולכן אי אפשר לבדוק. אחת משתי הדרכים:\n"
+    + "1. Claude Code מחובר במחשב (כמו להעלאה למודל): מריצים פעם אחת claude auth login.\n"
+    + "2. מפתח API: מוסיפים לקובץ .env שבתיקיית הריפו שורה כזו:\n"
+    + "    ANTHROPIC_API_KEY=...\n"
+    + "ומפעילים מחדש את start.bat (ב-Mac: start.sh).";
+  // the works "בדוק N" sends: my works not graded yet, then free ones picked at random (as the server's claims "next"
+  // picks them, dashboard/actions.change_claims). Nothing is claimed here: the run claims what it grades
+  // (grading/grade.py: a work someone else took in the meantime stays theirs), so a run the server refuses claims nothing
+  function gradeIds(a, me, n, rand = Math.random) {
+    const I = gradeInfo(a, me), want = gradeCount(n, I.canTake);
+    const free = subsOf(a).filter((s) => s.status === "pulled" && !s.claim).map((s) => s.id);
+    const picked = [];
+    while (free.length && I.myLeft.length + picked.length < want) picked.push(free.splice(Math.floor(rand() * free.length), 1)[0]);
+    return [...I.myLeft, ...picked.sort()].slice(0, want);
   }
   // how many to grade now: what was asked, from 1 to what I can take; and the chips (website/app.js gradePickHTML)
   const gradeCount = (want, canTake) => Math.max(1, Math.min(Number(want) || 1, canTake));
@@ -531,12 +550,30 @@
   // a stop that "המשך" may resume. "mismatch" (Moodle imported, the numbers are off) and "stale" are not: a person
   // checks Moodle and prepares again, so nothing is imported twice by one click (tests/moodle/test_send_run.py)
   const RESUMABLE = ["needs_login", "user", "error"];
+  // "המשך" on a stopped upload (website/app.js startLocalSend(batch_id)): the same batch. A dry run goes on as a dry run,
+  // so "המשך" never turns it into a real upload: that takes the confirm panel's own "כן, להעלות". null: no "המשך"
+  const sendResume = (job) => (job && job.batch_id && RESUMABLE.includes(job.stopped)
+    ? { batchId: job.batch_id, dryRun: !!job.dry_run, label: job.dry_run ? "המשך הבדיקה היבשה" : "המשך" } : null);
+
+  // One run of an assignment at a time (website/app.js stageButton: state.run[A.id] disables every stage's button):
+  // why `stage` waits, when another stage of the same assignment runs on this computer. running: {pull, grade, upload}
+  const RUN_NAME = { pull: "משיכה", grade: "בדיקה", upload: "העלאה למודל" };
+  function runBlock(stage, running) {
+    const other = Object.keys(RUN_NAME).find((k) => k !== stage && running && running[k]);
+    return other ? `רצה עכשיו ${RUN_NAME[other]} של המטלה הזו. אפשר להמשיך כשהיא תסתיים.` : "";
+  }
+  // the return of an assignment that someone else on the team took (website/app.js ownerOf, stageButton): its button
+  // is theirs until it is taken over ("העבר אליי"). The pull stays open to everyone
+  const returnOwner = (a, me) => { const o = a && a.owners && a.owners.return; return o && o.who && o.who !== me ? o : null; };
+  // the manual pull's command (CLAUDE.md): an empty slot's first ingest also names its folders
+  const pullManualCmd = (a) => `python -m moodle ingest ${a.moodleId || "<מזהה>"}${a.empty ? ` --course "${a.courseFolder}" --name "${a.folder}"` : ""}`;
 
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
+    gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;

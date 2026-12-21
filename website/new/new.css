@@ -536,3 +536,8 @@ tr.slot-empty td b { font-weight: 500; }
   .cs-bar-row > span { flex-basis: 100%; }
   .map-row input { width: 56px; }
 }
+/* the server's own words, with their lines (grading/grade.py NO_KEY) */
+.pre-line { white-space: pre-line; }
+.banner .icon-act { align-self: flex-start; margin-inline-start: auto; }
+/* the sidebar's Moodle line: what this system can do, not a connection */
+.conn.cap em { color: var(--ink-2); }

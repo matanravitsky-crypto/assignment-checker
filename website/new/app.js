@@ -85,7 +85,7 @@
       `משיכה חוזרת מורידה רק מי שההגשה שלו השתנתה מאז המשיכה הקודמת. <b>"משוך הכול מחדש"</b> מוריד את כולם.`,
       "כל משיכה נרשמת ב-Pull log.csv של המטלה (מתי, מי וכמה), וכך כל הצוות רואה אותה כאן. מי שמשך ראשון נרשם כאחראי/ת על המשיכה, והמחשב שלו/ה מושך בלילה."]],
     grade: ["בדיקה וציון", [
-      `<b>"בדוק עבודות"</b> → שואל כמה לבדוק עכשיו, משלים מהעבודות הפנויות (באקראי, בשרת) ומסמן אותן עליך, ורק אז בודק, ורק את מה שעליך. כמו "בדוק" באתר הנוכחי.`,
+      `<b>"בדוק עבודות"</b> → שואל כמה לבדוק עכשיו, משלים מהעבודות הפנויות (באקראי), והמערכת מסמנת אותן עליך כשהבדיקה מתחילה. עבודה שמישהו אחר לקח בינתיים נשארת שלו. אם הבדיקה לא מתחילה (אין Claude, אין מחוון), שום דבר לא מסומן.`,
       "הבדיקה רצה במחשב הזה, דרך Claude שמחובר בו (Claude Code או מפתח API), עם מה ששמור במחשב הזה באתר הנוכחי: המודל, כמה במקביל, הפתרון הרשמי וההנחיות לבדיקה.",
       `כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב קצר, ונשמרת מיד: ה-PDF המסומן ב-"2 - Graded with comments" והציון ב-Grades by &lt;השם שלך&gt;.csv.`,
       `<b>"עצור"</b> → העבודות שכבר נשלחו ל-Claude מסתיימות ונשמרות. השאר נשארות "ממתינות לבדיקה", ועדיין עליך.`,
@@ -187,13 +187,13 @@
     // being written, editI/editText: a rule being changed}; csTry: the grade typed into the Moodle preview
     csEdit: {}, csTry: 73,
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
-    grade: { pick: null, count: 100, teamCount: 20, busy: false, claimBusy: false, job: null, follow: false, stopping: false },
+    grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
     // script waiting for its button, the pull running (GET api/pull) and its last report
     pull: { pick: null, limit: 0, draft: {}, busy: false, script: null, run: null, report: null, resuming: false },
     // the return: the window open on an assignment, the scope, the batch prepared and waiting for a yes, the upload of
     // this computer (GET api/upload), its script to paste, and how the last one ended
-    up: { open: false, aid: null, scope: "all", busy: false, batch: null, job: null, script: null, follow: false, stopping: false, ended: null },
+    up: { open: false, aid: null, scope: "all", busy: false, batch: null, job: null, script: null, follow: false, stopping: false, ended: null, taking: false },
   };
   let lastSig = null, lastVersion = null, touchedAt = 0;
 
@@ -407,13 +407,35 @@
 
   // GET api/health, once (and again from "לנסות שוב"): pullByScript / uploadByScript say the system here pulls and
   // uploads by a pasted script. null while it is asked
-  let healthP = null;
+  let healthP = null, healthTimer = null;
   function healthOf() {
     if (S.health || S.healthErr || healthP) return S.health;
-    healthP = NA.health().then((h) => { S.health = h; S.healthErr = null; }, (e) => { S.healthErr = e; })
+    healthP = NA.health().then((h) => { S.health = h; S.healthErr = null; if (h.checking) followHealth(); }, (e) => { S.healthErr = e; })
       .finally(() => { healthP = null; render(); });
     return null;
   }
+  // while the system still checks Claude Code (checking: true), it is asked again every 2.5 seconds, and "בדוק" waits
+  // for the answer only when it says no (website/app.js followHealth)
+  function followHealth() {
+    if (healthTimer) return;
+    healthTimer = setTimeout(async () => {
+      healthTimer = null;
+      const h = await NA.health().catch(() => null);
+      if (!h) return;
+      S.health = h;
+      render();
+      if (h.checking) followHealth();
+    }, 2500);
+  }
+
+  // One run of an assignment at a time (website/app.js stageButton: state.run[A.id]): what runs now for it on this
+  // computer. A stage whose button waits says why (NM.runBlock)
+  const runsOf = (A) => ({
+    pull: !!(S.pull.run && S.pull.run.aid === A.id),
+    grade: !!gradeRunOf(A) || (S.grade.busy && S.grade.aid === A.id),
+    upload: !!(S.up.job && S.up.job.running && upJobHere(A)) || (S.up.busy && S.up.aid === A.id),
+  });
+  const blockBanner = (why) => (why ? `<div class="banner">${ICON.spin}<div>${esc(why)}</div></div>` : "");
   // what to show instead of a script button: asking, no answer, or a system from before the scripts
   function healthBlock(A, what) {
     const h = healthOf();
@@ -428,7 +450,7 @@
     const id = A.moodleId || "<מזהה>";
     const steps = what === "pull" ? [
       `בעמוד ההגשות של המטלה במודל${A.moodleId ? ` (<a href="https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId)}&action=grading" target="_blank" rel="noopener">פתיחה</a>)` : ""}: פעולות ← "הורדת כל ההגשות", לתיקיית ההורדות.`,
-      `בתיקיית המערכת במחשב הזה (assignment-checker): <code dir="ltr">python -m moodle ingest ${esc(id)}</code>`,
+      `בתיקיית המערכת במחשב הזה (assignment-checker): <code dir="ltr">${esc(NM.pullManualCmd(A))}</code>${A.empty ? `. במקום <span dir="ltr">&lt;מזהה&gt;</span>: המספר שאחרי <span dir="ltr">id=</span> בכתובת של המטלה במודל` : ""}`,
       "הדוח בסוף (Pull report.txt) אומר כמה נקלטו. ההגשות מופיעות כאן לבד.",
     ] : [
       `בתיקיית המערכת במחשב הזה (assignment-checker): <code dir="ltr">python -m moodle upload ${esc(id)}</code>. הוא מכין את קובצי ה-ZIP ב-"3 - Ready to upload to Moodle".`,
@@ -485,7 +507,7 @@
     const max = I.canTake, n = NM.gradeCount(S.grade.count, max), mine = I.myLeft.length;
     const more = Math.max(0, n - mine), others = I.toGrade - max;
     const plan = more
-      ? `${mine ? `${plural(mine, "עבודה אחת כבר שלך", "עבודות כבר שלך")}, ו-` : ""}${plural(more, "עבודה פנויה אחת תסומן", "עבודות פנויות ייבחרו באקראי ויסומנו")} עליך לפני שהבדיקה מתחילה.`
+      ? `${mine ? `${plural(mine, "עבודה אחת כבר שלך", "עבודות כבר שלך")}, ו-` : ""}${plural(more, "עבודה פנויה אחת תסומן", "עבודות פנויות ייבחרו באקראי ויסומנו")} עליך כשהבדיקה מתחילה.`
       : `ייבדקו ${n === 1 ? "עבודה אחת" : `${n} עבודות`} מתוך ${mine} שכבר שלך. לא נלקחות עבודות חדשות.`;
     return `<div class="grade-pick" role="dialog" aria-label="כמה עבודות לבדוק">
       <label class="team-count">כמה לבדוק עכשיו? <input type="number" id="grade-count" min="1" max="${max}" value="${n}"></label>
@@ -511,7 +533,7 @@
           <button class="btn primary small" data-act="claim-next" ${free && !busy ? "" : "disabled"}>${busy ? ICON.spin : ""}סמן אותן עליי</button>
           ${I.mine.left ? `<button class="btn secondary small" data-act="release-mine" ${busy ? "disabled" : ""}>שחרר ${plural(I.mine.left, "עבודה אחת שלי", "עבודות שלי")} שלא נבדקו</button>` : ""}
         </div>
-        <p class="team-note">הסימון נשמר בתיקיית OneDrive ומגיע לשאר הצוות תוך כמה שניות עד דקה. "בדוק" שואל כמה עבודות לבדוק, משלים מהפנויות ומסמן אותן עליך, ובודק רק את מה שעליך.</p>
+        <p class="team-note">הסימון נשמר בתיקיית OneDrive ומגיע לשאר הצוות תוך כמה שניות עד דקה. "בדוק" שואל כמה עבודות לבדוק, משלים מהפנויות, והן מסומנות עליך כשהבדיקה מתחילה.</p>
       </div>`, { lg: "gradeTeam", meta: `בודק/ת במחשב הזה: <b>${esc(myName())}</b>`, cls: "team" });
   }
 
@@ -539,18 +561,22 @@
     const G = S.grade, I = NM.gradeInfo(A, myName()), n = NM.countsOf(A), job = gradeRunOf(A);
     const p = job ? NM.gradeProgress(job) : null, other = otherGradeRun(A), stopping = G.stopping || !!(job && job.stopping);
     const kind = job ? "running" : KIND[NM.stageOf(A).grade];
-    const can = !!I.canTake && !A.noRubric && !other && !G.busy;
+    const off = NM.gradeOff(S.state, S.health), block = NM.runBlock("grade", runsOf(A));
+    const can = !!I.canTake && !A.noRubric && !other && !G.busy && !off && !block;
     const status = job ? `${ICON.spin}${esc(p.text)}` : I.toGrade ? `${plural(I.toGrade, "עבודה אחת מחכה", "עבודות מחכות")} לבדיקה`
       : n.pulled ? `${ICON.check}${n.graded >= n.pulled ? "הכל נבדק" : "אין עבודות שמחכות לבדיקה"}` : "עוד אין עבודות";
     const btn = job
       ? `<button class="btn danger lg" data-act="grade-stop" ${stopping ? "disabled" : ""} title="העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו. השאר יחכו ללחיצה הבאה על 'בדוק'">${stopping ? ICON.spin : ICON.stop}${stopping ? "עוצר…" : "עצור בדיקה"}</button>`
-      : `<span class="pick-wrap"><button class="btn ${can ? "primary" : "secondary"} lg" data-act="grade-pick" aria-expanded="${G.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${G.busy ? ICON.spin : ICON.grade}${G.busy ? "מתחיל…" : I.canTake ? "בדוק עבודות" : I.toGrade ? "הכל אצל אחרים" : "אין מה לבדוק"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && G.pick === A.id ? gradePickHTML(A, I) : ""}</span>`;
+      : `<span class="pick-wrap"><button class="btn ${can ? "primary" : "secondary"} lg" data-act="grade-pick" aria-expanded="${G.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}${off ? ` title="${esc(NM.GRADE_NO_KEY)}"` : ""}>${G.busy ? ICON.spin : ICON.grade}${G.busy ? "מתחיל…" : off && I.canTake ? "צריך מפתח Claude" : I.canTake ? "בדוק עבודות" : I.toGrade ? "הכל אצל אחרים" : "אין מה לבדוק"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && G.pick === A.id ? gradePickHTML(A, I) : ""}</span>`;
     const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
     const otherA = other && asgOf(G.job.course, G.job.assignment);
     const notes = [
       A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
       other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
-      S.state && !S.state.claude && !job && I.toGrade ? `<div class="banner">${ICON.warn}<div><b>לפי הבדיקה האחרונה, Claude לא מחובר במחשב הזה.</b> אם "בדוק" לא יתחיל, המערכת תגיד מה חסר: מחברים את Claude Code (<span dir="ltr">claude auth login</span>) או מפתח API, כמו באתר הנוכחי.</div></div>` : "",
+      // what the server answered when "בדוק" did not start (its NO_KEY has lines), or the same text before any click
+      G.error && G.error.aid === A.id ? `<div class="banner warn" role="alert">${ICON.warn}<div class="pre-line">${esc(G.error.text)}</div><button class="icon-act" data-act="grade-error-close" aria-label="סגירה">${ICON.close}</button></div>`
+        : off && !job && I.toGrade ? `<div class="banner warn">${ICON.warn}<div class="pre-line">${esc(NM.GRADE_NO_KEY)}</div></div>` : "",
+      !job && !other ? blockBanner(block) : "",
     ].join("");
     // after a run (here or on another computer): what was graded so far, of all the works pulled
     const ran = n.graded > 0;
@@ -594,31 +620,29 @@
     }
   }
 
-  // "בדוק N" (website/app.js gradePicked + runLocalGrade): first the free works up to N are claimed (the server takes
-  // only free ones, at random), then only my works are graded, with the current site's body
+  // "בדוק N" (website/app.js gradePicked + runLocalGrade, with the current site's body): my works not graded yet, then
+  // free ones picked at random (NM.gradeIds). Nothing is claimed and no work changes here before the server takes the
+  // run: the run itself claims what it grades and leaves what someone else took in the meantime (grading/grade.py). So
+  // a run the server refuses (no Claude, no rubric, another run) leaves no claims and no works stuck "בבדיקה"
   async function gradeGo() {
     const A = cur(), G = S.grade;
     if (!A || G.busy || gradeRunOf(A) || otherGradeRun(A)) return;
-    const I = NM.gradeInfo(A, myName()), n = NM.gradeCount(G.count, I.canTake);
     G.pick = null;
+    if (NM.gradeOff(S.state, S.health)) { G.error = { aid: A.id, text: NM.GRADE_NO_KEY }; render(); return; }
     if (A.noRubric) { render(); toast(A.noRubric, ICON.warn); return; }
-    G.busy = true; render();
+    if (NM.runBlock("grade", runsOf(A))) { render(); return; }
+    const ids = NM.gradeIds(A, myName(), G.count);
+    if (!ids.length) { render(); return; }
+    G.busy = true; G.aid = A.id; G.error = null; render();
     try {
-      let ids = I.myLeft;
-      if (n > ids.length) {
-        const rep = await NA.claim({ course: A.courseFolder, assignment: A.folder, next: n - ids.length });
-        applyClaims(A, rep);
-        ids = NM.gradeInfo(A, myName()).myLeft;
-      }
-      ids = ids.slice(0, n);
-      if (ids.length < n) toast(`רק ${ids.length} עבודות היו פנויות. בודק אותן.`, ICON.warn);
-      if (!ids.length) return;
-      (A.subs || []).filter((s) => ids.includes(s.id)).forEach((s) => { s.status = "grading"; });
       G.job = await NA.grade(NM.gradeBody(A, ids, savedGrade()));
+      // the server took the run: only now its works show as being graded here
+      (A.subs || []).filter((s) => ids.includes(s.id) && s.status === "pulled").forEach((s) => { s.status = "grading"; });
       followGrade();
     } catch (e) {
-      toast(NA.describeError(e), ICON.warn);
-      loadFresh();
+      // the server's own words on the page (NO_KEY has lines), and the state as the server and the folder have it now
+      G.error = { aid: A.id, text: NA.describeError(e) };
+      await loadFresh();
     } finally {
       G.busy = false; render();
     }
@@ -693,7 +717,7 @@
   // "משוך" (website/app.js startPullFlow): the server gives the script and the grading page; nothing starts yet
   async function startPull({ full = false, limit = 0 } = {}) {
     const A = cur(), P = S.pull;
-    if (!A || P.run || P.busy || !(S.state && S.state.root) || !(S.health && S.health.pullByScript)) return;
+    if (!A || P.run || P.busy || !(S.state && S.state.root) || !(S.health && S.health.pullByScript) || NM.runBlock("pull", runsOf(A))) return;
     const moodleId = draftMoodleId(A);
     if (moodleId === undefined) return;
     P.busy = true; P.script = null; render();
@@ -843,7 +867,8 @@
     const other = !!P.run && !run, otherA = other && asg(P.run.aid);
     const v = run ? NM.pullProgress(run.p) : null;
     const kind = run ? "running" : n.pulled ? "done" : "todo";
-    const can = !!(h && h.pullByScript) && !P.run && !P.busy && !!(S.state && S.state.root);
+    const block = run ? "" : NM.runBlock("pull", runsOf(A));
+    const can = !!(h && h.pullByScript) && !P.run && !P.busy && !!(S.state && S.state.root) && !block;
     const status = run ? `${ICON.spin}${esc(v.short)}` : A.pulledAt ? `${ICON.check}נמשכה ${esc(when(A.pulledAt))}` : "עוד לא נמשכה";
     const btn = `<span class="pick-wrap"><button class="btn ${n.pulled ? "secondary" : "primary"} lg" data-act="pull-pick" aria-expanded="${P.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${run || P.busy ? ICON.spin : ICON.pull}${run ? "מושך…" : P.busy ? "מכין סקריפט…" : "משוך הגשות"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && P.pick === A.id ? pullPickHTML(A) : ""}</span>`;
     const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
@@ -867,7 +892,7 @@
     const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${esc(l.text)}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
       : `<div class="empty slim">עוד לא נרשמה משיכה של ההגשה הזו.</div>`, { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" });
     return `${heroHTML(1, "משיכת הגשות", "סקריפט שמדביקים בעמוד ההגשות של מודל מוריד את ההגשות, בדפדפן שלך ובחיבור שלך. המערכת במחשב הזה קולטת אותן לתיקיית הקורס, ממוספרות ובלי שמות. בכל משיכה חוזרת רק מה שחדש או השתנה.", kind, side, "pull")}
-      <div class="stage-stack">${warnings}${healthBlock(A, "pull")}
+      <div class="stage-stack">${warnings}${healthBlock(A, "pull")}${blockBanner(block)}
       ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
       ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
       ${runStepsHTML("שלבי המשיכה", steps)}
@@ -886,13 +911,15 @@
     U.open = true; U.aid = A.id; U.ended = null;
     render();
   }
+  // why the return of A can't start here now: someone else holds it, or another run of A is on ("": it can)
+  const upLock = (A) => { const o = NM.returnOwner(A, myName()); return o ? `ההחזרה של המטלה הזו אצל ${o.who}.` : NM.runBlock("upload", runsOf(A)); };
   async function uploadPrepare() {
     const A = upAsg(), U = S.up;
-    if (!A || U.busy || (U.job && U.job.running) || !NM.uploadScopeOk(U.scope) || !(S.health && S.health.uploadByScript)) return;
+    if (!A || U.busy || (U.job && U.job.running) || !NM.uploadScopeOk(U.scope) || !(S.health && S.health.uploadByScript) || upLock(A)) return;
     U.busy = true; U.batch = null; U.ended = null; render();
     try {
       const rep = await NA.uploadPrepare({ course: A.courseFolder, assignment: A.folder, byScript: true });
-      U.batch = { ...rep, aid: A.id };
+      U.batch = { ...rep, aid: A.id, shownAt: Date.now() };  // its yes counts only after YES_WAIT_MS (a double click)
     } catch (e) {
       toast(NA.describeError(e), ICON.warn);
     } finally {
@@ -902,7 +929,7 @@
   // after the yes on the batch (or "המשך" after a stop): the server starts, and gives the script to paste
   async function uploadStart(batchId, dryRun = false) {
     const A = upAsg(), U = S.up;
-    if (!A || !batchId || U.busy || (U.job && U.job.running)) return;
+    if (!A || !batchId || U.busy || (U.job && U.job.running) || upLock(A)) return;
     U.busy = true; U.ended = null; render();
     try {
       const rep = await NA.uploadStart({ course: A.courseFolder, assignment: A.folder, batchId, byScript: true, dryRun: !!dryRun });
@@ -958,6 +985,24 @@
       toast(NA.describeError(e), ICON.warn);
     }
   }
+  // "העבר אליי" (website/app.js changeTask, from its task board): the return of A becomes mine, with the same body
+  async function takeReturn(A) {
+    if (!A || S.up.taking) return;
+    S.up.taking = true; render();
+    try {
+      const rep = await NA.task({ course: A.courseFolder, assignment: A.folder, stage: "return", take: true });
+      A.owners = { ...(A.owners || {}), return: rep.owner };
+      toast(`ההחזרה של ${A.title} אצלך עכשיו`);
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      S.up.taking = false; render();
+    }
+  }
+  // the return held by someone else: whose, since when, and taking it over
+  const ownerBanner = (A, o) => `<div class="banner warn">${ICON.warn}<div><b>ההחזרה של המטלה הזו אצל ${esc(o.who)}</b>${o.at ? `, מ-${esc(when(o.at))}` : ""}. רק מי שהיא אצלו מעלה אותה למודל. אפשר להעביר אותה אליך.</div>
+      <button class="btn secondary small" data-act="return-take" ${S.up.taking ? "disabled" : ""}>${S.up.taking ? ICON.spin : ""}העבר אליי</button></div>`;
+  const YES_WAIT_MS = 600;
   async function sendScriptCopy() {
     const sc = S.up.script;
     if (!sc) return false;
@@ -998,17 +1043,19 @@
           <div class="send-bar" role="progressbar" aria-label="התקדמות ההעלאה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
           ${job.by_script ? `<p class="hint">הסקריפט רץ בלשונית של מודל: לא סוגרים אותה עד שהפס שבראשה ירוק.</p>` : ""}
           ${U.stopping ? `<p class="hint">ביקשת לעצור: ההעלאה תיעצר אחרי הקובץ הנוכחי.</p>` : ""}`,
-        foot: `${job.phase === "grades" ? "" : `<span class="tag">${job.done || 0} מתוך ${job.total} הועלו</span>
+        foot: `${job.phase === "grades" ? "" : `<span class="tag">${esc(job.done || 0)} מתוך ${esc(job.total)} הועלו</span>
           <button class="btn secondary" data-act="send-stop" ${U.stopping ? "disabled" : ""}>עצור אחרי הקובץ הנוכחי</button>`}
           <button class="btn ghost" data-act="modal-close">להמשיך ברקע</button>` };
     }
+    const owner = NM.returnOwner(A, myName()), runBlk = NM.runBlock("upload", runsOf(A));
+    const locked = owner ? ownerBanner(A, owner) : blockBanner(runBlk);
     const b = U.batch && U.batch.aid === A.id ? U.batch : null;
     if (b) {
       const notes = NM.batchNotes(b), noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
       if (!(b.zips || []).length) {
         return { body: `<p class="send-line"><b>אין עבודות חדשות להעלאה</b></p>${noteList}`, foot: `<button class="btn secondary" data-act="send-cancel">סגור</button>` };
       }
-      return { title: "אישור העלאה למודל", body: `
+      return { title: "אישור העלאה למודל", body: `${locked}
           <p class="send-line"><b>${esc(b.summary)}</b></p>
           <div class="up-what"><dl class="kv">
             <div><dt>המטלה</dt><dd>${esc(b.title || A.title)}${b.assignment_id ? ` · מודל <span dir="ltr">${esc(b.assignment_id)}</span>` : ""}</dd></div>
@@ -1022,8 +1069,8 @@
           <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>`,
         foot: `<span class="tag warn">ממתין לאישור</span>
           <button class="btn secondary" data-act="send-cancel" ${busy ? "disabled" : ""}>ביטול</button>
-          ${b.by_script ? `<button class="btn secondary" data-act="send-dry" ${busy ? "disabled" : ""}>בדיקה יבשה</button>` : ""}
-          <button class="btn primary" data-act="send-confirm" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.upload}כן, להעלות</button>` };
+          ${b.by_script ? `<button class="btn secondary" data-act="send-dry" ${busy || locked ? "disabled" : ""}>בדיקה יבשה</button>` : ""}
+          <button class="btn primary" data-act="send-confirm" ${busy || locked ? "disabled" : ""}>${busy ? ICON.spin : ICON.upload}כן, להעלות</button>` };
     }
     const block = healthBlock(A, "upload");
     if (block) return { body: block, foot: `<button class="btn secondary" data-act="modal-close">סגירה</button>` };
@@ -1033,10 +1080,11 @@
     const pick = sets[U.scope] || [], notSeen = pick.filter((id) => !seen.has(id)).length, ok = NM.uploadScopeOk(U.scope);
     const opt = (k, label, small) => `<label class="rcard" ${sets[k].length || k === U.scope ? "" : 'aria-disabled="true"'}><input type="radio" name="up-pick" data-up-pick="${k}" ${U.scope === k ? "checked" : ""} ${sets[k].length || k === U.scope ? "" : "disabled"}>
       <div><b>${label}</b><small>${small}</small></div><span class="n num">${sets[k].length}</span></label>`;
-    const stopped = upJobHere(A) && job.stopped ? `<div class="banner warn">${ICON.warn}<div><b>ההעלאה הקודמת נעצרה: ${job.done || 0} מתוך ${job.total} הועלו.</b> ${esc(job.stopped === "needs_login" ? "צריך להתחבר שוב למודל בכרום. אחרי ההתחברות לוחצים 'המשך'." : job.message || "")}</div>
-        ${NM.RESUMABLE.includes(job.stopped) ? `<button class="btn primary small" data-act="send-resume" ${busy ? "disabled" : ""}>${ICON.redo}המשך</button>` : ""}</div>` : "";
+    const resume = upJobHere(A) ? NM.sendResume(job) : null;
+    const stopped = upJobHere(A) && job.stopped ? `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה נעצרה" : "ההעלאה הקודמת נעצרה"}: ${esc(job.done || 0)} מתוך ${esc(job.total)} ${job.dry_run ? "נבדקו" : "הועלו"}.</b> ${esc(job.stopped === "needs_login" ? `צריך להתחבר שוב למודל בכרום. אחרי ההתחברות לוחצים '${resume ? resume.label : "המשך"}'.` : job.message || "")}</div>
+        ${resume ? `<button class="btn primary small" data-act="send-resume" ${busy || locked ? "disabled" : ""}>${ICON.redo}${esc(resume.label)}</button>` : ""}</div>` : "";
     const ended = U.ended && U.ended.aid === A.id ? `<div class="notice ${U.ended.warn ? "" : "ok"}">${U.ended.warn ? ICON.warn : ICON.check}<div><b>${esc(U.ended.text)}</b></div></div>` : "";
-    return { body: `${ended}${stopped}
+    return { body: `${locked}${ended}${stopped}
         <div class="up-pick">
           ${opt("all", "כל העבודות הבדוקות", "כולל עבודות שלא עברת עליהן")}
           ${opt("seen", "רק העבודות שעברת עליהן", 'מה שסימנת "עברתי"')}
@@ -1053,7 +1101,7 @@
         <p class="hint">"הכנת הקבצים" בונה במחשב הזה את קובצי ה-ZIP ומראה בדיוק מה יעלה. עוד לא עולה כלום.</p>`,
       foot: `<span class="hint">שום דבר לא עולה לפני "כן, להעלות".</span>
         <button class="btn secondary" data-act="modal-close">ביטול</button>
-        <button class="btn primary" data-act="send-prepare" ${ok && pick.length && !busy ? "" : "disabled"}>${busy ? ICON.spin : ICON.upload}${busy ? "מכין…" : "הכנת הקבצים"}</button>` };
+        <button class="btn primary" data-act="send-prepare" ${ok && pick.length && !busy && !locked ? "" : "disabled"}>${busy ? ICON.spin : ICON.upload}${busy ? "מכין…" : "הכנת הקבצים"}</button>` };
   }
   function uploadModalHTML() {
     const A = upAsg();
@@ -1074,12 +1122,22 @@
     m.hidden = !html;
     m.innerHTML = html;
   }
+  // the review page's "העלאה למודל" (website/app.js stageButton "ret"): someone else's return is "אצל <name>" with
+  // "העבר אליי"; while another run of the assignment is on, it waits; my upload that runs opens its window
+  function upButtonHTML(A, V) {
+    const owner = NM.returnOwner(A, myName()), mine = !!(S.up.job && S.up.job.running && upJobHere(A));
+    if (owner && !mine) return `<button class="btn secondary" disabled title="${esc(`ההחזרה של המטלה הזו אצל ${owner.who}`)}">${ICON.upload}אצל ${esc(owner.who)}</button>
+      <button class="btn ghost small" data-act="return-take" ${S.up.taking ? "disabled" : ""}>${S.up.taking ? ICON.spin : ""}העבר אליי</button>`;
+    const block = mine ? "" : NM.runBlock("upload", runsOf(A));
+    const why = !V.finished ? "קודם לוחצים 'סיימתי'" : block;
+    return `<button class="btn primary" data-act="upload-open" ${why ? `disabled title="${esc(why)}"` : ""}>${mine ? ICON.spin : ICON.upload}העלאה למודל</button>`;
+  }
   // on the review page: the upload of this assignment, running or stopped, also with the window closed
   function uploadBanner(A) {
     const job = S.up.job;
     if (!upJobHere(A) || S.up.open) return "";
     if (job.running) return `<div class="banner">${ICON.spin}<div><b>${job.by_script && job.script_state === "paste" ? "ההעלאה למודל מחכה שתדביקו את הסקריפט בעמוד ההגשות של מודל." : esc(NM.sendText(job))}</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
-    if (job.stopped) return `<div class="banner warn">${ICON.warn}<div><b>ההעלאה למודל נעצרה: ${job.done || 0} מתוך ${job.total} הועלו.</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
+    if (job.stopped) return `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה מול מודל נעצרה" : `ההעלאה למודל נעצרה: ${esc(job.done || 0)} מתוך ${esc(job.total)} הועלו`}.</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
     return "";
   }
 
@@ -1161,7 +1219,7 @@
           <span class="end">${lgBtn("rvTable")}
             ${V.finished ? `<span class="tag ok">סיימת · <button type="button" class="link" data-act="unfinish" style="background:none;border:0;padding:0">ביטול</button></span>`
               : `<button class="btn secondary" data-act="finish">${ICON.check}סיימתי</button>`}
-            <button class="btn primary" data-act="upload-open" ${V.finished ? "" : `disabled title="קודם לוחצים 'סיימתי'"`}>${ICON.upload}העלאה למודל</button>
+            ${upButtonHTML(A, V)}
             ${lgBtn("rvUpload")}</span>
         </div>
         ${lgBox("rvTable")}${lgBox("rvUpload")}
@@ -1926,7 +1984,7 @@
     const conn = (ok, label, text) => `<a class="conn ${ok ? "ok" : ""}" href="../"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
       ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה")}
-      ${conn(!!(S.health && S.health.pullByScript), "מודל", S.health && S.health.pullByScript ? "בסקריפט בדפדפן שלך" : "ידנית, לפי הפרוטוקול")}
+      <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
       <p class="proto-note">ממשק חדש, בבנייה: המספרים אמיתיים, ומה שעוד לא מחובר פתוח באב-טיפוס.</p>`;
   }
   // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
@@ -2138,10 +2196,17 @@
       case "modal-close": if (!S.up.busy) { S.up.open = false; render(); } return;
       case "send-prepare": uploadPrepare(); return;
       case "send-cancel": S.up.batch = null; render(); return;
-      case "send-confirm": if (S.up.batch) uploadStart(S.up.batch.id); return;
-      case "send-dry": if (S.up.batch) uploadStart(S.up.batch.id, true); return;
+      // the yes counts for the batch of the window's assignment only (website/app.js), and not as the second click of
+      // a double click on "הכנת הקבצים"
+      case "send-confirm": case "send-dry": {
+        const b = S.up.batch;
+        if (b && b.aid === S.up.aid && Date.now() - (b.shownAt || 0) >= YES_WAIT_MS) uploadStart(b.id, btn.dataset.act === "send-dry");
+        return;
+      }
       case "send-stop": uploadStop(); return;
-      case "send-resume": if (S.up.job) uploadStart(S.up.job.batch_id); return;
+      case "send-resume": { const r = NM.sendResume(S.up.job); if (r) uploadStart(r.batchId, r.dryRun); return; }  // a dry run stays dry
+      case "return-take": if (S.up.open ? upAsg() : A) takeReturn(S.up.open ? upAsg() : A); return;
+      case "grade-error-close": S.grade.error = null; render(); return;
       case "send-script-go": sendScriptGo(); return;
       case "send-script-copy": sendScriptCopy(); return;
       case "health-retry": S.healthErr = null; render(); return;

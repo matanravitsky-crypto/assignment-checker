@@ -84,6 +84,8 @@
     uploadPrepare: (body) => post("api/upload/prepare", body),
     uploadStart: (body) => post("api/upload/start", body),  // only after a person's yes on the prepared batch
     uploadStop: () => post("api/upload/stop", {}),
+    // take (or release) the pull or the return of an assignment: {course, assignment, stage: "pull"|"return", take}
+    task: (body) => post("api/tasks", body),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),
     setReviewed: (body) => post("api/new/reviewed", body),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),

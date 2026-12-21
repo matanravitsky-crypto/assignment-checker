@@ -144,6 +144,13 @@ testAsync("claims and grading: the bodies the grading page sends", async () => {
   assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { course: "c", assignment: "a", ids: ["0003"] });
 });
 
+testAsync("task: taking over the return, the current site's body (website/app.js changeTask)", async () => {
+  const body = { course: "Linear Algebra", assignment: "Assignment 0", stage: "return", take: true };
+  const seen = await asked(async () => { await NA.task(body); });
+  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method]), [["http://127.0.0.1:8765/api/tasks", "POST"]]);
+  assert.deepStrictEqual(JSON.parse(seen[0].opts.body), body);
+});
+
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");
