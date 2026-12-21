@@ -158,3 +158,25 @@ def test_the_grade_column_named_tziyunim_is_found():
     from moodle import upload
     header = ["מזהה", "שם מלא", "מצב", "ציונים", "ציון מירבי", "הערות למשוב"]
     assert upload.find_column(header, upload.GRADE_HEADERS) == 3
+
+
+def test_the_cli_prints_only_the_kinds_left_out_that_have_works(tmp_path, monkeypatch, capsys):
+    """python -m moodle table: a course with no settings prints exactly what it printed before the course settings
+    (no line for "before_share", nor for any kind with nobody in it)."""
+    import json
+    import sys
+
+    from moodle import __main__ as cli
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
+    a = tmp_path / "Course" / "Assignment 1"
+    a.mkdir(parents=True)
+    (a / paths.INFO).write_text(json.dumps({"id": "3438636", "title": "הגשה 1"}, ensure_ascii=False), encoding="utf-8")
+    write_csv(a / paths.KEY, KEY)
+    write_csv(a / paths.GRADES, [["number", "grade", "feedback", "approved"], ["0001", "80", "", ""], ["0002", "90", "", ""]])
+    monkeypatch.setattr(sys, "argv", ["moodle", "table", "3438636"])
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == [f"{paths.MOODLE_TABLE}: 2 ציונים, כל אחד ליד מזהה המשתתף שלו במודל"]
+    write_csv(a / paths.GRADES, [["number", "grade", "feedback", "approved"], ["0001", "80", "", ""], ["0009", "70", "", ""]])
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == [f"{paths.MOODLE_TABLE}: 1 ציונים, כל אחד ליד מזהה המשתתף שלו במודל",
+                                                    "לא נכנסו (אין להם מזהה משתתף בטבלת המפתח): 0009"]

@@ -270,6 +270,8 @@ def main() -> None:
         why = {"no_participant": "אין להם מזהה משתתף בטבלת המפתח", "key_problem": "טבלת המפתח לא חד-משמעית לגביהם",
                "invalid_grade": "הציון לא חוקי", "before_share": moodle_table.BEFORE_SHARE}
         for kind, numbers in rep["left_out"].items():
+            if not numbers:  # a kind with nobody (before_share, in a course with no settings) prints nothing, as before
+                continue
             print(f"לא נכנסו ({why[kind]}): {', '.join(numbers[:30])}" + (" ועוד" if len(numbers) > 30 else ""))
         return
 
