@@ -45,6 +45,23 @@ test("stageOf: everything graded and returned", () => {
   assert.deepStrictEqual(NM.stageOf(a), { pull: "done", rubric: "done", grade: "done", review: "done" });
 });
 
+test("stageOf: a failed, never-graded work keeps review open", () => {
+  const a = { noRubric: "", subs: [sub("0001", "pulled", { reviewKind: "failed" })] };
+  assert.deepStrictEqual(NM.stageOf(a), { pull: "done", rubric: "done", grade: "now", review: "now" });
+});
+
+test("stageOf: rubric before the first pull", () => {
+  assert.strictEqual(NM.stageOf({ noRubric: "", subs: [] }).rubric, "done");
+  assert.strictEqual(NM.stageOf({ noRubric: "במחוון אין ניקוד...", subs: [] }).rubric, "now");
+  assert.strictEqual(NM.stageOf({ noRubric: "", subs: [] }).grade, "wait");
+});
+
+test("stageOf: hand-entered grades without a rubric", () => {
+  const a = { noRubric: "x", subs: [sub("1", "graded", { score: 5 }), sub("2", "pulled")] };
+  assert.strictEqual(NM.stageOf(a).grade, "now");
+  assert.strictEqual(NM.stageOf({ noRubric: "x", subs: [sub("1", "graded", { score: 5 })] }).grade, "done");
+});
+
 test("mean and median", () => {
   assert.strictEqual(NM.mean([80, 90, 95]), 88.3);
   assert.strictEqual(NM.median([80, 90, 95, 100]), 92.5);

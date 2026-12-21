@@ -27,9 +27,11 @@
     if (!a || a.empty) return { pull: "now", rubric: "wait", grade: "wait", review: "wait" };
     const c = countsOf(a);
     const pull = c.pulled > 0 ? "done" : "now";
-    const rubric = c.pulled === 0 ? "wait" : (a.noRubric || !(a.rubric && a.rubric.length)) ? "now" : "done";
-    const grade = rubric !== "done" ? "wait" : c.graded === c.pulled ? "done" : "now";
-    const review = c.graded === 0 ? "wait" : c.returned === c.pulled ? "done" : "now";
+    // noRubric is a reason string, "" when the rubric (or the official key) gives the points; it can exist before any pull
+    const rubric = a.noRubric ? "now" : "done";
+    const grade = c.pulled === 0 || (rubric !== "done" && c.graded === 0) ? "wait" : c.graded === c.pulled ? "done" : "now";
+    // works that need a person count even when they were never graded (failed, unreadable)
+    const review = c.review > 0 || c.graded > c.returned ? "now" : c.graded > 0 ? "done" : "wait";
     return { pull, rubric, grade, review };
   };
 
