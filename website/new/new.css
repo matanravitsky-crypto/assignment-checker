@@ -543,3 +543,8 @@ tr.slot-empty td b { font-weight: 500; }
 .banner .icon-act { align-self: flex-start; margin-inline-start: auto; }
 /* the sidebar's Moodle line: what this system can do, not a connection */
 .conn.cap em { color: var(--ink-2); }
+/* permissions (website/auth.js): a form that is not theirs to save stays readable, its fields off; the reason is one line */
+.plain-set { border: 0; padding: 0; margin: 0; min-width: 0; }
+.plain-set[disabled] { opacity: .75; }
+.banner.perm-note { margin-bottom: 12px; }
+.panel-body .banner.perm-note, .cs-bar .banner.perm-note { margin: 10px 0 0; }

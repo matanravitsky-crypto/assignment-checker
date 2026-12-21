@@ -782,6 +782,41 @@
   // the manual pull's command (CLAUDE.md): an empty slot's first ingest also names its folders
   const pullManualCmd = (a) => `python -m moodle ingest ${a.moodleId || "<מזהה>"}${a.empty ? ` --course "${a.courseFolder}" --name "${a.folder}"` : ""}`;
 
+  // ---------- what the person signed in may do (website/auth.js BodekAuth.me(), dashboard/permissions.py me) ----------
+  // Only so that nobody clicks a button the server will refuse, as website/access.js hides the current site's: the
+  // server is the gate (dashboard/permissions.py), and its refusal is shown when it comes anyway. me: {role, can: [...]}
+  // of the person signed in; null on a system with no permissions list: everything, as before.
+  // Each thing on the screen → the action it needs (moodle/access.py EDITOR_CAN), and what it says when it is not theirs
+  const ASK_FOR_IT = "אפשר לבקש אותה מהאדמין או ממנהל הקורס.";
+  const MAY = {
+    pull: ["pull", "אין לך הרשאה למשוך הגשות."],
+    grade: ["grade", "אין לך הרשאה להריץ בדיקה או לקחת עבודות."],
+    upload: ["return", "אין לך הרשאה להעלות למודל."],
+    key: ["rubric", "אין לך הרשאה לשנות את המכוון של המרצה."],
+    settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
+    review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
+  };
+  // "" when `thing` is theirs, else the one line that says why not
+  function denied(me, thing) {
+    const m = MAY[thing];
+    if (!me || !m || me.role === "admin" || (Array.isArray(me.can) && me.can.includes(m[0]))) return "";
+    return `${m[1]} ${ASK_FOR_IT}`;
+  }
+  // the buttons (data-act) of each thing: a page drawn with one of them disables it, with the line as its title
+  const ACT_THING = {};
+  for (const [thing, acts] of Object.entries({
+    pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
+    grade: ["grade-pick", "grade-go", "grade-stop", "claim-next", "release-mine"],
+    upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy"],
+    key: ["key-save", "key-remove"],
+    settings: ["cs-save", "cs-force"],
+    review: ["place", "note-edit", "note-save", "note-del", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
+  })) acts.forEach((a) => { ACT_THING[a] = thing; });
+  const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
+  // who is signed in, in the sidebar (website/auth.js ROLES); with no permissions list, as before
+  const ROLE_NAMES = { admin: "אדמין", manager: "מנהל קורס", editor: "בודק תרגילים", viewer: "צופה" };
+  const roleName = (me) => (me ? ROLE_NAMES[me.role] || String(me.role || "") : "בודק/ת תרגילים");
+
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
@@ -793,6 +828,7 @@
     subSig, gradeFor, saveBlock, FIRST_FIRST, firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero,
     courseGroups, handedSet, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
     KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
-    GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts };
+    GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
+    MAY, denied, ACT_THING, actDenied, roleName };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

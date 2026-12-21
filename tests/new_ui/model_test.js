@@ -940,5 +940,61 @@ test("ltrParts: the commands and the key of NO_KEY are kept left to right; the t
   assert.deepStrictEqual(NM.ltrParts(""), []);
 });
 
+// ---------- what the person signed in may do (BodekAuth.me(), as dashboard/permissions.py me gives it) ----------
+const EVERY = ["pull", "grade", "review", "rubric", "reports", "return"];  // moodle/access.py EDITOR_CAN
+const ME = {
+  admin: { role: "admin", can: EVERY }, manager: { role: "manager", can: EVERY }, grader: { role: "editor", can: EVERY },
+  gradeReview: { role: "editor", can: ["grade", "review"] }, viewer: { role: "viewer", can: [] },
+};
+const THINGS = ["pull", "grade", "upload", "key", "settings", "review"];
+test("denied: no permissions list on the system (me null) hides nothing, as before", () => {
+  THINGS.forEach((t) => assert.strictEqual(NM.denied(null, t), "", t));
+});
+test("denied: the admin, a course manager and a grader with every action may do everything", () => {
+  for (const who of ["admin", "manager", "grader"]) THINGS.forEach((t) => assert.strictEqual(NM.denied(ME[who], t), "", `${who} ${t}`));
+  assert.strictEqual(NM.denied({ role: "admin", can: [] }, "settings"), "");  // the admin, whatever the list says
+});
+test("denied: a grader who grades and reviews only may not pull, upload, change the key or save the course settings", () => {
+  const m = ME.gradeReview;
+  assert.strictEqual(NM.denied(m, "grade"), "");
+  assert.strictEqual(NM.denied(m, "review"), "");
+  for (const t of ["pull", "upload", "key", "settings"]) assert.ok(/^אין לך הרשאה/.test(NM.denied(m, t)), t);
+  assert.ok(NM.denied(m, "settings").includes("הגדרות הקורס"));
+  assert.ok(NM.denied(m, "key").includes("המכוון"));
+});
+test("denied: a read-only viewer may do nothing that writes, and each refusal is one line that says whom to ask", () => {
+  THINGS.forEach((t) => {
+    const why = NM.denied(ME.viewer, t);
+    assert.ok(why && !why.includes("\n") && why.includes("האדמין"), `${t}: ${why}`);
+  });
+  assert.strictEqual(NM.denied({ role: "viewer" }, "settings"), NM.denied(ME.viewer, "settings"));  // no can list at all
+  assert.strictEqual(NM.denied(ME.viewer, "reports"), "");  // a thing /new has no button for
+});
+test("actDenied: the buttons of each thing, and only them", () => {
+  const m = ME.gradeReview;
+  assert.strictEqual(NM.actDenied(m, "cs-save"), NM.denied(m, "settings"));
+  assert.strictEqual(NM.actDenied(m, "cs-force"), NM.denied(m, "settings"));
+  assert.strictEqual(NM.actDenied(m, "key-save"), NM.denied(m, "key"));
+  assert.strictEqual(NM.actDenied(m, "pull-pick"), NM.denied(m, "pull"));
+  assert.strictEqual(NM.actDenied(m, "send-confirm"), NM.denied(m, "upload"));
+  for (const a of ["grade-pick", "claim-next", "note-save", "wk-done", "cs-undo", "cs-retry", "wk-back", "retry", "rename"]) {
+    assert.strictEqual(NM.actDenied(m, a), "", a);
+  }
+  assert.ok(NM.actDenied(ME.viewer, "wk-done") && NM.actDenied(ME.viewer, "note-save") && NM.actDenied(ME.viewer, "grade-go"));
+  Object.keys(NM.ACT_THING).forEach((a) => assert.strictEqual(NM.actDenied(null, a), "", a));
+});
+test("actDenied: every button it names is a button of website/new/app.js (a renamed one would stay enabled)", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  const missing = Object.keys(NM.ACT_THING).filter((a) => !app.includes(`data-act="${a}"`));
+  assert.deepStrictEqual(missing, []);
+  assert.deepStrictEqual([...new Set(Object.values(NM.ACT_THING))].sort(), [...THINGS].sort());
+});
+test("roleName: who is signed in, as the current site names the roles; no list: as before", () => {
+  assert.strictEqual(NM.roleName(ME.manager), "מנהל קורס");
+  assert.strictEqual(NM.roleName(ME.viewer), "צופה");
+  assert.strictEqual(NM.roleName(ME.grader), "בודק תרגילים");
+  assert.strictEqual(NM.roleName(null), "בודק/ת תרגילים");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

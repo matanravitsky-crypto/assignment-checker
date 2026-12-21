@@ -15,6 +15,11 @@
 // keys as the current site's. Building a rubric stays in the current site (the design's part 6, a plan of its own).
 (() => {
   const NM = window.NM, NA = window.NA;
+  // Who is signed in (website/auth.js), on a system with a permissions list; null without one (website/access.js me).
+  // mayNot(thing): "" or the one line that says why that action is not theirs (NM.denied). Only so that nobody clicks
+  // what the server will refuse: the server is the gate (dashboard/permissions.py), and its refusal still shows
+  const person = () => { const a = window.BodekAuth; return a && a.on && a.on() ? a.me() : null; };
+  const mayNot = (thing) => NM.denied(person(), thing);
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
@@ -420,7 +425,7 @@
   // (one never touched follows the key the system has, which someone else may change meanwhile)
   const keyDraftOf = (A) => (S.key[A.id] && S.key[A.id].changed ? S.key[A.id] : (S.key[A.id] = NM.keyDraft(A)));
   function keyPanel(A) {
-    const k = A.officialKey, d = keyDraftOf(A), qs = NM.keyQuestions(A), busy = S.keyBusy === A.id;
+    const k = A.officialKey, d = keyDraftOf(A), qs = NM.keyQuestions(A), busy = S.keyBusy === A.id, no = mayNot("key");
     const files = ((k && k.files) || []).map((f) => (f.path
       ? `<a class="btn secondary small" href="${esc(NA.fileUrl(f.path))}" target="_blank" rel="noopener">${ICON.link}${esc(f.name)}</a>`
       : `<span class="tag">${esc(f.name)}</span>`)).join(" ");
@@ -429,6 +434,7 @@
           ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון.`
           : "כשהמכוון מגיע מהמרצה, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
         ${files ? `<div class="row-start" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">${files}</div>` : ""}
+        <fieldset class="plain-set" ${no ? "disabled" : ""}>
         <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ המכוון"}</label>
           <input id="ok-file" type="file" accept="${NM.KEY_ACCEPT}" data-key-file>
           ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB). יישמר בלחיצה על "שמור".</p>` : ""}
@@ -441,10 +447,11 @@
               <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" aria-label="ניקוד ל${esc(q.label)}" value="${esc(d.points[q.label] ?? "")}" placeholder="${esc(q.points || "")}"><span>נק׳</span></span>
             </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
           <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>
-        <div class="row-start" style="gap:8px">
+        </fieldset>
+        ${no ? denyBanner(no) : `<div class="row-start" style="gap:8px">
           <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
           ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את המכוון מהבדיקה</button>` : ""}
-        </div></div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
+        </div>`}</div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
   }
   // the grading instructions, in this browser under the current site's key (ac:instr.grade): the two sites read each other's
   function instrPanel() {
@@ -559,6 +566,18 @@
     upload: !!(S.up.job && S.up.job.running && upJobHere(A)) || (S.up.busy && S.up.aid === A.id),
   });
   const blockBanner = (why) => (why ? `<div class="banner">${ICON.spin}<div>${esc(why)}</div></div>` : "");
+  // an action that is not theirs (mayNot): one line on the page, where its buttons are
+  const denyBanner = (why) => (why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : "");
+  // after a page or the upload window is drawn: every button of an action that is not theirs is disabled, with the
+  // reason as its title (NM.actDenied). The click listener skips a disabled button
+  function guard(root) {
+    const m = person();
+    if (!m || !root) return;
+    root.querySelectorAll("button[data-act]").forEach((b) => {
+      const why = NM.actDenied(m, b.dataset.act);
+      if (why) { b.disabled = true; b.title = why; }
+    });
+  }
   // what to show instead of a script button: asking, no answer, or a system from before the scripts
   function healthBlock(A, what) {
     const h = healthOf();
@@ -684,8 +703,8 @@
     const G = S.grade, I = NM.gradeInfo(A, myName()), n = NM.countsOf(A), job = gradeRunOf(A);
     const p = job ? NM.gradeProgress(job) : null, other = otherGradeRun(A), stopping = G.stopping || !!(job && job.stopping);
     const kind = job ? "running" : KIND[NM.stageOf(A).grade];
-    const off = NM.gradeOff(S.state, S.health), block = NM.runBlock("grade", runsOf(A));
-    const can = !!I.canTake && !A.noRubric && !other && !G.busy && !off && !block;
+    const off = NM.gradeOff(S.state, S.health), block = NM.runBlock("grade", runsOf(A)), no = mayNot("grade");
+    const can = !!I.canTake && !A.noRubric && !other && !G.busy && !off && !block && !no;
     const status = job ? `${ICON.spin}${esc(p.text)}` : I.toGrade ? `${plural(I.toGrade, "עבודה אחת מחכה", "עבודות מחכות")} לבדיקה`
       : n.pulled ? `${ICON.check}${n.graded >= n.pulled ? "הכל נבדק" : "אין עבודות שמחכות לבדיקה"}` : "עוד אין עבודות";
     const btn = job
@@ -694,6 +713,7 @@
     const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
     const otherA = other && asgOf(G.job.course, G.job.assignment);
     const notes = [
+      denyBanner(no),
       A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
       other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
       // what the server answered when "בדוק" did not start (its NO_KEY has lines), or the same text before any click
@@ -990,8 +1010,8 @@
     const other = !!P.run && !run, otherA = other && asg(P.run.aid);
     const v = run ? NM.pullProgress(run.p) : null;
     const kind = run ? "running" : n.pulled ? "done" : "todo";
-    const block = run ? "" : NM.runBlock("pull", runsOf(A));
-    const can = !!(h && h.pullByScript) && !P.run && !P.busy && !!(S.state && S.state.root) && !block;
+    const block = run ? "" : NM.runBlock("pull", runsOf(A)), no = mayNot("pull");
+    const can = !!(h && h.pullByScript) && !P.run && !P.busy && !!(S.state && S.state.root) && !block && !no;
     const status = run ? `${ICON.spin}${esc(v.short)}` : A.pulledAt ? `${ICON.check}נמשכה ${esc(when(A.pulledAt))}` : "עוד לא נמשכה";
     const btn = `<span class="pick-wrap"><button class="btn ${n.pulled ? "secondary" : "primary"} lg" data-act="pull-pick" aria-expanded="${P.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${run || P.busy ? ICON.spin : ICON.pull}${run ? "מושך…" : P.busy ? "מכין סקריפט…" : "משוך הגשות"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && P.pick === A.id ? pullPickHTML(A) : ""}</span>`;
     const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
@@ -1015,7 +1035,7 @@
     const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${esc(l.text)}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
       : `<div class="empty slim">עוד לא נרשמה משיכה של ההגשה הזו.</div>`, { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" });
     return `${heroHTML(1, "משיכת הגשות", "סקריפט שמדביקים בעמוד ההגשות של מודל מוריד את ההגשות, בדפדפן שלך ובחיבור שלך. המערכת במחשב הזה קולטת אותן לתיקיית הקורס, ממוספרות ובלי שמות. בכל משיכה חוזרת רק מה שחדש או השתנה.", kind, side, "pull")}
-      <div class="stage-stack">${warnings}${healthBlock(A, "pull")}${blockBanner(block)}
+      <div class="stage-stack">${denyBanner(no)}${warnings}${healthBlock(A, "pull")}${blockBanner(block)}
       ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
       ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
       ${runStepsHTML("שלבי המשיכה", steps)}
@@ -1244,6 +1264,7 @@
     const html = S.up.open ? uploadModalHTML() : "";
     m.hidden = !html;
     m.innerHTML = html;
+    guard(m);
   }
   // the review page's "העלאה למודל" (website/app.js stageButton "ret"): someone else's return is "אצל <name>" with
   // "העבר אליי"; while another run of the assignment is on, it waits; my upload that runs opens its window
@@ -1252,7 +1273,7 @@
     if (owner && !mine) return `<button class="btn secondary" disabled title="${esc(`ההחזרה של המטלה הזו אצל ${owner.who}`)}">${ICON.upload}אצל ${esc(owner.who)}</button>
       <button class="btn ghost small" data-act="return-take" ${S.up.taking ? "disabled" : ""}>${S.up.taking ? ICON.spin : ""}העבר אליי</button>`;
     const block = mine ? "" : NM.runBlock("upload", runsOf(A));
-    const why = !V.finished ? "קודם לוחצים 'סיימתי'" : block;
+    const why = mayNot("upload") || (!V.finished ? "קודם לוחצים 'סיימתי'" : block);
     return `<button class="btn primary" data-act="upload-open" ${why ? `disabled title="${esc(why)}"` : ""}>${mine ? ICON.spin : ICON.upload}העלאה למודל</button>`;
   }
   // on the review page: the upload of this assignment, running or stopped, also with the window closed
@@ -1334,6 +1355,7 @@
           <div class="rv-meter"><i style="width:${W.length ? (100 * seenN) / W.length : 0}%"></i></div></div>
       </div>
       ${lgBox("rvStats", true)}
+      ${denyBanner(mayNot("upload"))}
       ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נטען על מה עברת.</b> ${esc(R.error)}. הסינונים "עברתי" ו"עוד לא עברתי" ריקים עד שזה נטען.</div><button class="btn secondary small" data-act="reviewed-retry">לנסות שוב</button></div>` : ""}
       <section class="panel">
         <div class="rv-tools">
@@ -1516,7 +1538,8 @@
     const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
     // no points per question yet (failed, never finished): a first grade from the form; the notes wait for it
     const first = !R && NM.firstGrade(A, s);
-    const block = first || (R && NM.firstGrade(A, s)) ? "" : NM.saveBlock(A, s, q), canEdit = !block && !first && !W.busy && !R;
+    const block = first || (R && NM.firstGrade(A, s)) ? "" : NM.saveBlock(A, s, q), noRv = mayNot("review");
+    const canEdit = !block && !first && !W.busy && !R && !noRv;
     const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
     const qName = (part) => { const i = NM.questionOf(A, part); return i >= 0 ? rubric[i].label : (part || "בלי סעיף"); };
     const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
@@ -1560,6 +1583,7 @@
         <span class="muted" style="font-size:13px">נשלח שוב אותו ניקוד, אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
       ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
       ${W.notice ? `<div class="banner wk-msg" role="status">${ICON.warn}<div>${esc(W.notice)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
+      ${denyBanner(noRv)}
       ${block ? `<div class="banner warn wk-msg">${ICON.warn}<div><b>את העבודה הזו לא משנים מכאן.</b> ${esc(block)} <a href="../">לאתר הנוכחי</a></div></div>` : ""}
       ${NM.needsPerson(s) ? `<div class="rv-issue ${s.reviewKind === "failed" ? "k-failed" : ""}" style="margin-bottom:10px"><span class="rv-kind ${s.reviewKind === "failed" ? "k-failed" : ""}">⚑ ${esc(kindTitle(s))}</span>${s.failed || s.review ? `<p>${esc(s.failed || s.review)}</p>` : ""}</div>`
         : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
@@ -1581,16 +1605,16 @@
           <div class="rv-col-head"><div class="rv-col-t"><small>ציון</small><h2>הציון של העבודה</h2></div><span style="margin-inline-start:auto">${lgBtn("wkGrade")}</span></div>
           ${lgBox("wkGrade")}
           <div class="rv-pane">
-            ${first ? firstGradeHTML(A, s) : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>
+            ${first ? (noRv ? `<fieldset class="plain-set" disabled>${firstGradeHTML(A, s)}</fieldset>` : firstGradeHTML(A, s)) : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>
             ${rubric.length ? `<ul class="q-rows real">${rubric.map((r, i) => {
               const v = Number(q[i]), has = q[i] != null && Number.isFinite(v), lost = has && v < Number(r.points);
               return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
             }).join("")}</ul>` : ""}
             ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
-            <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy ? "disabled" : ""}>${esc(fb)}</textarea>
+            <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
               ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
             <div class="wk-done">
-              <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
+              <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
               <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. הציון נשמר ב"שמור ציון" שלמעלה.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
             </div>
           </div>
@@ -2054,6 +2078,8 @@
 
   // the bar under both tabs: someone else's save since the form was read, a refusal, and "שמור"
   function csBarHTML(E) {
+    const no = mayNot("settings");
+    if (no) return `<div class="cs-bar" id="cs-bar">${denyBanner(no)}</div>`;  // the form is read only (courseSettingsView)
     const dirty = csDirtyOf(E), C = E.conflict;
     const status = E.busy ? "שומר…" : dirty ? "יש שינויים שעוד לא נשמרו" : "אין שינויים שלא נשמרו";
     const cls = ["cs-bar", dirty && "dirty", (dirty || C || E.error || E.notice) && "stick"].filter(Boolean).join(" ");
@@ -2080,7 +2106,7 @@
       : `<span class="muted cs-saved">עוד לא נשמרו הגדרות לקורס הזה</span>`;
     const body = E.loading ? `<div class="banner">${ICON.spin}<div>טוען את הגדרות הקורס…</div></div>`
       : E.loadError ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>ההגדרות לא נטענו.</b> ${esc(E.loadError)}.</div><button class="btn secondary small" data-act="cs-retry">לנסות שוב</button></div>`
-      : `${free ? csFreeHTML(E, c) : csSettingsHTML(E)}${csBarHTML(E)}`;
+      : `<fieldset class="plain-set" ${mayNot("settings") ? "disabled" : ""}>${free ? csFreeHTML(E, c) : csSettingsHTML(E)}</fieldset>${csBarHTML(E)}`;
     return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}. ${CS_SCOPE}</p></div>
         <span class="cs-head-side">${savedBy}${lgBtn("csScope")}</span></div>
       ${lgBox("csScope", true)}
@@ -2249,6 +2275,7 @@
       const main = $("#main");
       const view = `${route()}|${S.assignmentId}|${S.work ? S.work.id : ""}`, y = window.scrollY;
       main.innerHTML = VIEWS[route()]();
+      guard(main);
       window.scrollTo({ top: view === lastView ? y : 0, behavior: "instant" });
       lastView = view;
       renderNav();
@@ -2266,6 +2293,7 @@
     const gen = meGen;
     loadP = (async () => {
       try {
+        await signIn();
         const next = await NA.state(NA.haveOf(S.state));
         S.state = NA.mergeState(S.state, next);
         dropGone();
@@ -2290,6 +2318,18 @@
       }
     })();
     return loadP;
+  }
+  // Sign-in (website/auth.js), as website/app.js connect() does it: once the system answers, and before anything is
+  // loaded, a system with a permissions list (health.access) shows the sign-in screen over the page, and the load goes on
+  // only after someone signed in (BodekAuth.ensure). Asked once; a system that did not answer (NA.health throws: "no
+  // connection") or a sign-in that did not come back is asked again by the next load ("לנסות שוב", the poll)
+  let signedIn = false;
+  async function signIn() {
+    const AUTH = window.BodekAuth;
+    if (signedIn || !AUTH) return;
+    const h = await NA.health();
+    if (h && h.access && !(await AUTH.ensure(NA.BASE))) return;
+    signedIn = true;
   }
   // a retry, feedback or a first grade kept for a work that left the state (and a key draft for an assignment that
   // did) can never be saved: dropped, so the page does not stay "not saved" for ever
