@@ -15,6 +15,8 @@ from grading import grade as grading
 from moodle import claude_code, claude_driver, paths
 from tests.new_ui import fake_folder, serve
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 def _refuse(*a, **k):
     raise AssertionError("the fake folder is graded only by its fake Claude")
@@ -61,7 +63,7 @@ def test_two_courses_ten_slots_each(state):
 def test_slot_0_has_24_graded_works_that_vary(state):
     a = _course(state, "אלגברה לינארית")[0]
     subs = a["subs"]
-    assert a["folder"] == fake_folder.GRADED and a["moodleId"] == "3519204" and not a["noRubric"]
+    assert a["folder"] == fake_folder.GRADED and a["moodleId"] == "99000001" and not a["noRubric"]
     assert len(subs) == fake_folder.N_GRADED
     assert Counter(s["status"] for s in subs) == {"graded": 22, "returned": 2}
     assert {s["id"] for s in subs if s["status"] == "returned"} == set(fake_folder.RETURNED)
@@ -88,6 +90,14 @@ def test_no_student_name_anywhere(built):
             number, anon, pid, folder, original = line.split(",")
             assert re.fullmatch(r"Student \d{4}_\d{6}_assignsubmission_file", folder) and folder.startswith(f"Student {number}_")
     assert not list(built.rglob("*@*"))
+    # what the files say, not only their names: no email, no 9-digit run (an ID number). Hex digests (sha256, the
+    # ledger's event ids: 16 characters or more, with a letter) and the decimals of a box's place are not a person's
+    texts = [f for f in built.rglob("*") if f.is_file() and f.suffix.lower() in {".csv", ".json", ".jsonl", ".txt"}]
+    assert len(texts) > 20
+    for f in texts:
+        text = re.sub(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b", "", f.read_text(encoding="utf-8-sig"))
+        assert "@" not in text, f
+        assert not re.search(r"(?<![\d.])\d{9,}", text), (f, re.search(r"(?<![\d.])\d{9,}", text))
 
 
 def test_fake_answer_is_the_same_for_the_same_seed_and_valid():
@@ -124,3 +134,63 @@ def test_the_fake_claude_of_the_server_answers_by_the_assignments_rubric():
     d = json.loads(serve.fake_ask(req))
     assert [q["label"] for q in d["questions"]] == [q["label"] for q in fake_folder.RUBRIC1]
     assert serve.fake_ask(req) == serve.fake_ask(req)
+
+
+# The real Handler of a patched process (a child process, so the patches stay there): the routes that skip
+# require_moodle and the one that opens Explorer are refused too.
+_SERVER_CHECK = r"""
+import json, os, sys, threading, urllib.error, urllib.request
+from pathlib import Path
+from tests.new_ui import fake_folder, serve
+tmp = Path(sys.argv[1])
+serve.isolate(tmp, "Tester")  # ASCII: this text goes through the command line
+from http.server import ThreadingHTTPServer
+from dashboard import actions, web_server
+from moodle import paths
+opened = []
+os.startfile = lambda *x, **k: opened.append(x)  # stands for Explorer (also where os has none): serve.patch replaces it
+serve.patch(tmp)
+root = tmp / "shared" / fake_folder.SYSTEM
+a = root / fake_folder.LA / fake_folder.GRADED
+a.mkdir(parents=True)
+(a / paths.INFO).write_text(json.dumps(fake_folder._details("99000001", fake_folder.GRADED, "Assignment 0", fake_folder.RUBRIC0,
+                                                           "2026-11-20T23:59:00")), encoding="utf-8")
+web_server.connect_stores()
+actions._use_root(root)
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+def post(path, body):
+    req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}{path}", method="POST",
+                                 data=json.dumps(body).encode(), headers={"X-Assignment-Checker": "1",
+                                                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+where = {"course": fake_folder.LA, "assignment": fake_folder.GRADED}
+out = {
+    "pull script": post("/api/pull", {**where, "script": True}),
+    "pull by script": post("/api/pull", {**where, "byScript": True}),
+    "upload by script": post("/api/upload/start", {**where, "batchId": "b1", "byScript": True}),
+    "upload": post("/api/upload/start", {**where, "batchId": "b1"}),
+    "open": post("/api/open", {**where, "which": "upload"}),
+}
+httpd.shutdown()
+out["opened"] = len(opened)
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
+    import os
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", _SERVER_CHECK, str(tmp_path)], cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", timeout=180, check=False, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    for what in ("pull script", "pull by script", "upload by script", "upload"):
+        status, body = out[what]
+        assert status == 422 and "שרת בדיקה" in body.get("error", ""), (what, out[what])
+    assert out["open"][0] == 200 and out["opened"] == 0  # answered, and nothing opened: os.startfile is serve's no-op

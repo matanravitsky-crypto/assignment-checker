@@ -6,10 +6,15 @@ Builds the folder in a temp dir (about a minute: the 24 works are graded by the 
 points this process only at it, and serves the real dashboard.web_server.Handler at http://localhost:8766/new/ (the
 current site at http://localhost:8766/). Never port 8765, where the real system of this computer runs, and never
 web_server.serve(): no scheduler, no self-update, no skills, no public board. Nothing here reaches Claude, Chrome,
-Moodle, OneDrive or the repo's .env:
+Moodle, OneDrive, the desktop or the repo's .env:
   - grading asks a fake Claude (fake_folder.fake_answer, seeded by the work's pages), so "בדוק" grades for real;
-  - `claude` is "not installed", every pull and upload answers "not connected", no process is started;
+  - `claude` is "not installed"; every pull and upload answers "not connected", by Claude in Chrome and by a pasted
+    script alike: no pull or upload script is built (POST /api/pull {script} or {byScript}, POST /api/upload/start
+    {byScript} skip require_moodle, so those are refused on their own), and the fake folder's Moodle ids (99000001,
+    99000002) can't be real ones;
+  - no process is started and nothing is opened on the desktop (POST /api/open);
   - "my name" (POST /api/me) is saved to a .env in the temp dir. --no-name starts with no name, to see that panel.
+Removes the temp dir when it ends with Ctrl+C or an error (a killed process leaves it in %TEMP%).
 For trying screens by hand only: product code never imports it.
 """
 from __future__ import annotations
@@ -54,9 +59,9 @@ def fake_ask(req: dict) -> str:
 
 def patch(tmp: Path) -> None:
     """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests)."""
-    from dashboard import actions, onedrive_check, updater
+    from dashboard import actions, onedrive_check, script_upload, updater
     from grading import grade as grading
-    from moodle import claude_code, claude_driver, ingest, settings
+    from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
 
     env_file = tmp / ".env"
@@ -86,6 +91,20 @@ def patch(tmp: Path) -> None:
     actions._make_checker = not_connected
     actions.require_moodle = not_connected
     actions.subprocess.Popen = refuse
+    # the scripts a person pastes into Moodle's console: their routes skip require_moodle, so each is refused here
+    claude_driver.parts_script = not_connected
+    console_script.build = not_connected
+    console_script.build_upload = not_connected
+    actions.pull_script = not_connected
+    actions._list_from_script = not_connected
+
+    class NoScriptDriver(script_upload.ScriptDriver):  # a subclass, so isinstance checks in actions still work
+        def __init__(self, *a, **k):
+            not_connected()
+
+    script_upload.ScriptDriver = NoScriptDriver
+    if hasattr(os, "startfile"):
+        os.startfile = lambda *a, **k: None  # POST /api/open opens a folder in Explorer: not from a test server
     grading.claude_ask = lambda schema=None, effort=None: fake_ask
     report.pdf.find_browser = not_connected
     onedrive_check._cloud_files = lambda: None

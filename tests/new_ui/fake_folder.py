@@ -169,7 +169,7 @@ def build(target: Path) -> Path:
     la, dm = root / LA, root / DM
     dm.mkdir(parents=True, exist_ok=True)
 
-    a0 = _assignment(la, GRADED, _details("3519204", GRADED, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
+    a0 = _assignment(la, GRADED, _details("99000001", GRADED, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
                                           "2026-11-20T23:59:00"), "2026-11-21T00:12:00", N_GRADED, seed=7)
     for who, numbers in ((ME, MINE), (OTHER, THEIRS)):
         for n in numbers:
@@ -191,7 +191,7 @@ def build(target: Path) -> Path:
             w.writerow({"number": n, "file": marked.name, "sha256": upload_log.file_hash(marked),
                         "zip": "Graded - part 01.zip", "uploaded_at": "2026-12-01T10:30:00", "by": f"{ME} (PC)"})
 
-    a1 = _assignment(la, PULLED, _details("3527718", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
+    a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
     return root

@@ -9,9 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Frank+Ruhl+Libre:wght@500;700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- the real site's styles, then the new interface's additions (a copy of the prototype's proto.css, plus what the real
-       data needs). The screens are the prototype's (branch prototype-all-tas), with the real numbers. -->
-  <link rel="stylesheet" href="../styles.css">
-  <link rel="stylesheet" href="new.css">
+       data needs). The screens are the prototype's (branch prototype-all-tas), with the real numbers.
+       Absolute paths: Vercel serves this page at /new too (no slash, no redirect), where "app.js" would be the current
+       site's /app.js. -->
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/new/new.css">
 </head>
 <body>
   <a class="skip" href="#main">דלג לתוכן</a>
@@ -74,8 +76,8 @@
   <div class="scrim" id="scrim" hidden></div>
   <div class="toast-wrap" id="toasts" role="status" aria-live="polite"></div>
 
-  <script src="model.js"></script>
-  <script src="api.js"></script>
-  <script src="app.js"></script>
+  <script src="/new/model.js"></script>
+  <script src="/new/api.js"></script>
+  <script src="/new/app.js"></script>
 </body>
 </html>
