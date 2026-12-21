@@ -418,3 +418,32 @@ def test_the_check_alone_reads_and_uploads_nothing(root, server):
                    sheet=lambda: in_moodle(root)[0], verify=lambda: in_moodle(root)[1])
     assert [j["state"] for j in jobs] == ["worksheet", "verify", "done"]
     assert idle()["verify"]["complete"] is True
+
+
+def test_with_a_permissions_list_the_script_is_still_let_in_by_its_token_alone(root, server, monkeypatch):
+    """With a permissions list on (dashboard/permissions.py), the script's questions still come with no sign-in key: from
+    Moodle's page, or passed on by the site's tab (website/app.js and website/new/app.js, the "message" listener, which
+    send no X-Session). The run's token is their key, as for the POSTs worksheet and result that never reach the gate."""
+    from dashboard import auth, permissions
+    from moodle import access
+    monkeypatch.setattr(web_server, "_sessions", auth.Sessions())
+    access.init(root, "lecturer@example.com", "מרצה לדוגמה")
+    who = {**HDR, permissions.HEADER: web_server._sessions.open("lecturer@example.com")[0]}
+    mark(root, "0001", "0002")
+    st, batch = call(server, "POST", "/api/upload/prepare", {**BODY, "byScript": True}, who)
+    assert st == 200, batch
+    st, rep = call(server, "POST", "/api/upload/start", {**BODY, "batchId": batch["id"], "byScript": True}, who)
+    assert st == 202, rep
+    token = re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
+    assert ask(server, "next", "x" * 32)[0] == 403  # without the run's token: nothing
+    assert ask(server, "next", "x" * 32, headers={})[0] == 403
+    for _ in range(100):  # passed on by the site's tab: same origin, no Origin header and no sign-in key
+        st, job, _ = ask(server, "next", token, headers={})
+        assert st == 200, job
+        if job.get("name"):
+            break
+        time.sleep(0.05)
+    assert job.get("name"), job
+    st, data, _ = ask(server, f"zip?name={job['name'].replace(' ', '%20')}", token, headers={})
+    assert st == 200 and data[:2] == b"PK"
+    assert call(server, "POST", "/api/upload/stop", {}, who)[0] == 200

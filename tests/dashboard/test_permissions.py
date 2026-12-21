@@ -321,6 +321,11 @@ def test_every_address_of_the_server_is_in_the_table():
     source = (Path(web_server.__file__)).read_text(encoding="utf-8")
     found = set(re.findall(r'"(/api/[a-z][a-z/.\-]*[a-z])"', source))
     found |= {web_server.SYNC_PREFIX + name for name in re.findall(r'SYNC_PREFIX \+ "([a-z.]+)"', source)}
+    # the pasted upload script's addresses (moodle/console_upload.js): main shipped next and zip without them, so with a
+    # list on they were the admin's only and the script got 401 (result and worksheet are answered before the gate)
+    script = {web_server.SCRIPT_PREFIX + name for name in re.findall(r'SCRIPT_PREFIX \+ "([a-z.]+)"', source)}
+    assert script == {web_server.SCRIPT_PREFIX + n for n in ("next", "zip", "result", "worksheet")}, script
+    found |= script
     known = set(permissions.GET) | set(permissions.POST)
     assert found - known == set(), f"לא מוגדר ב-dashboard/permissions.py: {sorted(found - known)}"
     assert len(found) > 40
