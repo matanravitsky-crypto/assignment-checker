@@ -391,6 +391,25 @@ def _submitted(submitted: list | None, ctx, count: int) -> list[bool] | None:
     return list(submitted)
 
 
+def _new_mark(item: dict, names: list[str] | tuple) -> dict:
+    """הערה חדשה שאדם הוסיף: עמוד, מלבן, טקסט, סעיף והנקודות שהיא לוקחת. לא תקין: GradingError."""
+    bad = g_.GradingError("הסימונים שהוזזו לא תקינים.")
+    page, text, part, deduct = item.get("page"), item.get("text"), item.get("part", ""), item.get("deduct")
+    raw = [item.get(k) for k in ("x0", "y0", "x1", "y1")]
+    if isinstance(page, bool) or not isinstance(page, int) or page < 0 or not all(_number(v) for v in raw) \
+            or not (isinstance(text, str) and text.strip()) or not isinstance(part, str) \
+            or not (_number(deduct) and 0 <= deduct <= 100):
+        raise bad
+    box = [min(1000.0, max(0.0, float(v))) for v in raw]
+    if box[2] - box[0] < 5 or box[3] - box[1] < 5:
+        raise bad
+    said = g_.plain(g_.scrub(" ".join(text.split())[:MAX_NOTE], list(names)))
+    if not said:
+        raise bad
+    return {"page": page, "x0": round(box[0], 1), "y0": round(box[1], 1), "x1": round(box[2], 1), "y1": round(box[3], 1),
+            "text": said, "part": part, "deduct": deduct, "fixed": True}
+
+
 def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -> tuple[dict, int]:
     """ה-note עם הסימונים שאדם שינה, וכמה השתנו באמת: מלבן שהוזז (fixed), הערה שנכתבה מחדש (text) וסימון שנמחק
     (remove). קלט לא תקין: GradingError, ושום דבר לא נשמר."""
@@ -399,11 +418,22 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -
     listed = note.get("marks")
     old = [m for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
     # כל סימון פעם אחת לכל היותר: רשימה ארוכה מהסימונים שיש, או אותו סימון פעמיים, אינה מהאתר
-    if not isinstance(marks, list) or len(marks) > len(old):
+    # הערה שאדם הוסיף ("add") אינה סימון שיש: היא לא נספרת באורך הרשימה
+    if not isinstance(marks, list):
         raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
-    new, moved, seen, gone = [dict(m) for m in old], 0, set(), set()
+    edits = [m for m in marks if not (isinstance(m, dict) and m.get("add") is True)]
+    if len(edits) > len(old):
+        raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+    new, moved, seen, gone, added = [dict(m) for m in old], 0, set(), set(), []
     for item in marks:
         if not isinstance(item, dict):
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+        if item.get("add") is True:
+            added.append(_new_mark(item, names))
+            moved += 1
+            continue
+        deduct = item.get("deduct")
+        if deduct is not None and not (_number(deduct) and 0 <= deduct <= 100):
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         i, raw = item.get("i"), [item.get(k) for k in ("x0", "y0", "x1", "y1")]
         text = item.get("text")
@@ -438,8 +468,13 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -
             if said and said != " ".join(str(old[i].get("text") or "").split()):
                 new[i]["text"] = said
                 changed = True
+        if deduct is not None and deduct != old[i].get("deduct"):
+            new[i]["deduct"] = deduct
+            changed = True
         moved += changed
-    return ({**note, "marks": [m for i, m in enumerate(new) if i not in gone]}, moved) if moved else (note, 0)
+    if not moved:
+        return note, 0
+    return {**note, "marks": [m for i, m in enumerate(new) if i not in gone] + added}, moved
 
 
 def _label(name: str, targets: list[Target] | None) -> str:
