@@ -428,6 +428,37 @@ def test_a_person_can_add_a_note_of_their_own(root):
     assert set(marks[-1]) == {"page", "x0", "y0", "x1", "y1", "text", "part", "deduct", "fixed"} and marks[-1]["fixed"] is True
 
 
+def test_the_pages_of_a_new_note_are_counted_before_the_write_lock(root, monkeypatch):
+    """Building the work's PDF to count its pages takes a while: it is done before the lock, so other saves and the
+    grading run don't wait for it (the new interface's final review, 2026-12-21). The result is the same."""
+    a = graded(root)
+    real, held = grade_edit._pages_for, []
+
+    def counting(marks, files):
+        held.append(grading._write_lock.locked())
+        return real(marks, files)
+    monkeypatch.setattr(grade_edit, "_pages_for", counting)
+    new = {"add": True, "page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 160, "text": "הערה חדשה", "part": "11", "deduct": 1}
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[new])
+    assert held == [False]
+    assert out["grade"] == 100 and grading.read_notes(a.dir, "0001")["marks"][-1]["text"] == "הערה חדשה"
+
+
+def test_a_work_whose_files_cant_be_read_has_no_page_limit_for_a_new_note(root, monkeypatch):
+    """A file that can't be read (OneDrive, permissions: OSError) is like one that can't be opened: no upper limit on
+    the page, and the save goes on as before."""
+    a = graded(root)
+    files = grading.submission_files(a.dir)["0001"]
+
+    def unreadable(files, guard=False):
+        raise PermissionError("the file is locked")
+    with monkeypatch.context() as m:
+        m.setattr(grading, "submission_pdf", unreadable)
+        assert grade_edit._pages_for([{"add": True}], files) is None
+    assert grade_edit._pages_for([{"add": True}], files) == 2  # the test submission: two pages
+    assert grade_edit._pages_for([{"i": 0, "x0": 1, "y0": 1, "x1": 90, "y1": 90}], files) is None  # no new note: not needed
+
+
 @pytest.mark.parametrize("bad", [{"add": True, "page": 1, "x0": 0, "y0": 0, "x1": 2, "y1": 2, "text": "x", "deduct": 1},
                                  {"add": True, "page": 0, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": 1},
                                  {"add": True, "page": 99, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": 1},

@@ -312,11 +312,14 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     picked = [g_._mistakes(m) for m in mistakes] if isinstance(mistakes, list) and len(mistakes) == len(pts) else None
     names = g_.student_names(assignment_dir).get(n, [])
     why = g_.scrub(" ".join(str(reason or "").split())[:MAX_REASON], names)
+    # the pages of the work, for a new note: counted before the lock, since building the submission's PDF takes a while
+    # and the files are known already (2026-12-21, the new interface's final review)
+    pages = _pages_for(marks, files[n])
     with g_._write_lock:
         old = g_.read_grades(assignment_dir).get(n, {})
         kind = kind_of(old)
         note = g_.read_notes(assignment_dir, n)
-        note, moved = _move_marks(note, marks, names, _pages_for(marks, files[n]))
+        note, moved = _move_marks(note, marks, names, pages)
         handed = _submitted(submitted, ctx, len(pts))
         if handed is not None:
             note = {**note, "submitted": handed}
@@ -395,14 +398,14 @@ def _submitted(submitted: list | None, ctx, count: int) -> list[bool] | None:
 
 def _pages_for(marks: list | None, files: list[Path]) -> int | None:
     """כמה עמודים יש לעבודה כמו שהצייר רואה אותה (אחרי חיתוך עמוד ארוך), כשיש הערה חדשה לבדוק מולם. None: אין צורך,
-    או שאי אפשר לפתוח את הקבצים (אז אין גבול עליון)."""
+    או שאי אפשר לפתוח או לקרוא את הקבצים (אז אין גבול עליון)."""
     if not isinstance(marks, list) or not any(isinstance(m, dict) and m.get("add") is True for m in marks):
         return None
     try:
         data, _ = g_.submission_pdf(files, guard=False)
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             return doc.page_count or None
-    except (RuntimeError, ValueError):
+    except (RuntimeError, ValueError, OSError):  # OSError: a file that can't be read (OneDrive, permissions)
         return None
 
 
