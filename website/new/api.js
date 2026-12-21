@@ -74,6 +74,16 @@
     grade: (body) => post("api/grade", body),
     gradeStop: (body) => post("api/grade/stop", body),
     gradeStatus: () => call("api/grade"),
+    // the pull and the upload by a pasted script, as the current site does them (website/app.js startPullFlow,
+    // runLocalPull, prepareLocalSend, startLocalSend). POST api/pull with {byScript} answers only when the pull ends:
+    // GET api/pull says meanwhile how far it is. {cancel} ends the wait for the paste
+    pullStatus: () => call("api/pull"),
+    pull: (body) => post("api/pull", body),
+    pullCancel: () => post("api/pull", { cancel: true }),
+    uploadStatus: () => call("api/upload"),
+    uploadPrepare: (body) => post("api/upload/prepare", body),
+    uploadStart: (body) => post("api/upload/start", body),  // only after a person's yes on the prepared batch
+    uploadStop: () => post("api/upload/stop", {}),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),
     setReviewed: (body) => post("api/new/reviewed", body),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),

@@ -284,8 +284,154 @@
     return g;
   }
 
+  // ---------- the grading page ----------
+  // The course settings in one line, as the grading reads them (grading/course_rules.text): a value it doesn't know
+  // counts as its default (an unknown level is normal, an `ignore` not exactly true is off, a rule needs a non-blank text)
+  const LEVEL_NAME = { lenient: "מקלה", normal: "רגילה", strict: "מחמירה" };
+  const IGNORE_NAME = [["calc", "טעויות חישוב"], ["copy", "טעויות בהעתקת השאלה"]];
+  const nonBlank = (t) => typeof t === "string" && t.trim() !== "";
+  function settingsLine(s) {
+    s = s && typeof s === "object" ? s : {};
+    const ig = s.ignore && typeof s.ignore === "object" ? s.ignore : {};
+    const ignored = IGNORE_NAME.filter(([k]) => ig[k] === true).map(([, t]) => t);
+    const rules = Array.isArray(s.learned) ? s.learned.filter((x) => x && typeof x === "object" && nonBlank(x.text)).length : 0;
+    return [
+      `רמה ${LEVEL_NAME[Object.prototype.hasOwnProperty.call(LEVEL_NAME, s.level) ? s.level : "normal"]}`,
+      ignored.length ? `מתעלמים מ${ignored.join(" ומ")}` : "",
+      rules ? (rules === 1 ? "כלל אחד" : `${rules} כללים`) : "",
+      s.free && typeof s.free === "object" && nonBlank(s.free.text) ? "הגדרות במילים שלך" : "",
+    ].filter(Boolean).join(" · ");
+  }
+
+  // The team's split of the grading (website/app.js info()): what waits for grading, what of it is mine, what is free,
+  // who holds the rest. `grading`: works this computer grades right now
+  function gradeInfo(a, me) {
+    const subs = subsOf(a), toGrade = subs.filter((s) => s.status === "pulled");
+    const people = new Map();
+    subs.forEach((s) => {
+      if (!s.claim) return;
+      const p = people.get(s.claim.who) || { who: s.claim.who, all: 0, left: 0 };
+      p.all++;
+      if (s.status === "pulled") p.left++;
+      people.set(s.claim.who, p);
+    });
+    const myLeft = toGrade.filter((s) => !!me && !!s.claim && s.claim.who === me).map((s) => s.id);
+    const free = toGrade.filter((s) => !s.claim).length;
+    return {
+      toGrade: toGrade.length, myLeft, free, canTake: myLeft.length + free,
+      heldByOthers: toGrade.length - myLeft.length - free,
+      grading: subs.filter((s) => s.status === "grading").length,
+      mine: people.get(me) || { who: me, all: 0, left: 0 },
+      others: [...people.values()].filter((p) => p.who !== me).sort((x, y) => y.all - x.all),
+    };
+  }
+  // how many to grade now: what was asked, from 1 to what I can take; and the chips (website/app.js gradePickHTML)
+  const gradeCount = (want, canTake) => Math.max(1, Math.min(Number(want) || 1, canTake));
+  const gradeChips = (max) => [...new Set([25, 50, 100, max].filter((c) => c >= 1 && c <= max))];
+
+  // The body of POST api/grade, the one the current site sends (website/app.js runLocalGrade): the model, the parallel
+  // runs, the official solution and the grading instructions as saved on this computer by the current site
+  // (localStorage "ac:claude", "ac:instr.grade": the same origin), with its defaults when nothing was saved
+  const GRADE_INSTR = [
+    "לבדוק כל שאלה בנפרד, לפי המחוון ולפי הפתרון הרשמי.",
+    "פתרון נכון בדרך אחרת מקבל ניקוד מלא.",
+    "טענה בלי הוכחה או נימוק לא מקבלת ניקוד.",
+    "לסמן על גבי העבודה את המקום המדויק של כל טעות, ולכתוב לידו הערה קצרה.",
+    "אם כתב היד לא קריא או שהביטחון בציון נמוך, לסמן את העבודה לבדיקה ידנית.",
+    "משוב בעברית, ענייני ומעודד. לפתוח במה שנעשה טוב.",
+  ].join("\n");
+  const GRADE_CLAUDE = { model: "claude-opus-5-5", parallel: 5, sendSolution: true };
+  function gradeBody(a, ids, saved) {
+    const c = (saved && saved.claude) || GRADE_CLAUDE, instr = saved && saved.instr != null ? saved.instr : GRADE_INSTR;
+    return { course: a.courseFolder, assignment: a.folder, ids,
+      model: c.model, parallel: c.parallel, sendSolution: c.sendSolution, instructions: instr };
+  }
+
+  // a grading run as GET api/grade gives it, and the line at its end (website/app.js followGrade)
+  function gradeProgress(job) {
+    const done = Object.keys((job && job.done) || {}).length, total = Number(job && job.total) || 0;
+    return { done, total, pct: total ? Math.round((100 * Math.min(done, total)) / total) : 0,
+      text: job && job.stopping ? `עוצר… (נבדקו ${done})` : `נבדקו ${done} מתוך ${total}…` };
+  }
+  function gradeEnd(job) {
+    const r = (job && job.report) || {};
+    const failed = Object.keys(r.failed || {}).length, stopped = (r.stopped || []).length;
+    return { text: job.error || `${stopped ? "הבדיקה נעצרה" : "הבדיקה הסתיימה"}: ${job.summary}`, warn: !!(job.error || failed || stopped) };
+  }
+
+  // ---------- the pull page (website/app.js startPullFlow, runLocalPull, pullPhase, pullView) ----------
+  // "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading" or "3438636" → "3438636"
+  const parseMoodleId = (text) => ((text || "").match(/[?&]id=(\d+)/) || (text || "").trim().match(/^(\d+)$/) || [])[1] || null;
+  // POST api/pull: {script} asks for the script and the page, {byScript} waits for the parts in Downloads and takes them
+  const pullBody = (a, { moodleId, full, limit, script, byScript } = {}) => ({
+    course: a.courseFolder, assignment: a.folder, ...(script && { script: true }), ...(moodleId && { moodleId }),
+    ...(full && { full: true }), ...(!full && limit > 0 && { limit }), ...(byScript && { byScript: true }),
+  });
+  // between two direction marks (LRI…PDI), so "600 MB" and "40%" don't flip inside a Hebrew sentence
+  const iso = (t) => `\u2066${t}\u2069`;
+  const size = (b) => iso(b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+  const LONG_WAIT = "לא סוגרים את כרום ולא מכבים את המחשב. ZIP גדול ממודל יכול לקחת כמה דקות.";
+  const HERE = "מכאן הכול קורה במחשב הזה, בלי מודל. אפשר לעבור לחלון אחר.";
+  // what the server says the pull is doing (GET api/pull, dashboard/actions.py PullProgress) → a step of four, the words,
+  // and percent: the download 0-60, checking the ZIP 60-70, extracting 70-90, numbering 90-100
+  function pullPhase(p) {
+    p = p || {};
+    const f = p.total ? Math.min(p.done / p.total, 1) : 0, pct = iso(`${Math.round(100 * f)}%`);
+    switch (p.phase) {
+      case "paste": return { step: 0, pct: null, short: "מחכה להדבקה במודל…", text: "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל", hint: "ההורדה מתחילה ברגע שמדביקים, והחלקים נספרים כאן לבד. אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." };
+      case "connect": return { step: 0, pct: null, short: "בודק חיבור למודל…", text: "בודק שהתוסף של Claude בכרום מחובר ושכרום מחובר למודל (בדרך כלל עד דקה)…", hint: LONG_WAIT };
+      case "claude": return { step: 0, pct: null, short: "Claude פותח את מודל…", text: "Claude פותח את מודל בכרום ומכין את ההורדה (בדרך כלל עד דקה)…", hint: LONG_WAIT };
+      case "download": return {
+        step: 0, pct: p.total ? Math.round(Math.min(58, 60 * f)) : null, short: "מוריד ממודל…",
+        text: p.total ? `מוריד ממודל: ${size(p.done)} מתוך כ-${size(p.total)}` : `מוריד ממודל: ${size(p.done)} עד עכשיו`,
+        hint: p.total ? LONG_WAIT : `${LONG_WAIT} זו ההורדה הראשונה של המטלה, אז עוד לא ידוע כמה גדול ה-ZIP.`,
+      };
+      case "parts": return {
+        step: 0, pct: p.total ? Math.round(Math.min(58, 60 * f)) : null, short: "מוריד ממודל…",
+        text: p.total ? `מוריד ממודל בחלקים: ${p.done} מתוך ${p.total} חלקים הגיעו` : `מוריד ממודל בחלקים: ${p.done} חלקים הגיעו עד עכשיו`,
+        hint: LONG_WAIT,
+      };
+      case "check": return { step: 1, pct: Math.round(60 + 10 * f), short: "בודק את ה-ZIP…", text: `בודק שה-ZIP שלם: ${pct}`, hint: HERE };
+      case "extract": return { step: 2, pct: Math.round(70 + 20 * f), short: "מחלץ…", text: `מחלץ את ה-ZIP: ${pct}`, hint: HERE };
+      case "worksheet": return { step: 3, pct: 99, short: "מוריד את גיליון הציונים…", text: "מוריד ממודל את גיליון הציונים (בדרך כלל עד דקה)…", hint: LONG_WAIT };
+      case "number": return { step: 3, pct: Math.round(90 + 10 * f), short: "ממספר הגשות…", text: `ממספר הגשות: ${p.done} מתוך ${p.total}`, hint: HERE };
+      default: return { step: 0, pct: 1, short: "מתחיל…", text: "מתחיל משיכה ממודל…", hint: LONG_WAIT };
+    }
+  }
+  // with the time left (eta_s: the server's guess from the phase's pace so far); after the download, about a minute here
+  const etaText = (sec) => (sec == null ? "" : sec < 50 ? "נשארה פחות מדקה" : `נשארו בערך ${Math.round(sec / 60)} דקות`);
+  function pullProgress(p) {
+    const v = pullPhase(p), eta = etaText(p && p.eta_s);
+    if (!eta) return v;
+    return { ...v, text: `${v.text} · ${eta}${v.step === 0 ? " להורדה, ואחריה עוד כדקה במחשב" : ""}` };
+  }
+  // the pulls in the assignment's log (dashboard/actions.py _activity: one line per row of Pull log.csv), newest first
+  const pullsOf = (a) => ((a && a.log) || []).filter((l) => l.kind === "pull").sort((x, y) => String(y.at || "").localeCompare(String(x.at || "")));
+
+  // ---------- the return (website/app.js sendPanelHTML, startLocalSend, followSend) ----------
+  // The system uploads every marked work that is new or changed since its last upload (moodle/send.prepare_batch): a
+  // part of them ("רק מה שעברתי", "רק מה שסימנתי") waits for a decision about Moodle, and nothing is prepared for it
+  const uploadScopeOk = (scope) => scope === "all";
+  const numList = (items, max = 20) => (items.length > max ? `${items.slice(0, max).join(", ")} ועוד ${items.length - max}` : items.join(", "));
+  function batchNotes(b) {
+    const out = [];
+    if (b && b.not_approved && b.not_approved.length) out.push(`לידיעה: ${b.not_approved.length} מהן עוד לא סומנו כמאושרות בקובצי הציונים.`);
+    if (b && b.too_big && b.too_big.length) out.push(`גדולות מדי ולא ייכללו: ${numList(b.too_big)}`);
+    if (b && b.resubmitted && b.resubmitted.length) out.push(`הוגשו מחדש אחרי הבדיקה ולא ייכללו: ${numList(b.resubmitted)}`);
+    return out;
+  }
+  // GET api/upload is the one upload of this computer: is it this assignment's
+  const sendFor = (job, a) => !!(job && a && job.course === a.courseFolder && job.assignment === a.folder);
+  const sendText = (job) => (job.phase === "grades" ? "מעלה את הציונים למודל…" : `מעלה קובץ ${Math.min((job.done || 0) + 1, job.total || 1)} מתוך ${job.total}…`);
+  const sendPct = (job) => (job && job.total ? Math.round((100 * (job.done || 0)) / job.total) : 0);
+  // a stop that "המשך" may resume. "mismatch" (Moodle imported, the numbers are off) and "stale" are not: a person
+  // checks Moodle and prepares again, so nothing is imported twice by one click (tests/moodle/test_send_run.py)
+  const RESUMABLE = ["needs_login", "user", "error"];
+
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
+    settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, gradeProgress, gradeEnd,
+    parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;

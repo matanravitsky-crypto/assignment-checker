@@ -107,6 +107,43 @@ testAsync("a partial save (409) carries the server's whole answer: which places 
   } finally { global.fetch = real; }
 });
 
+testAsync("pull and upload: the current site's calls, with the bodies given", async () => {
+  const pull = { course: "Linear Algebra", assignment: "Assignment 1", script: true };
+  const prep = { course: "Linear Algebra", assignment: "Assignment 0", byScript: true };
+  const start = { course: "Linear Algebra", assignment: "Assignment 0", batchId: "b1", byScript: true, dryRun: false };
+  const seen = await asked(async () => {
+    await NA.pullStatus(); await NA.pull(pull); await NA.pullCancel();
+    await NA.uploadStatus(); await NA.uploadPrepare(prep); await NA.uploadStart(start); await NA.uploadStop();
+  });
+  const B = "http://127.0.0.1:8765/";
+  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method || "GET"]), [
+    [B + "api/pull", "GET"], [B + "api/pull", "POST"], [B + "api/pull", "POST"],
+    [B + "api/upload", "GET"], [B + "api/upload/prepare", "POST"], [B + "api/upload/start", "POST"], [B + "api/upload/stop", "POST"],
+  ]);
+  assert.deepStrictEqual(JSON.parse(seen[1].opts.body), pull);
+  assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { cancel: true });
+  assert.deepStrictEqual(JSON.parse(seen[4].opts.body), prep);
+  assert.deepStrictEqual(JSON.parse(seen[5].opts.body), start);
+  assert.deepStrictEqual(JSON.parse(seen[6].opts.body), {});
+  assert.ok(seen.every((x) => x.opts.headers["X-Assignment-Checker"] === "1" && x.opts.cache === "no-store"));
+});
+testAsync("claims and grading: the bodies the grading page sends", async () => {
+  const seen = await asked(async () => {
+    await NA.claims({ course: "Linear Algebra", assignment: "Assignment 1" });
+    await NA.claim({ course: "c", assignment: "a", next: 3 });
+    await NA.grade({ course: "c", assignment: "a", ids: ["0003"] });
+    await NA.gradeStop({});
+    await NA.gradeStatus();
+  });
+  const B = "http://127.0.0.1:8765/";
+  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method || "GET"]), [
+    [B + "api/claims?course=Linear%20Algebra&assignment=Assignment%201", "GET"], [B + "api/claims", "POST"],
+    [B + "api/grade", "POST"], [B + "api/grade/stop", "POST"], [B + "api/grade", "GET"],
+  ]);
+  assert.deepStrictEqual(JSON.parse(seen[1].opts.body), { course: "c", assignment: "a", next: 3 });
+  assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { course: "c", assignment: "a", ids: ["0003"] });
+});
+
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

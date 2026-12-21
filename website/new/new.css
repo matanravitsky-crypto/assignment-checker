@@ -470,3 +470,42 @@ tr.slot-empty td b { font-weight: 500; }
 /* why a person was asked, on a work someone already saved: kept, muted */
 .kind-was { font-size: 12.5px; color: var(--ink-3); }
 .rv-table tr[data-open]:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* ---------- המשיכה, הבדיקה וההחזרה: מה שהעמודים האמיתיים צריכים ---------- */
+.stage-stack { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.stage-stack > .run-steps { margin: 0; }
+.stage-stack > .banner { margin-bottom: 0; }
+.sh-side .caret { margin-inline-start: 8px; font-size: 11px; opacity: .8; }
+.sh-side .stage-status svg { flex: none; }
+/* "לפי מה הבדיקה הולכת" ו"מצב המשיכה": שורה של מפתח וערך, ערך ארוך נשבר בצד שלו */
+.kv.basis dd, .up-what .kv dd { text-align: end; max-width: 64%; font-weight: 600; }
+.kv.basis dd .link { font-weight: 500; }
+.kv.basis .cs-line { display: inline-flex; align-items: center; gap: 6px; }
+.kv.basis .cs-line svg { width: 14px; height: 14px; }
+.kv.basis div { gap: 12px; }
+.team .person.free b { color: var(--ok); }
+.lead-line { margin: 0 0 12px; font-size: 14px; color: var(--ink-2); }
+.moodle-id input { width: 100%; box-sizing: border-box; }
+.pull-log li b { font-weight: 600; color: var(--ink); }
+/* הפרוטוקול הידני, במערכת שעוד לא יודעת סקריפט */
+.banner.manual .how-to { margin: 8px 0 0; max-width: none; line-height: 1.8; }
+.banner.manual code { font: 12.5px ui-monospace, Consolas, monospace; background: var(--sheet); border: 1px solid var(--rule); border-radius: 5px; padding: 1px 6px; unicode-bidi: isolate; }
+/* חלון ההעלאה */
+.modal .send-line { margin: 0; }
+.modal .send-zips { max-height: 180px; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet-2); }
+.modal .send-warn { margin: 0; }
+.modal .notice { margin-bottom: 0; }
+.modal .banner { margin-bottom: 0; }
+.modal-foot .tag { margin-inline-end: auto; }
+.modal-foot .tag + .btn, .modal-foot .hint + .btn { margin-inline-start: 0; }
+@media (max-width: 560px) {
+  .kv.basis div, .up-what .kv div { flex-wrap: wrap; gap: 2px 12px; }
+  .kv.basis dd, .up-what .kv dd { max-width: 100%; text-align: start; }
+  .modal-wrap { padding: 10px; }
+  .modal-head, .modal-body, .modal-foot { padding-inline: 14px; }
+  .modal-foot .btn { flex: 1 1 auto; }
+  .modal-foot .hint, .modal-foot .tag { flex-basis: 100%; }
+  .pick-wrap { flex: 1; }
+  .pick-wrap > .btn { width: 100%; }
+  .grade-pick { inset-inline-end: auto; inset-inline-start: 0; }
+}
+.up-pick .rcard small { display: block; margin-top: 2px; }

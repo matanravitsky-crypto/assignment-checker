@@ -1,10 +1,14 @@
 // The new interface of בודק חכם: the prototype's screens (branch prototype-all-tas, website/prototype/proto.js), filled
 // with what the system on this computer reads from the shared folder. Same shape as website/app.js: functions that
 // return HTML, one state object S, one delegated listener per event. model.js (NM) holds the logic, api.js (NA) the
-// talk to the server. So far: the shell, my name, my courses, a course's assignments and an assignment's dashboard, and
-// the review: all works of an assignment and one work with its pages and notes. What is written: my name (POST api/me),
-// a note's text and points and a note of my own (POST api/review, as "ערוך ציון" in website/app.js: every save is an
-// approval) and "עברתי" (POST api/new/reviewed). The other stage pages say they are not connected yet.
+// talk to the server. So far: the shell, my name, my courses, a course's assignments and an assignment's dashboard, the
+// review (all works of an assignment and one work with its pages and notes), and the stages the current site runs:
+// the pull, the grading and the return, the same way it does them (website/app.js: the same calls, bodies and checks).
+// What is written: my name (POST api/me), a note's text and points and a note of my own (POST api/review, as "ערוך ציון"
+// in website/app.js: every save is an approval), "עברתי" (POST api/new/reviewed), claims (POST api/claims), a grading
+// run (POST api/grade), a pull by a pasted script (POST api/pull) and an upload by a pasted script, only after a
+// person's yes on the prepared batch (POST api/upload/prepare, then api/upload/start). The rubric and the course
+// settings pages say they are not connected yet.
 (() => {
   const NM = window.NM, NA = window.NA;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -40,6 +44,8 @@
     plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     trash: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>',
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+    stop: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
+    redo: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>',
   };
 
   // ---------- "מה קורה כאן": מה כל חלון עושה באמת, במילים ----------
@@ -66,7 +72,34 @@
       "ארבעה שלבים לפי הסדר: <b>משיכה ← מחוון ← בדיקה ← סקירה והעלאה למודל</b>.",
       "שלב מקבל ✓ כשהוא גמור: יש עבודות בתיקייה; יש מחוון (או המכוון של המרצה); כל מה שנמשך נבדק; כל מה שנבדק הוחזר ואף עבודה לא מחכה לאדם.",
       "כל ריבוע הוא עבודה. הממוצע והחציון לפי הציון של המחוון, לא לפי מה שיעלה למודל.",
-      "הכפתור בתחתית כל שלב פותח את העמוד שלו. העמודים עוד לא מחוברים בממשק החדש: באתר הנוכחי הם עובדים."]],
+      "הכפתור בתחתית כל שלב פותח את העמוד שלו. המשיכה, הבדיקה וההחזרה עובדות כאן כמו באתר הנוכחי; עמוד המחוון עוד לא מחובר בממשק החדש."]],
+    pull: ["משיכת הגשות", [
+      `<b>"משוך הגשות"</b> → בוחרים כמה (או הכול), והמערכת במחשב הזה נותנת סקריפט. לחיצה אחת מעתיקה אותו ופותחת את עמוד ההגשות של המטלה במודל, ושם מדביקים אותו ב-Console (F12). כמו "משוך" באתר הנוכחי.`,
+      "הסקריפט רק מוריד, בחיבור שלך למודל, בחלקים לתיקיית ההורדות. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.",
+      "המערכת סופרת את החלקים כשהם מגיעים, בודקת שכל ZIP שלם, מחלצת (רק במחשב הזה) וממספרת: כל סטודנט שומר על המספר שלו, ובתיקייה המשותפת אין שמות.",
+      `משיכה חוזרת מורידה רק מי שההגשה שלו השתנתה מאז המשיכה הקודמת. <b>"משוך הכול מחדש"</b> מוריד את כולם.`,
+      "כל משיכה נרשמת ב-Pull log.csv של המטלה (מתי, מי וכמה), וכך כל הצוות רואה אותה כאן. מי שמשך ראשון נרשם כאחראי/ת על המשיכה, והמחשב שלו/ה מושך בלילה."]],
+    grade: ["בדיקה וציון", [
+      `<b>"בדוק עבודות"</b> → שואל כמה לבדוק עכשיו, משלים מהעבודות הפנויות (באקראי, בשרת) ומסמן אותן עליך, ורק אז בודק, ורק את מה שעליך. כמו "בדוק" באתר הנוכחי.`,
+      "הבדיקה רצה במחשב הזה, דרך Claude שמחובר בו (Claude Code או מפתח API), עם מה ששמור במחשב הזה באתר הנוכחי: המודל, כמה במקביל, הפתרון הרשמי וההנחיות לבדיקה.",
+      `כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב קצר, ונשמרת מיד: ה-PDF המסומן ב-"2 - Graded with comments" והציון ב-Grades by &lt;השם שלך&gt;.csv.`,
+      `<b>"עצור"</b> → העבודות שכבר נשלחו ל-Claude מסתיימות ונשמרות. השאר נשארות "ממתינות לבדיקה", ועדיין עליך.`,
+      "בלי מחוון (או המכוון של המרצה) אין ציונים, ולכן אין בדיקה."]],
+    gradeTeam: ["חלוקת העבודה בצוות", [
+      `<b>"סמן אותן עליי"</b> → לוקח עבודות פנויות (באקראי) ורושם אותן עליך, בקובץ משלך בתיקייה המשותפת (Who grades what/&lt;השם שלך&gt;.json).`,
+      "שני אנשים שלקחו אותה עבודה לפני שהסנכרון הגיע: מי שלקח קודם מקבל אותה, בכל המחשבים.",
+      `<b>"שחרר"</b> → העבודות שלך שעוד לא נבדקו חוזרות לפנויות.`,
+      `מה שאחרים לקחו מגיע לכאן דרך OneDrive תוך כמה שניות עד דקה, ו"בדוק" אף פעם לא בודק עבודה של מישהו אחר.`]],
+    gradeBasis: ["לפי מה הבדיקה הולכת", [
+      "<b>המחוון</b> של ההגשה, ו<b>המכוון של המרצה</b> כשהוא הועלה: הוא גובר על כל מחוון אחר.",
+      "<b>הגדרות הקורס</b>: רמת הבדיקה, ממה מתעלמים, הכללים שהצוות קבע והגדרות במילים שלך. הבדיקה קוראת אותן בכל עבודה, ושינוי בהן חל על העבודות שנבדקות אחריו.",
+      `<b>ההנחיות והמודל</b>: מה ששמור במחשב הזה באתר הנוכחי ("הנחיות לבדיקה"). אם לא נשמר שם כלום, ברירת המחדל שלו.`]],
+    upload: ["העלאה למודל", [
+      `<b>"הכנת הקבצים"</b> → המערכת בונה במחשב הזה קובצי ZIP של כל ה-PDF המסומנים שחדשים או השתנו מאז ההעלאה האחרונה שלהם, ומראה בדיוק מה יעלה: המטלה, כמה קובצי ZIP וכמה סטודנטים. עוד לא עולה כלום.`,
+      `<b>"כן, להעלות"</b> → מקבלים סקריפט. כפתור אחד מעתיק אותו ופותח את עמוד ההגשות במודל, ושם מדביקים אותו ב-Console (F12). הוא מעלה רק את ה-ZIP-ים שאישרת, למטלה הזו בלבד, בחיבור שלך, כמו באתר הנוכחי. Claude לא פותח את מודל.`,
+      `<b>"בדיקה יבשה"</b> → הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. בפעם הראשונה כדאי להתחיל בה.`,
+      "הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד.",
+      `העלאה של חלק מהעבודות ("רק מה שעברתי", "רק מה שסימנתי") מחכה להחלטה על מודל, ועוד לא נתמכת.`]],
     notYet: ["עוד לא מחובר", [
       "המסך הזה עוד לא מחובר למערכת בממשק החדש, ולכן אין בו מספרים.",
       "באב-טיפוס רואים איך הוא ייראה, עם נתוני דוגמה. בינתיים עושים את זה באתר הנוכחי."]],
@@ -81,7 +114,8 @@
       `"עברתי" נרשם כשלוחצים "סיימתי עם העבודה" בתוך עבודה, בקובץ משלך בתיקייה המשותפת (Who reviewed what). הוא לא משנה ציון ולא נועל קבצים.`]],
     rvUpload: ["סיימתי והעלאה למודל", [
       `<b>"סיימתי"</b> → נפתח כפתור ההעלאה. אפשר ללחוץ גם בלי לעבור על אף עבודה. נשמר רק בדף הזה.`,
-      `<b>"העלאה למודל"</b> עוד לא מחוברת בממשק החדש, ושום דבר לא עולה מכאן. בינתיים מחזירים לפי הפרוטוקול הידני, או באתר הנוכחי.`]],
+      `<b>"העלאה למודל"</b> → חלון שמראה מה עולה, ומכין את הקבצים. שום דבר לא עולה לפני "כן, להעלות" בחלון הזה.`,
+      `אחרי ה"כן" מדביקים סקריפט בעמוד ההגשות של מודל, כמו באתר הנוכחי, והוא מעלה את ה-PDF המסומנים בחיבור שלך.`]],
     wkNotes: ["ההערות על העבודה", [
       "<b>+ ליד הערה</b> → עורכים את הטקסט ואת הנקודות שירדו בגללה, או מוחקים אותה (הנקודות חוזרות לסעיף).",
       `<b>"הערה משלי"</b> → לוחצים על המקום בדף, כותבים, ובוחרים סעיף ונקודות (0 = הערה בלי הורדה).`,
@@ -109,6 +143,16 @@
     newApi: null, oldSaid: false,  // the system here has /api/new/ (and so knows `deduct` and notes of my own): true / false / not known yet
     logicAll: false, logicOpen: {},
     naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
+    health: null, healthErr: null,  // GET api/health, once: does the system here pull and upload by a pasted script
+    cset: {},  // course folder → its settings (GET api/new/course-settings): null while it loads, {data} or {error}
+    // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
+    grade: { pick: null, count: 100, teamCount: 20, busy: false, claimBusy: false, job: null, follow: false, stopping: false },
+    // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
+    // script waiting for its button, the pull running (GET api/pull) and its last report
+    pull: { pick: null, limit: 0, draft: {}, busy: false, script: null, run: null, report: null, resuming: false },
+    // the return: the window open on an assignment, the scope, the batch prepared and waiting for a yes, the upload of
+    // this computer (GET api/upload), its script to paste, and how the last one ended
+    up: { open: false, aid: null, scope: "all", busy: false, batch: null, job: null, script: null, follow: false, stopping: false, ended: null },
   };
   let lastSig = null, lastVersion = null, touchedAt = 0;
 
@@ -291,6 +335,713 @@
     setTimeout(() => el.remove(), 3600);
   }
 
+  // ---------- השלבים שהאתר הנוכחי מריץ: משיכה, בדיקה והחזרה ----------
+  // the current site's choices saved on this computer (website/app.js store: the same origin and keys): how many to
+  // grade or take, and what goes with a grading run (the model, the instructions)
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("ac:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("ac:" + k, JSON.stringify(v)); } catch {} },
+  };
+  S.grade.count = store.get("gradeCount", 100);
+  S.grade.teamCount = store.get("teamCount", 20);
+  const savedGrade = () => ({ claude: store.get("claude", null), instr: store.get("instr.grade", null) });
+  const myName = () => (S.me && S.me.name) || "";
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const GRADE_POLL_MS = 2000, PULL_POLL_MS = 1000, SEND_POLL_MS = 2000;
+  const asgOf = (course, folder) => (S.state ? S.state.assignments.find((a) => a.courseFolder === course && a.folder === folder) : null);
+
+  // the prototype's stage head (heroHTML), and the steps under it
+  function heroHTML(no, title, desc, kind, side, lg) {
+    return `<section class="stage-hero" data-state="${kind}">
+        <span class="stage-mark lg ${kind === "done" ? "done" : ""}">${kind === "done" ? ICON.check : no}</span>
+        <div class="sh-text"><p class="sh-kicker">שלב ${no} מתוך 4 &nbsp;${lgBtn(lg)}</p><h1>${title}</h1><p>${desc}</p></div>
+        <div class="sh-side">${side}</div>
+      </section>${lgBox(lg, true)}`;
+  }
+  function runStepsHTML(label, steps) {
+    return `<ol class="run-steps" aria-label="${label}">${steps.map(([t, st, note], i) => `<li class="${st}">
+        <span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>
+        <span class="rs-text"><b>${t}</b><small>${esc(note || (st === "done" ? "הושלם" : st === "running" ? "רץ עכשיו…" : "ממתין"))}</small></span></li>`).join("")}</ol>`;
+  }
+
+  // GET api/health, once (and again from "לנסות שוב"): pullByScript / uploadByScript say the system here pulls and
+  // uploads by a pasted script. null while it is asked
+  let healthP = null;
+  function healthOf() {
+    if (S.health || S.healthErr || healthP) return S.health;
+    healthP = NA.health().then((h) => { S.health = h; S.healthErr = null; }, (e) => { S.healthErr = e; })
+      .finally(() => { healthP = null; render(); });
+    return null;
+  }
+  // what to show instead of a script button: asking, no answer, or a system from before the scripts
+  function healthBlock(A, what) {
+    const h = healthOf();
+    if (S.healthErr) return `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא הצלחתי לשאול את המערכת במחשב הזה אם היא ${what === "pull" ? "מושכת" : "מעלה"} בסקריפט.</b> ${esc(NA.describeError(S.healthErr))}.</div><button class="btn secondary small" data-act="health-retry">לנסות שוב</button></div>`;
+    if (!h) return `<div class="banner">${ICON.spin}<div>בודק מה המערכת במחשב הזה יודעת…</div></div>`;
+    if (!(what === "pull" ? h.pullByScript : h.uploadByScript)) return manualHTML(A, what);
+    return "";
+  }
+  // A system without pullByScript / uploadByScript in api/health: the current site would pull or upload through Claude in
+  // Chrome. Here: say it needs an update, and the manual protocol (docs/Protocol - manual pull and return.md)
+  function manualHTML(A, what) {
+    const id = A.moodleId || "<מזהה>";
+    const steps = what === "pull" ? [
+      `בעמוד ההגשות של המטלה במודל${A.moodleId ? ` (<a href="https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId)}&action=grading" target="_blank" rel="noopener">פתיחה</a>)` : ""}: פעולות ← "הורדת כל ההגשות", לתיקיית ההורדות.`,
+      `בתיקיית המערכת במחשב הזה (assignment-checker): <code dir="ltr">python -m moodle ingest ${esc(id)}</code>`,
+      "הדוח בסוף (Pull report.txt) אומר כמה נקלטו. ההגשות מופיעות כאן לבד.",
+    ] : [
+      `בתיקיית המערכת במחשב הזה (assignment-checker): <code dir="ltr">python -m moodle upload ${esc(id)}</code>. הוא מכין את קובצי ה-ZIP ב-"3 - Ready to upload to Moodle".`,
+      `במודל, בעמוד ההגשות של המטלה: פעולות ← "העלאת מספר קובצי משוב כקובץ 7Zip אחד", ZIP אחרי ZIP.`,
+      `אחרי כל ZIP: <code dir="ltr">python -m moodle record ${esc(id)} "&lt;שם ה-ZIP&gt;"</code>`,
+    ];
+    return `<div class="banner warn manual">${ICON.warn}<div><b>צריך עדכון של המערכת במחשב הזה</b> כדי ${what === "pull" ? "למשוך" : "להעלות"} מכאן בסקריפט, כמו באתר הנוכחי. בינתיים, לפי הפרוטוקול הידני:
+        <ol class="how-to">${steps.map((t) => `<li>${t}</li>`).join("")}</ol></div></div>`;
+  }
+
+  // the clipboard (website/app.js copyText): without leave to use it, the old way
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const t = document.createElement("textarea");
+      t.value = text;
+      t.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(t);
+      t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      return ok;
+    }
+  }
+  // what to do on Moodle's page, step by step (website/app.js PASTE_STEPS, UPLOAD_PASTE_STEPS)
+  const pasteSteps = (third) => `<ol class="paste-steps">
+      <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
+      <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+      <li>${third}</li>
+      <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
+    </ol>`;
+  const PASTE_STEPS = pasteSteps("אם Chrome שואל אם לאפשר לאתר להוריד כמה קבצים: מאשרים.");
+  const UPLOAD_PASTE_STEPS = pasteSteps("אם Chrome שואל אם לאפשר למודל גישה לרשת המקומית או לאפליקציות במחשב הזה: מאשרים. כך הסקריפט מקבל את הקבצים מהמערכת שבמחשב.");
+
+  // ---------- שלב 3: בדיקה וציון ----------
+  // The grading run of this computer (GET api/grade; at load, `grading` of api/state): one at a time, of one assignment
+  const gradeRunOf = (A) => { const j = S.grade.job; return j && j.running && A && j.course === A.courseFolder && j.assignment === A.folder ? j : null; };
+  const otherGradeRun = (A) => !!(S.grade.job && S.grade.job.running) && !gradeRunOf(A);
+
+  // the course settings (GET api/new/course-settings), once per course while on the page
+  function settingsOf(A) {
+    const key = A.courseFolder, known = S.cset[key];
+    if (known !== undefined) return known;
+    S.cset[key] = null;
+    NA.courseSettings(key).then((r) => { S.cset[key] = { data: r }; }, (e) => { S.cset[key] = { error: NA.describeError(e) }; })
+      .then(() => { if (route() === "grade") render(); });
+    return null;
+  }
+
+  // "כמה לבדוק עכשיו?" (website/app.js gradePickHTML): first my works not graded yet, then free ones, taken by the server
+  function gradePickHTML(A, I) {
+    const max = I.canTake, n = NM.gradeCount(S.grade.count, max), mine = I.myLeft.length;
+    const more = Math.max(0, n - mine), others = I.toGrade - max;
+    const plan = more
+      ? `${mine ? `${plural(mine, "עבודה אחת כבר שלך", "עבודות כבר שלך")}, ו-` : ""}${plural(more, "עבודה פנויה אחת תסומן", "עבודות פנויות ייבחרו באקראי ויסומנו")} עליך לפני שהבדיקה מתחילה.`
+      : `ייבדקו ${n === 1 ? "עבודה אחת" : `${n} עבודות`} מתוך ${mine} שכבר שלך. לא נלקחות עבודות חדשות.`;
+    return `<div class="grade-pick" role="dialog" aria-label="כמה עבודות לבדוק">
+      <label class="team-count">כמה לבדוק עכשיו? <input type="number" id="grade-count" min="1" max="${max}" value="${n}"></label>
+      <div class="chips">${NM.gradeChips(max).map((c) => `<button type="button" class="chip" data-grade-chip="${c}" aria-pressed="${c === n}">${c === max ? `הכל (${c})` : c}</button>`).join("")}</div>
+      <p class="hint">${plan} ${others > 0 ? `${others} עבודות שמישהו אחר לקח לא ייבדקו כאן.` : ""} מי שבודק במחשב אחר רואה את הסימון תוך כמה שניות, ולא יבדוק אותן.</p>
+      <div class="gp-act">
+        <button class="btn primary small" data-act="grade-go">${ICON.grade}<span id="grade-go-n">בדוק ${n}</span></button>
+        <button class="btn ghost small" data-act="grade-pick-close">ביטול</button>
+      </div>
+    </div>`;
+  }
+
+  function teamHTML(A, I) {
+    const free = I.free, count = Math.max(1, Math.min(S.grade.teamCount || 1, free || 1)), busy = S.grade.claimBusy;
+    return panel("חלוקת העבודה בצוות", `<div class="panel-body">
+        <div class="team-people">
+          <span class="person mine"><b class="num">${I.mine.all}</b> שלך${I.mine.left ? ` · ${I.mine.left} עוד לא נבדקו` : ""}</span>
+          <span class="person free"><b class="num">${free}</b> פנויות</span>
+          ${I.others.map((p) => `<span class="person"><b class="num">${p.all}</b> ${esc(p.who)}${p.left ? ` · ${p.left} עוד לא נבדקו` : ""}</span>`).join("")}
+        </div>
+        <div class="team-act">
+          <label class="team-count">קח <input type="number" id="team-count" min="1" max="${free || 1}" value="${count}" ${free ? "" : "disabled"}> עבודות פנויות</label>
+          <button class="btn primary small" data-act="claim-next" ${free && !busy ? "" : "disabled"}>${busy ? ICON.spin : ""}סמן אותן עליי</button>
+          ${I.mine.left ? `<button class="btn secondary small" data-act="release-mine" ${busy ? "disabled" : ""}>שחרר ${plural(I.mine.left, "עבודה אחת שלי", "עבודות שלי")} שלא נבדקו</button>` : ""}
+        </div>
+        <p class="team-note">הסימון נשמר בתיקיית OneDrive ומגיע לשאר הצוות תוך כמה שניות עד דקה. "בדוק" שואל כמה עבודות לבדוק, משלים מהפנויות ומסמן אותן עליך, ובודק רק את מה שעליך.</p>
+      </div>`, { lg: "gradeTeam", meta: `בודק/ת במחשב הזה: <b>${esc(myName())}</b>`, cls: "team" });
+  }
+
+  function basisHTML(A) {
+    const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), rf = A.rubricFile || {};
+    const key = A.officialKey, cs = settingsOf(A), saved = savedGrade(), body = NM.gradeBody(A, [], saved);
+    const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
+    const rubricText = A.noRubric ? `אין: ${esc(A.noRubric)}`
+      : rubric.length ? `${rubric.length} סעיפים, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
+    const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
+      key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
+    const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}` : esc(NM.settingsLine(cs.data));
+    return panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv basis">
+        <div><dt>המחוון</dt><dd>${rubricText}</dd></div>
+        <div><dt>המכוון של המרצה</dt><dd>${keyText}</dd></div>
+        <div><dt>הגדרות הקורס</dt><dd><span class="cs-line">${csText}</span> · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
+        <div><dt>ההנחיות לבדיקה</dt><dd>${saved.instr != null ? `${plural(lines, "שורה אחת", "שורות")}, כמו שנשמרו באתר הנוכחי` : `ברירת המחדל של האתר הנוכחי (${plural(lines, "שורה אחת", "שורות")})`}</dd></div>
+        <div><dt>Claude</dt><dd><span dir="ltr">${esc(body.model)}</span> · ${esc(body.parallel)} במקביל${body.sendSolution === false ? "" : " · עם הפתרון הרשמי"}</dd></div>
+      </dl></div>`, { lg: "gradeBasis" });
+  }
+
+  function gradeView() {
+    const A = cur();
+    if (!A) return coursesView();
+    const G = S.grade, I = NM.gradeInfo(A, myName()), n = NM.countsOf(A), job = gradeRunOf(A);
+    const p = job ? NM.gradeProgress(job) : null, other = otherGradeRun(A), stopping = G.stopping || !!(job && job.stopping);
+    const kind = job ? "running" : KIND[NM.stageOf(A).grade];
+    const can = !!I.canTake && !A.noRubric && !other && !G.busy;
+    const status = job ? `${ICON.spin}${esc(p.text)}` : I.toGrade ? `${plural(I.toGrade, "עבודה אחת מחכה", "עבודות מחכות")} לבדיקה`
+      : n.pulled ? `${ICON.check}${n.graded >= n.pulled ? "הכל נבדק" : "אין עבודות שמחכות לבדיקה"}` : "עוד אין עבודות";
+    const btn = job
+      ? `<button class="btn danger lg" data-act="grade-stop" ${stopping ? "disabled" : ""} title="העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו. השאר יחכו ללחיצה הבאה על 'בדוק'">${stopping ? ICON.spin : ICON.stop}${stopping ? "עוצר…" : "עצור בדיקה"}</button>`
+      : `<span class="pick-wrap"><button class="btn ${can ? "primary" : "secondary"} lg" data-act="grade-pick" aria-expanded="${G.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${G.busy ? ICON.spin : ICON.grade}${G.busy ? "מתחיל…" : I.canTake ? "בדוק עבודות" : I.toGrade ? "הכל אצל אחרים" : "אין מה לבדוק"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && G.pick === A.id ? gradePickHTML(A, I) : ""}</span>`;
+    const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
+    const otherA = other && asgOf(G.job.course, G.job.assignment);
+    const notes = [
+      A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
+      other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
+      S.state && !S.state.claude && !job && I.toGrade ? `<div class="banner">${ICON.warn}<div><b>לפי הבדיקה האחרונה, Claude לא מחובר במחשב הזה.</b> אם "בדוק" לא יתחיל, המערכת תגיד מה חסר: מחברים את Claude Code (<span dir="ltr">claude auth login</span>) או מפתח API, כמו באתר הנוכחי.</div></div>` : "",
+    ].join("");
+    // after a run (here or on another computer): what was graded so far, of all the works pulled
+    const ran = n.graded > 0;
+    const steps = [
+      ["קריאת המחוון, המכוון וההגדרות", job ? "done" : ran ? "done" : "pending"],
+      ["בדיקת העבודות ב-Claude", job ? "running" : ran ? "done" : "pending", job ? `${p.done} מתוך ${p.total}` : ran && I.toGrade ? `נבדקו ${n.graded} מתוך ${n.pulled}` : ""],
+      ["סימון ההערות על ה-PDF", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
+      ["שמירת הציונים", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
+    ];
+    const progress = job ? `<section class="panel report send-panel" aria-live="polite">
+        <div class="panel-head"><h3>הבדיקה רצה · <span class="num">${p.pct}%</span></h3><span class="meta">התחילה ${esc(when(job.started_at))}</span></div>
+        <div class="panel-body">
+          <p class="send-line">${ICON.spin}<b>${esc(p.text)}</b></p>
+          <div class="send-bar" role="progressbar" aria-label="התקדמות הבדיקה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><i style="width:${p.pct}%"></i></div>
+          <p class="hint">הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
+        </div></section>` : "";
+    return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
+      <div class="stage-stack">${notes}${progress}
+      ${runStepsHTML("שלבי הבדיקה", steps)}
+      <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
+      ${n.graded ? `<div class="row-end"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a></div>` : ""}</div>`;
+  }
+
+  // s.claim as the server read it from the folder now, without waiting for the next load (website/app.js applyClaims)
+  const applyClaims = (A, view) => { (A.subs || []).forEach((s) => { s.claim = (view.claims && view.claims[s.id]) || null; }); };
+  async function changeClaims(body) {
+    const A = cur(), G = S.grade;
+    if (!A || G.claimBusy) return;
+    G.claimBusy = true; render();
+    try {
+      const rep = await NA.claim({ course: A.courseFolder, assignment: A.folder, ...body });
+      applyClaims(A, rep);
+      const others = Object.keys(rep.others || {}).length, taken = (rep.taken || []).length, released = (rep.released || []).length;
+      const done = released ? `${plural(released, "עבודה אחת חזרה", "עבודות חזרו")} לפנויות`
+        : taken ? `${plural(taken, "עבודה אחת סומנה", "עבודות סומנו")} עליך` : "לא נמצאו עבודות פנויות";
+      toast(others ? `${done}. ${plural(others, "עבודה אחת כבר נלקחה", "עבודות כבר נלקחו")} על ידי מישהו אחר.` : done, others || !(taken || released) ? ICON.warn : ICON.check);
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      G.claimBusy = false; render();
+    }
+  }
+
+  // "בדוק N" (website/app.js gradePicked + runLocalGrade): first the free works up to N are claimed (the server takes
+  // only free ones, at random), then only my works are graded, with the current site's body
+  async function gradeGo() {
+    const A = cur(), G = S.grade;
+    if (!A || G.busy || gradeRunOf(A) || otherGradeRun(A)) return;
+    const I = NM.gradeInfo(A, myName()), n = NM.gradeCount(G.count, I.canTake);
+    G.pick = null;
+    if (A.noRubric) { render(); toast(A.noRubric, ICON.warn); return; }
+    G.busy = true; render();
+    try {
+      let ids = I.myLeft;
+      if (n > ids.length) {
+        const rep = await NA.claim({ course: A.courseFolder, assignment: A.folder, next: n - ids.length });
+        applyClaims(A, rep);
+        ids = NM.gradeInfo(A, myName()).myLeft;
+      }
+      ids = ids.slice(0, n);
+      if (ids.length < n) toast(`רק ${ids.length} עבודות היו פנויות. בודק אותן.`, ICON.warn);
+      if (!ids.length) return;
+      (A.subs || []).filter((s) => ids.includes(s.id)).forEach((s) => { s.status = "grading"; });
+      G.job = await NA.grade(NM.gradeBody(A, ids, savedGrade()));
+      followGrade();
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+      loadFresh();
+    } finally {
+      G.busy = false; render();
+    }
+  }
+  // asks GET api/grade every 2 seconds until the run ends; also a run that began before this page loaded
+  async function followGrade() {
+    const G = S.grade;
+    if (G.follow) return;
+    G.follow = true;
+    let job = G.job, failures = 0;
+    try {
+      while (job && job.running) {
+        await sleep(GRADE_POLL_MS);
+        try { job = await NA.gradeStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
+        G.job = job;
+        if (route() === "grade") render();
+      }
+    } catch (e) {
+      toast(`אי אפשר לקבל את מצב הבדיקה: ${NA.describeError(e)}`, ICON.warn);
+      G.job = null; job = null;
+    } finally {
+      G.follow = false; G.stopping = false;
+    }
+    await loadFresh();
+    if (job && !job.running) { const end = NM.gradeEnd(job); toast(end.text, end.warn ? ICON.warn : ICON.check); }
+  }
+  async function gradeStop() {
+    const G = S.grade;
+    if (!G.job || !G.job.running || G.stopping) return;
+    G.stopping = true; render();
+    try {
+      await NA.gradeStop({});
+      toast("הבדיקה נעצרת: העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו");
+    } catch (e) {
+      G.stopping = false; render();
+      toast(NA.describeError(e), ICON.warn);
+    }
+  }
+
+  // ---------- שלב 1: משיכת הגשות ----------
+  // "כמה הגשות למשוך" (website/app.js pullPickHTML): the first ones of Moodle's table that have a submission
+  const PULL_CHIPS = [10, 25, 50, 100];
+  const pullGoLabel = () => (S.pull.limit > 0 ? `משוך ${S.pull.limit}` : "משוך הכול");
+  function pullPickHTML(A) {
+    const n = S.pull.limit > 0 ? S.pull.limit : 0, known = n && !PULL_CHIPS.includes(n);
+    const chip = (v, label) => `<button type="button" class="chip" data-pull-chip="${v}" aria-pressed="${n === v}">${label}</button>`;
+    const again = A.pulledAt
+      ? "המשיכה הזו כבר נעשתה פעם: נמשכים רק מי שההגשה שלו השתנתה מאז, ובתוכם לא יותר מהמספר שבחרת."
+      : "נמשכות ההגשות הראשונות בטבלת ההגשות במודל. משיכה בלי מספר מביאה אחר כך את כל השאר, והמספרים של מי שכבר נמשך נשמרים.";
+    return `<div class="grade-pick pull-pick" role="dialog" aria-label="כמה הגשות למשוך">
+      <div class="pp-title">כמה הגשות למשוך?</div>
+      <div class="chips pp-chips">${PULL_CHIPS.map((c) => chip(c, c)).join("")}${chip(0, "הכול")}</div>
+      <label class="team-count pp-custom">או מספר אחר
+        <input type="number" id="pull-limit" min="1" step="1" inputmode="numeric" placeholder="למשל 30" value="${known ? n : ""}"></label>
+      <p class="hint">${again}</p>
+      <div class="gp-act">
+        <button class="btn primary small" data-act="pull-go">${ICON.pull}<span id="pull-go-label">${pullGoLabel()}</span></button>
+        <button class="btn ghost small" data-act="pull-pick-close">ביטול</button>
+      </div>
+    </div>`;
+  }
+  // an empty slot: its first pull needs the Moodle link (website/app.js draftMoodleId). undefined: not given yet
+  function draftMoodleId(A) {
+    const moodleId = A.empty ? NM.parseMoodleId(S.pull.draft[A.id]) : null;
+    if (A.empty && !moodleId) {
+      toast("קודם מדביקים את הקישור למטלה במודל (או את המספר שאחרי id=), ואז מושכים.", ICON.warn);
+      setTimeout(() => $("#moodle-id")?.focus(), 50);
+      return undefined;
+    }
+    return moodleId;
+  }
+  // "משוך" (website/app.js startPullFlow): the server gives the script and the grading page; nothing starts yet
+  async function startPull({ full = false, limit = 0 } = {}) {
+    const A = cur(), P = S.pull;
+    if (!A || P.run || P.busy || !(S.state && S.state.root) || !(S.health && S.health.pullByScript)) return;
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
+    P.busy = true; P.script = null; render();
+    try {
+      const s = await NA.pull(NM.pullBody(A, { script: true, moodleId, full, limit }));
+      if (!s.script) throw Object.assign(new Error(), { status: 200, error: "המערכת במחשב הזה לא החזירה סקריפט. כדאי לרענן את הדף." });
+      P.script = { ...s, aid: A.id, full, limit, started: false };
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      P.busy = false; render();
+    }
+  }
+  async function pullScriptCopy() {
+    const ok = !!S.pull.script && await copyText(S.pull.script.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה לא הצליחה. כדאי לאשר ל-Chrome גישה ללוח ולנסות שוב.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  // one click: copies the script, opens Moodle's grading page, and waits for the parts in Downloads (website/app.js pullScriptGo)
+  async function pullScriptGo() {
+    const A = cur(), s = S.pull.script;
+    if (!A || !s || s.aid !== A.id || s.started || S.pull.run) return;
+    if (!(await pullScriptCopy())) return;
+    window.open(s.url, "_blank", "noopener");
+    s.started = true;
+    await runPull(A, s.full, s.limit);
+    if (S.pull.script === s) S.pull.script = null;
+    render();
+  }
+  // POST api/pull {byScript} answers only when the pull ends; meanwhile GET api/pull every second (website/app.js runLocalPull)
+  async function runPull(A, full, limit) {
+    const P = S.pull;
+    if (P.run || !(S.state && S.state.root)) return;
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
+    const run = (P.run = { aid: A.id, startedAt: Date.now(), p: { phase: "paste" } });
+    render();
+    let settled = false;
+    const post = NA.pull(NM.pullBody(A, { moodleId, full, limit, byScript: true })).finally(() => { settled = true; });
+    followPull(A, run, () => settled);
+    try {
+      const rep = await post, total = (rep.result || {}).total;
+      P.report = { ...rep, aid: A.id };
+      if (P.run === run) P.run = null;
+      await loadFresh();
+      // the ZIP was another assignment's: go to it, to see what came in
+      const other = !total && (rep.routed || []).find((x) => x.total);
+      const target = other && asgOf(other.course, other.assignment);
+      if (target) {
+        S.courseId = target.courseId; S.assignmentId = target.id; P.report.aid = target.id;
+        render();
+        toast(`ה-ZIP שייך ל${target.title}, אז עברתי אליה: ${plural(other.total, "הגשה אחת נקלטה", "הגשות נקלטו")}`);
+      } else {
+        toast(total ? `המשיכה הסתיימה: ${rep.summary}` : "המשיכה הסתיימה: לא נמצאו הגשות חדשות");
+      }
+    } catch (e) {
+      if (P.run === run) P.run = null;
+      // the Moodle id of an empty slot is saved even when the download failed: reload, so the field becomes a link
+      if (moodleId) await loadFresh(); else render();
+      toast(NA.describeError(e), ICON.warn);
+    }
+  }
+  async function followPull(A, run, over) {
+    while (!over()) {
+      await sleep(PULL_POLL_MS);
+      const p = await NA.pullStatus().catch(() => null);
+      if (over() || S.pull.run !== run) return;
+      if (p && p.running && p.course === A.courseFolder && p.assignment === A.folder) run.p = p;
+      if (route() === "pull") render();
+    }
+  }
+  // a pull that runs when the page loads (a reload, the current site in another tab): its bar until it ends
+  async function resumePull() {
+    const P = S.pull;
+    if (P.run || P.resuming) return;
+    P.resuming = true;
+    try {
+      let p = await NA.pullStatus().catch(() => null);
+      const A = p && p.running && asgOf(p.course, p.assignment);
+      if (!A || P.run) return;
+      const run = (P.run = { aid: A.id, startedAt: Date.parse(p.started_at) || Date.now(), p });
+      while (p.running) {
+        run.p = p;
+        if (route() === "pull") render();
+        await sleep(PULL_POLL_MS);
+        p = (await NA.pullStatus().catch(() => null)) || { running: false, error: "החיבור למערכת נפל באמצע המשיכה." };
+      }
+      if (P.run === run) P.run = null;
+      await loadFresh();
+      toast(p.error || `המשיכה הסתיימה: ${p.summary}`, p.error ? ICON.warn : ICON.check);
+    } finally {
+      P.resuming = false;
+    }
+  }
+  const elapsed = (since) => { const sec = Math.max(0, Math.round((Date.now() - since) / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
+
+  function pullScriptHTML(A) {
+    const s = S.pull.script;
+    if (!s || s.aid !== A.id || s.started) return "";
+    const what = s.since ? "רק הגשות שהשתנו מאז המשיכה הקודמת" : "את כל ההגשות";
+    return `<section class="panel report send-panel pull-script" aria-live="polite">
+      <div class="panel-head"><h3>משיכה ממודל: הסקריפט מוכן</h3><span class="meta">יוריד ${what}${s.limit ? `, עד ${s.limit} סטודנטים` : ""}</span></div>
+      <div class="panel-body">
+        <p class="send-line"><b>לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:</b></p>
+        ${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn primary" data-act="pull-script-go">${ICON.pull}העתק את הסקריפט ופתח את מודל</button>
+          <button class="btn ghost" data-act="pull-script-close">ביטול</button>
+        </div>
+        <p class="hint">הסקריפט רק מוריד, בחיבור שלך למודל. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.</p>
+      </div>
+    </section>`;
+  }
+  function pullRunHTML(A, run) {
+    const v = NM.pullProgress(run.p), known = v.pct != null, s = S.pull.script;
+    const paste = run.p.phase === "paste" && s && s.aid === A.id ? `${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn small" data-act="pull-script-copy">העתק שוב</button>
+          <a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener">פתח שוב את מודל</a>
+          <button class="btn ghost small" data-act="pull-script-cancel">ביטול</button>
+        </div>` : run.p.phase === "paste" ? `<div class="gp-act"><button class="btn ghost small" data-act="pull-script-cancel">ביטול ההמתנה</button></div>` : "";
+    return `<section class="panel report send-panel pull-progress" aria-live="polite">
+      <div class="panel-head"><h3>המשיכה רצה${known ? ` · <span class="num">${v.pct}%</span>` : ""}</h3><span class="meta num">עברו ${elapsed(run.startedAt)} דקות</span></div>
+      <div class="panel-body">
+        <p class="send-line">${ICON.spin}<b>${esc(v.text)}</b></p>
+        <div class="send-bar ${known ? "" : "indet"}" role="progressbar" aria-label="התקדמות המשיכה" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${v.pct}"` : ""}><i style="width:${known ? v.pct : 30}%"></i></div>
+        ${paste}
+        <p class="hint">${esc(v.hint)}</p>
+      </div>
+    </section>`;
+  }
+  // what came of the last pull from this page (website/app.js pullReportHTML)
+  function pullReportHTML(A) {
+    const r = S.pull.report;
+    if (!r || r.aid !== A.id) return "";
+    const lines = [...(r.notes || []), ...((r.result && r.result.problems) || []).map((p) => `דורשת טיפול: ${p}`)];
+    return `<section class="panel report">
+      <div class="panel-head"><h3>המשיכה האחרונה</h3><span class="meta">${esc(when(r.pulled_at))}</span><span class="end"><span class="tag ${r.result && r.result.total ? "ok" : ""}">${esc(r.summary)}</span></span></div>
+      ${lines.length ? `<ul class="report-lines">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
+    </section>`;
+  }
+
+  function pullView() {
+    const A = cur();
+    if (!A) return coursesView();
+    const P = S.pull, h = S.health, n = NM.countsOf(A), run = P.run && P.run.aid === A.id ? P.run : null;
+    const other = !!P.run && !run, otherA = other && asg(P.run.aid);
+    const v = run ? NM.pullProgress(run.p) : null;
+    const kind = run ? "running" : n.pulled ? "done" : "todo";
+    const can = !!(h && h.pullByScript) && !P.run && !P.busy && !!(S.state && S.state.root);
+    const status = run ? `${ICON.spin}${esc(v.short)}` : A.pulledAt ? `${ICON.check}נמשכה ${esc(when(A.pulledAt))}` : "עוד לא נמשכה";
+    const btn = `<span class="pick-wrap"><button class="btn ${n.pulled ? "secondary" : "primary"} lg" data-act="pull-pick" aria-expanded="${P.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${run || P.busy ? ICON.spin : ICON.pull}${run ? "מושך…" : P.busy ? "מכין סקריפט…" : "משוך הגשות"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && P.pick === A.id ? pullPickHTML(A) : ""}</span>`;
+    const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
+    const warnings = (A.warnings || []).length ? `<div class="banner warn">${ICON.warn}<div>${A.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</div></div>` : "";
+    const idField = A.empty && !run ? panel("המטלה במודל", `<div class="panel-body"><p class="lead-line">${esc(A.title)} עוד לא נמשכה. בפעם הראשונה המערכת צריכה לדעת איזו מטלה במודל זו: מדביקים כאן את הקישור לעמוד המטלה. מהפעם הבאה הוא כבר שמור.</p>
+        <div class="field moodle-id"><label for="moodle-id">הקישור למטלה במודל, או רק המספר שאחרי <span dir="ltr">id=</span></label>
+          <input id="moodle-id" dir="ltr" inputmode="url" autocomplete="off" value="${esc(P.draft[A.id] || "")}" placeholder="https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=…"></div></div>`) : "";
+    const st = run ? v.step : n.pulled ? 4 : -1;
+    const steps = ["הורדה ממודל (סקריפט בדפדפן שלך)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"]
+      .map((t, i) => [t, i < st ? "done" : i === st ? "running" : "pending", i === st && run ? v.short : ""]);
+    const pulls = NM.pullsOf(A), owner = A.owners && A.owners.pull, me = myName();
+    const moodleUrl = A.moodleId ? `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId)}&action=grading` : "";
+    const status2 = panel("מצב המשיכה", `<div class="panel-body"><dl class="kv basis">
+        <div><dt>עבודות בתיקייה</dt><dd class="num">${n.pulled}</dd></div>
+        <div><dt>המשיכה האחרונה</dt><dd>${A.pulledAt ? esc(when(A.pulledAt)) : "עוד לא"}</dd></div>
+        <div><dt>משיכות שנרשמו</dt><dd class="num">${pulls.length}</dd></div>
+        <div><dt>אחראי/ת על המשיכה</dt><dd>${owner ? `${owner.who === me ? "את/ה" : esc(owner.who)}${owner.at ? `, מ-${esc(when(owner.at))}` : ""}` : "אף אחד עוד לא: מי שמושך ראשון נרשם"}</dd></div>
+        <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.moodleId)}</span> · עמוד ההגשות</a>` : "עוד לא ידוע"}</dd></div>
+      </dl>
+      ${A.pulledAt && can ? `<div class="row-end"><button class="btn secondary small" data-act="pull-full">משוך הכול מחדש</button></div>` : ""}</div>`, { lg: "pull" });
+    const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${esc(l.text)}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
+      : `<div class="empty slim">עוד לא נרשמה משיכה של ההגשה הזו.</div>`, { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" });
+    return `${heroHTML(1, "משיכת הגשות", "סקריפט שמדביקים בעמוד ההגשות של מודל מוריד את ההגשות, בדפדפן שלך ובחיבור שלך. המערכת במחשב הזה קולטת אותן לתיקיית הקורס, ממוספרות ובלי שמות. בכל משיכה חוזרת רק מה שחדש או השתנה.", kind, side, "pull")}
+      <div class="stage-stack">${warnings}${healthBlock(A, "pull")}
+      ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
+      ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
+      ${runStepsHTML("שלבי המשיכה", steps)}
+      <div class="split wide-first">${status2}${log}</div></div>`;
+  }
+
+  // ---------- שלב 4: ההחזרה למודל (חלון מעמוד הסקירה) ----------
+  // As the current site uploads (website/app.js prepareLocalSend, startLocalSend, followSend, sendPanelHTML): prepare a
+  // batch (ZIPs on this computer, nothing goes up), a confirm panel, and only after the person's yes there the server
+  // gives the script to paste on Moodle's page. Only "all": a part of the works waits for a decision about Moodle
+  const upAsg = () => asg(S.up.aid);
+  const upJobHere = (A) => NM.sendFor(S.up.job, A);
+  function openUpload(A) {
+    const U = S.up;
+    if (U.aid !== A.id) { U.batch = null; U.scope = "all"; }
+    U.open = true; U.aid = A.id; U.ended = null;
+    render();
+  }
+  async function uploadPrepare() {
+    const A = upAsg(), U = S.up;
+    if (!A || U.busy || (U.job && U.job.running) || !NM.uploadScopeOk(U.scope) || !(S.health && S.health.uploadByScript)) return;
+    U.busy = true; U.batch = null; U.ended = null; render();
+    try {
+      const rep = await NA.uploadPrepare({ course: A.courseFolder, assignment: A.folder, byScript: true });
+      U.batch = { ...rep, aid: A.id };
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      U.busy = false; render();
+    }
+  }
+  // after the yes on the batch (or "המשך" after a stop): the server starts, and gives the script to paste
+  async function uploadStart(batchId, dryRun = false) {
+    const A = upAsg(), U = S.up;
+    if (!A || !batchId || U.busy || (U.job && U.job.running)) return;
+    U.busy = true; U.ended = null; render();
+    try {
+      const rep = await NA.uploadStart({ course: A.courseFolder, assignment: A.folder, batchId, byScript: true, dryRun: !!dryRun });
+      U.script = rep.script ? { script: rep.script, url: rep.url, batchId } : null;
+      delete rep.script;
+      U.job = rep;
+      if (!dryRun) U.batch = null;  // after a dry run the confirm panel stays, for the upload itself
+      U.stopping = false;
+      followSend();
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      U.busy = false; render();
+    }
+  }
+  async function followSend() {
+    const U = S.up;
+    if (U.follow) return;
+    U.follow = true;
+    let job = U.job, shown = job && job.done, failures = 0;
+    try {
+      while (job && job.running) {
+        await sleep(SEND_POLL_MS);
+        try { job = await NA.uploadStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
+        U.job = job;
+        render();
+        if (job.done !== shown) { shown = job.done; await loadFresh(); }  // every ZIP that went up marks its works "הוחזרה"
+      }
+    } catch (e) {
+      toast(`אי אפשר לקבל את מצב ההעלאה: ${NA.describeError(e)}`, ICON.warn);
+    } finally {
+      U.follow = false; U.stopping = false;
+    }
+    await loadFresh();
+    if (job && !job.running) {
+      const text = job.message || (job.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה");
+      const A = asgOf(job.course, job.assignment);
+      if (A) U.ended = { aid: A.id, text, warn: !!job.stopped };
+      if (!job.stopped) U.script = null;
+      render();
+      toast(text, job.stopped ? ICON.warn : ICON.check);
+    }
+  }
+  async function uploadStop() {
+    const U = S.up;
+    if (!U.job || !U.job.running || U.stopping) return;
+    U.stopping = true; render();
+    try {
+      const j = await NA.uploadStop();
+      if (!U.follow) U.job = j;
+    } catch (e) {
+      U.stopping = false; render();
+      toast(NA.describeError(e), ICON.warn);
+    }
+  }
+  async function sendScriptCopy() {
+    const sc = S.up.script;
+    if (!sc) return false;
+    const ok = await copyText(sc.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה נכשלה. לוחצים שוב על הכפתור.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  async function sendScriptGo() {
+    const sc = S.up.script;
+    if (!sc || !(await sendScriptCopy())) return;
+    window.open(sc.url, "_blank", "noopener");
+  }
+
+  // the window's body, by where the return is: running (its script to paste, or its progress), a batch waiting for the
+  // yes, how it ended, or the choice of what goes up. foot: its buttons
+  function uploadBody(A) {
+    const U = S.up, job = U.job, busy = U.busy;
+    if (job && job.running && !upJobHere(A)) {
+      const o = asgOf(job.course, job.assignment);
+      return { body: `<div class="banner">${ICON.spin}<div>העלאה למודל רצה עכשיו ב${esc(o ? o.title : "מטלה אחרת")}. אפשר להכין העלאה חדשה כשהיא תסתיים.</div></div>`,
+        foot: `<button class="btn secondary" data-act="modal-close">סגירה</button>` };
+    }
+    if (job && job.running) {
+      if (job.by_script && job.script_state === "paste") {
+        const sc = U.script && U.script.batchId === job.batch_id ? U.script : null;
+        return { title: `${job.dry_run ? "בדיקה יבשה מול מודל" : "העלאה למודל"}: הסקריפט מוכן`, body: `
+          <p class="send-line">${ICON.spin}<b>${sc ? "לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:" : "ההעלאה מחכה לסקריפט, אבל העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה."}</b></p>
+          ${sc ? UPLOAD_PASTE_STEPS : ""}
+          <p class="hint">${job.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את קובצי ה-ZIP שאישרת, למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה ציון או הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>`,
+          foot: `<span class="tag warn">מחכה שתדביקו</span>
+            <button class="btn ghost" data-act="send-stop" ${U.stopping ? "disabled" : ""}>ביטול</button>
+            ${sc ? `<button class="btn secondary" data-act="send-script-copy">העתק שוב</button>
+            <button class="btn primary" data-act="send-script-go">${ICON.upload}העתק את הסקריפט ופתח את מודל</button>` : ""}` };
+      }
+      const pct = NM.sendPct(job);
+      return { title: job.phase === "grades" ? "העלאת ציונים למודל" : "העלאה למודל", body: `
+          <p class="send-line">${ICON.spin}<b>${esc(NM.sendText(job))}</b></p>
+          <div class="send-bar" role="progressbar" aria-label="התקדמות ההעלאה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+          ${job.by_script ? `<p class="hint">הסקריפט רץ בלשונית של מודל: לא סוגרים אותה עד שהפס שבראשה ירוק.</p>` : ""}
+          ${U.stopping ? `<p class="hint">ביקשת לעצור: ההעלאה תיעצר אחרי הקובץ הנוכחי.</p>` : ""}`,
+        foot: `${job.phase === "grades" ? "" : `<span class="tag">${job.done || 0} מתוך ${job.total} הועלו</span>
+          <button class="btn secondary" data-act="send-stop" ${U.stopping ? "disabled" : ""}>עצור אחרי הקובץ הנוכחי</button>`}
+          <button class="btn ghost" data-act="modal-close">להמשיך ברקע</button>` };
+    }
+    const b = U.batch && U.batch.aid === A.id ? U.batch : null;
+    if (b) {
+      const notes = NM.batchNotes(b), noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+      if (!(b.zips || []).length) {
+        return { body: `<p class="send-line"><b>אין עבודות חדשות להעלאה</b></p>${noteList}`, foot: `<button class="btn secondary" data-act="send-cancel">סגור</button>` };
+      }
+      return { title: "אישור העלאה למודל", body: `
+          <p class="send-line"><b>${esc(b.summary)}</b></p>
+          <div class="up-what"><dl class="kv">
+            <div><dt>המטלה</dt><dd>${esc(b.title || A.title)}${b.assignment_id ? ` · מודל <span dir="ltr">${esc(b.assignment_id)}</span>` : ""}</dd></div>
+            <div><dt>קובצי ZIP</dt><dd class="num">${b.zips.length}</dd></div>
+            <div><dt>סטודנטים</dt><dd class="num">${esc(b.students)}</dd></div>
+            <div><dt>קבצים</dt><dd class="num">${esc(b.files)}</dd></div>
+          </dl></div>
+          <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span>${esc(z.count)} files, ${esc(z.mb)} MB</span></li>`).join("")}</ul>
+          ${noteList}
+          ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך. הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}
+          <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>`,
+        foot: `<span class="tag warn">ממתין לאישור</span>
+          <button class="btn secondary" data-act="send-cancel" ${busy ? "disabled" : ""}>ביטול</button>
+          ${b.by_script ? `<button class="btn secondary" data-act="send-dry" ${busy ? "disabled" : ""}>בדיקה יבשה</button>` : ""}
+          <button class="btn primary" data-act="send-confirm" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.upload}כן, להעלות</button>` };
+    }
+    const block = healthBlock(A, "upload");
+    if (block) return { body: block, foot: `<button class="btn secondary" data-act="modal-close">סגירה</button>` };
+    // what goes up: the choice, how many of each, and what each student gets
+    const V = rvOf(A), seen = seenSet(A), sel = selSet(V), subs = A.subs || [];
+    const sets = Object.fromEntries(["all", "seen", "sel"].map((k) => [k, NM.uploadNumbers(subs, k, seen, sel)]));
+    const pick = sets[U.scope] || [], notSeen = pick.filter((id) => !seen.has(id)).length, ok = NM.uploadScopeOk(U.scope);
+    const opt = (k, label, small) => `<label class="rcard" ${sets[k].length || k === U.scope ? "" : 'aria-disabled="true"'}><input type="radio" name="up-pick" data-up-pick="${k}" ${U.scope === k ? "checked" : ""} ${sets[k].length || k === U.scope ? "" : "disabled"}>
+      <div><b>${label}</b><small>${small}</small></div><span class="n num">${sets[k].length}</span></label>`;
+    const stopped = upJobHere(A) && job.stopped ? `<div class="banner warn">${ICON.warn}<div><b>ההעלאה הקודמת נעצרה: ${job.done || 0} מתוך ${job.total} הועלו.</b> ${esc(job.stopped === "needs_login" ? "צריך להתחבר שוב למודל בכרום. אחרי ההתחברות לוחצים 'המשך'." : job.message || "")}</div>
+        ${NM.RESUMABLE.includes(job.stopped) ? `<button class="btn primary small" data-act="send-resume" ${busy ? "disabled" : ""}>${ICON.redo}המשך</button>` : ""}</div>` : "";
+    const ended = U.ended && U.ended.aid === A.id ? `<div class="notice ${U.ended.warn ? "" : "ok"}">${U.ended.warn ? ICON.warn : ICON.check}<div><b>${esc(U.ended.text)}</b></div></div>` : "";
+    return { body: `${ended}${stopped}
+        <div class="up-pick">
+          ${opt("all", "כל העבודות הבדוקות", "כולל עבודות שלא עברת עליהן")}
+          ${opt("seen", "רק העבודות שעברת עליהן", 'מה שסימנת "עברתי"')}
+          ${opt("sel", "רק מה שסימנת בטבלה", "תיבות הסימון בעמוד הסקירה")}
+        </div>
+        ${ok ? "" : `<p class="send-warn" role="status">${ICON.warn}<span>מחכה להחלטה על מודל: העלאה של חלק מהעבודות עוד לא נתמכת</span></p>`}
+        <div class="up-what"><dl class="kv">
+          <div><dt>עולות למודל</dt><dd>${ok && pick.length ? "עד " : ""}${plural(pick.length, "עבודה אחת", "עבודות")}${ok ? ": רק מה שחדש או השתנה מאז ההעלאה האחרונה" : ""}</dd></div>
+          <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : "אין: עברת על כולן"}</dd></div>
+          <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות</dd></div>
+          <div><dt>הציונים</dt><dd>לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד</dd></div>
+          <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}${A.moodleId ? ` (<span dir="ltr">${esc(A.moodleId)}</span>)` : ""}</dd></div>
+        </dl></div>
+        <p class="hint">"הכנת הקבצים" בונה במחשב הזה את קובצי ה-ZIP ומראה בדיוק מה יעלה. עוד לא עולה כלום.</p>`,
+      foot: `<span class="hint">שום דבר לא עולה לפני "כן, להעלות".</span>
+        <button class="btn secondary" data-act="modal-close">ביטול</button>
+        <button class="btn primary" data-act="send-prepare" ${ok && pick.length && !busy ? "" : "disabled"}>${busy ? ICON.spin : ICON.upload}${busy ? "מכין…" : "הכנת הקבצים"}</button>` };
+  }
+  function uploadModalHTML() {
+    const A = upAsg();
+    if (!A) return "";
+    const x = uploadBody(A), c = course(A.courseId);
+    return `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="up-title">
+      <div class="modal-head"><div><h2 id="up-title">${esc(x.title || "העלאה למודל")}</h2><p>${esc(A.title)}${c ? ` · ${esc(c.name)}` : ""}</p></div>
+        <span class="end" style="display:flex;gap:8px;align-items:center;margin-inline-start:auto">${lgBtn("upload")}
+        ${S.up.busy ? "" : `<button class="icon-act" data-act="modal-close" aria-label="סגירה">${ICON.close}</button>`}</span></div>
+      ${lgBox("upload", true)}
+      <div class="modal-body">${x.body}</div>
+      <div class="modal-foot">${x.foot}</div></div>`;
+  }
+  function renderModal() {
+    const m = $("#modal");
+    if (!m) return;
+    const html = S.up.open ? uploadModalHTML() : "";
+    m.hidden = !html;
+    m.innerHTML = html;
+  }
+  // on the review page: the upload of this assignment, running or stopped, also with the window closed
+  function uploadBanner(A) {
+    const job = S.up.job;
+    if (!upJobHere(A) || S.up.open) return "";
+    if (job.running) return `<div class="banner">${ICON.spin}<div><b>${job.by_script && job.script_state === "paste" ? "ההעלאה למודל מחכה שתדביקו את הסקריפט בעמוד ההגשות של מודל." : esc(NM.sendText(job))}</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
+    if (job.stopped) return `<div class="banner warn">${ICON.warn}<div><b>ההעלאה למודל נעצרה: ${job.done || 0} מתוך ${job.total} הועלו.</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
+    return "";
+  }
+
   // ---------- שלב 4: הסקירה, כל העבודות של ההגשה ----------
   // why the grading asked for a person (website/app.js REVIEW_KIND, the titles)
   const REVIEW_KIND = {
@@ -352,6 +1103,7 @@
     const allSel = shown.length > 0 && shown.every((s) => V.sel[s.id]);
     const rubric = A.rubric || [];
     return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${lgBtn("rvStats")}</span></header>
+      ${uploadBanner(A)}
       ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי בעבודה מכאן מעדכן את הציון ואת ה-PDF במערכת, והוא יעלה למודל בהחזרה הבאה.</div></div>` : ""}
       <div class="rv-stats">
         <div class="stat"><span class="stat-l">ממוצע</span><span class="stat-v num">${NM.mean(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
@@ -863,9 +1615,9 @@
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
-    pull: stagePage(1, "משיכת הגשות", "ההגשות של מודל, ממוספרות ובלי שמות, בתיקיית הקורס."),
+    pull: pullView,
     rubric: stagePage(2, "יצירת מחוון", "המחוון שלפיו נבדקות כל העבודות של ההגשה."),
-    grade: stagePage(3, "בדיקה וציון", "כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב קצר."),
+    grade: gradeView,
     review: reviewView,
     "course-settings": () => notYetView("הגדרות הקורס", `${course() ? `${esc(course().name)}. ` : ""}חלות על כל ההגשות של הקורס.`),
     "course-free": () => notYetView("הגדרות הקורס: במילים שלי", `${course() ? `${esc(course().name)}. ` : ""}מה שמגדירים לבדיקה בקורס, בחופשיות.`),
@@ -893,7 +1645,7 @@
     const conn = (ok, label, text) => `<a class="conn ${ok ? "ok" : ""}" href="../"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
       ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה")}
-      ${conn(false, "מודל", "ידנית, לפי הפרוטוקול")}
+      ${conn(!!(S.health && S.health.pullByScript), "מודל", S.health && S.health.pullByScript ? "בסקריפט בדפדפן שלך" : "ידנית, לפי הפרוטוקול")}
       <p class="proto-note">ממשק חדש, בבנייה: המספרים אמיתיים, ומה שעוד לא מחובר פתוח באב-טיפוס.</p>`;
   }
   // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
@@ -920,6 +1672,7 @@
     const keep = ae && ae.id ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
     if (gate) {
       menu(false);
+      $("#modal").hidden = true;
       $("#login").innerHTML = gate === "loading" ? loadingHTML() : gate === "offline" ? offlineHTML() : nameHTML();
     } else {
       pickDefaults();
@@ -931,6 +1684,7 @@
       lastView = view;
       renderNav();
       renderPickers();
+      renderModal();
       $("#folder-badge").hidden = !(S.state && S.state.root);
     }
     if (keep) { const el = document.getElementById(keep.id); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
@@ -950,6 +1704,13 @@
         changesFailed = 0;
         if (S.nameErrorNet) { S.nameError = ""; S.nameErrorNet = false; }  // "no connection" from a name save: there is one now
         pickDefaults();
+        // a grading run or an upload of this computer that began before this page (or in the current site): follow it
+        if (!S.grade.follow) S.grade.job = next.grading || null;
+        if (S.grade.job && S.grade.job.running) setTimeout(followGrade, 0);
+        if (!S.up.follow) S.up.job = next.sending || null;
+        if (S.up.job && S.up.job.running) setTimeout(followSend, 0);
+        setTimeout(resumePull, 0);
+        healthOf();
       } catch (e) {
         S.error = e;
       } finally {
@@ -968,7 +1729,8 @@
   // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
   // a note being edited or placed, a save under way, feedback not saved
   const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim())
-    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length);
+    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length
+    || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
   // (which waits for this one first) all ask. pollP: the round in flight
   let pollP = null, changesFailed = 0, reloading = false;
@@ -1047,6 +1809,15 @@
     }
     if (t.closest("#sidebar a, #sidebar [data-act]")) menu(false);
 
+    // the stage pages: the chips of the picks; a click outside a pick closes it
+    const gChip = t.closest("[data-grade-chip]");
+    if (gChip) { S.grade.count = Number(gChip.dataset.gradeChip); store.set("gradeCount", S.grade.count); render(); return; }
+    const pChip = t.closest("[data-pull-chip]");
+    if (pChip) { S.pull.limit = Number(pChip.dataset.pullChip); render(); return; }
+    if (S.grade.pick && !t.closest(".grade-pick") && !t.closest('[data-act="grade-pick"]')) { S.grade.pick = null; render(); }
+    if (S.pull.pick && !t.closest(".pull-pick") && !t.closest('[data-act="pull-pick"]')) { S.pull.pick = null; render(); }
+    if (t.id === "modal" && !S.up.busy) { S.up.open = false; render(); return; }  // the dimmed page around the window
+
     // the review: choosing, filtering, opening a work
     const A = cur(), W = S.work;
     const selBox = t.closest("[data-sel]");
@@ -1081,9 +1852,33 @@
       case "sel-clear": if (A) { rvOf(A).sel = {}; render(); } return;
       case "finish": if (A) { rvOf(A).finished = true; render(); toast("סיימת. עכשיו אפשר לפתוח את ההעלאה למודל."); } return;
       case "unfinish": if (A) { rvOf(A).finished = false; render(); } return;
-      case "upload-open":
-        toast("ההעלאה למודל עוד לא מחוברת בממשק החדש, ושום דבר לא עלה. בינתיים מחזירים לפי הפרוטוקול הידני, או באתר הנוכחי.", ICON.warn);
-        return;
+      case "upload-open": case "upload-view": if (A) openUpload(A); return;
+      case "modal-close": if (!S.up.busy) { S.up.open = false; render(); } return;
+      case "send-prepare": uploadPrepare(); return;
+      case "send-cancel": S.up.batch = null; render(); return;
+      case "send-confirm": if (S.up.batch) uploadStart(S.up.batch.id); return;
+      case "send-dry": if (S.up.batch) uploadStart(S.up.batch.id, true); return;
+      case "send-stop": uploadStop(); return;
+      case "send-resume": if (S.up.job) uploadStart(S.up.job.batch_id); return;
+      case "send-script-go": sendScriptGo(); return;
+      case "send-script-copy": sendScriptCopy(); return;
+      case "health-retry": S.healthErr = null; render(); return;
+      // the grading page
+      case "grade-pick": if (A) { S.grade.pick = S.grade.pick === A.id ? null : A.id; render(); $("#grade-count")?.select(); } return;
+      case "grade-pick-close": S.grade.pick = null; render(); return;
+      case "grade-go": gradeGo(); return;
+      case "grade-stop": gradeStop(); return;
+      case "claim-next": changeClaims({ next: Math.max(1, S.grade.teamCount || 1) }); return;
+      case "release-mine": if (A) changeClaims({ release: NM.gradeInfo(A, myName()).myLeft }); return;
+      // the pull page
+      case "pull-pick": if (A) { S.pull.pick = S.pull.pick === A.id ? null : A.id; render(); } return;
+      case "pull-pick-close": S.pull.pick = null; render(); return;
+      case "pull-go": S.pull.pick = null; startPull({ limit: S.pull.limit }); S.pull.limit = 0; return;  // the flow keeps how many
+      case "pull-full": startPull({ full: true }); return;
+      case "pull-script-go": pullScriptGo(); return;
+      case "pull-script-copy": pullScriptCopy(); return;
+      case "pull-script-close": S.pull.script = null; render(); return;
+      case "pull-script-cancel": NA.pullCancel().catch(() => {}); return;
       case "wk-back":
         if (!W || W.busy) return;
         if (openFirst()) { toast(openFirst(), ICON.warn); return; }
@@ -1109,6 +1904,7 @@
     if ((t.id === "course-select" || t.id === "assignment-select") && openFirst()) { toast(openFirst(), ICON.warn); renderPickers(); return; }
     if (t.id === "course-select") { S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null; render(); return; }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
+    if (t.dataset && t.dataset.upPick) { S.up.scope = t.dataset.upPick; render(); return; }
     if (t.id === "ne-q" && S.work && S.work.edit) {
       const e = S.work.edit, A = asg(S.work.aid), q = (A.rubric || [])[Number(t.value)];
       e.qi = q ? Number(t.value) : -1;
@@ -1121,6 +1917,20 @@
     touched(e);
     const t = e.target;
     if (t.id === "nm-name") S.nameDraft = t.value;
+    if (t.id === "grade-count") {
+      S.grade.count = Math.max(1, parseInt(t.value, 10) || 1);
+      store.set("gradeCount", S.grade.count);
+      const go = $("#grade-go-n");
+      if (go) go.textContent = `בדוק ${Math.min(S.grade.count, Number(t.max) || S.grade.count)}`;
+    }
+    if (t.id === "team-count") { S.grade.teamCount = Math.max(1, parseInt(t.value, 10) || 1); store.set("teamCount", S.grade.teamCount); }
+    if (t.id === "pull-limit") {
+      S.pull.limit = Math.max(0, parseInt(t.value, 10) || 0);
+      const go = $("#pull-go-label");
+      if (go) go.textContent = pullGoLabel();
+      document.querySelectorAll("[data-pull-chip]").forEach((c) => c.setAttribute("aria-pressed", String(Number(c.dataset.pullChip) === S.pull.limit)));
+    }
+    if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
     if (t.id === "wk-fb" && S.work) {
@@ -1146,6 +1956,10 @@
       if (A) openWork(A, e.target.dataset.open);
       return;
     }
+    if (e.key === "Enter" && e.target.id === "pull-limit") { e.preventDefault(); S.pull.pick = null; startPull({ limit: S.pull.limit }); S.pull.limit = 0; return; }
+    if (e.key === "Enter" && e.target.id === "grade-count") { e.preventDefault(); gradeGo(); return; }
+    if (e.key === "Escape" && S.up.open && !S.up.busy) { S.up.open = false; render(); return; }
+    if (e.key === "Escape" && (S.grade.pick || S.pull.pick)) { S.grade.pick = null; S.pull.pick = null; render(); return; }
     if (e.key === "Escape" && $("#sidebar").classList.contains("open")) menu(false);
     else if (e.key === "Escape" && S.work && S.work.placing) { S.work.placing = false; releaseBase(); render(); }
   });
@@ -1156,7 +1970,9 @@
     const why = openFirst();
     if (why) { history.replaceState(null, "", lastHash || location.pathname + location.search); toast(why, ICON.warn); return; }
     lastHash = location.hash;
-    S.work = null; render();
+    S.work = null; S.grade.pick = null; S.pull.pick = null;
+    if (route() === "grade") S.cset = {};
+    render();
   });
 
   render();

@@ -393,5 +393,152 @@ test("moodleGrade in each mode", () => {
   assert.strictEqual(NM.moodleGrade(s({ mode: "table", table: [{ from: 50, to: 80 }] }), 10, 100), 10);
 });
 
+
+// ---------- the grading page: what the grading reads, the team's split, the run ----------
+test("settingsLine: the course settings in one line, as the grading reads them", () => {
+  assert.strictEqual(NM.settingsLine({ level: "strict", ignore: { calc: true, copy: false }, learned: [{ text: "א" }, { text: "ב" }, { text: "ג" }], free: { text: "" } }),
+    "רמה מחמירה · מתעלמים מטעויות חישוב · 3 כללים");
+  assert.strictEqual(NM.settingsLine({ level: "lenient", ignore: { calc: true, copy: true }, learned: [{ text: "x" }], free: { text: "  מקבלים גם סימון אחר\n" } }),
+    "רמה מקלה · מתעלמים מטעויות חישוב ומטעויות בהעתקת השאלה · כלל אחד · הגדרות במילים שלך");
+  assert.strictEqual(NM.settingsLine({ level: "normal", ignore: { calc: false, copy: false }, learned: [], free: { text: "" } }), "רמה רגילה");
+  assert.strictEqual(NM.settingsLine(null), "רמה רגילה");
+});
+test("settingsLine: a value grading doesn't know counts as its default (grading/course_rules.text)", () => {
+  assert.strictEqual(NM.settingsLine({ level: "harsh", ignore: { calc: "yes", copy: 1 }, learned: "x", free: { text: 5 } }), "רמה רגילה");
+  assert.strictEqual(NM.settingsLine({ learned: [{ text: "  " }, null, { text: "כלל" }, { at: "x" }] }), "רמה רגילה · כלל אחד");
+});
+
+const team = { subs: [
+  { id: "0001", status: "graded", claim: { who: "מתן", at: "t" } },
+  { id: "0002", status: "pulled", claim: { who: "מתן", at: "t" } },
+  { id: "0003", status: "pulled", claim: null },
+  { id: "0004", status: "pulled", claim: null },
+  { id: "0005", status: "pulled", claim: { who: "יוסי", at: "t" } },
+  { id: "0006", status: "graded", claim: { who: "יוסי", at: "t" } },
+  { id: "0007", status: "grading", claim: { who: "מתן", at: "t" } },
+  { id: "0008", status: "pulled", claim: { who: "דנה", at: "t" } },
+] };
+test("gradeInfo: mine, free, held by others (website/app.js info())", () => {
+  const g = NM.gradeInfo(team, "מתן");
+  assert.strictEqual(g.toGrade, 5);
+  assert.deepStrictEqual(g.myLeft, ["0002"]);
+  assert.strictEqual(g.free, 2);
+  assert.strictEqual(g.canTake, 3);
+  assert.strictEqual(g.heldByOthers, 2);
+  assert.strictEqual(g.grading, 1);
+  assert.deepStrictEqual(g.mine, { who: "מתן", all: 3, left: 1 });
+  assert.deepStrictEqual(g.others, [{ who: "יוסי", all: 2, left: 1 }, { who: "דנה", all: 1, left: 1 }]);
+});
+test("gradeInfo: no name, no claims", () => {
+  const g = NM.gradeInfo({ subs: [{ id: "1", status: "pulled", claim: null }, { id: "2", status: "pulled", claim: { who: "x", at: "t" } }] }, "");
+  assert.deepStrictEqual(g.myLeft, []);
+  assert.strictEqual(g.free, 1);
+  assert.strictEqual(g.canTake, 1);
+  assert.deepStrictEqual(g.mine, { who: "", all: 0, left: 0 });
+  assert.strictEqual(NM.gradeInfo(null, "x").toGrade, 0);
+});
+test("gradeCount and gradeChips (website/app.js gradePickHTML)", () => {
+  assert.strictEqual(NM.gradeCount(100, 18), 18);
+  assert.strictEqual(NM.gradeCount(5, 18), 5);
+  assert.strictEqual(NM.gradeCount(0, 18), 1);
+  assert.strictEqual(NM.gradeCount("x", 18), 1);
+  assert.deepStrictEqual(NM.gradeChips(18), [18]);
+  assert.deepStrictEqual(NM.gradeChips(60), [25, 50, 60]);
+  assert.deepStrictEqual(NM.gradeChips(100), [25, 50, 100]);
+  assert.deepStrictEqual(NM.gradeChips(0), []);
+});
+test("gradeBody: the same body the current site sends, from its saved choices on this computer", () => {
+  const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
+  const b = NM.gradeBody(A, ["0003"], {});
+  assert.deepStrictEqual(Object.keys(b), ["course", "assignment", "ids", "model", "parallel", "sendSolution", "instructions"]);
+  assert.strictEqual(b.model, "claude-opus-5-5");
+  assert.strictEqual(b.parallel, 5);
+  assert.strictEqual(b.sendSolution, true);
+  assert.strictEqual(b.instructions, NM.GRADE_INSTR);
+  assert.ok(NM.GRADE_INSTR.startsWith("לבדוק כל שאלה בנפרד, לפי המחוון ולפי הפתרון הרשמי.\n"));
+  const mine = NM.gradeBody(A, ["0003"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "רק זה" });
+  assert.deepStrictEqual([mine.model, mine.parallel, mine.sendSolution, mine.instructions], ["claude-sonnet-5-5", 2, false, "רק זה"]);
+});
+test("gradeProgress and gradeEnd (website/app.js followGrade)", () => {
+  assert.deepStrictEqual(NM.gradeProgress({ running: true, done: { "0001": "graded", "0002": "failed" }, total: 8 }),
+    { done: 2, total: 8, pct: 25, text: "נבדקו 2 מתוך 8…" });
+  assert.strictEqual(NM.gradeProgress({ running: true, stopping: true, done: { 1: "graded" }, total: 8 }).text, "עוצר… (נבדקו 1)");
+  assert.strictEqual(NM.gradeProgress({}).pct, 0);
+  assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 3", report: { failed: {}, stopped: [] } }), { text: "הבדיקה הסתיימה: נבדקו 3", warn: false });
+  assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 1", report: { failed: {}, stopped: ["0004"] } }), { text: "הבדיקה נעצרה: נבדקו 1", warn: true });
+  assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 2", report: { failed: { "0003": "x" }, stopped: [] } }), { text: "הבדיקה הסתיימה: נבדקו 2", warn: true });
+  assert.deepStrictEqual(NM.gradeEnd({ error: "אין מחוון", summary: "" }), { text: "אין מחוון", warn: true });
+});
+
+// ---------- the pull page ----------
+test("parseMoodleId: a link to the assignment, or only its number (website/app.js)", () => {
+  assert.strictEqual(NM.parseMoodleId("https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading"), "3438636");
+  assert.strictEqual(NM.parseMoodleId(" 3438636 "), "3438636");
+  assert.strictEqual(NM.parseMoodleId("abc"), null);
+  assert.strictEqual(NM.parseMoodleId(""), null);
+  assert.strictEqual(NM.parseMoodleId(undefined), null);
+});
+test("pullBody: the bodies of POST api/pull, as the current site sends them", () => {
+  const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
+  assert.deepStrictEqual(NM.pullBody(A, { script: true }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true });
+  assert.deepStrictEqual(NM.pullBody(A, { byScript: true, limit: 30 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", limit: 30, byScript: true });
+  assert.deepStrictEqual(NM.pullBody(A, { script: true, full: true, limit: 30 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true, full: true });
+  assert.deepStrictEqual(NM.pullBody(A, { byScript: true, moodleId: "3438636" }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", moodleId: "3438636", byScript: true });
+  assert.deepStrictEqual(NM.pullBody(A, { script: true, limit: 0 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true });
+});
+test("pullProgress: the phases of GET api/pull, in words and percent (website/app.js pullPhase, pullView)", () => {
+  const paste = NM.pullProgress({ phase: "paste" });
+  assert.strictEqual(paste.step, 0);
+  assert.strictEqual(paste.pct, null);
+  assert.strictEqual(paste.text, "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל");
+  const parts = NM.pullProgress({ phase: "parts", done: 3, total: 15 });
+  assert.strictEqual(parts.pct, 12);
+  assert.strictEqual(parts.text, "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו");
+  assert.strictEqual(NM.pullProgress({ phase: "parts", done: 3, total: 0 }).text, "מוריד ממודל בחלקים: 3 חלקים הגיעו עד עכשיו");
+  assert.strictEqual(NM.pullProgress({ phase: "check", done: 1, total: 2 }).pct, 65);
+  assert.strictEqual(NM.pullProgress({ phase: "extract", done: 1, total: 2 }).pct, 80);
+  const n = NM.pullProgress({ phase: "number", done: 10, total: 20 });
+  assert.deepStrictEqual([n.step, n.pct, n.text], [3, 95, "ממספר הגשות: 10 מתוך 20"]);
+  assert.strictEqual(NM.pullProgress({}).text, "מתחיל משיכה ממודל…");
+  assert.strictEqual(NM.pullProgress({ phase: "parts", done: 3, total: 15, eta_s: 30 }).text,
+    "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו · נשארה פחות מדקה להורדה, ואחריה עוד כדקה במחשב");
+  assert.strictEqual(NM.pullProgress({ phase: "number", done: 1, total: 20, eta_s: 180 }).text, "ממספר הגשות: 1 מתוך 20 · נשארו בערך 3 דקות");
+});
+test("pullsOf: the pulls of the assignment's log, newest first", () => {
+  const A = { log: [{ at: "2026-12-01T10:00", kind: "pull", text: "נמשכו הגשות ממודל" }, { at: "2026-12-02T10:00", kind: "grade", text: "x" },
+    { at: "2026-12-03T09:00", kind: "pull", text: "נמשכו הגשות ממודל" }] };
+  assert.deepStrictEqual(NM.pullsOf(A).map((l) => l.at), ["2026-12-03T09:00", "2026-12-01T10:00"]);
+  assert.deepStrictEqual(NM.pullsOf({}), []);
+});
+
+// ---------- the return ----------
+test("uploadScopeOk: the system uploads all that is new or changed; part of the works waits for a decision", () => {
+  assert.strictEqual(NM.uploadScopeOk("all"), true);
+  assert.strictEqual(NM.uploadScopeOk("seen"), false);
+  assert.strictEqual(NM.uploadScopeOk("sel"), false);
+});
+test("batchNotes: what the confirm panel says under the ZIPs (website/app.js sendPanelHTML)", () => {
+  const many = Array.from({ length: 23 }, (_, i) => String(i + 1).padStart(4, "0"));
+  assert.deepStrictEqual(NM.batchNotes({ not_approved: ["0001", "0002"], too_big: ["0009"], resubmitted: many }), [
+    "לידיעה: 2 מהן עוד לא סומנו כמאושרות בקובצי הציונים.",
+    "גדולות מדי ולא ייכללו: 0009",
+    `הוגשו מחדש אחרי הבדיקה ולא ייכללו: ${many.slice(0, 20).join(", ")} ועוד 3`,
+  ]);
+  assert.deepStrictEqual(NM.batchNotes({ zips: [] }), []);
+});
+test("sendFor, sendText, sendPct and RESUMABLE (website/app.js sendHere, sendProgressText)", () => {
+  const A = { courseFolder: "Linear Algebra", folder: "Assignment 0" };
+  const job = { course: "Linear Algebra", assignment: "Assignment 0", running: true, done: 1, total: 4 };
+  assert.strictEqual(NM.sendFor(job, A), true);
+  assert.strictEqual(NM.sendFor({ ...job, assignment: "Assignment 1" }, A), false);
+  assert.strictEqual(NM.sendFor(null, A), false);
+  assert.strictEqual(NM.sendText(job), "מעלה קובץ 2 מתוך 4…");
+  assert.strictEqual(NM.sendText({ ...job, done: 4 }), "מעלה קובץ 4 מתוך 4…");
+  assert.strictEqual(NM.sendText({ ...job, phase: "grades" }), "מעלה את הציונים למודל…");
+  assert.strictEqual(NM.sendPct(job), 25);
+  assert.strictEqual(NM.sendPct({ total: 0 }), 0);
+  assert.deepStrictEqual(NM.RESUMABLE, ["needs_login", "user", "error"]);
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
