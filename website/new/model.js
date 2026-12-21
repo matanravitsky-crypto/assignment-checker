@@ -816,6 +816,17 @@
     settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
     review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
   };
+  // what a viewer may see (moodle/access.allows "sees:<what>", website/access.js sees): no list (me null) and the admin
+  // see all; nobody sees outside their courses; then /api/auth's `sees`, which the server already worked out by role
+  // (a manager or an editor sees everything in their courses, a viewer "progress" plus what the admin opened)
+  function sees(me, what, course) {
+    if (!me || me.role === "admin") return true;
+    if (course != null && Array.isArray(me.courses) && !me.courses.includes(course)) return false;
+    if (!Array.isArray(me.sees)) return me.role === "manager" || me.role === "editor" || what === "progress";
+    return me.sees.includes(what);
+  }
+  // the review page of a person who does not see the works and grades of the course: this one line, and no call for them
+  const NO_WORKS = `אין לך הרשאה לראות את העבודות והציונים בקורס הזה, אז אין כאן מה לסקור. ${ASK_FOR_IT}`;
   // "" when `thing` is theirs, else the one line that says why not
   function denied(me, thing) {
     const m = MAY[thing];
@@ -943,7 +954,7 @@
     KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
-    MAY, denied, ACT_THING, actDenied, ROLE_NAMES, roleName, firstName, hello,
+    MAY, denied, sees, NO_WORKS, ACT_THING, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;

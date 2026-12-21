@@ -1371,6 +1371,7 @@
   // "עברתי" of this assignment: GET api/new/reviewed, once per assignment (and again after "סיימתי עם העבודה")
   function loadReviewed(A) {
     if (S.reviewed && S.reviewed.aid === A.id) return;
+    if (!NM.sees(person(), "works", A.courseFolder)) return;  // the server would refuse it (sees:works): never asked
     const aid = A.id;
     S.reviewed = { aid, mine: new Set(), loading: true, error: "" };
     NA.reviewed({ course: A.courseFolder, assignment: A.folder }).then(
@@ -1392,6 +1393,9 @@
   function reviewView() {
     const A = cur();
     if (!A) return coursesView();
+    // a viewer who does not see works and grades: one calm line, and no call for "עברתי", pages or notes
+    if (!NM.sees(person(), "works", A.courseFolder)) return `<div class="page-head"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div></div>
+      ${denyBanner(NM.NO_WORKS)}`;
     loadReviewed(A);
     if (S.work && S.work.aid === A.id && (A.subs || []).some((s) => s.id === S.work.id)) return workView();
     const W = NM.reviewable(A), n = NM.countsOf(A);

@@ -1179,5 +1179,41 @@ test("grades only: the confirm panel, its hint and the stopped grades say what t
   assert.ok(!NEW_APP.includes("לא עולים בדרך הזו"), "no text left that says the grades don't go up by the script");
 });
 
+// ---------- what a viewer sees (moodle/access.allows "sees:<what>"), as /api/auth's me gives it ----------
+test("sees: no list and the admin see all; nobody sees outside their courses; then the server's own `sees`", () => {
+  const LA = "Linear Algebra", DM = "Discrete Mathematics";
+  assert.strictEqual(NM.sees(null, "works", LA), true);
+  assert.strictEqual(NM.sees({ role: "admin", courses: null, sees: [] }, "works", DM), true);
+  const viewer = { role: "viewer", courses: [LA], can: [], sees: ["progress"] };
+  assert.strictEqual(NM.sees(viewer, "works", LA), false);
+  assert.strictEqual(NM.sees(viewer, "progress", LA), true);
+  assert.strictEqual(NM.sees(viewer, "progress", DM), false);
+  const opened = { ...viewer, sees: ["progress", "works"] };  // the admin opened the works to this viewer
+  assert.strictEqual(NM.sees(opened, "works", LA), true);
+  assert.strictEqual(NM.sees(opened, "works", DM), false);
+  const editor = { role: "editor", courses: [LA], can: ["grade"], sees: ["progress", "works", "stats", "reports"] };
+  assert.strictEqual(NM.sees(editor, "works", LA), true);
+  assert.strictEqual(NM.sees(editor, "works", DM), false);
+  assert.strictEqual(NM.sees({ role: "manager", courses: [LA] }, "works", LA), true);  // an older answer with no `sees`
+  assert.strictEqual(NM.sees({ role: "viewer", courses: [LA] }, "works", LA), false);
+  assert.strictEqual(NM.sees(viewer, "works"), false);  // no course given: only the role and `sees`
+});
+test("sees: the same rule as the server's moodle/access.allows and the current site's website/access.js", () => {
+  const PY = require("fs").readFileSync(path.join(__dirname, "..", "..", "moodle", "access.py"), "utf8");
+  assert.ok(PY.includes('return who["role"] in ("manager", "editor") or what == "progress" or what in (who.get("sees") or ())'));
+  assert.ok(PY.includes('if course is not None and who.get("courses") is not None and course not in who["courses"]:'));
+  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "access.js"), "utf8")
+    .includes("const sees = (what) => { const m = me(); return !m || m.sees.includes(what); };"));
+});
+test("a viewer who does not see works gets one calm line on review, and /new never asks api/new/reviewed for them", () => {
+  assert.ok(NM.NO_WORKS.startsWith("אין לך הרשאה לראות את העבודות והציונים בקורס הזה") && NM.NO_WORKS.endsWith("אפשר לבקש אותה מהאדמין או ממנהל הקורס."));
+  const load = NEW_APP.slice(NEW_APP.indexOf("function loadReviewed(A) {"), NEW_APP.indexOf("NA.reviewed({"));
+  assert.ok(load.includes('if (!NM.sees(person(), "works", A.courseFolder)) return;'), "loadReviewed returns before NA.reviewed");
+  const view = NEW_APP.slice(NEW_APP.indexOf("function reviewView() {"), NEW_APP.indexOf("loadReviewed(A);", NEW_APP.indexOf("function reviewView() {")));
+  assert.ok(view.includes('if (!NM.sees(person(), "works", A.courseFolder)) return') && view.includes("denyBanner(NM.NO_WORKS)"),
+    "the review page answers with the line before it loads anything");
+  assert.strictEqual((NEW_APP.match(/NA\.reviewed\(/g) || []).length, 1, "one call of api/new/reviewed, in loadReviewed");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
