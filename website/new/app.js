@@ -55,7 +55,7 @@
     courses: ["הקורסים שלי", [
       "<b>כל כרטיס</b> הוא תיקיית קורס בתיקייה המשותפת. לחיצה פותחת את ההגשות שלו.",
       `השורה "עכשיו" מראה את ההגשה הראשונה שנמשכה ועוד לא הסתיימה, ומה מחכה בה. בלי הגשה כזו: האחרונה.`,
-      "הפס הירוק: כמה מההגשות שנמשכו הסתיימו: כל מה שנבדק הוחזר למודל, ואף עבודה לא מחכה לאדם.",
+      "הפס הירוק: כמה מההגשות שנמשכו הסתיימו. הגשה הסתיימה כשכל השלבים שלה הסתיימו: יש לה מחוון, כל העבודות שבתיקייה נבדקו, אף עבודה לא מחכה לאדם, וכל מה שנבדק הוחזר למודל. עבודות שנמשכו אחרי זה פותחות אותה שוב.",
       "המספרים באים מהתיקייה המשותפת דרך המערכת במחשב הזה, ומתעדכנים לבד כמה שניות אחרי שמשהו בתיקייה משתנה, גם כשמישהו אחר בצוות עובד."]],
     course: ["ההגשות של הקורס", [
       `שורה לכל הגשה, מהגשה 0 עד הגשה 9. הגשה שעוד אין לה תיקייה: "עוד לא נמשכה".`,
@@ -104,7 +104,7 @@
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
     rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
     logicAll: false, logicOpen: {},
-    naming: false, nameDraft: "", nameBusy: false, nameError: "",
+    naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
   };
   let lastSig = null, lastVersion = null, touchedAt = 0;
 
@@ -112,12 +112,9 @@
   const course = (id = S.courseId) => courses().find((c) => c.id === id) || courses()[0] || null;
   const courseAsgs = (cid = S.courseId) => (course(cid) || { assignments: [] }).assignments;
   const asg = (id) => (S.state ? S.state.assignments.find((a) => a.id === id) : null);
-  const pulledOf = (list) => list.filter((a) => !a.empty && NM.countsOf(a).pulled > 0);  // has works in its folder
-  // the assignment a course is "at": the first pulled one not finished yet, else the last pulled, else the first slot
-  const currentOf = (cid) => {
-    const list = courseAsgs(cid), real = pulledOf(list);
-    return real.find((a) => NM.stageOf(a).review !== "done") || real[real.length - 1] || list[0] || null;
-  };
+  const pulledOf = NM.pulledOf;  // has works in its folder
+  // the assignment a course is "at" (NM.currentOf: the first pulled one not finished yet, else the last pulled, else the first slot)
+  const currentOf = (cid) => NM.currentOf(courseAsgs(cid));
   const cur = () => asg(S.assignmentId) || currentOf(S.courseId);
   const shortTitle = (A) => String(A.title || "").split(" - ")[0];
   const when = (iso) => {
@@ -194,7 +191,7 @@
     return `<div class="page-head"><div>${greeting ? `<p class="hello">${esc(greeting)}</p>` : ""}<h1>הקורסים שלי</h1><p>אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
         <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
       ${courses().length ? `<div class="course-cards">${courses().map((c) => {
-        const real = pulledOf(c.assignments), A = currentOf(c.id), done = real.filter((a) => NM.stageOf(a).review === "done").length;
+        const real = pulledOf(c.assignments), A = currentOf(c.id), done = real.filter(NM.finished).length;
         const works = real.reduce((n, a) => n + NM.countsOf(a).pulled, 0);
         return `<a class="ccard" href="#course" data-course="${c.id}">
             <div><h2>${esc(c.name)}</h2><span class="meta">${real.length ? `${plural(real.length, "הגשה אחת", "הגשות")} בתיקייה · ${plural(works, "עבודה אחת", "עבודות")}` : "עוד אין הגשות בתיקייה"}</span></div>
@@ -604,8 +601,18 @@
   }
 
   // ---------- שמירה (POST api/review) ----------
-  let loadP = null;  // the load in flight
+  let loadP = null, meGen = 0;  // the load in flight; meGen: a name saved here since a load began makes that load's `me` old
   const settle = async () => { while (loadP) await loadP; };
+  // a load that begins after now: one already running may have read the folder before what this page just changed
+  const loadFresh = async () => { await settle(); return load(); };
+  // api/changes, in order: an answer older than one already taken (the calls overlapped) is dropped, as null
+  let changesSeq = 0, changesTaken = 0;
+  async function askChanges() {
+    const seq = ++changesSeq, c = await NA.changes();
+    if (seq < changesTaken) return null;
+    changesTaken = seq;
+    return c;
+  }
 
   // The work right now, as the system has it: this page may show an older one (the state reloads every few seconds).
   // A change made on another work (regraded, saved somewhere else) is refused here, and the server refuses a mark that
@@ -615,9 +622,10 @@
     W.busy = true; W.error = ""; W.notice = "";
     render();
     try {
+      await pollP;  // a round of the poll that began before this save: its answer first, then this save's own
       await settle();
-      const c = await NA.changes();
-      if (c.sig !== lastSig) { await load(); lastSig = c.sig; }
+      const c = await askChanges();
+      if (!c || c.sig !== lastSig) { await loadFresh(); if (c) lastSig = c.sig; }
       const A = asg(aid), s = A && (A.subs || []).find((x) => x.id === id);
       if (!s) { W.error = `עבודה ${id} כבר לא בתיקייה, ולכן שום דבר לא נשמר.`; W.edit = null; W.placing = false; W.base = null; return false; }
       if (W.base != null && NM.subSig(s) !== W.base) {
@@ -644,7 +652,7 @@
       if (e.status === 0) { W.error = `לא נשמר: ${why}${dot} מה שכתבת נשאר כאן; שומרים שוב כשהמערכת עונה.`; return false; }
       W.error = `עבודה ${id} לא נשמרה: ${why}${dot}`;
       delete S.logs[key];  // a failed edit is in the log too
-      await settle(); await load();
+      await loadFresh();
       const s = (asg(aid) && asg(aid).subs.find((x) => x.id === id)) || null;
       if (!s || W.base == null || NM.subSig(s) !== W.base) {
         W.edit = null; W.placing = false; W.base = null;
@@ -836,12 +844,15 @@
   // one load at a time: a second call while one runs gets that one (settle() waits for it). Never throws.
   function load() {
     if (loadP) return loadP;
+    const gen = meGen;
     loadP = (async () => {
       try {
         const next = await NA.state(NA.haveOf(S.state));
         S.state = NA.mergeState(S.state, next);
-        S.me = next.me || S.me;
+        if (gen === meGen) S.me = next.me || S.me;  // a name saved while this load ran stays (loadFresh brings it)
         S.error = null;
+        changesFailed = 0;
+        if (S.nameErrorNet) { S.nameError = ""; S.nameErrorNet = false; }  // "no connection" from a name save: there is one now
         pickDefaults();
       } catch (e) {
         S.error = e;
@@ -858,34 +869,59 @@
     const el = document.activeElement;
     return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && Date.now() - touchedAt < FIELD_IDLE_MS;
   };
-  async function poll() {
-    if (document.hidden || loadP || S.nameBusy || editing() || (S.work && S.work.busy)) return;
-    if (S.error || S.loading) { load(); return; }
+  // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
+  // a note being edited or placed, a save under way, feedback not saved
+  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim())
+    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length);
+  // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
+  // (which waits for this one first) all ask. pollP: the round in flight
+  let pollP = null, changesFailed = 0, reloading = false;
+  function poll() {
+    if (pollP || reloading || document.hidden || loadP || S.nameBusy || editing() || (S.work && S.work.busy)) return pollP;
+    if (S.error || S.loading) { load(); return null; }
+    pollP = pollRound().finally(() => { pollP = null; });
+    return pollP;
+  }
+  async function pollRound() {
     try {
-      const c = await NA.changes();
-      if (lastVersion !== null && c.version && c.version !== lastVersion) { location.reload(); return; }
-      lastVersion = c.version || lastVersion;
-      if (lastSig !== null && c.sig !== lastSig) load();
+      const c = await askChanges();
+      changesFailed = 0;
+      if (!c) return;  // a newer answer was already taken
+      // the system updated itself (dashboard/updater.py) and came back: the page too, never over what was not saved.
+      // While a draft is open, lastVersion stays (the next round asks again once it is saved or dropped) and the state
+      // still reloads below
+      if (lastVersion !== null && c.version && c.version !== lastVersion) {
+        if (!dirtyDrafts()) {
+          reloading = true;
+          toast("המערכת התעדכנה לגרסה חדשה. טוען מחדש…");
+          setTimeout(() => location.reload(), 1500);
+          return;
+        }
+      } else lastVersion = c.version || lastVersion;
+      const changed = lastSig !== null && c.sig !== lastSig;
       lastSig = c.sig;
+      if (changed) await load();
     } catch (e) {
-      S.error = e;
-      render();
+      // one answer that did not come is not "no connection" (website/app.js tries again next round); two in a row are
+      if (++changesFailed >= 2) { S.error = e; render(); }
     }
   }
   const touched = (e) => { if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) touchedAt = Date.now(); };
 
   async function saveName(name) {
     S.nameDraft = name;
-    if (!name.trim()) { S.nameError = "צריך לכתוב שם."; render(); return; }
-    S.nameBusy = true; S.nameError = ""; render();
+    if (!name.trim()) { S.nameError = "צריך לכתוב שם."; S.nameErrorNet = false; render(); return; }
+    S.nameBusy = true; S.nameError = ""; S.nameErrorNet = false; render();
     try {
       S.me = await NA.setMe(name.trim());
+      meGen++;
       S.naming = false;
       S.nameBusy = false;
-      await load();
+      await loadFresh();  // a load a poll began before the save would bring the old name back
     } catch (e) {
       S.nameBusy = false;
       S.nameError = NA.describeError(e);
+      S.nameErrorNet = e.status === 0;
       render();
     }
   }

@@ -37,6 +37,16 @@
     return { pull, rubric, grade, review };
   };
 
+  // an assignment is finished when every stage is: works pulled since the last return open it again
+  const finished = (a) => !!a && !a.empty && Object.values(stageOf(a)).every((x) => x === "done");
+  // a course's assignments that have works in their folder
+  const pulledOf = (list) => (list || []).filter((a) => !a.empty && countsOf(a).pulled > 0);
+  // the assignment a course is "at": the first pulled one not finished yet, else the last pulled, else the first slot
+  const currentOf = (list) => {
+    const real = pulledOf(list);
+    return real.find((a) => !finished(a)) || real[real.length - 1] || (list || [])[0] || null;
+  };
+
   const gradesOf = (a) => subsOf(a).filter(isGraded).map((s) => s.score)
     .filter((x) => x !== null && x !== undefined && x !== "" && Number.isFinite(Number(x))).map(Number);
   const mean = (xs) => (xs.length ? round(xs.reduce((p, q) => p + q, 0) / xs.length, 1) : null);
@@ -219,7 +229,7 @@
     return g;
   }
 
-  const NM = { coursesOf, countsOf, stageOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
+  const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     needsPerson: hasKind, normLabel, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock };

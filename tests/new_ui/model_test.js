@@ -62,6 +62,37 @@ test("stageOf: hand-entered grades without a rubric", () => {
   assert.strictEqual(NM.stageOf({ noRubric: "x", subs: [sub("1", "graded", { score: 5 })] }).grade, "done");
 });
 
+test("finished: every stage done, and only then", () => {
+  const R = [{ label: "1", points: 1 }];
+  const returned = (n) => Array.from({ length: n }, (_, i) => sub(String(i + 1).padStart(4, "0"), "returned", { score: 1 }));
+  assert.strictEqual(NM.finished({ noRubric: "", rubric: R, subs: returned(140) }), true);
+  // 140 returned and 5 pulled since: the review stage is "done", the grading is not, so the assignment is not finished
+  const more = { noRubric: "", rubric: R, subs: returned(140).concat(["0141", "0142", "0143", "0144", "0145"].map((n) => sub(n, "pulled"))) };
+  assert.deepStrictEqual(NM.stageOf(more), { pull: "done", rubric: "done", grade: "now", review: "done" });
+  assert.strictEqual(NM.finished(more), false);
+  assert.strictEqual(NM.finished({ noRubric: "", rubric: R, subs: [sub("1", "returned", { score: 1 }), sub("2", "graded", { score: 1 })] }), false);
+  assert.strictEqual(NM.finished({ noRubric: "", rubric: R, subs: [sub("1", "returned", { score: 1, reviewKind: "unreadable" })] }), false);
+  assert.strictEqual(NM.finished({ noRubric: "x", rubric: [], subs: [sub("1", "returned", { score: 1 })] }), false);
+  assert.strictEqual(NM.finished({ empty: true, subs: [] }), false);
+  assert.strictEqual(NM.finished({ noRubric: "", rubric: R, subs: [] }), false);
+  assert.strictEqual(NM.finished(null), false);
+  state.assignments.forEach((a) => assert.strictEqual(NM.finished(a), false));
+});
+
+test("currentOf: the first pulled assignment not finished, else the last pulled, else the first slot", () => {
+  const R = [{ label: "1", points: 1 }];
+  const done = (id) => ({ id, noRubric: "", rubric: R, subs: [sub("0001", "returned", { score: 1 })] });
+  const slot = (id) => ({ id, empty: true, subs: [] });
+  const late = { id: "a1", noRubric: "", rubric: R, subs: [sub("0001", "returned", { score: 1 }), sub("0002", "pulled")] };
+  assert.strictEqual(NM.currentOf([done("a0"), late, done("a2"), slot("a3")]).id, "a1");
+  assert.strictEqual(NM.currentOf([done("a0"), done("a1"), slot("a2")]).id, "a1");
+  assert.strictEqual(NM.currentOf([slot("a0"), slot("a1")]).id, "a0");
+  assert.strictEqual(NM.currentOf([{ id: "a0", noRubric: "", rubric: R, subs: [] }, slot("a1")]).id, "a0");
+  assert.strictEqual(NM.currentOf([]), null);
+  assert.strictEqual(NM.currentOf(state.assignments).id, "la1");
+  assert.deepStrictEqual(NM.pulledOf(state.assignments).map((a) => a.id), ["la1", "la2"]);
+});
+
 test("mean and median", () => {
   assert.strictEqual(NM.mean([80, 90, 95]), 88.3);
   assert.strictEqual(NM.median([80, 90, 95, 100]), 92.5);
