@@ -3,25 +3,93 @@
 
 [hidden] { display: none !important; }
 
-/* ---------- כניסה ---------- */
+/* ---------- כניסה (כמו #auth-gate של האתר: כפתור Google, ונכנס רק מי שברשימה) ---------- */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background:
   radial-gradient(1200px 500px at 80% -10%, var(--blue-soft), transparent 60%), var(--paper); }
 .login-card { width: min(420px, 100%); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--lift); padding: 30px 30px 26px; }
 .login-card .brand { padding: 0; margin-bottom: 22px; }
 .login-card h1 { margin: 0 0 4px; font: 700 28px/1.2 var(--font-display); }
 .login-card > p { margin: 0 0 20px; color: var(--ink-2); font-size: 14px; }
-.login-card .field { margin-bottom: 14px; }
-.login-card .btn { width: 100%; margin-top: 6px; }
-.login-note { margin: 16px 0 0; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+.login-note { margin: 12px 0 0; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+/* הכפתור בצורה של Google: לבן, לוגו בצבעים, טקסט באמצע */
+.gbtn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 44px; margin-bottom: 14px; padding: 0 14px;
+  border: 1px solid #dadce0; border-radius: 999px; background: #fff; color: #1f1f1f; font: 500 15px var(--font-ui); cursor: pointer; }
+.gbtn:hover { background: #f7f8f8; border-color: #c6c9cc; }
+.gbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.gbtn .g { display: inline-grid; width: 20px; height: 20px; }
+.gbtn .g svg { width: 20px; height: 20px; }
+.auth-note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.auth-note.bad { background: var(--red-soft); color: var(--red); }
+.auth-small { margin: 0 0 14px; color: var(--ink-3); font-size: 13px; line-height: 1.6; }
+/* עזר של האב-טיפוס בלבד: מסגרת מקווקוות, כדי שלא יתבלבל עם הממשק עצמו */
+.proto-aid { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 12px; border: 1px dashed var(--rule-strong); border-radius: var(--r-md); color: var(--ink-3); font-size: 12.5px; }
+.aid-tag { padding: 1px 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-weight: 700; font-size: 11.5px; }
+.login-aid .chips { width: 100%; }
+.login-aid .chip small { color: inherit; opacity: .7; margin-inline-start: 4px; }
+.auth-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.auth-chip b { color: var(--ink); }
+.auth-who { display: inline-flex; align-items: center; gap: 8px; }
+.auth-who .link { background: none; border: 0; padding: 2px; font-size: 13px; color: var(--ink-3); cursor: pointer; }
+.auth-who .link:hover { color: var(--blue); }
+@media (max-width: 720px) { .auth-who { display: none; } }
 
-/* ---------- המשתמש בצד ימין למעלה ---------- */
-.me { display: flex; align-items: center; gap: 10px; padding: 10px; margin-top: -6px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet-2); }
-.me .avatar { width: 34px; height: 34px; background: var(--blue); color: var(--on-blue); }
+/* ---------- המחובר, בתפריט הצד ---------- */
+.me { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-top: -6px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet-2); }
+.me-row { display: flex; align-items: center; gap: 10px; }
+.me .avatar { width: 34px; height: 34px; flex: none; background: var(--blue); color: var(--on-blue); }
 .me-text { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
 .me-text b { font-weight: 600; font-size: 14px; }
-.me-text small { color: var(--ink-3); font-size: 12px; }
+.me-text small { color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .me .link { margin-inline-start: auto; font-size: 12.5px; color: var(--ink-3); background: none; border: 0; padding: 4px; }
 .me .link:hover { color: var(--blue); }
+.role-as { padding: 8px; gap: 6px; }
+.role-as small { width: 100%; font-size: 11.5px; }
+.role-as small .link { margin: 0; padding: 0; color: var(--blue); text-decoration: underline; }
+.seg-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; width: 100%; background: var(--rule); border: 1px solid var(--rule-strong); border-radius: 8px; overflow: hidden; }
+.seg-mini button { font: 600 12px var(--font-ui); padding: 5px 6px; border: 0; background: var(--sheet); color: var(--ink-2); cursor: pointer; }
+.seg-mini button:hover { color: var(--blue); }
+.seg-mini button[aria-checked="true"] { background: var(--blue); color: var(--on-blue); }
+.nav a.off { opacity: .45; cursor: not-allowed; }
+
+/* ---------- הרשאות (כמו website/access.js) ---------- */
+.acc-title { font-size: 18px; margin: 22px 0 10px; }
+.acc-add, .acc-person { padding: 16px 20px; display: grid; gap: 12px; }
+.acc-person { margin-bottom: 12px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); }
+.acc-person.me { border-color: var(--blue); }
+.acc-person header { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.acc-person header b { font-size: 17px; }
+.acc-email { margin-inline-start: auto; color: var(--ink-3); font-size: 13px; }
+.acc-rename { display: inline-flex; gap: 6px; align-items: center; }
+.acc-rename input { font: inherit; padding: 5px 9px; border: 1px solid var(--rule-strong); border-radius: var(--r-sm); }
+.acc-hint { color: var(--ink-3); font-size: 13px; margin: 4px 0 0; }
+.acc-seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 999px; overflow: hidden; }
+.acc-seg button { font: inherit; font-size: 14px; font-weight: 600; padding: 6px 16px; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
+.acc-seg button + button { border-inline-start: 1px solid var(--rule-strong); }
+.acc-seg button:hover { background: var(--blue-soft); }
+.acc-seg button.on { background: var(--blue); color: var(--on-blue); }
+.acc-line { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: start; }
+.acc-label { font-size: 13px; font-weight: 600; color: var(--ink-2); padding-top: 6px; }
+.acc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.acc-chip { font: inherit; font-size: 13.5px; padding: 5px 12px; border-radius: 999px; border: 1px dashed var(--rule-strong); background: none; color: var(--ink-3); cursor: pointer; }
+.acc-chip:hover { border-color: var(--blue); color: var(--ink); }
+.acc-chip.on { border-style: solid; border-color: var(--blue); background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.acc-person footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 10px; font-size: 13px; }
+.acc-person footer .btn { margin-inline-start: auto; }
+.acc-state { color: var(--ink-3); }
+.acc-state.in { color: var(--ok); }
+.acc-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 2px 4px; color: var(--blue); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.acc-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.acc-fields .field { margin: 0; }
+.acc-go { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.acc-go .acc-hint { margin: 0; }
+.acc-panel { margin: 16px 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); }
+.acc-panel summary { cursor: pointer; font-weight: 600; padding: 14px 20px; }
+.acc-panel[open] summary { border-bottom: 1px solid var(--rule); }
+.acc-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.acc-table th { text-align: start; font-weight: 600; color: var(--ink-3); padding: 8px 12px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.acc-table td { padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.acc-table tr:last-child td { border-bottom: 0; }
+@media (max-width: 640px) { .acc-line { grid-template-columns: 1fr; gap: 4px; } .acc-label { padding: 0; } .acc-seg button { padding: 6px 11px; font-size: 13px; } .acc-email { margin: 0; width: 100%; } }
 
 /* ---------- "מה קורה כאן": הלוגיקה של כל חלון ---------- */
 .lg-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px; border: 1px solid var(--rule); border-radius: 99px; background: var(--sheet); color: var(--ink-3); font: 600 12px var(--font-ui); white-space: nowrap; }
@@ -87,14 +155,15 @@
 .rb-steps { list-style: none; margin: 16px 0 18px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .rb-steps button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); text-align: start; }
 .rb-steps button:hover:not([disabled]) { border-color: var(--rule-strong); }
-.rb-steps button[disabled] { cursor: default; opacity: .65; }
+.rb-steps button[disabled] { cursor: default; }
+.rb-steps li:not(.now):not(.done):not(.skipped) button[disabled] { opacity: .6; }
 .rb-steps .rs-text small { white-space: normal; }
 .rb-steps li.done .rs-icon { background: var(--ok); border-color: var(--ok); color: var(--sheet); }
 .rb-steps li.done small { color: var(--ok); }
 .rb-steps li.now button { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 .rb-steps li.now .rs-icon { border-color: var(--blue); color: var(--blue); }
 .rb-steps li.now small { color: var(--blue); }
-.rb-steps li.skip small { color: var(--ink-3); }
+.rb-steps li.skipped small { color: var(--ink-3); }
 .opt-tag { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 99px; padding: 0 7px; margin-inline-start: 4px; }
 @media (max-width: 900px) { .rb-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
@@ -127,6 +196,55 @@
 .drop svg { width: 26px; height: 26px; color: var(--blue); }
 .drop small { color: var(--ink-3); }
 @media (max-width: 860px) { .ways { grid-template-columns: minmax(0, 1fr); } }
+
+/* שורה אחת בראש כל שלב: למה הוא ומה הוא נותן */
+.why { margin: 0 0 14px; padding: 9px 14px; border-inline-start: 3px solid var(--blue); background: var(--blue-soft); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--ink); font-size: 14.5px; }
+.sub-h { margin: 22px 0 10px; font: 700 18px/1.3 var(--font-display); }
+/* "מה המחוון צריך": החומרים והניקוד */
+.mats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.mats li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.mats li:last-child { border-bottom: 0; }
+.mats li > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.mats li b { font-size: 15px; }
+.mats li small { color: var(--ink-3); font-size: 13px; }
+.mi { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; }
+.mi svg { width: 15px; height: 15px; }
+.mats li.ok .mi, .gate li.ok .mi { background: var(--ok-soft); color: var(--ok); }
+.mats li.miss .mi, .gate li.warn .mi { background: var(--warn-soft); color: var(--warn); }
+.mats li.miss > div > b { color: var(--warn); }
+.mats li.opt .mi { background: var(--sheet-2); color: var(--ink-3); border: 1px solid var(--rule); }
+.file-btn { position: relative; align-self: flex-start; margin-top: 4px; overflow: hidden; cursor: pointer; }
+.file-btn input, .file-link input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-link { position: relative; display: inline-block; cursor: pointer; }
+.pts-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pts-row span { display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 99px; font-size: 13px; background: var(--sheet); font-variant-numeric: tabular-nums; }
+.pts-row span b { font-size: 12.5px; color: var(--ink-3); }
+.pts-row .sum { border-color: var(--ok); color: var(--ok); }
+.pts-row .sum b { color: inherit; font-size: 13px; }
+.pts-row .sum.bad { border-color: var(--red); color: var(--red); }
+.pts-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.ok-line { display: inline-flex; align-items: center; gap: 5px; color: var(--ok) !important; }
+.ok-line svg { width: 14px; height: 14px; }
+.ok-line .link { font-size: 13px; }
+/* "לפני האישור" */
+.gate { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 18px; }
+.gate li { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.gate li.warn span:last-child { color: var(--warn); }
+.calib p { margin: 0 0 10px; }
+.calib ul { margin: 0 0 12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.calib .dl-q { margin-inline-end: 8px; }
+.rb-foot .foot-note { color: var(--ink-3); font-size: 13px; }
+.rb-foot .foot-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-inline-start: auto; }
+/* הצעד הבא */
+.head-end { margin-inline-start: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.next-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 99px; background: var(--blue); color: var(--on-blue); font-size: 14px; text-decoration: none; }
+.next-pill b { font-weight: 700; }
+a.next-pill:hover { filter: brightness(1.08); }
+span.next-pill { background: var(--blue-soft); color: var(--blue); }
+.next-pill.done { background: var(--ok-soft); color: var(--ok); }
+.next-pill svg { width: 15px; height: 15px; }
+.next-step { display: flex; justify-content: flex-end; margin-top: 18px; }
+.ccard.fresh { border-style: dashed; cursor: default; }
 
 /* בנייה רצה */
 .building { padding: 26px 22px; display: flex; flex-direction: column; gap: 16px; }
@@ -422,3 +540,5 @@
 .menu-btn svg { width: 24px; height: 24px; }
 main { margin-inline: auto; }
 .page-head p.hello { margin: 0 0 6px; font: 600 18px/1.3 var(--font-display); color: var(--blue); }
+.acc-line > .acc-seg { justify-self: start; }
+.acc-hint svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }

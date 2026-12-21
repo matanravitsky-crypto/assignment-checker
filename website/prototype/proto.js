@@ -41,12 +41,28 @@
   // ---------- "מה קורה כאן": הלוגיקה של כל חלון, במילים. במערכת האמיתית זה גם המפרט של מה שכל כפתור עושה ----------
   const LG = {
     login: ["כניסה", [
-      `<b>שם משתמש וסיסמה</b> → המערכת מזהה אותך, ובצד ימין למעלה כתוב "שלום, &lt;השם שלך&gt;".`,
-      "<b>אחרי הכניסה</b> → הקורסים שלך. כרגע כל משתמש רואה את כל הקורסים: שיוך של משתמשים לקורסים (מסך מנהל) יבוא בהמשך.",
-      "אין הבדל בין מרצה למתרגל: לכולם אותן אפשרויות.",
-      "באב-טיפוס כל שם וסיסמה נכנסים."]],
+      `<b>"כניסה באמצעות Google"</b> → בוחרים חשבון בדף של Google. הסיסמה מוקלדת רק שם, והמערכת מקבלת רק שם ומייל.`,
+      "נכנס רק מי שהמייל שלו ברשימת ההרשאות. מי שלא ברשימה מקבל \"אין לך הרשאה למערכת\" ולא רואה שום נתון.",
+      "<b>התפקיד</b> קובע מה רואים: אדמין את הכול, מנהל קורס ובודק תרגילים רק את הקורסים שלהם.",
+      "הכניסה נשמרת 24 שעות בדפדפן הזה.",
+      `באב-טיפוס כל לחיצה נכנסת. "כניסה לדוגמה" בוחרת בשם מי.`]],
+    roles: ["תפקידים", [
+      "<b>אדמין</b>: הכול, בכל הקורסים. גם קורס חדש, תפקידים, והעברת האדמין.",
+      "<b>מנהל קורס</b>: כל העבודה בקורסים שלו, וגם מוסיף ומסיר בודקי תרגילים בהם.",
+      "<b>בודק תרגילים</b>: כל העבודה בקורסים שלו (משיכה, מחוון, בדיקה, סקירה, העלאה). לא נותן הרשאות.",
+      "<b>צופה</b>: רק מסתכל על ההתקדמות. תפקיד ישן שקיים בשרת, והאתר לא מציע אותו.",
+      "מה שאין עליו הרשאה לא מופיע בתפריט, וכפתור שאין עליו הרשאה כבוי. ההחלטה עצמה בשרת.",
+      `<b>"לראות כמו"</b> הוא כלי של האב-טיפוס בלבד: מחליף את התפקיד שלך כדי לראות את ההבדל.`]],
+    access: ["הרשאות", [
+      "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של המייל הזה.",
+      "<b>לחיצה על תפקיד או קורס</b> בכרטיס של אדם → נשמר מיד ונרשם ביומן. אין כפתור שמירה, ואפשר לשנות שוב.",
+      `<b>"הוספת אדם"</b> → מייל, שם, תפקיד וקורסים. בלי קורס: כל הקורסים. האדמין מוסיף את המייל גם ב-Google (Test users), אחרת Google חוסם את הכניסה.`,
+      `<b>"הסר מהמערכת"</b> → הכניסה נחסמת מיד. אי אפשר להסיר את האדמין האחרון.`,
+      "<b>מנהל קורס</b> רואה כאן רק את בודקי התרגילים של הקורסים שלו, ומוסיף רק בודקים.",
+      `<b>"אפס חשבון"</b>: רק כשהמייל עבר לחשבון Google אחר.`]],
     courses: ["הקורסים שלי", [
-      "<b>כל כרטיס</b> הוא קורס. לחיצה פותחת את ההגשות שלו.",
+      "<b>כל כרטיס</b> הוא קורס שלך. אדמין רואה את כל הקורסים, וכל השאר רק את הקורסים שלהם.",
+      "<b>לחיצה על כרטיס</b> פותחת את ההגשות שלו.",
       `השורה "עכשיו" מראה את ההגשה הפתוחה ומה מחכה בה. המספרים מתעדכנים לבד.`,
       "הפס הירוק: כמה מההגשות של הקורס כבר הועלו למודל עד הסוף."]],
     course: ["ההגשות של הקורס", [
@@ -61,38 +77,46 @@
       "מושכים רק מה שחדש או השתנה מאז המשיכה הקודמת, וכל סטודנט שומר על המספר שלו.",
       "ההגשות נשמרות ממוספרות (0001, 0002…) בתיקיית הקורס, בלי שמות.",
       `<b>"הגישו X מתוך Y"</b> מתעדכן לבד מטבלת ההגשות של מודל, גם בלי ללחוץ.`]],
-    rbStart: ["בנייה או העלאה", [
-      `<b>"בנה מחוון"</b> → המערכת בוחרת 30 עבודות אקראיות מההגשות שנמשכו, קוראת את השאלות ואת הפתרון הרשמי, ובונה מחוון: ניקוד לכל סעיף, הטעויות שחוזרות וכמה מורידים על כל אחת.`,
-      "בקורס עם פחות מ-50 סטודנטים בוחרים בעצמכם על כמה עבודות לבנות.",
-      `<b>"העלאת קובץ"</b> → המחוון או המכוון שלכם נקרא, וממשיכים באותו מסלול.`,
-      "המחוון נבנה גם לפי <b>הגדרות הקורס</b> (רמת הבדיקה, ממה להתעלם)."]],
+    rbStart: ["חומרים ובנייה", [
+      "<b>החומרים</b>: דף התרגיל (מהמודל) והפתרון הרשמי. המערכת כותבת פתרון מלא לכל סעיף רק מהם, לא מהזיכרון.",
+      "<b>המכוון של המרצה</b> (רשות): אם יש, הניקוד והפתרון נלקחים ממנו, והוא גובר על כל מחוון אחר בבדיקה.",
+      "<b>הניקוד לכל סעיף</b> מאשרים לפני הבנייה: ניקוד שגוי מקלקל כל עבודה שנבדקת.",
+      `<b>"בנה מחוון"</b> → 30 עבודות אקראיות (בקורס של פחות מ-50 סטודנטים בוחרים כמה). המערכת קוראת אותן ובונה ניקוד לכל שלב, הטעויות שחוזרות וכמה מורידים על כל אחת.`,
+      `<b>"העלאת קובץ מחוון"</b> → המחוון שלכם מועתק מילה במילה, וממשיכים באותו מסלול.`,
+      "המחוון נבנה גם לפי <b>הגדרות הקורס</b> (רמת הבדיקה, ממה להתעלם, ההכרעות הקבועות של הצוות)."]],
     rbBuild: ["בונים את המחוון", [
       "המערכת עובדת לבד. אפשר לצאת מהעמוד ולחזור.",
-      "בסוף היא מציגה דילמות: המקומות שבהם העבודות הראו משהו שהמחוון לא יודע להחליט לבד."]],
+      "בסוף <b>בודק חדש</b> מנסה את המחוון על 4 עבודות אחרות, בלי הפתרון. כל מקום שבו הוא צריך לנחש הופך לדילמה."]],
     rbDil: ["דילמות", [
-      `<b>כל דילמה</b> היא מקום שבו המערכת לא ידעה מה להחליט. בוחרים תשובה, או "תשובה אחרת" וכותבים.`,
-      `<b>"שמור הכרעה"</b> → ההכרעה נכנסת לרשימה, והמחוון וסקיל הבדיקה מתעדכנים מיד.`,
+      `<b>כל דילמה</b> היא מקום שהמחוון לא מכריע לבד. בוחרים תשובה, או "תשובה אחרת" וכותבים. אין צ'אט.`,
+      `<b>"שמור הכרעה"</b> → ההכרעה נכנסת לרשימה, והטיוטה של המחוון והסקיל מתעדכנת מיד.`,
       "הכרעה שנוגעת לכל הקורס (למשל עבודה מוקלדת) נשמרת גם ב<b>הגדרות הקורס</b> ותחול על כל ההגשות.",
       `<b>"דילמה משלי"</b> → שאלה שאתם מעלים. המערכת מציעה תשובות, ואתם מכריעים.`,
-      "השלב לא חובה: אפשר לדלג לעבודות לדוגמה או ישר לאישור."]],
+      "השלב רשות. על דילמה שלא הוכרעה המערכת מכריעה לבד, לפי השורה הקרובה במחוון."]],
     rbDec: ["הכרעות", [
       "כל מה שהמחוון יודע מעבר לטבלת הניקוד: מהדילמות, מה שהוספתם ידנית ומה שבא מהגדרות הקורס.",
-      `<b>"הוספת הכרעה"</b> → כלל שלכם, למשל "מקבלים גם פתרון בדטרמיננטה". נכנס למחוון ולסקיל מיד.`,
-      "עריכה או מחיקה מעדכנות את המחוון ואת הסקיל מיד."]],
+      `<b>"הוספת הכרעה"</b> → כלל שלכם, למשל "מקבלים גם פתרון בדטרמיננטה". נכנס לטיוטה מיד.`,
+      "עריכה או מחיקה מעדכנות את הטיוטה של המחוון והסקיל מיד."]],
     rbSamples: ["חמש עבודות לדוגמה", [
-      "המערכת בודקת 5 עבודות לפי המחוון החדש ומציגה אותן בדיוק כמו בסקירה.",
-      "<b>כל שינוי שלכם</b> (טקסט של הערה, נקודות, הערה חדשה) נכנס למחוון ולסקיל, וכל שאר העבודות ייבדקו כך.",
+      "בדיקת ניסיון: הטיוטה של הסקיל בודקת 5 עבודות <b>שלא שימשו לבנייה</b>, ומציגה אותן בדיוק כמו בסקירה.",
+      "לפני שהן מוצגות הן עוברות בדיקת איכות אוטומטית: דיו שלא נעלם, מלבן על כל טעות, כתיב מתמטי.",
+      "<b>כל שינוי שלכם</b> (טקסט של הערה, נקודות, הערה חדשה) נכנס למחוון ולסקיל, והעבודות שהוא נוגע בהן נבדקות שוב.",
       "לכן 5 העבודות האלה קובעות את <b>האופי</b> של המחוון: כמה הוא מחמיר ואיך מנוסחות ההערות.",
-      "לא חובה לעבור על כולן, ואפשר לדלג לאישור."]],
+      "השלב רשות: אפשר לעבור רק על חלק, או לדלג לאישור."]],
     rbApprove: ["אישור", [
       "כאן רואים את המחוון עצמו, פעם אחת בסוף: הסעיפים, הניקוד וההורדות.",
-      `<b>"אישור המחוון הסופי"</b> → הבדיקה של כל העבודות תלך לפיו ולפי הגדרות הקורס.`,
+      `<b>"לפני האישור"</b>: מה נבדק ומה עוד פתוח. דבר פתוח לא חוסם, רק אומר מה יקרה בלעדיו.`,
+      `<b>"אישור"</b> → המחוון ננעל כגרסה, ונבנה ממנו <b>סקיל הבדיקה</b> של ההגשה (למשל grade-linear-7). "בדוק עבודות" בודק לפיו, וכל מחשב בצוות מקבל אותו בהפעלה הבאה.`,
       `אפשר לשנות גם אחר כך: "פתיחה לעריכה" מחזיר לדילמות. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן מחדש.`]],
+    rbCalib: ["כיול", [
+      "אחרי שנבדקו לפחות 50 עבודות, המערכת אוספת טעויות שחזרו ואין להן שורה במחוון, או שורה שלא הכריעה.",
+      `<b>"לכיול"</b> → הן עולות כדילמות. הניקוד לכל סעיף לא משתנה בכיול.`,
+      "אחרי האישור: גרסה חדשה של המחוון ושל הסקיל. עבודות שכבר נבדקו לא משתנות עד בדיקה חוזרת."]],
     grade: ["בדיקה וציון", [
-      `<b>"בדוק עבודות"</b> → כל הגשה נבדקת לפי המחוון המאושר, ההכרעות והגדרות הקורס.`,
+      `<b>"בדוק עבודות"</b> → כל הגשה נבדקת בסקיל הבדיקה של ההגשה: המחוון המאושר, ההכרעות והגדרות הקורס.`,
       "כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב קצר.",
-      "עבודה שהמערכת התלבטה בה מסומנת ⚑ בעמוד הסקירה, כדי שתסתכלו עליה קודם.",
-      "בלי מחוון מאושר אפשר לבדוק לפי המחוון הנוכחי, עם אזהרה."]],
+      "עבודה שהמערכת התלבטה בה (ספק של יותר מ-3 נקודות) מסומנת ⚑ בעמוד הסקירה, כדי שתסתכלו עליה קודם.",
+      "בלי מחוון אין בדיקה. עם טיוטה שעוד לא אושרה אפשר לבדוק, עם אזהרה."]],
     gradeBasis: ["לפי מה בודקים", [
       "שלושה דברים ביחד: <b>המחוון</b> של ההגשה, <b>ההכרעות</b> שלה ו<b>הגדרות הקורס</b> (כולל מה שכתבתם במילים שלכם).",
       "שינוי באחד מהם חל על העבודות שנבדקות אחריו."]],
@@ -151,14 +175,40 @@
   // ---------- state ----------
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const S = {
-    user: null, courseId: "la", assignmentId: "la7",
+    me: null, roleAs: null, loginErr: false, courseId: "la", assignmentId: "la7",
     logicAll: false, logicOpen: {},
-    settings: clone(PD.settings),
+    settings: clone(PD.settings), people: clone(PD.people), accLog: clone(PD.accessLog), newCourses: [],
+    acc: { draft: { email: "", name: "", role: "editor", courses: [] }, course: { name: "", title: "", manager: "" }, rename: null, err: "" },
     rb: {}, rv: {}, works: {}, samples: {}, counts: {},
     work: null, edit: null, placing: false, selMark: null,
     modal: null, pullRun: {}, gradeRun: {},
     csSaved: 0, csTry: 73, csEditLearn: null, csAdd: false, csFresh: null, freeBusy: false,
   };
+
+  // ---------- מי מחובר ומה מותר לו (כמו dashboard/permissions.py ו-website/access.js; באב-טיפוס ההחלטה כאן, במערכת בשרת) ----------
+  const ROLES = { admin: "אדמין", manager: "מנהל קורס", editor: "בודק תרגילים", viewer: "צופה" };
+  const ROLE_TEXT = {
+    editor: "עובד בקורסים שלו: משיכה, מחוון, בדיקה, סקירה והעלאה. לא נותן הרשאות.",
+    manager: "כמו בודק, וגם מוסיף ומסיר בודקים בקורסים שלו.",
+    admin: "הכול, בכל הקורסים: קורס חדש, מנהלי קורס, והמסך הזה כולו.",
+    viewer: "רק מסתכל. תפקיד ישן: אפשר להחליף אותו בלחיצה.",
+  };
+  const NO_RIGHT = "אין לך הרשאה לפעולה הזו. האדמין או מנהל הקורס יכולים להוסיף אותה.";
+  const person = (email) => S.people.find((p) => p.email === email);
+  // "לראות כמו" (S.roleAs) מחליף רק את התפקיד שמוצג, לא את רשימת ההרשאות: כלי של האב-טיפוס
+  const me = () => { const p = person(S.me); return p ? { ...p, role: S.roleAs || p.role } : null; };
+  const isAdmin = () => me()?.role === "admin";
+  const manages = () => ["admin", "manager"].includes(me()?.role);
+  const staff = () => ["admin", "manager", "editor"].includes(me()?.role);
+  const can = () => staff();  // משיכה, מחוון, בדיקה, סקירה, העלאה: כל מי שעובד. צופה: אף אחת
+  const allCourses = () => [...PD.courses, ...S.newCourses];
+  const myCourseIds = () => (isAdmin() ? allCourses().map((c) => c.id) : me()?.courses || []);
+  const myCourses = () => PD.courses.filter((c) => myCourseIds().includes(c.id));
+  // מסך → מה הוא דורש. מה שלא ברשימה פתוח לכל מי שמחובר (ההתקדמות)
+  const ROUTE_NEED = { pull: can, rubric: can, grade: can, review: can, "course-settings": staff, "course-free": staff, runs: staff, connections: staff, access: manages };
+  const routeOk = (r) => (ROUTE_NEED[r] ? ROUTE_NEED[r]() : true);
+  // כפתור של פעולה: כבוי למי שאין לו הרשאה, עם הסיבה
+  const offAttr = () => (can() ? "" : `disabled title="${NO_RIGHT}"`);
 
   // מה שמשתנה במטלה (הגישו, נמשכו, נבדקו...) נשמר ב-S.counts, כדי שיחזור אחרי טעינה מחדש של הדף
   const asg = (id) => {
@@ -253,7 +303,8 @@
   };
 
   // ---------- יצירת המחוון: המצב של כל מטלה ----------
-  const PHASES = ["start", "building", "dilemmas", "samples", "approve", "approved"];
+  // start = חומרים ובנייה; publishing = בונים את סקיל הבדיקה מהמחוון שאושר
+  const PHASES = ["start", "building", "dilemmas", "samples", "approve", "publishing", "approved"];
   function rb(A) {
     if (S.rb[A.id]) return S.rb[A.id];
     const approved = A.rubric === "approved";
@@ -262,16 +313,20 @@
       { text: "בשאלה 2 מקבלים גם הוכחה דרך מימד, בלי הכלה בשני הכיוונים.", src: "manual" },
       { text: "\"ת״מ\" במקום \"תת-מרחב\": בסדר.", src: "sample" },
     ] : [];
+    const m = PD.materials[A.id] || { solution: "Official solution.pdf", key: "" };
     return (S.rb[A.id] = {
       phase: approved ? "approved" : "start", via: null, n: 30, file: "", buildStep: 0,
+      mat: { solution: m.solution, key: m.key, pointsOk: approved },
       dilemmas: (PD.dilemmas[A.id] || []).map((d) => ({ ...d, pick: null, other: "", answer: approved ? d.options[0] : null })),
       decisions: [...PD.baseDecisions(A.courseId), ...old].map((d, i) => ({ id: `b${i}`, ...d })),
-      seen: approved ? [...SAMPLE_IDS] : [], skipped: {},
-      ver: approved ? 7 : 0, syncing: false, addDec: false, addDil: false, editDec: null,
-      approvedAt: approved ? "15/12 18:20" : null, approvedBy: approved ? "אורי" : null, changes: approved ? 4 : 0,
+      seen: approved ? [...SAMPLE_IDS] : [], skipped: {}, calibrated: false, guesses: 2,
+      ver: approved ? 7 : 0, syncing: false, addDec: false, addDil: false, editDec: null, pubStep: 0,
+      approvedAt: approved ? "15/12 18:20" : null, approvedBy: approved ? "יואב שגיא" : null, changes: approved ? 4 : 0,
     });
   }
   const phaseIdx = (R) => PHASES.indexOf(R.phase);
+  // שם סקיל הבדיקה של ההגשה, כמו tools/assignment_skill.py: grade-<קורס>-<מספר>
+  const skillName = (A) => `grade-${course(A.courseId).short}-${A.n}`;
   function rbUpdate(A, msg) {
     const R = rb(A);
     R.syncing = true; render();
@@ -279,7 +334,7 @@
   }
   const syncPill = (R) => R.syncing
     ? `<span class="sync-pill busy">${ICON.spin}מעדכן את המחוון ואת הסקיל…</span>`
-    : `<span class="sync-pill">${ICON.check}המחוון והסקיל מעודכנים${R.ver ? ` · גרסה 1.${R.ver}` : ""}</span>`;
+    : `<span class="sync-pill">${ICON.check}${R.phase === "approved" ? "מאושר" : "טיוטה"}${R.ver ? ` · גרסה 1.${R.ver}` : ""}</span>`;
 
   // ---------- תצוגה: עזרים משותפים ----------
   function toast(msg, icon = ICON.check) {
@@ -319,34 +374,34 @@
       <div class="panel-head"><h3>${title}</h3>${meta ? `<span class="meta">${meta}</span>` : ""}<span class="end" style="display:flex;gap:8px;align-items:center">${end}${lg ? lgBtn(lg) : ""}</span></div>
       ${lg ? lgBox(lg) : ""}${body}</section>`;
 
-  // ---------- כניסה ----------
+  // ---------- כניסה (כמו website/auth.js: כפתור Google, ונכנס רק מי שברשימת ההרשאות) ----------
+  const G_LOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+  // "כניסה לדוגמה": בשם מי נכנסים. הכפתור של Google נכנס בשם הראשון. "outsider" = מישהו שלא ברשימה
+  const SAMPLE_LOGINS = ["dana.levi@example.com", "shira@example.com", "michal.barak@example.com", "outsider"];
   function loginHTML() {
-    return `<form class="login-card" id="login-form" autocomplete="on">
+    return `<div class="login-card" role="dialog" aria-labelledby="login-title">
         <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 17l5 5 11-13" /></svg></span>
           <span class="brand-text"><strong>בודק חכם</strong><small>בדיקה אוטומטית של תרגילי בית</small></span></div>
-        <h1>כניסה</h1>
-        <p>כל בודק נכנס עם שם המשתמש שלו, ורואה את הקורסים וההגשות שלו.</p>
-        <div class="field"><label for="lg-user">שם משתמש</label><input id="lg-user" name="username" autocomplete="username" placeholder="למשל matan" dir="ltr"></div>
-        <div class="field"><label for="lg-pass">סיסמה</label><input id="lg-pass" name="password" type="password" autocomplete="current-password" dir="ltr"></div>
-        <button class="btn primary lg" type="submit">כניסה</button>
-        <p class="login-note">אב-טיפוס: כל שם משתמש וסיסמה נכנסים. ${lgBtn("login")}</p>
+        <h1 id="login-title">כניסה</h1>
+        <p>כדי להמשיך מתחברים עם חשבון Google שנוסף לרשימת ההרשאות.</p>
+        <button type="button" class="gbtn" data-act="login" data-email="${SAMPLE_LOGINS[0]}"><span class="g">${G_LOGO}</span>כניסה באמצעות Google</button>
+        ${S.loginErr ? `<p class="auth-note bad" role="alert">אין לך הרשאה למערכת. אפשר לפנות למנהל.</p>` : ""}
+        <p class="auth-small">הסיסמה מוקלדת רק בדף של Google. המערכת מקבלת ממנו רק שם וכתובת מייל, ונכנס רק מי שנוסף לרשימת ההרשאות.</p>
+        <div class="proto-aid login-aid"><span class="aid-tag">אב-טיפוס</span><span>כל לחיצה נכנסת. כניסה לדוגמה:</span>
+          <div class="chips">${SAMPLE_LOGINS.map((e) => { const p = person(e); return `<button type="button" class="chip" data-act="login" data-email="${e}">${p ? `${esc(p.name)} <small>${ROLES[p.role]}</small>` : "מישהו שלא ברשימה"}</button>`; }).join("")}</div></div>
+        <p class="login-note">${lgBtn("login")}</p>
         ${lgBox("login", true)}
-      </form>`;
+      </div>`;
   }
-  // משתמשים לדוגמה: שם המשתמש ← השם שמוצג והברכה. כל שם אחר נכנס כמו שהוא, עם "שלום"
-  const USERS = {
-    matan: { name: "מתן רביצקי", hi: "ברוך הבא" },
-    shira: { name: "שירה טיקו", hi: "ברוכה הבאה" },
-  };
-  const ALIASES = { "מתן": "matan", "שירה": "shira", tikochin: "shira" };
-  const userOf = (u) => { const k = u.trim().toLowerCase(); return USERS[ALIASES[k] || k] || Object.values(USERS).find((x) => x.name === u.trim()); };
-  const hello = (name) => (Object.values(USERS).find((x) => x.name === name) || { hi: "שלום" }).hi;
+  const hello = () => me()?.hi || "שלום";
 
   // ---------- הקורסים שלי ----------
   function coursesView() {
-    return `<div class="page-head"><div><p class="hello">${hello(S.user)}, ${esc(S.user)}</p><h1>הקורסים שלי</h1><p>אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
+    const m = me(), cs = myCourses(), fresh = isAdmin() ? S.newCourses : [];
+    return `<div class="page-head"><div><p class="hello">${hello()}, ${esc(m.name)}</p><h1>הקורסים שלי</h1><p>${isAdmin() ? "אדמין רואה את כל הקורסים." : cs.length === 1 ? "זה הקורס שלך." : "אלה הקורסים שלך."} בוחרים קורס, ומשם הגשה.</p></div>
         <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
-      <div class="course-cards">${PD.courses.map((c) => {
+      ${cs.length ? "" : `<section class="panel"><div class="empty"><strong>עוד אין לך קורס</strong>האדמין או מנהל הקורס מוסיפים אותך לקורס במסך "הרשאות".</div></section>`}
+      <div class="course-cards">${cs.map((c) => {
         const list = courseAsgs(c.id), A = currentOf(c.id), done = list.filter((a) => stageDone(a).review).length;
         const now = !A.pulled ? `הגישו <b>${A.submitted}</b> מתוך ${c.students}, עוד לא נמשכו`
           : rb(A).phase !== "approved" ? `הגישו <b>${A.submitted}</b> מתוך ${c.students} · מחכה למחוון`
@@ -358,7 +413,10 @@
             <div class="bar" title="${done} מתוך ${list.length} הגשות הועלו למודל"><i style="width:${(100 * done) / list.length}%"></i></div>
             <footer><span>${done} מתוך ${list.length} הגשות הסתיימו</span><span class="link">לקורס ←</span></footer>
           </a>`;
-      }).join("")}</div>`;
+      }).join("")}${fresh.map((c) => `<div class="ccard fresh">
+            <div><h2>${esc(c.name)}</h2><span class="meta">קורס חדש · ${esc(c.folder)}</span></div>
+            <div class="now">${ICON.clock}<span>עוד אין הגשות. ההגשה הראשונה נוצרת במשיכה הראשונה.</span></div>
+          </div>`).join("")}</div>`;
   }
 
   // ---------- ההגשות של קורס ----------
@@ -366,7 +424,8 @@
     const c = course(), list = courseAsgs();
     const rbTag = (A) => { const p = rb(A).phase; return p === "approved" ? `<span class="tag ok">מאושר</span>` : p === "start" ? `<span class="tag">אין</span>` : `<span class="tag warn">בבנייה</span>`; };
     return `<div class="page-head"><div><h1>${esc(c.name)}</h1><p>${c.students} סטודנטים. הגדרות הקורס חלות על כל ההגשות שבטבלה.</p></div>
-        <a class="btn secondary" href="#course-settings" style="margin-inline-start:auto">${ICON.sliders}הגדרות הקורס</a></div>
+        ${staff() ? `<a class="btn secondary" href="#course-settings" style="margin-inline-start:auto">${ICON.sliders}הגדרות הקורס</a>`
+          : `<button class="btn secondary" style="margin-inline-start:auto" disabled title="${NO_RIGHT}">${ICON.sliders}הגדרות הקורס</button>`}</div>
       ${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>הגישו</th><th>מחוון</th><th>נבדקו</th><th>עברת עליהן</th><th>הועלו למודל</th><th></th></tr></thead><tbody>
         ${list.map((A) => `<tr class="clickable" data-asg="${A.id}">
           <td><b>${esc(A.title)}</b>${A.closed ? "" : ` <span class="tag ok">פתוחה</span>`}</td>
@@ -383,7 +442,7 @@
     const g = W.map((w) => gradeOf(A, w));
     const seen = W.filter((w) => w.seen).length, unsure = W.filter((w) => w.unsure && !w.seen).length;
     const dots = (n, on, cap = 300) => Array.from({ length: Math.min(n, cap) }, (_, i) => `<i class="d ${i < on ? "on" : "off"}"></i>`).join("");
-    const rbSteps = [["בנייה או העלאה", phaseIdx(R) >= 2], ["דילמות והכרעות", phaseIdx(R) >= 3], ["5 עבודות לדוגמה", phaseIdx(R) >= 4], ["אישור", R.phase === "approved"]];
+    const rbSteps = [["חומרים ובנייה", phaseIdx(R) >= 2], ["דילמות", phaseIdx(R) >= 3], ["5 עבודות לדוגמה", phaseIdx(R) >= 4], ["אישור", R.phase === "approved"]];
     const nowStep = rbSteps.findIndex(([, d]) => !d);
     const st = (k, kind, text) => ({ kind, text });
     const S4 = {
@@ -399,28 +458,36 @@
         <ul class="mini-steps">${rbSteps.map(([t, d], i) => `<li class="${d ? "done" : i === nowStep ? "now" : ""}"><i>${d ? ICON.check : ""}</i>${t}${i === 1 || i === 2 ? ` <span class="opt-tag">רשות</span>` : ""}</li>`).join("")}</ul>`,
       grade: `<div class="stage-count num">${A.graded}<small>מתוך ${A.pulled} נבדקו</small></div>
         <div class="dots">${dots(A.pulled, A.graded)}</div>`,
-      review: `<div class="stage-count num">${seen}<small>מתוך ${A.graded} עברת עליהן</small></div>
-        <div class="dots">${dots(A.graded, seen)}</div>${unsure ? `<p class="stage-warn">${ICON.flag}${unsure} שהמערכת התלבטה בהן</p>` : ""}`,
+      review: A.graded ? `<div class="stage-count num">${seen}<small>מתוך ${A.graded} עברת עליהן</small></div>
+        <div class="dots">${dots(A.graded, seen)}</div>${unsure ? `<p class="stage-warn">${ICON.flag}${unsure} שהמערכת התלבטה בהן</p>` : ""}`
+        : `<div class="stage-count num">—<small>עוד אין עבודות בדוקות</small></div>`,
     };
+    // צופה רואה את ההתקדמות בלבד: הכפתורים כבויים, עם הסיבה
+    const go = (cls, href, icon, text) => (can() ? `<a class="btn ${cls}" href="#${href}">${icon}${text}</a>` : `<button class="btn ${cls}" ${offAttr()}>${icon}${text}</button>`);
     const btn = {
-      pull: `<button class="btn ${A.pulled < A.submitted ? "primary" : "secondary"}" data-act="pull">${ICON.pull}משוך הגשות</button>`,
-      rubric: `<a class="btn ${done.rubric ? "secondary" : "primary"}" href="#rubric">${ICON.rubric}${done.rubric ? "צפייה במחוון" : R.phase === "start" ? "יצירת מחוון" : "המשך יצירת המחוון"}</a>`,
-      grade: `<a class="btn ${A.graded < A.pulled && done.rubric ? "primary" : "secondary"}" href="#grade">${ICON.grade}בדוק עבודות</a>`,
-      review: `<a class="btn ${A.graded && !done.review ? "primary" : "secondary"}" href="#review">${ICON.eye}סקירה והעלאה</a>`,
+      pull: `<button class="btn ${A.pulled < A.submitted ? "primary" : "secondary"}" data-act="pull" ${offAttr()}>${ICON.pull}משוך הגשות</button>`,
+      rubric: go(done.rubric ? "secondary" : "primary", "rubric", ICON.rubric, done.rubric ? "צפייה במחוון" : R.phase === "start" ? "יצירת מחוון" : "המשך יצירת המחוון"),
+      grade: go(A.graded < A.pulled && done.rubric ? "primary" : "secondary", "grade", ICON.grade, "בדוק עבודות"),
+      review: go(A.graded && !done.review ? "primary" : "secondary", "review", ICON.eye, "סקירה והעלאה"),
     };
+    // הצעד הבא, כדי שתמיד יהיה ברור מה עכשיו
+    const next = !A.pulled ? ["pull", "משיכת הגשות"] : !done.rubric ? ["rubric", R.phase === "start" ? "יצירת מחוון" : "סיום המחוון"]
+      : A.graded < A.pulled ? ["grade", "בדיקת העבודות"] : !done.review ? ["review", "סקירה והעלאה למודל"] : null;
     return `<div class="page-head"><div><h1>${esc(A.title)}</h1>
         <p>${esc(c.name)}. מועד הגשה ${esc(A.due || "—")}. ${rubricOf(A).length} סעיפים, 100 נקודות.</p></div>
-        <span style="margin-inline-start:auto">${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
+        <span class="head-end">${next ? (can() ? `<a class="next-pill" href="#${next[0]}">הצעד הבא: <b>${next[1]}</b> ←</a>` : `<span class="next-pill">הצעד הבא: <b>${next[1]}</b></span>`)
+          : `<span class="next-pill done">${ICON.check}ההגשה הסתיימה</span>`}${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
+      ${can() ? "" : `<div class="banner" style="margin-bottom:16px">${ICON.eye}<div><b>צפייה בלבד.</b> לצופה יש רק את ההתקדמות, בלי להפעיל שלבים. האדמין או מנהל הקורס יכולים לשנות את התפקיד.</div></div>`}
       <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, name, href], i) => `
         <article class="stage" data-state="${S4[k].kind}">
           ${i ? `<span class="stage-arrow" aria-hidden="true">${ICON.chev}</span>` : ""}
           <header class="stage-top"><span class="stage-mark ${done[k] ? "done" : ""}">${done[k] ? ICON.check : i + 1}</span>
             <div><h2>${name}</h2><p class="stage-status ${S4[k].kind}">${esc(S4[k].text)}</p></div></header>
           ${body[k]}
-          <footer class="stage-foot">${btn[k]}<a class="link" href="#${href}">פרטים</a></footer>
+          <footer class="stage-foot">${btn[k]}${can() ? `<a class="link" href="#${href}">פרטים</a>` : ""}</footer>
         </article>`).join("")}
       </section>
-      ${A.graded ? `<a class="stats-mini" href="#review" style="margin-top:18px">
+      ${A.graded && can() ? `<a class="stats-mini" href="#review" style="margin-top:18px">
         <span class="sm-icon" aria-hidden="true">${ICON.chart}</span>
         <span class="sm-item"><b class="num">${A.graded}<i>/${A.pulled}</i></b><small>נבדקו</small></span>
         <span class="sm-item"><b class="num">${mean(g) ?? "—"}</b><small>ממוצע</small></span>
@@ -443,67 +510,92 @@
           <span class="rs-text"><b>${t}</b><small>${s === "done" ? (i === 0 ? "מחובר, בלי שום פעולה שלך" : "הושלם") : s === "running" ? "רץ עכשיו…" : "ממתין"}</small></span></li>`;
       }).join("")}</ol>
       <div style="margin-top:24px">${panel("ההגשות האחרונות שנמשכו", rows.length ? `<div class="table-wrap"><table><thead><tr><th>עבודה</th><th>נמשכה</th><th>קבצים</th><th>עמודים</th><th>מצב</th></tr></thead><tbody>
-        ${rows.map((n, i) => `<tr><td><b>${pad(n)}</b></td><td>${i < 3 && !A.closed ? "היום, 14:2" + i : "לפני יומיים"}</td><td class="num">${1 + (n % 3 === 0)}</td><td class="num">${3 + (n % 4)}</td><td><span class="status pulled">נמשכה</span></td></tr>`).join("")}
-        </tbody></table></div>` : `<div class="empty"><strong>עוד לא נמשכו הגשות</strong>לחיצה על "משוך הגשות" מביאה את כל מה שהוגש עד עכשיו.</div>`, { meta: `${A.pulled} בתיקייה` })}</div>`;
+        ${rows.map((n, i) => `<tr><td><b>${pad(n)}</b></td><td>${i < 3 && !A.closed ? `היום, 14:2${2 - i}` : "לפני יומיים"}</td><td class="num">${1 + (n % 3 === 0)}</td><td class="num">${3 + (n % 4)}</td><td><span class="status pulled">נמשכה</span></td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="empty"><strong>עוד לא נמשכו הגשות</strong>לחיצה על "משוך הגשות" מביאה את כל מה שהוגש עד עכשיו.</div>`, { meta: `${A.pulled} בתיקייה` })}</div>
+      ${A.pulled && !run ? nextStep("rubric", stageDone(A).rubric ? "המחוון כבר אושר: לבדיקת העבודות" : "הצעד הבא: יצירת מחוון", stageDone(A).rubric ? "#grade" : "#rubric") : ""}`;
   }
+  // קישור לצעד הבא בתחתית כל שלב, כדי שתמיד יהיה ברור לאן ממשיכים
+  const nextStep = (_k, text, href) => `<div class="next-step"><a class="btn primary" href="${href}">${esc(text)} ←</a></div>`;
 
   // ---------- שלב 2: יצירת מחוון ----------
+  // הסדר כמו בסקילים של המערכת (rubric-builder, rubric-to-grader-factory): חומרים וניקוד → בנייה → דילמות → עבודות לדוגמה → אישור ובניית הסקיל
   function rubricView() {
     if (S.work && S.work.from === "sample") return workView();
     const A = cur(), R = rb(A), c = course(), pi = phaseIdx(R);
-    const side = `${submittedBox(A)}${R.phase === "approved" ? `<span class="tag ok">המחוון אושר</span>` : R.phase === "start" ? "" : syncPill(R)}`;
+    const side = `${submittedBox(A)}${R.phase === "approved" ? `<span class="tag ok">${ICON.check}מאושר · גרסה 1.${R.ver}</span>` : ""}`;
     const open = R.dilemmas.filter((d) => !d.answer).length;
+    const ready = R.mat.solution && R.mat.pointsOk;
     const stepsDef = [
-      ["start", "בנייה או העלאה", pi >= 2 ? (R.via === "upload" ? `מהקובץ ${R.file}` : R.via ? `מ-${R.n} עבודות אקראיות` : "נבנה") : R.phase === "building" ? "בונה עכשיו…" : "בוחרים דרך", false],
-      ["dilemmas", "דילמות והכרעות", pi > 2 ? (R.skipped.dilemmas ? "דילגת" : `${R.dilemmas.length - open} מתוך ${R.dilemmas.length} הוכרעו`) : pi === 2 ? `${open} מחכות לך` : "אחרי הבנייה", true],
+      ["start", "חומרים ובנייה", pi >= 2 ? (R.via === "upload" ? `מהקובץ ${R.file}` : `נבנה מ-${R.n} עבודות`) : R.phase === "building" ? "בונה עכשיו…" : ready ? "מוכן לבנייה" : "בודקים את החומרים", false],
+      ["dilemmas", "דילמות", pi > 2 ? (R.skipped.dilemmas ? "דילגת" : R.dilemmas.length ? `${R.dilemmas.length - open} מתוך ${R.dilemmas.length} הוכרעו` : "לא היו דילמות") : pi === 2 ? `${open} מחכות לך` : "אחרי הבנייה", true],
       ["samples", "5 עבודות לדוגמה", pi > 3 ? (R.skipped.samples ? "דילגת" : `עברת על ${R.seen.length} מתוך 5`) : pi === 3 ? `עברת על ${R.seen.length} מתוך 5` : "אחרי הדילמות", true],
-      ["approve", "אישור המחוון", R.phase === "approved" ? `אושר ${R.approvedAt}` : pi === 4 ? "מחכה לאישור שלך" : "בסוף", false],
+      ["approve", "אישור", R.phase === "approved" ? `אושר ${R.approvedAt}` : R.phase === "publishing" ? "בונה את סקיל הבדיקה…" : pi === 4 ? "מחכה לאישור שלך" : "בסוף", false],
     ];
-    const stepIdx = { start: 0, building: 0, dilemmas: 1, samples: 2, approve: 3, approved: 3 }[R.phase];
-    const steps = `<ol class="rb-steps">${stepsDef.map(([ph, t, small, opt], i) => {
+    const stepIdx = { start: 0, building: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, approved: 3 }[R.phase];
+    const busy = R.phase === "building" || R.phase === "publishing";
+    const steps = `<ol class="rb-steps" aria-label="שלבי יצירת המחוון">${stepsDef.map(([ph, t, small, opt], i) => {
       const doneStep = i < stepIdx || R.phase === "approved", now = i === stepIdx && R.phase !== "approved";
       const skip = doneStep && R.skipped[ph];
-      const can = pi >= 2 && i > 0 || i === 0 && pi < 2;
-      return `<li class="${skip ? "skip" : doneStep ? "done" : now ? "now" : ""}"><button type="button" data-rb-go="${ph}" ${can ? "" : "disabled"}>
+      const go = !busy && R.phase !== "approved" && (pi >= 2 ? i > 0 : i === 0);  // אחרי האישור: "פתיחה לעריכה"
+      return `<li class="${skip ? "skipped" : doneStep ? "done" : now ? "now" : ""}"><button type="button" data-rb-go="${ph}" ${go ? "" : "disabled"} ${now ? 'aria-current="step"' : ""}>
           <span class="rs-icon">${skip ? "–" : doneStep ? ICON.check : `<span>${i + 1}</span>`}</span>
           <span class="rs-text"><b>${t}${opt ? `<span class="opt-tag">רשות</span>` : ""}</b><small>${esc(small)}</small></span></button></li>`;
     }).join("")}</ol>`;
-    const body = { start: rbStartHTML, building: rbBuildingHTML, dilemmas: rbDilemmasHTML, samples: rbSamplesHTML, approve: rbApproveHTML, approved: rbApproveHTML }[R.phase](A, R, c);
-    return `${heroHTML(2, "יצירת מחוון", "המחוון קובע לפי מה בודקים: ניקוד לכל סעיף, הטעויות הנפוצות וכמה מורידים על כל אחת. בונים אותו מעבודות אמיתיות או מעלים קובץ, מדייקים בדילמות ובחמש עבודות לדוגמה, ומאשרים.", R.phase === "approved" ? "done" : "todo", side, "rbStart")}
+    const body = { start: rbStartHTML, building: rbBuildingHTML, dilemmas: rbDilemmasHTML, samples: rbSamplesHTML, approve: rbApproveHTML, publishing: rbPublishingHTML, approved: rbApproveHTML }[R.phase](A, R, c);
+    return `${heroHTML(2, "יצירת מחוון", `המחוון קובע לפי מה בודקים. בסוף יש מחוון מאושר, וממנו סקיל הבדיקה ${skillName(A)} שבודק כל עבודה.`, R.phase === "approved" ? "done" : "todo", side, "rbStart")}
       ${steps}${body}`;
   }
+  // שורה אחת בראש כל שלב: למה הוא, ומה הוא נותן
+  const why = (text) => `<p class="why">${text}</p>`;
 
   function rbStartHTML(A, R, c) {
-    const small = c.students < 50;
+    const small = c.students < 50, M = R.mat, Q = rubricOf(A);
     const enough = A.pulled >= (small ? 5 : 30);
-    return `<div class="ways">
+    const sum = Q.reduce((a, q) => a + q.pts, 0);
+    const item = (ok, opt, title, body) => `<li class="${ok ? "ok" : opt ? "opt" : "miss"}"><span class="mi">${ok ? ICON.check : opt ? "–" : ICON.warn}</span><div><b>${title}</b>${body}</div></li>`;
+    const mats = `<ol class="mats">
+        ${item(true, false, "דף התרגיל", `<small>מהמודל, עם ההגשות. ${Q.length} סעיפים.</small>`)}
+        ${item(!!M.solution, false, "הפתרון הרשמי", M.solution ? `<small>${esc(M.solution)} · <label class="link file-link">החלפה<input type="file" data-mat="solution" accept=".pdf,.doc,.docx,.tex,.png,.jpg,.txt"></label></small>`
+          : `<small>חסר. בלי פתרון רשמי אין בנייה: המערכת לא כותבת פתרון מהזיכרון.</small><label class="btn secondary small file-btn">${ICON.upload}העלאת הפתרון<input type="file" data-mat="solution" accept=".pdf,.doc,.docx,.tex,.png,.jpg,.txt"></label>`)}
+        ${item(!!M.key, true, `המכוון של המרצה <span class="opt-tag">רשות</span>`, M.key ? `<small>${esc(M.key)}: הניקוד והפתרון נלקחים ממנו, והוא גובר בבדיקה.</small>`
+          : `<small>אם יש, מעלים: הניקוד והפתרון נלקחים ממנו.</small><label class="btn ghost small file-btn">${ICON.upload}העלאת מכוון<input type="file" data-mat="key" accept=".pdf,.doc,.docx,.png,.jpg,.txt"></label>`)}
+        ${item(M.pointsOk, false, "הניקוד לכל סעיף", `<small>${M.key ? "מהמכוון" : "מדף התרגיל"}. ניקוד שגוי מקלקל כל עבודה, לכן מאשרים לפני הבנייה.</small>
+          <div class="pts-row">${Q.map((q) => `<span><b>${q.q}</b>${q.pts}</span>`).join("")}<span class="sum ${sum === 100 ? "" : "bad"}">סה״כ <b>${sum}</b></span></div>
+          ${M.pointsOk ? `<small class="ok-line">${ICON.check}אישרת · <button type="button" class="link" data-act="pts-undo">שינוי</button></small>`
+            : `<div class="pts-act"><button class="btn primary small" data-act="pts-ok">${ICON.check}הניקוד נכון</button><small>לא נכון? מעלים את המכוון, או מתקנים בדף התרגיל במודל.</small></div>`}`)}
+      </ol>`;
+    const block = !M.solution ? "קודם מעלים את הפתרון הרשמי" : !M.pointsOk ? "קודם מאשרים את הניקוד" : !enough ? `צריך לפחות ${small ? 5 : 30} הגשות שנמשכו (יש ${A.pulled})` : "";
+    return `${why("המחוון טוב כמו החומרים שלו: בודקים אותם פעם אחת, ואז בונים.")}
+      ${panel("1. מה המחוון צריך", `<div class="panel-body">${mats}</div>`, { meta: `${[true, !!M.solution, M.pointsOk].filter(Boolean).length} מתוך 3 חובה` })}
+      <h3 class="sub-h">2. איך בונים</h3>
+      <div class="ways">
         <section class="way">
           <span class="way-icon">${ICON.grade}</span>
-          <h3>בניית מחוון</h3>
-          <p>המערכת בוחרת ${small ? "" : "30 "}עבודות אקראיות מתוך ההגשות שנמשכו, קוראת את השאלות ואת הפתרון הרשמי, ובונה מהן מחוון: ניקוד לכל סעיף, הטעויות שחוזרות בעבודות וכמה מורידים על כל אחת.</p>
-          ${small ? `<div class="how-many"><b>בקורס יש ${c.students} סטודנטים (פחות מ-50), אז בוחרים כמה עבודות:</b>
-              <div class="chips">${[10, 20, 30].map((n) => `<button type="button" class="chip" data-rb-n="${n}" aria-pressed="${R.n === n}">${n}</button>`).join("")}
+          <h3>בניית מחוון מעבודות</h3>
+          <p>המערכת קוראת ${small ? "" : "30 "}עבודות אקראיות, ובונה מהן ניקוד לכל שלב, את הטעויות שחוזרות וכמה מורידים על כל אחת.</p>
+          ${small ? `<div class="how-many"><b>בקורס ${c.students} סטודנטים (פחות מ-50). על כמה עבודות לבנות?</b>
+              <div class="chips">${[10, 20, 30].filter((n) => n < A.pulled).map((n) => `<button type="button" class="chip" data-rb-n="${n}" aria-pressed="${R.n === n}">${n}</button>`).join("")}
                 <button type="button" class="chip" data-rb-n="${A.pulled}" aria-pressed="${R.n === A.pulled}">כולן (${A.pulled})</button>
-                <label class="muted" style="font-size:13px">או <input type="number" id="rb-n" min="3" max="${A.pulled}" value="${R.n}" aria-label="מספר עבודות"></label></div></div>` : ""}
-          <p class="req ${enough ? "" : "warn"}">${enough ? ICON.check : ICON.warn}${enough ? `נמשכו ${A.pulled} הגשות: מספיק כדי לבנות` : `צריך לפחות 30 הגשות שנמשכו (יש ${A.pulled})`}</p>
-          <div class="act"><button class="btn primary lg" data-act="rb-build" ${enough ? "" : "disabled"}>${ICON.grade}בנה מחוון מ-${small ? R.n : 30} עבודות</button></div>
+                <label class="muted" style="font-size:13px">או <input type="number" id="rb-n" min="5" max="${A.pulled}" value="${Math.min(R.n, A.pulled)}" aria-label="מספר עבודות"></label></div></div>` : ""}
+          <div class="act"><button class="btn primary lg" data-act="rb-build" ${block ? `disabled title="${esc(block)}"` : ""}>${ICON.grade}בנה מחוון מ-${small ? Math.min(R.n, A.pulled) : 30} עבודות</button></div>
+          ${block ? `<p class="req warn">${ICON.warn}${esc(block)}</p>` : `<p class="req">${ICON.check}נמשכו ${A.pulled} הגשות. בדרך כלל כ-10 דקות.</p>`}
         </section>
         <section class="way">
           <span class="way-icon">${ICON.upload}</span>
-          <h3>העלאת קובץ מחוון</h3>
-          <p>יש לכם כבר מחוון, או מכוון מהמרצה? מעלים אותו (PDF, Word, תמונה או טקסט). המערכת קוראת אותו ומשם ממשיכים באותו מסלול: דילמות, עבודות לדוגמה ואישור.</p>
+          <h3>העלאת מחוון קיים</h3>
+          <p>יש לכם כבר מחוון? המערכת מעתיקה אותו מילה במילה, ומשם ממשיכים באותו מסלול.</p>
           <label class="drop ${R.file ? "has" : ""}">${ICON.file}<b>${R.file ? esc(R.file) : "גוררים לכאן קובץ, או לוחצים לבחירה"}</b><small>PDF, Word, תמונה או טקסט</small>
             <input type="file" id="rb-file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.txt,.md"></label>
-          <div class="act"><button class="btn secondary lg" data-act="rb-upload" ${R.file ? "" : "disabled"}>${ICON.upload}העלה והמשך</button></div>
+          <div class="act"><button class="btn secondary lg" data-act="rb-upload" ${R.file && M.pointsOk ? "" : "disabled"} ${!M.pointsOk ? 'title="קודם מאשרים את הניקוד"' : ""}>${ICON.upload}העלה והמשך</button></div>
         </section>
       </div>
-      <p class="hint" style="margin-top:14px">אחרי הבנייה או ההעלאה: דילמות והכרעות ← 5 עבודות לדוגמה ← אישור. הדילמות והעבודות לדוגמה הן רשות, ואפשר לחזור אליהן מתי שרוצים.</p>`;
+      <p class="hint" style="margin-top:14px">אחר כך: דילמות (רשות) ← 5 עבודות לדוגמה (רשות) ← אישור. בסוף: מחוון מאושר וסקיל בדיקה.</p>`;
   }
 
   function rbBuildingHTML(A, R) {
     const steps = R.via === "upload"
-      ? ["קריאת הקובץ שהעלית", "התאמה לסעיפים של ההגשה", "השוואה ל-30 עבודות אמיתיות", "איתור דילמות"]
-      : [`בחירת ${R.n} עבודות אקראיות`, "קריאת השאלות והפתרון הרשמי", "בניית טבלת ניקוד וטעויות", "איתור דילמות"];
+      ? ["העתקת הקובץ מילה במילה", "התאמה לסעיפים ולניקוד שאישרת", "השוואה ל-30 עבודות אמיתיות", "בודק חדש מנסה אותו על 4 עבודות אחרות, ומה שלא ברור הופך לדילמה"]
+      : [`בחירת ${R.n} עבודות אקראיות`, "פתרון מלא לכל סעיף, מדף התרגיל והפתרון הרשמי", "שורות ניקוד וטעויות מתוך העבודות", "בודק חדש מנסה אותו על 4 עבודות אחרות, ומה שלא ברור הופך לדילמה"];
     return panel("בונים את המחוון", `<div class="building">
         <div class="big-spin">${ICON.spin}<div><b>${R.via === "upload" ? "קוראים את הקובץ ומתאימים אותו" : `בונים מחוון מ-${R.n} עבודות`}</b>
           <small>בדרך כלל כ-10 דקות. אפשר לצאת מהעמוד: כשזה מוכן, יופיע כאן ובלוח הבקרה.</small></div></div>
@@ -512,17 +604,29 @@
           return `<li class="${s}"><span class="rs-icon">${s === "done" ? ICON.check : s === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span><span class="rs-text"><b>${t}</b><small>${s === "done" ? "הושלם" : s === "running" ? "רץ עכשיו…" : "ממתין"}</small></span></li>`;
         }).join("")}</ol></div>`, { lg: "rbBuild" });
   }
+  const BUILD_STEPS = 4;
+
+  // אחרי "אישור": בונים את סקיל הבדיקה מהמחוון שאושר (rubric-to-grader-factory: build)
+  function rbPublishingHTML(A, R) {
+    const steps = [`נעילת המחוון כגרסה 1.${R.ver}`, `בניית סקיל הבדיקה ${skillName(A)}`, "בדיקה שהסקיל נותן אותם ציונים כמו בעבודות לדוגמה", "פרסום לכל הצוות"];
+    return panel("בונים את סקיל הבדיקה", `<div class="building">
+        <div class="big-spin">${ICON.spin}<div><b>המחוון אושר. בונים ממנו את ${skillName(A)}</b><small>כדקה. אחר כך "בדוק עבודות" בודק לפיו.</small></div></div>
+        <ol class="run-steps">${steps.map((t, i) => {
+          const s = i < R.pubStep ? "done" : i === R.pubStep ? "running" : "pending";
+          return `<li class="${s}"><span class="rs-icon">${s === "done" ? ICON.check : s === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span><span class="rs-text"><b>${t}</b><small>${s === "done" ? "הושלם" : s === "running" ? "רץ עכשיו…" : "ממתין"}</small></span></li>`;
+        }).join("")}</ol></div>`, { lg: "rbApprove" });
+  }
 
   function rbDilemmasHTML(A, R) {
     const qs = rubricOf(A).map((q) => q.q);
     const open = R.dilemmas.filter((d) => !d.answer);
     const card = (d) => {
-      if (d.answer) return `<article class="dl-card"><div class="dl-top">${d.q ? `<span class="dl-q">סעיף ${esc(d.q)}</span>` : `<span class="dl-q">כל ההגשה</span>`}<span>${d.mine ? "הדילמה שלך" : `עלה ב-${d.seen} מתוך ${R.n} עבודות`}</span></div>
+      if (d.answer) return `<article class="dl-card"><div class="dl-top">${d.q ? `<span class="dl-q">סעיף ${esc(d.q)}</span>` : `<span class="dl-q">כל ההגשה</span>`}<span>${d.mine ? "הדילמה שלך" : d.calib ? `מהכיול: חזר ב-${d.seen} עבודות שנבדקו` : `עלה ב-${d.seen} מתוך ${R.n} עבודות`}</span></div>
           <h3>${esc(d.text)}</h3>
           <div class="dl-done">${ICON.check}<span>הוכרע: <b>${esc(d.answer)}</b>${d.course ? ` · <span class="course-flag">${ICON.sliders}נשמר גם בהגדרות הקורס</span>` : ""}</span>
             <button type="button" class="link" data-act="dl-reopen" data-id="${d.id}">שינוי</button></div></article>`;
       return `<article class="dl-card open"><div class="dl-top">${d.q ? `<span class="dl-q">סעיף ${esc(d.q)}</span>` : `<span class="dl-q">כל ההגשה</span>`}
-          <span>${d.mine ? "הדילמה שלך" : `עלה ב-${d.seen} מתוך ${R.n} עבודות`}</span>${d.course ? `<span class="course-flag">${ICON.sliders}נוגע לכל הקורס</span>` : ""}</div>
+          <span>${d.mine ? "הדילמה שלך" : d.calib ? `מהכיול: חזר ב-${d.seen} עבודות שנבדקו` : `עלה ב-${d.seen} מתוך ${R.n} עבודות`}</span>${d.course ? `<span class="course-flag">${ICON.sliders}נוגע לכל הקורס</span>` : ""}</div>
         <h3>${esc(d.text)}</h3>
         <div class="dl-opts" role="radiogroup">
           ${d.options.map((o, i) => `<label class="dl-opt"><input type="radio" name="dl-${d.id}" data-dl-pick="${d.id}" value="${i}" ${d.pick === i ? "checked" : ""}>${esc(o)}</label>`).join("")}
@@ -530,7 +634,7 @@
             <input type="text" id="dl-other-${d.id}" data-dl-other="${d.id}" value="${esc(d.other)}" placeholder="כתבו את ההכרעה שלכם"></label>
         </div>
         <div class="dl-act"><button class="btn primary small" data-act="dl-save" data-id="${d.id}" ${d.pick == null ? "disabled" : ""}>${ICON.check}שמור הכרעה</button>
-          <p class="hint">${d.course ? "ההכרעה תיכנס גם להגדרות הקורס ותחול על כל ההגשות." : "המחוון והסקיל יתעדכנו מיד."}</p></div></article>`;
+          <p class="hint">${d.course ? "ההכרעה תיכנס גם להגדרות הקורס ותחול על כל ההגשות." : "הטיוטה של המחוון והסקיל מתעדכנת מיד."}</p></div></article>`;
     };
     const decs = `<ul class="dec-list">${R.decisions.map((d) => R.editDec === d.id
       ? `<li><div class="add-form" style="flex:1;margin:0"><textarea id="dec-edit" rows="2">${esc(d.text)}</textarea>
@@ -548,22 +652,25 @@
           <label for="dil-q">על איזה סעיף</label><select id="dil-q"><option value="">כל ההגשה</option>${qs.map((q) => `<option>${q}</option>`).join("")}</select>
           <label for="dil-opts">תשובות אפשריות (לא חובה, אחת בכל שורה)</label><textarea id="dil-opts" rows="2" placeholder="אם תשאירו ריק, המערכת תציע תשובות"></textarea>
           <div class="row"><button class="btn ghost small" data-act="dil-cancel">ביטול</button><button class="btn primary small" data-act="dil-add">הוסף דילמה</button></div></div></article>` : "";
-    return `<div class="rb-bar"><h2>${open.length ? `${open.length} דילמות מחכות לך` : "כל הדילמות הוכרעו"}</h2><span class="muted">${R.dilemmas.length - open.length} מתוך ${R.dilemmas.length} הוכרעו</span>
+    return `${why(R.calibrated && open.some((d) => d.calib) ? "כיול: טעויות שחזרו בעבודות שנבדקו, ואין להן שורה במחוון. הניקוד לכל סעיף לא משתנה." : "מה שהעבודות הראו והמחוון לא מכריע לבד. כל הכרעה הופכת לכלל במחוון ובסקיל.")}
+      <div class="rb-bar"><h2>${open.length ? `${open.length} דילמות מחכות לך` : "כל הדילמות הוכרעו"}</h2><span class="muted">${R.dilemmas.length - open.length} מתוך ${R.dilemmas.length} הוכרעו</span>
         <span class="end">${syncPill(R)}<button class="btn secondary small" data-act="dil-open">${ICON.plus}דילמה משלי</button>${lgBtn("rbDil")}</span></div>
       ${lgBox("rbDil", true)}
       <div class="dl-layout">
         <div class="dl-list">${addDil}${[...open, ...R.dilemmas.filter((d) => d.answer)].map(card).join("")}</div>
         ${panel("הכרעות", `<div class="panel-body">${decs}</div>`, { lg: "rbDec", meta: `${R.decisions.length}` })}
       </div>
-      <div class="rb-foot"><button class="btn ghost" data-act="rb-skip-approve">דלג ישר לאישור</button>
-        <button class="btn primary lg" data-act="rb-to-samples">המשך ל-5 עבודות לדוגמה ←</button></div>`;
+      <div class="rb-foot"><span class="foot-note">${open.length ? `על ${plural(open.length, "דילמה אחת", "דילמות")} שלא תוכרענה המערכת תכריע לבד, לפי השורה הקרובה במחוון.` : ""}</span>
+        <span class="foot-btns"><button class="btn ghost" data-act="rb-skip-approve">דלג לאישור</button>
+        <button class="btn primary lg" data-act="rb-to-samples">המשך ל-5 עבודות לדוגמה ←</button></span></div>`;
   }
 
   function rbSamplesHTML(A, R) {
     const list = samples(A);
-    return `<div class="rb-bar"><h2>5 עבודות לדוגמה</h2><span class="muted">עברת על ${R.seen.length} מתוך 5</span><span class="end">${syncPill(R)}${lgBtn("rbSamples")}</span></div>
+    return `${why("בדיקת ניסיון: 5 עבודות שלא שימשו לבנייה, בדוקות בטיוטה של הסקיל. מה שתתקנו כאן ייקבע איך כל השאר ייבדקו.")}
+      <div class="rb-bar"><h2>5 עבודות לדוגמה</h2><span class="muted">עברת על ${R.seen.length} מתוך 5</span><span class="end">${syncPill(R)}${lgBtn("rbSamples")}</span></div>
       ${lgBox("rbSamples", true)}
-      <div class="banner">${ICON.eye}<div><b>5 העבודות האלה קובעות את האופי של המחוון.</b> המערכת בדקה אותן לפי המחוון החדש. כל הערה שתשנו, כל נקודה שתוסיפו או תורידו, וכל הערה משלכם, נכנסות למחוון ולסקיל, וכל שאר העבודות ייבדקו כך.</div></div>
+      <div class="banner">${ICON.eye}<div><b>הן קובעות את האופי של המחוון: כמה הוא מחמיר ואיך מנוסחות ההערות.</b><br>כל הערה שתשנו, כל נקודה שתוסיפו או תורידו, וכל הערה משלכם, נכנסות למחוון ולסקיל.<br><span class="muted">${ICON.check}הן עברו בדיקת איכות אוטומטית לפני שהוצגו: דיו, מלבן על כל טעות, כתיב מתמטי.</span></div></div>
       <div class="samples">${list.map((w) => {
         const seen = R.seen.includes(w.id);
         return `<button type="button" class="sample ${seen ? "seen" : ""}" data-sample="${w.id}">
@@ -580,45 +687,66 @@
   function rbApproveHTML(A, R) {
     const Q = rubricOf(A), approved = R.phase === "approved";
     const added = R.decisions.filter((d) => d.src !== "course");
+    const sum = Q.reduce((a, q) => a + q.pts, 0), open = R.dilemmas.filter((d) => !d.answer).length;
     const table = `<div class="table-wrap"><table class="rubric-table"><thead><tr><th>סעיף</th><th>ניקוד</th><th>מה בודקים</th><th>ההורדות העיקריות (רגיל)</th></tr></thead><tbody>
       ${Q.map((q) => {
         const extra = R.decisions.filter((d) => d.q === q.q && d.src !== "course");
         return `<tr><td class="rq-n">${q.q}</td><td class="rq-p num">${q.pts}</td><td>${esc(q.what)}</td>
           <td><ul class="ded-list">${q.ded.map(([t, p]) => `<li><em>−${p}</em>${esc(t)}</li>`).join("")}${extra.map((d) => `<li class="new"><em>✎</em>${esc(d.text)}</li>`).join("")}</ul></td></tr>`;
       }).join("")}
-      <tr><td class="rq-n">סה״כ</td><td class="rq-p num">${Q.reduce((a, q) => a + q.pts, 0)}</td><td colspan="2" class="muted">ועוד ${plural(R.decisions.length, "הכרעה אחת", "הכרעות")} שחלות על כל ההגשה (בחלון ההכרעות)</td></tr>
+      <tr><td class="rq-n">סה״כ</td><td class="rq-p num">${sum}</td><td colspan="2" class="muted">ועוד ${plural(R.decisions.length, "הכרעה אחת", "הכרעות")} שחלות על כל ההגשה (בחלון ההכרעות)</td></tr>
       </tbody></table></div>`;
     const s = settings(A.courseId);
-    return `${approved ? `<div class="done-banner">${ICON.check}<div><b>המחוון אושר ב-${R.approvedAt}, על ידי ${esc(R.approvedBy)}.</b>הבדיקה של כל העבודות הולכת לפיו ולפי הגדרות הקורס. אפשר לשנות אותו גם עכשיו.</div>
-          <button class="btn secondary" data-act="rb-reopen">${ICON.pen}פתיחה לעריכה</button><a class="btn primary" href="#grade">לבדיקת העבודות ←</a></div>` : ""}
+    // "לפני האישור": מה שהמערכת בודקת לפני שמשחררים מחוון וסקיל (release-checklist, gate-checks). פתוח = אזהרה, לא חסימה
+    const chk = (ok, text) => `<li class="${ok ? "ok" : "warn"}"><span class="mi">${ok ? ICON.check : ICON.warn}</span><span>${text}</span></li>`;
+    const gate = `<ul class="gate">
+        ${chk(sum === 100 && R.mat.pointsOk, `הניקוד: סה״כ ${sum}, ואישרת אותו בהתחלה`)}
+        ${chk(Q.every((q) => q.ded.length), "לכל סעיף יש שורות ניקוד וטעויות")}
+        ${chk(true, `בודק חדש ניסה את המחוון על 4 עבודות אחרות. ${plural(R.guesses, "מקום אחד", "מקומות")} שבהם ניחש הפכו לדילמות`)}
+        ${chk(!open, open ? `${plural(open, "דילמה אחת לא הוכרעה", "דילמות לא הוכרעו")}: המערכת תכריע לפי השורה הקרובה` : "כל הדילמות הוכרעו")}
+        ${chk(R.seen.length === 5, R.seen.length === 5 ? "עברת על 5 העבודות לדוגמה" : `עברת על ${R.seen.length} מתוך 5 העבודות לדוגמה`)}
+        ${chk(true, "העבודות לדוגמה עברו בדיקת איכות: דיו, מלבן על כל טעות, כתיב מתמטי")}
+      </ul>`;
+    const cal = PD.calibration[A.id] || [];
+    const calib = approved && A.graded >= 50 && cal.length && !R.calibrated
+      ? panel("כיול אחרי בדיקה", `<div class="panel-body calib"><p>נבדקו ${A.graded} עבודות. ${plural(cal.length, "טעות אחת חזרה", "טעויות חזרו")} בלי שורה במחוון, או עם שורה שלא הכריעה:</p>
+          <ul>${cal.map((x) => `<li><span class="dl-q">סעיף ${esc(x.q)}</span>${esc(x.rule)} <span class="muted">(${x.seen} עבודות)</span></li>`).join("")}</ul>
+          <button class="btn primary small" data-act="rb-calib">לכיול ←</button></div>`, { lg: "rbCalib", meta: "רשות" })
+      : "";
+    return `${approved ? `<div class="done-banner">${ICON.check}<div><b>המחוון אושר ב-${R.approvedAt}, על ידי ${esc(R.approvedBy)}. סקיל הבדיקה ${skillName(A)} מוכן.</b>"בדוק עבודות" בודק לפיו ולפי הגדרות הקורס. ${A.graded >= 50 ? "" : "אחרי 50 עבודות בדוקות תופיע כאן הצעה לכיול."}</div>
+          <button class="btn secondary" data-act="rb-reopen">${ICON.pen}פתיחה לעריכה</button><a class="btn primary" href="#grade">לבדיקת העבודות ←</a></div>${calib}`
+        : why("כאן רואים את המחוון עצמו, פעם אחת. האישור נועל אותו ובונה ממנו את סקיל הבדיקה.")}
       <div class="rb-bar"><h2>${approved ? "המחוון" : "המחוון, לפני אישור"}</h2>
         <div class="sum-chips"><span><b>${R.dilemmas.filter((d) => d.answer).length}</b> דילמות הוכרעו</span><span><b>${added.length}</b> הכרעות</span><span><b>${R.changes}</b> שינויים מהעבודות לדוגמה</span><span>רמת בדיקה: <b>${{ lenient: "מקלה", normal: "רגילה", strict: "מחמירה" }[s.level]}</b></span></div>
         <span class="end">${lgBtn("rbApprove")}</span></div>
       ${lgBox("rbApprove", true)}
-      <div class="dl-layout">
+      ${approved ? "" : panel("לפני האישור", `<div class="panel-body">${gate}</div>`, { meta: open || R.seen.length < 5 ? "יש דברים פתוחים: לא חוסמים" : "הכול מוכן" })}
+      <div class="dl-layout" style="margin-top:16px">
         <section class="panel">${table}</section>
         ${panel("כל ההכרעות", `<div class="panel-body"><ul class="dec-list">${R.decisions.map((d) => `<li><span class="src ${d.src}">${{ dilemma: "מדילמה", manual: "ידני", course: "מהגדרות הקורס", sample: "מעבודה לדוגמה" }[d.src]}</span><span class="dec-text">${esc(d.text)}${d.q ? `<small>סעיף ${esc(d.q)}</small>` : ""}</span></li>`).join("")}</ul></div>`)}
       </div>
       ${approved ? "" : `<div class="rb-foot"><button class="btn ghost" data-rb-go="samples">← חזרה לעבודות לדוגמה</button>
-        <button class="btn primary lg" data-act="rb-approve">${ICON.check}אישור המחוון הסופי</button></div>`}`;
+        <button class="btn primary lg" data-act="rb-approve">${ICON.check}אישור המחוון ובניית סקיל הבדיקה</button></div>`}`;
   }
 
   // ---------- שלב 3: בדיקה ----------
   function gradeView() {
     const A = cur(), R = rb(A), run = S.gradeRun[A.id], left = A.pulled - A.graded, s = settings(A.courseId);
+    const noRubric = ["start", "building"].includes(R.phase);
     const side = `<span class="stage-status ${left ? "todo" : "done"}">${left ? `${left} עבודות מחכות` : `${ICON.check}הכל נבדק`}</span>
-      <button class="btn ${left ? "primary" : "secondary"} lg" data-act="grade" ${run || !left ? "disabled" : ""}>${run ? ICON.spin : ICON.grade}${run ? `בודק… ${run.done} מתוך ${run.total}` : left ? `בדוק ${left} עבודות` : "הכל נבדק"}</button>`;
+      <button class="btn ${left && !noRubric ? "primary" : "secondary"} lg" data-act="grade" ${run || !left || noRubric ? "disabled" : ""} ${noRubric ? 'title="קודם יוצרים מחוון"' : ""}>${run ? ICON.spin : ICON.grade}${run ? `בודק… ${run.done} מתוך ${run.total}` : left ? `בדוק ${left} עבודות` : "הכל נבדק"}</button>`;
     const steps = ["קריאת המחוון, ההכרעות וההגדרות", "בדיקת העבודות", "סימון ההערות על ה-PDF", "שמירת הציונים"];
     const runStep = run ? (run.done < run.total * 0.1 ? 0 : run.done < run.total ? 1 : 3) : null;
     const lvl = { lenient: "מקלה", normal: "רגילה", strict: "מחמירה" }[s.level];
-    return `${heroHTML(3, "בדיקה וציון", "כל הגשה נבדקת לפי המחוון שאושר, ההכרעות והגדרות הקורס. כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב, ועבודה שהמערכת התלבטה בה מסומנת לסקירה.", stageDone(A).grade ? "done" : "todo", side, "grade")}
-      ${R.phase !== "approved" ? `<div class="banner warn" style="margin-top:16px">${ICON.warn}<div><b>המחוון של ההגשה עוד לא אושר.</b> אפשר לבדוק לפי המחוון הנוכחי, אבל עדיף לאשר קודם: 5 העבודות לדוגמה קובעות איך כל השאר ייבדקו.</div><a class="btn secondary small" href="#rubric">ליצירת המחוון</a></div>` : ""}
+    return `${heroHTML(3, "בדיקה וציון", `כל הגשה נבדקת בסקיל הבדיקה ${skillName(A)}: המחוון שאושר, ההכרעות והגדרות הקורס. כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב.`, stageDone(A).grade ? "done" : "todo", side, "grade")}
+      ${noRubric ? `<div class="banner warn" style="margin-top:16px">${ICON.warn}<div><b>עוד אין מחוון להגשה.</b> בלי מחוון אין לפי מה לבדוק.</div><a class="btn primary small" href="#rubric">ליצירת המחוון</a></div>`
+        : R.phase !== "approved" ? `<div class="banner warn" style="margin-top:16px">${ICON.warn}<div><b>המחוון עוד לא אושר.</b> אפשר לבדוק לפי הטיוטה, אבל עדיף לאשר קודם: האישור בונה את סקיל הבדיקה.</div><a class="btn secondary small" href="#rubric">לאישור המחוון</a></div>` : ""}
       <ol class="run-steps">${steps.map((t, i) => {
         const st = run ? (i < runStep ? "done" : i === runStep ? "running" : "pending") : A.graded && !left ? "done" : "pending";
         return `<li class="${st}"><span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span><span class="rs-text"><b>${t}</b><small>${st === "done" ? "הושלם" : st === "running" ? (i === 1 ? `${run.done} מתוך ${run.total}` : "רץ עכשיו…") : "ממתין"}</small></span></li>`;
       }).join("")}</ol>
       <div style="margin-top:24px">${panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv">
-          <div><dt>המחוון</dt><dd>${R.phase === "approved" ? `גרסה 1.${R.ver}, אושר ${R.approvedAt}` : "עוד לא אושר"} · <a class="link" href="#rubric">צפייה</a></dd></div>
+          <div><dt>המחוון</dt><dd>${R.phase === "approved" ? `גרסה 1.${R.ver}, אושר ${R.approvedAt} · סקיל ${skillName(A)}` : noRubric ? "עוד אין" : "טיוטה, עוד לא אושרה"} · <a class="link" href="#rubric">${noRubric ? "ליצירה" : "צפייה"}</a></dd></div>
           <div><dt>הכרעות</dt><dd>${R.decisions.length}</dd></div>
           <div><dt>רמת הבדיקה</dt><dd>${lvl} · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
           <div><dt>מתעלמים מ</dt><dd>${[s.ignoreCalc && "טעויות חישוב", s.ignoreCopy && "טעויות בהעתקת השאלה"].filter(Boolean).join(", ") || "שום דבר"}</dd></div>
@@ -881,6 +1009,161 @@
       ${panel(title, `<div class="panel-body"><div class="same-note">${ICON.q}<div><b>המסך הזה נשאר כמו היום.</b><br><span class="muted">באב-טיפוס הוא לא משתנה. השינוי היחיד במערכת כולה: החיבור למודל נעשה לבד, דרך התוסף Claude in Chrome, בלי רשימת מוכנות ובלי שלבים ידניים. כל משיכה והעלאה מתחילות בלחיצה אחת.</span></div></div></div>`, { lg: "same" })}`;
   }
 
+  // ---------- הרשאות (כמו website/access.js: רק אדמין ומנהל קורס) ----------
+  const ACTIONS = { init: "הקמה", add: "נוסף", change: "שונה", remove: "הוסר", transfer: "האדמין הועבר", forget_account: "חשבון אופס", first_sign_in: "כניסה ראשונה" };
+  const OFFERED = ["editor", "manager", "admin"];
+  const courseName = (id) => allCourses().find((c) => c.id === id)?.name || id;
+  const admins = () => S.people.filter((p) => p.role === "admin");
+  function accLog(action, email, extra = {}) {
+    S.accLog.unshift({ at: "21/12 " + new Date().toTimeString().slice(0, 5), by: S.me, action, email, ...extra });
+  }
+  // מי מופיע במסך: לאדמין כולם; למנהל קורס רק בודקי התרגילים של הקורסים שלו (ומי שבודק בכל הקורסים)
+  function accPeople() {
+    if (isAdmin()) return S.people;
+    const mine = me().courses;
+    return S.people.filter((p) => ["editor", "viewer"].includes(p.role) && (!p.courses.length || p.courses.some((c) => mine.includes(c))));
+  }
+  function accCard(p) {
+    const admin = isAdmin(), self = p.email === S.me, mine = admin ? null : me().courses;
+    const rn = S.acc.rename === p.email;
+    const roleLine = admin
+      ? `<div class="acc-seg" role="radiogroup" aria-label="תפקיד">${[...OFFERED, ...(p.role === "viewer" ? ["viewer"] : [])].map((r) => `<button type="button" role="radio" aria-checked="${p.role === r}" class="${p.role === r ? "on" : ""}" data-act="acc-role" data-email="${p.email}" data-role="${r}">${ROLES[r]}</button>`).join("")}</div>`
+      : `<b>${ROLES[p.role]}</b>${p.role === "viewer" ? ` <button type="button" class="acc-link" data-act="acc-role" data-email="${p.email}" data-role="editor">להפוך לבודק</button>` : ""}`;
+    const chips = (admin ? allCourses() : allCourses().filter((c) => mine.includes(c.id)))
+      .map((c) => `<button type="button" class="acc-chip ${p.courses.includes(c.id) ? "on" : ""}" aria-pressed="${p.courses.includes(c.id)}" data-act="acc-course" data-email="${p.email}" data-course-id="${c.id}">${esc(c.name)}</button>`).join("");
+    const coursesLine = p.role === "admin" ? `<span class="acc-hint">אדמין עובד בכל הקורסים.</span>`
+      : !admin && !p.courses.length ? `<span class="acc-hint">בודק בכל הקורסים. רק האדמין משנה אותו.</span>`
+      : `<div class="acc-chips">${chips}${admin ? `<button type="button" class="acc-chip ${p.courses.length ? "" : "on"}" aria-pressed="${!p.courses.length}" data-act="acc-all" data-email="${p.email}">כל הקורסים</button>` : ""}</div>
+        ${!admin && p.courses.some((c) => !mine.includes(c)) ? `<span class="acc-hint">בודק גם בקורס אחר, שלא אתה מנהל.</span>` : ""}`;
+    return `<article class="acc-person ${self ? "me" : ""}">
+        <header>${rn ? `<span class="acc-rename"><input id="acc-name" value="${esc(p.name)}" aria-label="שם חדש"><button class="btn primary small" data-act="acc-rename-save" data-email="${p.email}">שמור</button><button class="btn ghost small" data-act="acc-rename-cancel">ביטול</button></span>`
+          : `<b>${esc(p.name)}</b>${self ? ` <span class="muted">(אני)</span>` : ""}<button type="button" class="acc-link" data-act="acc-rename" data-email="${p.email}">שינוי שם</button>`}
+          <span class="acc-email" dir="ltr">${esc(p.email)}</span></header>
+        <div class="acc-line"><span class="acc-label">תפקיד</span><div>${roleLine}<p class="acc-hint">${ROLE_TEXT[p.role]}</p></div></div>
+        <div class="acc-line"><span class="acc-label">${p.role === "manager" ? "אילו קורסים מנהל" : "באילו קורסים"}</span><div>${coursesLine}</div></div>
+        <footer><span class="acc-state ${p.signedIn ? "in" : ""}">${p.signedIn ? "כבר נכנס למערכת" : "עוד לא נכנס"}</span>
+          ${admin && !self && p.role !== "admin" ? `<button type="button" class="acc-link" data-act="acc-transfer" data-email="${p.email}" title="האדם הזה יהיה האדמין, ואתה תהיה בודק תרגילים">העבר אליו את האדמין</button>` : ""}
+          ${admin && p.signedIn && !self ? `<button type="button" class="acc-link" data-act="acc-forget" data-email="${p.email}" title="רק כשהכתובת עברה לחשבון Google אחר">אפס חשבון</button>` : ""}
+          ${self ? "" : `<button type="button" class="btn danger small" data-act="acc-remove" data-email="${p.email}">${admin ? "הסר מהמערכת" : "הורד מהקורסים שלי"}</button>`}</footer>
+      </article>`;
+  }
+  function accessView() {
+    const admin = isAdmin(), m = me(), D = S.acc.draft, list = accPeople();
+    const myC = admin ? allCourses() : allCourses().filter((c) => m.courses.includes(c.id));
+    const add = `<div class="acc-add">
+        <div class="acc-fields">
+          <div class="field"><label for="acc-email">המייל האוניברסיטאי שלו</label><input id="acc-email" dir="ltr" placeholder="name@example.com" value="${esc(D.email)}" autocomplete="off"></div>
+          <div class="field"><label for="acc-dname">שם שיוצג</label><input id="acc-dname" placeholder="למשל: נועם כהן" value="${esc(D.name)}" autocomplete="off"></div>
+        </div>
+        ${admin ? `<div class="acc-line"><span class="acc-label">תפקיד</span><div class="acc-seg" role="radiogroup" aria-label="תפקיד">${OFFERED.map((r) => `<button type="button" role="radio" aria-checked="${D.role === r}" class="${D.role === r ? "on" : ""}" data-act="acc-draft-role" data-role="${r}">${ROLES[r]}</button>`).join("")}</div></div>` : ""}
+        ${D.role === "admin" ? "" : `<div class="acc-line"><span class="acc-label">באילו קורסים</span><div><div class="acc-chips">${myC.map((c) => `<button type="button" class="acc-chip ${D.courses.includes(c.id) ? "on" : ""}" aria-pressed="${D.courses.includes(c.id)}" data-act="acc-draft-course" data-course-id="${c.id}">${esc(c.name)}</button>`).join("")}</div>
+          <p class="acc-hint">${admin ? "בלי בחירה: כל הקורסים." : myC.length > 1 ? "בלי בחירה: כל הקורסים שלך." : ""}</p></div></div>`}
+        ${S.acc.err ? `<p class="auth-note bad" role="alert">${esc(S.acc.err)}</p>` : ""}
+        <div class="acc-go"><button class="btn primary" data-act="acc-add">${ICON.plus}הוסף</button><span class="acc-hint">הכול ניתן לשינוי בכל רגע, בכרטיס שלו למטה.</span></div>
+        ${admin ? `<p class="acc-hint">${ICON.warn} צעד שני: מוסיפים את המייל גם ב-Google Cloud (Test users). בלי זה Google חוסם את הכניסה.</p>` : ""}
+      </div>`;
+    const C = S.acc.course;
+    const newCourse = admin ? `<details class="acc-panel"><summary>קורס חדש</summary><div class="acc-add">
+        <div class="acc-fields">
+          <div class="field"><label for="nc-name">שם הקורס בעברית</label><input id="nc-name" value="${esc(C.name)}" placeholder="למשל: מבוא להסתברות"></div>
+          <div class="field"><label for="nc-folder">שם התיקייה באנגלית</label><input id="nc-folder" dir="ltr" value="${esc(C.folder || "")}" placeholder="Probability"></div>
+          <div class="field"><label for="nc-manager">המייל של מנהל הקורס (אפשר גם אחר כך)</label><input id="nc-manager" dir="ltr" value="${esc(C.manager)}" placeholder="name@example.com"></div>
+        </div>
+        <div class="acc-go"><button class="btn primary" data-act="acc-new-course">צור קורס</button><span class="acc-hint">נוצרת תיקייה ריקה לקורס בתיקייה המשותפת. המטלות שלו נוצרות במשיכה הראשונה.</span></div>
+      </div></details>` : "";
+    const log = admin ? `<details class="acc-panel"><summary>יומן השינויים (${S.accLog.length})</summary><div class="table-wrap"><table class="acc-table">
+        <thead><tr><th>מתי</th><th>מי שינה</th><th>מה</th><th>את מי</th><th>תפקיד</th></tr></thead><tbody>
+        ${S.accLog.map((l) => `<tr><td class="num">${esc(l.at)}</td><td>${l.by === "setup" ? "הקמה" : esc(person(l.by)?.name || l.by)}</td><td>${ACTIONS[l.action] || l.action}</td>
+          <td>${esc(person(l.email)?.name || l.email)}</td><td>${l.to ? `${l.from ? `${ROLES[l.from]} ← ` : ""}${ROLES[l.to] || ""}` : "—"}</td></tr>`).join("")}
+        </tbody></table></div></details>` : "";
+    return `<div class="page-head"><div><h1>הרשאות</h1>
+        <p>${admin ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של הכתובת הזאת. לוחצים על תפקיד או קורס כדי לשנות, והשינוי נשמר מיד."
+          : `הבודקים של ${myC.map((c) => esc(c.name)).join(" ושל ")}. רק מי שמופיע כאן נכנס לקורס, עם חשבון Google של הכתובת הזאת.`}</p></div>
+        <span style="margin-inline-start:auto">${lgBtn("access")}</span></div>${lgBox("access", true)}
+      ${panel(admin ? "הוספת אדם" : "הוספת בודק תרגילים", add)}
+      ${newCourse}
+      <h2 class="acc-title">${admin ? "מי במערכת" : "הבודקים שלי"} (${list.length})</h2>
+      <div class="acc-list">${list.map(accCard).join("") || `<div class="empty">עוד אין בודקים בקורסים שלך.</div>`}</div>
+      ${log}`;
+  }
+  // אישור לפני פעולה רגישה, בחלון של האב-טיפוס עצמו (במערכת: confirm של הדפדפן)
+  function confirmHTML() {
+    const C = S.confirm;
+    return `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="cf-title">
+        <div class="modal-head"><div><h2 id="cf-title">${esc(C.title)}</h2></div></div>
+        <div class="modal-body"><p style="margin:0">${esc(C.text)}</p></div>
+        <div class="modal-foot"><button class="btn secondary" data-act="cf-no">ביטול</button><button class="btn ${C.danger ? "danger" : "primary"}" data-act="cf-yes">${esc(C.yes)}</button></div></div>`;
+  }
+  const ask = (title, text, yes, run, danger = false) => { S.confirm = { title, text, yes, run, danger }; render(); };
+  // שגיאה בכרטיס: הודעה קצרה, כמו המערכת
+  const accErr = (msg) => toast(msg, ICON.warn);
+
+  function accAction(act, el) {
+    const p = el.dataset.email ? person(el.dataset.email) : null, D = S.acc.draft;
+    switch (act) {
+      case "acc-role": {
+        const to = el.dataset.role;
+        if (!p || p.role === to) return;
+        if (p.role === "admin" && admins().length <= 1) return accErr("זה האדמין האחרון. קודם ממנים אדמין אחר, ואז אפשר לשנות אותו.");
+        const go = () => { accLog("change", p.email, { from: p.role, to }); p.role = to; if (to === "admin") p.courses = []; else if (!p.courses.length && to === "manager") p.courses = []; render(); toast("נשמר"); };
+        if (to === "admin") return ask("אדמין חדש", `להפוך את ${p.name} לאדמין? אדמין רואה ועושה הכול בכל הקורסים, ויכול לשנות הרשאות, גם את שלך.`, "כן, להפוך לאדמין", go);
+        if (p.email === S.me) return ask("התפקיד שלך", `לשנות את התפקיד שלך ל${ROLES[to]}? אחרי השינוי לא תוכל/י להחזיר אותו בעצמך.`, "כן, לשנות", go);
+        return go();
+      }
+      case "acc-course": {
+        const id = el.dataset.courseId, has = p.courses.includes(id);
+        if (has && p.courses.length === 1) return accErr(isAdmin() ? 'זה הקורס האחרון שלו. כדי להוציא אותו לוחצים על "הסר מהמערכת".' : 'זה הקורס האחרון שלו. כדי להוציא אותו לוחצים על "הורד מהקורסים שלי".');
+        p.courses = has ? p.courses.filter((c) => c !== id) : [...p.courses, id];  // מ"כל הקורסים" לחיצה על קורס = רק הקורס הזה
+        accLog("change", p.email); render(); toast("נשמר"); return;
+      }
+      case "acc-all": if (!p.courses.length) return; p.courses = []; accLog("change", p.email); render(); toast("נשמר"); return;
+      case "acc-rename": S.acc.rename = p.email; render(); $("#acc-name")?.focus(); return;
+      case "acc-rename-cancel": S.acc.rename = null; render(); return;
+      case "acc-rename-save": { const v = $("#acc-name").value.trim(); if (!v) return; p.name = v; S.acc.rename = null; accLog("change", p.email); render(); toast("השם שונה"); return; }
+      case "acc-remove": {
+        if (p.role === "admin" && admins().length <= 1) return accErr("זה המנהל האחרון. קודם ממנים מנהל אחר, ואז אפשר להסיר אותו.");
+        if (!isAdmin()) {
+          const mine = me().courses, rest = p.courses.filter((c) => !mine.includes(c));
+          return ask("הורדה מהקורסים שלך", `להוריד את ${p.name} מהקורסים שלך?${rest.length ? " בשאר הקורסים שלו הוא נשאר." : " זה כל מה שיש לו: הכניסה שלו תיחסם מיד."}`, "כן, להוריד", () => {
+            if (rest.length) { p.courses = rest; accLog("change", p.email); } else { S.people = S.people.filter((x) => x !== p); accLog("remove", p.email); }
+            render(); toast(rest.length ? "נשמר" : "הוסר מהמערכת");
+          }, true);
+        }
+        return ask("הסרה מהמערכת", `להסיר את ${p.name} מהמערכת? הכניסה שלו תיחסם מיד. אפשר להוסיף אותו שוב בכל רגע.`, "כן, להסיר", () => { S.people = S.people.filter((x) => x !== p); accLog("remove", p.email); render(); toast("הוסר מהמערכת"); }, true);
+      }
+      case "acc-forget": return ask("איפוס חשבון", `לאפס את החשבון של ${p.name}? רק כשהכתובת עברה לחשבון Google אחר. בכניסה הבאה שלו החשבון החדש יירשם.`, "כן, לאפס", () => { p.signedIn = false; accLog("forget_account", p.email); render(); toast("החשבון אופס"); });
+      case "acc-transfer": return ask("העברת האדמין", `אחרי ההעברה ${p.name} יהיה האדמין, ואתה תהיה בודק תרגילים. אפשר לבקש ממנו להחזיר.`, "כן, להעביר", () => {
+        const m = person(S.me); accLog("transfer", p.email, { to: "admin" }); p.role = "admin"; p.courses = []; m.role = "editor"; m.courses = m.courses.length ? m.courses : ["la"]; S.roleAs = null; render(); toast("האדמין הועבר");
+      });
+      case "acc-draft-role": D.role = el.dataset.role; render(); return;
+      case "acc-draft-course": { const id = el.dataset.courseId; D.courses = D.courses.includes(id) ? D.courses.filter((c) => c !== id) : [...D.courses, id]; render(); return; }
+      case "acc-add": {
+        D.email = $("#acc-email").value.trim().toLowerCase(); D.name = $("#acc-dname").value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(D.email)) { S.acc.err = "צריך מייל מלא, למשל name@example.com."; render(); return; }
+        if (person(D.email)) { S.acc.err = "המייל הזה כבר ברשימה. משנים אותו בכרטיס שלו למטה."; render(); return; }
+        const role = isAdmin() ? D.role : "editor";
+        const courses = role === "admin" ? [] : D.courses.length ? D.courses : isAdmin() ? [] : [...me().courses];
+        S.people.push({ email: D.email, name: D.name || D.email.split("@")[0], hi: "שלום", role, courses, signedIn: false });
+        accLog("add", D.email, { to: role });
+        S.acc.draft = { email: "", name: "", role: "editor", courses: [] }; S.acc.err = ""; render(); toast("נוסף למערכת"); return;
+      }
+      case "acc-new-course": {
+        const C = { name: $("#nc-name").value.trim(), folder: $("#nc-folder").value.trim(), manager: $("#nc-manager").value.trim().toLowerCase() };
+        S.acc.course = C;
+        if (!C.name || !/^[A-Za-z0-9 ]+$/.test(C.folder)) { toast("צריך שם בעברית ושם תיקייה באותיות אנגליות.", ICON.warn); return; }
+        const id = `n${S.newCourses.length + 1}`;
+        S.newCourses.push({ id, name: C.name, folder: C.folder, students: 0, short: C.folder.toLowerCase().split(" ")[0] });
+        if (C.manager) {
+          const m = person(C.manager);
+          if (m) { if (m.role !== "admin") { m.courses = m.courses.length ? [...m.courses, id] : [id]; if (m.role === "editor") m.role = "manager"; } }
+          else S.people.push({ email: C.manager, name: C.manager.split("@")[0], hi: "שלום", role: "manager", courses: [id], signedIn: false });
+          accLog(m ? "change" : "add", C.manager, { to: "manager" });
+        }
+        S.acc.course = { name: "", folder: "", manager: "" }; render(); toast(`הקורס "${C.name}" נוצר`); return;
+      }
+    }
+  }
+
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView, pull: pullView, rubric: rubricView, grade: gradeView, review: reviewView,
@@ -888,8 +1171,13 @@
     stats: () => sameView("סטטיסטיקה", "הנתונים המלאים של כל המטלות."),
     runs: () => sameView("יומן פעילות", "מי עשה מה ומתי."),
     connections: () => sameView("חיבורים והגדרות", "איך המערכת בנויה ומה מחובר עכשיו."),
+    access: accessView,
   };
   const route = () => { const r = location.hash.replace(/^#/, ""); return VIEWS[r] ? r : "courses"; };
+  // מסך שאין עליו הרשאה: אותו עמוד כמו במערכת (website/auth.js)
+  const deniedView = () => `<div class="page-head"><div><h1>אין הרשאה למסך הזה</h1><p>ההרשאות שלך לא כוללות את המסך הזה. האדמין או מנהל הקורס יכולים להוסיף אותן.</p></div></div>
+      <a class="btn secondary" href="#courses">← לקורסים שלי</a>`;
+  const ACC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.4 3-5 6-5s5.4 1.6 6 5M16 11l2 2 3.5-4"/></svg>';
 
   function renderNav() {
     const A = cur(), done = stageDone(A), r = route();
@@ -902,11 +1190,18 @@
         ${k === "review" && A.graded ? `<span class="nav-badge warn">${works(A).filter((w) => !w.seen).length || ""}</span>` : k === "rubric" && rb(A).phase === "dilemmas" ? `<span class="nav-badge warn">${rb(A).dilemmas.filter((d) => !d.answer).length || ""}</span>` : ""}</a>`).join("")}
       <p class="nav-group">הקורס</p>
       ${item("course", ICON.book, "ההגשות של הקורס")}
-      ${item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "")}
+      ${staff() ? item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "") : ""}
       <p class="nav-group">מערכת</p>
-      ${item("stats", ICON.chart, "סטטיסטיקה")}${item("runs", ICON.clock, "יומן פעילות")}${item("connections", ICON.sliders, "חיבורים והגדרות")}`;
-    $("#me").innerHTML = `<span class="avatar">${esc(initials(S.user))}</span><span class="me-text"><b>${hello(S.user)}, ${esc(S.user)}</b><small>בודק/ת תרגילים</small></span>
-      <button type="button" class="link" data-act="logout">יציאה</button>`;
+      ${item("stats", ICON.chart, "סטטיסטיקה")}${staff() ? item("runs", ICON.clock, "יומן פעילות") + item("connections", ICON.sliders, "חיבורים והגדרות") : ""}
+      ${manages() ? item("access", ACC_ICON, "הרשאות") : ""}`;
+    // צופה: שלבי המסלול נראים, אבל רק לקריאה (הכפתורים בלוח הבקרה כבויים, והמסכים עצמם חסומים)
+    if (!can()) $("#nav").querySelectorAll(".nav-stage").forEach((a) => { a.removeAttribute("href"); a.classList.add("off"); a.title = NO_RIGHT; });
+    const m = me(), real = person(S.me).role;
+    $("#me").innerHTML = `<div class="me-row"><span class="avatar">${esc(initials(m.name))}</span><span class="me-text"><b>${esc(m.name)}</b><small>${ROLES[m.role]} · <span dir="ltr">${esc(m.email)}</span></small></span>
+        <button type="button" class="link" data-act="logout">התנתקות</button></div>
+      <div class="proto-aid role-as"><span class="aid-tag">אב-טיפוס</span><span>לראות כמו:</span>
+        <div class="seg-mini" role="radiogroup" aria-label="לראות כמו">${["admin", "manager", "editor", "viewer"].map((r) => `<button type="button" role="radio" aria-checked="${m.role === r}" data-act="role-as" data-role="${r}">${ROLES[r]}</button>`).join("")}</div>
+        <small>${m.role === "admin" ? "כל הקורסים" : `הקורסים: ${myCourses().map((c) => esc(c.name)).join(", ") || "אין"}`}${S.roleAs && S.roleAs !== real ? ` · <button type="button" class="link" data-act="role-as" data-role="${real}">חזרה ל${ROLES[real]}</button>` : ""}</small></div>`;
   }
   // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
   function menu(open) {
@@ -918,27 +1213,32 @@
   }
   function renderPickers() {
     const cs = $("#course-select"), as = $("#assignment-select");
-    cs.innerHTML = PD.courses.map((c) => `<option value="${c.id}" ${c.id === S.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    cs.innerHTML = myCourses().map((c) => `<option value="${c.id}" ${c.id === S.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     as.innerHTML = courseAsgs().map((a) => `<option value="${a.id}" ${a.id === S.assignmentId ? "selected" : ""}>${esc(a.title)}</option>`).join("");
   }
 
   let lastView = "";
   function render() {
-    $("#login").hidden = !!S.user;
-    $("#shell").hidden = !S.user;
+    const signed = !!me();
+    $("#login").hidden = signed;
+    $("#shell").hidden = !signed;
     $("#logic-all").setAttribute("aria-pressed", S.logicAll);
-    if (!S.user) { $("#login").innerHTML = loginHTML(); return; }
+    if (!signed) { $("#login").innerHTML = loginHTML(); return; }
+    // קורס שאינו שלך לא נפתח: עוברים לקורס הראשון שלך
+    if (!myCourseIds().includes(S.courseId) && myCourses().length) { S.courseId = myCourses()[0].id; S.assignmentId = currentOf(S.courseId).id; S.work = null; }
     const main = $("#main"), ae = document.activeElement;
     const keep = ae && ae.id && main.contains(ae) ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
     const view = `${route()}|${S.assignmentId}|${S.work ? S.work.id : ""}`, y = window.scrollY;
-    main.innerHTML = VIEWS[route()]();
+    const r = route(), m = me();
+    main.innerHTML = !myCourses().length && !["courses", "access"].includes(r) ? coursesView() : routeOk(r) ? VIEWS[r]() : deniedView();
+    $("#who").innerHTML = `<b>${esc(m.name)}</b> · ${ROLES[m.role]}`;
     if (view === lastView) window.scrollTo({ top: y, behavior: "instant" });
     else window.scrollTo({ top: 0, behavior: "instant" });
     lastView = view;
     renderNav();
     renderPickers();
-    $("#modal").hidden = !S.modal;
-    $("#modal").innerHTML = S.modal ? uploadModalHTML() : "";
+    $("#modal").hidden = !S.modal && !S.confirm;
+    $("#modal").innerHTML = S.confirm ? confirmHTML() : S.modal ? uploadModalHTML() : "";
     if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
     requestAnimationFrame(layoutMarks);
   }
@@ -982,13 +1282,26 @@
     render();
     const tick = () => {
       if (R.phase !== "building") return;
-      if (R.buildStep < 3) { R.buildStep++; render(); setTimeout(tick, 900); return; }
+      if (R.buildStep < BUILD_STEPS - 1) { R.buildStep++; render(); setTimeout(tick, 800); return; }
       R.phase = "dilemmas"; R.ver = 1;
       if (!R.dilemmas.length) R.dilemmas = PD.dilemmas.la7.map((d) => ({ ...d, pick: null, other: "", answer: null }));
       render();
       toast(`המחוון נבנה. ${R.dilemmas.length} דילמות מחכות להכרעה שלך.`);
     };
-    setTimeout(tick, 900);
+    setTimeout(tick, 800);
+  }
+  // "אישור": נועלים את המחוון ובונים ממנו את סקיל הבדיקה, ואז הוא מאושר
+  function doPublish(A) {
+    const R = rb(A);
+    R.phase = "publishing"; R.pubStep = 0; render();
+    const tick = () => {
+      if (R.phase !== "publishing") return;
+      if (R.pubStep < 3) { R.pubStep++; render(); setTimeout(tick, 700); return; }
+      R.phase = "approved"; R.approvedAt = "21/12 10:40"; R.approvedBy = me().name;
+      setCounts(A, { rubric: "approved" }); render();
+      toast(`המחוון אושר, וסקיל הבדיקה ${skillName(A)} מוכן.`);
+    };
+    setTimeout(tick, 700);
   }
   function doGrade(A) {
     const total = A.pulled - A.graded;
@@ -1100,8 +1413,19 @@
     const btn = t.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act, A = cur();
+    if (act.startsWith("acc-")) { accAction(act, btn); return; }
     switch (act) {
-      case "logout": S.user = null; try { sessionStorage.removeItem("proto:user"); } catch {} location.hash = ""; render(); break;
+      case "logout": S.me = null; S.roleAs = null; S.loginErr = false; try { sessionStorage.removeItem("proto:me"); } catch {} location.hash = ""; render(); break;
+      case "login": {
+        const email = btn.dataset.email;
+        if (!person(email)) { S.loginErr = true; render(); break; }  // לא ברשימה: נשארים בדף הכניסה, בלי שום נתון
+        S.me = email; S.roleAs = null; S.loginErr = false;
+        try { sessionStorage.setItem("proto:me", email); } catch {}
+        location.hash = "#courses"; render(); break;
+      }
+      case "role-as": { const r = btn.dataset.role; S.roleAs = r === person(S.me).role ? null : r; render(); toast(`רואים עכשיו כמו ${ROLES[r]}`); break; }
+      case "cf-yes": { const run = S.confirm?.run; S.confirm = null; run ? run() : render(); break; }
+      case "cf-no": S.confirm = null; render(); break;
       case "pull": doPull(A); break;
       case "grade": doGrade(A); break;
       case "see-la6": S.courseId = "la"; S.assignmentId = "la6"; render(); break;
@@ -1149,9 +1473,17 @@
       case "dec-save": { const R = rb(A), d = R.decisions.find((x) => x.id === btn.dataset.id); d.text = $("#dec-edit").value.trim() || d.text; R.editDec = null; rbUpdate(A, "ההכרעה עודכנה. המחוון והסקיל עודכנו."); break; }
       case "dec-del": { const R = rb(A); R.decisions = R.decisions.filter((x) => x.id !== btn.dataset.id); rbUpdate(A, "ההכרעה נמחקה מהמחוון ומהסקיל."); break; }
       case "rb-to-samples": { const R = rb(A); R.skipped.dilemmas = R.dilemmas.every((d) => !d.answer); R.phase = "samples"; render(); break; }
-      case "rb-skip-approve": { const R = rb(A); if (R.phase === "dilemmas") R.skipped.dilemmas = R.dilemmas.some((d) => !d.answer); R.skipped.samples = R.seen.length === 0; R.phase = "approve"; render(); break; }
+      case "rb-skip-approve": { const R = rb(A); if (R.phase === "dilemmas") R.skipped.dilemmas = R.dilemmas.every((d) => !d.answer); R.skipped.samples = R.seen.length === 0; R.phase = "approve"; render(); break; }
       case "rb-to-approve": { const R = rb(A); R.skipped.samples = R.seen.length === 0; R.phase = "approve"; render(); break; }
-      case "rb-approve": { const R = rb(A); R.phase = "approved"; R.approvedAt = "20/12 21:40"; R.approvedBy = S.user; setCounts(A, { rubric: "approved" }); render(); toast("המחוון אושר. הבדיקה של כל העבודות תלך לפיו."); break; }
+      case "rb-approve": doPublish(A); break;
+      case "pts-ok": rb(A).mat.pointsOk = true; render(); toast("הניקוד אושר"); break;
+      case "pts-undo": rb(A).mat.pointsOk = false; render(); break;
+      case "rb-calib": {
+        const R = rb(A);
+        R.dilemmas.push(...(PD.calibration[A.id] || []).map((x) => ({ ...x, calib: true, pick: null, other: "", answer: null })));
+        R.calibrated = true; R.phase = "dilemmas"; setCounts(A, { rubric: "building" }); render();
+        toast("הטעויות מהכיול עלו כדילמות. אחרי ההכרעה מאשרים גרסה חדשה."); break;
+      }
       case "rb-reopen": { const R = rb(A); R.phase = "dilemmas"; R.approvedAt = null; setCounts(A, { rubric: "building" }); render(); toast("המחוון פתוח לעריכה. אחרי השינויים מאשרים שוב."); break; }
       // הסקירה
       case "more": rvState(A).show += 30; render(); break;
@@ -1222,6 +1554,13 @@
     if (t.dataset.dlPick) { const d = rb(cur()).dilemmas.find((x) => x.id === t.dataset.dlPick); d.pick = t.value === "other" ? "other" : Number(t.value); render(); if (d.pick === "other") $(`#dl-other-${d.id}`)?.focus(); return; }
     if (t.dataset.upPick) { S.modal.pick = t.dataset.upPick; render(); return; }
     if (t.id === "rb-file") { rb(cur()).file = t.files?.[0]?.name || ""; render(); return; }
+    if (t.dataset.mat) {
+      const f = t.files?.[0]?.name, M = rb(cur()).mat;
+      if (!f) return;
+      M[t.dataset.mat] = f;
+      if (t.dataset.mat === "key") M.pointsOk = false;  // הניקוד בא עכשיו מהמכוון: מאשרים שוב
+      render(); toast(t.dataset.mat === "key" ? "המכוון נשמר. הניקוד נלקח ממנו: בדקו ואשרו." : "הפתרון הרשמי נשמר"); return;
+    }
     if (t.id === "rb-n") { rb(cur()).n = Math.max(3, Math.min(cur().pulled, Number(t.value) || 30)); render(); return; }
     if (t.dataset.cs) {
       const s = settings(), path = t.dataset.cs.split("."), val = t.type === "checkbox" ? t.checked : t.value;
@@ -1243,25 +1582,19 @@
     }
     if (t.dataset.dlOther) { const d = rb(cur()).dilemmas.find((x) => x.id === t.dataset.dlOther); d.other = t.value; if (d.pick !== "other") { d.pick = "other"; render(); } return; }
     if (t.id === "wk-fb" && S.work) curWork().fb = t.value;
-  });
-  document.addEventListener("submit", (e) => {
-    if (e.target.id !== "login-form") return;
-    e.preventDefault();
-    const u = $("#lg-user").value.trim();
-    S.user = userOf(u)?.name || u || "מתן רביצקי";
-    try { sessionStorage.setItem("proto:user", S.user); } catch {}
-    location.hash = "#courses";
-    render();
+    // טופס ההוספה בהרשאות: נשמר תוך כדי הקלדה, כדי שלחיצה על תפקיד או קורס לא תמחק אותו
+    const accF = { "acc-email": ["draft", "email"], "acc-dname": ["draft", "name"], "nc-name": ["course", "name"], "nc-folder": ["course", "folder"], "nc-manager": ["course", "manager"] }[t.id];
+    if (accF) S.acc[accF[0]][accF[1]] = t.value;
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("#sidebar").classList.contains("open")) { menu(false); return; }
-    if (e.key === "Escape") { if (S.modal && S.modal.phase !== "run") { S.modal = null; render(); } else if (S.placing) { S.placing = false; render(); } }
+    if (e.key === "Escape") { if (S.confirm) { S.confirm = null; render(); } else if (S.modal && S.modal.phase !== "run") { S.modal = null; render(); } else if (S.placing) { S.placing = false; render(); } }
   });
   window.addEventListener("hashchange", () => { if (route() !== "review" && route() !== "rubric") S.work = null; render(); });
 
   // "הגישו X מתוך Y" מתעדכן לבד בהגשה פתוחה: כאן מדמים הגשה חדשה כל 20 שניות
   setInterval(() => {
-    if (!S.user) return;
+    if (!me()) return;
     const A = cur();
     if (A.closed || A.submitted >= course(A.courseId).students) return;
     setCounts(A, { submitted: A.submitted + 1 });
@@ -1270,11 +1603,12 @@
   }, 20000);
 
   // ---------- טעינה, ושמירת המצב כשהדף נטען מחדש ----------
-  const snapshot = () => ({ S: { ...S, modal: S.modal?.phase === "run" ? null : S.modal, pullRun: {}, gradeRun: {} } });
+  const snapshot = () => ({ S: { ...S, modal: S.modal?.phase === "run" ? null : S.modal, confirm: null, pullRun: {}, gradeRun: {} } });
   function start(data) {
     if (data?.S) Object.assign(S, data.S);
-    try { if (!S.user) S.user = sessionStorage.getItem("proto:user") || null; } catch {}
-    Object.values(S.rb).forEach((R) => { if (R.phase === "building") R.phase = "start"; R.syncing = false; });
+    try { if (!S.me) S.me = sessionStorage.getItem("proto:me") || null; } catch {}
+    if (S.me && !person(S.me)) S.me = null;
+    Object.values(S.rb).forEach((R) => { if (R.phase === "building") R.phase = "start"; if (R.phase === "publishing") R.phase = "approve"; R.syncing = false; });
     window.claude?.hot?.snapshot?.(snapshot);
     render();
   }

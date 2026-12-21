@@ -1,11 +1,33 @@
 // נתוני דוגמה לאב-טיפוס. במערכת האמיתית הם יגיעו מהשרת (/api/state ודומיו): כאן הם רק כדי לראות את הממשק.
 // המבנה דומה בכוונה ל-D של website/app.js (courses, assignments), עם מה שהממשק החדש מוסיף:
-// משתמשים, הגדרות קורס, מצב בניית המחוון (דילמות והכרעות) ודפים לדוגמה של עבודה.
+// רשימת ההרשאות, הגדרות קורס, מצב בניית המחוון (חומרים, דילמות והכרעות) ודפים לדוגמה של עבודה.
+// כל האנשים מומצאים, וכל המיילים ב-example.com.
 window.PD = (() => {
   const courses = [
-    { id: "la", name: "אלגברה לינארית להנדסה", students: 300 },
-    { id: "dm", name: "מתמטיקה בדידה", students: 42 },
-    { id: "calc", name: "חשבון אינפיניטסימלי 1", students: 180 },
+    { id: "la", name: "אלגברה לינארית להנדסה", students: 300, folder: "Linear Algebra", short: "linear" },
+    { id: "dm", name: "מתמטיקה בדידה", students: 42, folder: "Discrete Mathematics", short: "discrete" },
+    { id: "calc", name: "חשבון אינפיניטסימלי 1", students: 180, folder: "Calculus 1", short: "calculus" },
+  ];
+
+  // רשימת ההרשאות, כמו Access/Permissions.json של המערכת (moodle/access.py). role: admin | manager | editor | viewer.
+  // courses: הקורסים של האדם (לאדמין זה לא משנה: הוא רואה הכול; כאן רק בשביל "לראות כמו" של האב-טיפוס).
+  // hi: הברכה בעמוד הקורסים. signedIn: כבר נכנס פעם אחת (החשבון שלו ב-Google נרשם)
+  const people = [
+    { email: "dana.levi@example.com", name: "דנה לוי", hi: "ברוכה הבאה", role: "admin", courses: ["la", "dm"], signedIn: true },
+    { email: "yoav.sagi@example.com", name: "יואב שגיא", hi: "ברוך הבא", role: "admin", courses: ["calc"], signedIn: true },
+    { email: "shira@example.com", name: "שירה טיקו", hi: "ברוכה הבאה", role: "manager", courses: ["la"], signedIn: true },
+    { email: "michal.barak@example.com", name: "מיכל ברק", hi: "ברוכה הבאה", role: "editor", courses: ["la"], signedIn: true },
+    { email: "omer.peretz@example.com", name: "עומר פרץ", hi: "ברוך הבא", role: "editor", courses: ["la", "dm"], signedIn: false },
+    { email: "roni.adler@example.com", name: "רוני אדלר", hi: "שלום", role: "editor", courses: ["calc"], signedIn: true },
+    { email: "gil.saar@example.com", name: "גיל סער", hi: "שלום", role: "viewer", courses: ["la"], signedIn: false },
+  ];
+  // יומן השינויים של רשימת ההרשאות, מהחדש לישן (Access/Permissions log)
+  const accessLog = [
+    { at: "20/12 16:40", by: "shira@example.com", action: "add", email: "michal.barak@example.com", to: "editor" },
+    { at: "19/12 11:05", by: "dana.levi@example.com", action: "change", email: "shira@example.com", from: "editor", to: "manager" },
+    { at: "18/12 09:30", by: "dana.levi@example.com", action: "add", email: "omer.peretz@example.com", to: "editor" },
+    { at: "17/12 14:12", by: "yoav.sagi@example.com", action: "add", email: "roni.adler@example.com", to: "editor" },
+    { at: "15/12 10:00", by: "setup", action: "init", email: "dana.levi@example.com", to: "admin" },
   ];
 
   // stage: מה כבר נעשה בכל מטלה. rubric: none | building | approved. graded/reviewed/uploaded: כמה עבודות
@@ -78,6 +100,30 @@ window.PD = (() => {
       { q: "3ב", pts: 15, what: "בסיס למרחב הפתרונות של Ax = 0", ded: [["פתרון פרטי במקום בסיס", 8], ["וקטור האפס בתוך הבסיס", 6]] },
       { q: "4", pts: 25, what: "n וקטורים בת״ל במרחב ממימד n הם בסיס: הוכחה", ded: [["הוכחה בדוגמה", 15], ["לא נימק למה n+1 וקטורים תלויים", 6]] },
     ],
+    dm1: [
+      { q: "1א", pts: 10, what: "R רפלקסיבי: (a,a) ∈ R לכל a", ded: [["בדק דוגמה אחת במקום כל a", 5], ["בלבול בין רפלקסיבי לסימטרי", 4]] },
+      { q: "1ב", pts: 10, what: "R סימטרי: (a,b) ∈ R ⇒ (b,a) ∈ R", ded: [["הניח את מה שצריך להוכיח", 6], ["טעות סימן ב-b−a", 2]] },
+      { q: "2", pts: 25, what: "R יחס שקילות, ומחלקות השקילות", ded: [["לא הוכיח טרנזיטיביות", 8], ["מחלקות שקילות שגויות", 6], ["חסר נימוק לסימטריה", 3]] },
+      { q: "3", pts: 20, what: "f חח״ע: f(x) = f(y) ⇒ x = y", ded: [["הוכיח בדוגמה אחת", 10], ["הניח את המסקנה", 6]] },
+      { q: "4", pts: 20, what: "f על: לכל y יש x כך ש-f(x) = y", ded: [["ענה \"לא על\" בלי דוגמה נגדית", 8], ["מצא x בלי לבדוק שהוא בתחום", 5]] },
+      { q: "5", pts: 15, what: "הרכבה של פונקציות חח״ע היא חח״ע: הוכחה", ded: [["הוכיח רק לפונקציות מסוימות", 7], ["טעות בסדר ההרכבה", 4]] },
+    ],
+  };
+
+  // החומרים שהמחוון נבנה מהם, לכל מטלה שעוד אין לה מחוון: דף התרגיל (מהמודל), הפתרון הרשמי, והמכוון של המרצה (רשות).
+  // solution: הקובץ שנמצא בתיקיית ההגשה, או "" כשחסר. הניקוד לכל סעיף בא מדף התרגיל, או מהמכוון כשיש
+  const materials = {
+    la7: { solution: "Official solution.pdf", key: "" },
+    dm1: { solution: "", key: "" },
+    calc1: { solution: "Official solution.pdf", key: "" },
+  };
+
+  // כיול אחרי בדיקה אמיתית (rubric-builder, שלב 7): טעויות שחזרו בעבודות שנבדקו ואין להן שורה במחוון, או שורה לא ברורה
+  const calibration = {
+    la6: [
+      { id: "c1", q: "3ב", seen: 14, rule: "פתרון נכון בלי בדיקה במשוואה השלישית", text: "14 עבודות פתרו את המערכת נכון, אבל לא בדקו את המשוואה השלישית. אין לזה שורה במחוון. מה עושים?", options: ["שורה חדשה: להוריד 2", "שורה חדשה: הערה בלי הורדה", "לא להוסיף שורה"] },
+      { id: "c2", q: "1ב", seen: 8, rule: "דוגמה נגדית בלי חישוב xy של הסכום", text: "8 עבודות נתנו דוגמה נגדית נכונה, בלי לחשב את xy של הסכום. השורה \"דוגמה נגדית בלי בדיקה מפורשת\" (−3) לא ברורה כאן. מה עושים?", options: ["לפי השורה: להוריד 3", "להוריד 1", "לא להוריד"] },
+    ],
   };
 
   // הדילמות שהמערכת מצאה כשבנתה את המחוון של הגשה 7 מ-30 עבודות. course: ההכרעה נוגעת לכל הקורס ותישמר גם בהגדרות שלו
@@ -147,7 +193,24 @@ window.PD = (() => {
         ["4", 50, "יש n+1 וקטורים בת״ל ב-V ,  סתירה  ⇐  בסיס ∎"],
       ] },
     ],
+    dm1: [
+      { head: "שאלות 1-2: R = {(a,b) ∈ ℤ² | a − b זוגי}", lines: [
+        ["1א", 12, "a − a = 0 זוגי  ⇒  (a,a) ∈ R"],
+        ["1ב", 22, "(a,b) ∈ R ⇒ a − b = 2k ⇒ b − a = −2k ⇒ (b,a) ∈ R"],
+        ["2", 34, "(a,b),(b,c) ∈ R ⇒ a − c = (a−b) + (b−c) = 2k + 2m"],
+        ["2", 40, "⇒ (a,c) ∈ R  ⇒  R יחס שקילות"],
+        ["2", 48, "[0] = הזוגיים ,  [1] = האי-זוגיים"],
+      ] },
+      { head: "שאלות 3-5: f(x) = 3x + 2 ,  g: ℝ → ℝ חח״ע", lines: [
+        ["3", 12, "f(x) = f(y) ⇒ 3x + 2 = 3y + 2 ⇒ x = y"],
+        ["3", 18, "⇒  f חח״ע"],
+        ["4", 28, "y ∈ ℝ:  x = (y − 2)/3 ∈ ℝ ,  f(x) = y"],
+        ["4", 34, "⇒  f על"],
+        ["5", 44, "g(f(x)) = g(f(y)) ⇒ f(x) = f(y) ⇒ x = y"],
+        ["5", 50, "⇒  g∘f חח״ע ∎"],
+      ] },
+    ],
   };
 
-  return { courses, assignments, settings, rubrics, dilemmas, baseDecisions, pages };
+  return { courses, people, accessLog, assignments, settings, rubrics, materials, calibration, dilemmas, baseDecisions, pages };
 })();
