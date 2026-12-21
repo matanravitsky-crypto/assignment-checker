@@ -11,14 +11,15 @@ What goes to Moodle (`moodle`) is not the grader's and never shows here.
 
 A rubric's skill package (tools/assignment_skill.py) carries the course's settings frozen at its build, as
 `Course settings.json` in its assignment folder (FROZEN). When that file is there it wins: the package grades by the
-settings it was built with, wherever it is, until it is built again.
+settings it was built with, wherever it is, until it is built again. Never in an assignment folder of the site (one
+with its submissions folder): there the course's settings always count (settings_for).
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from moodle import course_settings
+from moodle import course_settings, paths
 
 FROZEN = "Course settings.json"   # a skill package's copy of its course's settings (tools/assignment_skill.py build)
 
@@ -95,19 +96,26 @@ def text(settings: dict) -> str:
 
 
 def settings_for(assignment_dir: Path) -> dict:
-    """The settings grading of this assignment folder reads: a frozen FROZEN in the folder (a skill package's copy)
-    wins; otherwise its course's (the folder above it), as saved from the site. A frozen copy that is not a JSON
-    object raises ValueError: only `build` writes it, and grading a package without its course's rules would be
-    silently wrong."""
-    assignment_dir = Path(assignment_dir)
+    """The settings grading of this assignment folder reads.
+
+    An assignment folder of the site (it has its submissions folder, paths.TO_GRADE) always reads its course's, the
+    folder above it, as saved from the site: the site shows the course's settings, so its grading follows them, and a
+    Course settings.json put into such a folder by hand is never read (valid or broken, it can't pin the grading or
+    stop the site's /api/state). Any other folder (a skill package's assignment folder, a rubric brought for a draft)
+    reads its frozen FROZEN when it has one: the package grades by the settings it was built with. A frozen copy that
+    is not a JSON object raises GradingError, like a bad grading_options: only `build` writes it, and grading a package
+    without its course's rules would be silently wrong."""
+    assignment_dir = Path(assignment_dir).resolve()   # "." has a course above it too
     frozen = assignment_dir / FROZEN
-    if frozen.is_file():
+    if not (assignment_dir / paths.TO_GRADE).is_dir() and frozen.is_file():
         try:
             data = json.loads(frozen.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as e:
-            raise ValueError(f"{FROZEN} in {assignment_dir} can't be read ({type(e).__name__}): build the skill again") from e
+            data = e
         if not isinstance(data, dict):
-            raise ValueError(f"{FROZEN} in {assignment_dir} is not the course's settings: build the skill again")
+            from .grade import GradingError   # grade imports this module
+            raise GradingError(f"ב-{FROZEN} שבתיקיית הסקיל ({assignment_dir}) אין הגדרות קורס שאפשר לקרוא "
+                               f"({type(data).__name__}), ולכן לא בדקתי: צריך לבנות את הסקיל מחדש")
         return data
     return course_settings.read(assignment_dir.parent)
 

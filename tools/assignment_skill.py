@@ -186,10 +186,10 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
     # `source`: a rubric package someone brought (the pedagogical team's assignment folder: Assignment details.json and
     # פדגוגי/), dressed instead of the shared folder's own; a draft only, never published from here
     folder = Path(source) if source else home
+    if source and not draft:   # before anything is written into it
+        raise SystemExit("a rubric brought from outside is built as a --draft; publish only from the assignment folder")
     if source:
         supplement(Path(source), home)
-    if source and not draft:
-        raise SystemExit("a rubric brought from outside is built as a --draft; publish only from the assignment folder")
     name = name or default_name(home)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", name):
         raise SystemExit(f"{name}: a skill name is lowercase letters, digits and '-'")
@@ -297,13 +297,35 @@ def standard_options(folder: Path) -> bool:
 SUPPORT = ("Solutions", "Solution methods")  # files of פדגוגי that are not the rubric: the solutions and accepted methods
 
 
+def _where(path: Path) -> str:
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def _within(path: Path, folder: Path) -> bool:
+    p, f = _where(path), _where(folder)
+    return p == f or p.startswith(f.rstrip("\\/") + os.sep)
+
+
+def _brought_from_outside(source: Path, home: Path) -> None:
+    """A rubric brought for a draft (--from) is a folder of its own: never the assignment folder, nor anything in the
+    data folder (the shared folder the site and the team read), since supplement writes into it."""
+    if _where(source) == _where(home):
+        raise SystemExit(f"--from {source} is the assignment folder itself: build without --from (nothing written)")
+    if _within(source, paths.data_dir()):
+        raise SystemExit(f"--from {source} is inside the data folder {paths.data_dir()}: bring the rubric in a folder "
+                         "of its own, outside it (nothing written)")
+
+
 def supplement(source: Path, home: Path) -> list[str]:
     """A rubric brought from outside (a PDF made into a package) gets the assignment's own solutions from the shared
     folder: Solutions.md, Solution methods.md and Official solution.pdf, when the package has none of its own. The
     rubric stays the one that was brought; only what grading needs beside it is added (2026-11-28, Ori: "יש לך את כל
     העבודה בוואן דרייב"). Also the course's settings from the site, as Course settings.json, always as they are now
     (they are the course's, never the brought rubric's own): grading of the brought folder then reads the assignment's
-    course, as the package built from it does. A course with none: written only over an earlier copy, as none."""
+    course, as the package built from it does. A course with none: written only over an earlier copy, as none.
+    Refuses, before writing anything, a folder that is the assignment folder itself or lies inside the data folder:
+    those are the site's (the site's grading never reads a copy of the settings there, course_rules.settings_for)."""
+    _brought_from_outside(source, home)
     added = []
     ped_home = next((home / d for d in paths.PEDAGOGY if (home / d).is_dir()), None)
     ped_src = next((source / d for d in paths.PEDAGOGY if (source / d).is_dir()), source / paths.PEDAGOGY[1])
@@ -328,18 +350,41 @@ def supplement(source: Path, home: Path) -> list[str]:
 
 def stale(package: Path) -> list[str]:
     """What changed in the assignment folder since the package was built: files whose bytes differ, are gone, or are
-    new (a new file in פדגוגי, a key uploaded since), and Course settings.json when the course's settings are not the
-    ones the package froze (saved again, or saved for the first time since). Empty = the package grades like the
-    system does today."""
+    new (a new file in פדגוגי, a key uploaded since), and Course settings.json when the course's settings now say
+    something else than the ones the package froze (a package from before they existed froze none, the defaults).
+    Who saved them and when don't count: a save of the same values again is no change. Empty = the package grades like
+    the system does today."""
     m = _manifest(package)
     if m is None:
         raise SystemExit(f"{package} is not a rubric package")
     folder = Path(m["source"]) if m.get("source") else paths.assignment_dir(m["assignment_id"])
+    home = paths.assignment_dir(m["assignment_id"]) if m.get("source") else folder
     now = {rel: _sha(f) for rel, f in sources(folder).items()}
-    frozen = frozen_settings(paths.assignment_dir(m["assignment_id"]) if m.get("source") else folder)
-    if frozen is not None:
-        now[course_rules.FROZEN] = hashlib.sha256(frozen).hexdigest()
-    return sorted(rel for rel in set(now) | set(m["files"]) if now.get(rel) != m["files"].get(rel))
+    then = {rel: sha for rel, sha in m["files"].items() if rel != course_rules.FROZEN}
+    behind = {rel for rel in set(now) | set(then) if now.get(rel) != then.get(rel)}
+    if _says(_frozen_in(Path(package))) != _says(course_settings.read(home.parent)):
+        behind.add(course_rules.FROZEN)
+    return sorted(behind)
+
+
+def _frozen_in(package: Path) -> dict | None:
+    """The settings a package grades by: its frozen copy, or none (the defaults) without one. None = unreadable."""
+    f = package / SNAPSHOT / course_rules.FROZEN
+    if not f.is_file():
+        return _NO_SETTINGS
+    try:
+        data = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _says(settings: dict | None) -> str | None:
+    """What settings say, for comparing: all of them (the Moodle part too: it decides a package's course grade) but
+    who saved them and when."""
+    if settings is None:
+        return None
+    return json.dumps({k: v for k, v in settings.items() if k not in ("at", "by")}, sort_keys=True, ensure_ascii=False)
 
 
 def all_packages(data: Path | None = None) -> list[Path]:
@@ -431,14 +476,15 @@ def install_one(package: Path, skills: Path | None = None) -> str:
 
 
 def install_all(skills: Path | None = None, data: Path | None = None) -> list[dict]:
-    """Every rubric package of the data folder, assembled into ~/.claude/skills when new or changed."""
+    """Every rubric package of the data folder, assembled into ~/.claude/skills when new or changed. A package that
+    fails (any error: a broken file in it too) is reported as "error" and the ones after it are still installed."""
     out = []
     home = Path(skills) if skills else Path.home() / ".claude" / "skills"
     for package in all_packages(data):
         try:
             out.append({"skill": package.name, "action": install_one(package, skills), "path": str(home / package.name)})
-        except (OSError, SystemExit) as e:
-            out.append({"skill": package.name, "action": "error", "error": str(e)})
+        except (Exception, SystemExit) as e:  # noqa: BLE001  (one broken package never stops the others)
+            out.append({"skill": package.name, "action": "error", "error": str(e) or type(e).__name__})
     return out
 
 

@@ -42,9 +42,10 @@ def rule(text) -> dict:
 
 @pytest.fixture
 def course(tmp_path) -> Path:
-    """A course folder with one assignment that has a rubric and its own grading_instructions."""
+    """A course folder with one assignment of the site (its submissions folder), with a rubric and its own
+    grading_instructions."""
     a = tmp_path / COURSE / HW
-    a.mkdir(parents=True)
+    (a / paths.TO_GRADE).mkdir(parents=True)
     (a / paths.INFO).write_text(json.dumps({
         "id": "3438638", "title": "הגשה 1 - וקטורים", "grading_instructions": "הנחיה של המטלה",
         "rubric": {"questions": [{"label": "שאלה 8", "points": 50}, {"label": "שאלה 11", "points": 50}],
@@ -54,6 +55,16 @@ def course(tmp_path) -> Path:
 
 def hw(course: Path) -> Path:
     return course / HW
+
+
+def not_of_the_site(course: Path) -> Path:
+    """A folder that grading reads like an assignment but the site doesn't (no submissions folder): a skill package's
+    assignment folder, or a rubric brought for a draft. Here right inside the course, so a frozen copy has a course
+    above it to win over."""
+    folder = course / "Brought rubric"
+    folder.mkdir()
+    (folder / paths.INFO).write_bytes((hw(course) / paths.INFO).read_bytes())
+    return folder
 
 
 # ---------- the block ----------
@@ -167,24 +178,48 @@ def test_the_block_reaches_the_request(course):
 
 def test_a_frozen_copy_wins(course):
     course_settings.save(course, "נועה", {"level": "strict"})
-    frozen = hw(course) / course_rules.FROZEN
+    package = not_of_the_site(course)
+    frozen = package / course_rules.FROZEN
     frozen.write_text(json.dumps(settings(level="lenient", ignore={"calc": True, "copy": False}), ensure_ascii=False),
                       encoding="utf-8")
-    assert course_rules.for_assignment(hw(course)) == "\n".join([TITLE, LENIENT, CALC])
-    assert STRICT not in grade.load_context(hw(course)).instructions
+    assert course_rules.for_assignment(package) == "\n".join([TITLE, LENIENT, CALC])
+    assert STRICT not in grade.load_context(package).instructions
     # a frozen copy of no settings wins too: the package grades as it was built, not as the course is now
     frozen.write_text(json.dumps({**course_settings.DEFAULT, "at": None, "by": None}), encoding="utf-8")
-    assert course_rules.for_assignment(hw(course)) == ""
-    assert grade.load_context(hw(course)).instructions == "הנחיה של המטלה"
+    assert course_rules.for_assignment(package) == ""
+    assert grade.load_context(package).instructions == "הנחיה של המטלה"
+
+
+def test_a_copy_in_an_assignment_folder_of_the_site_is_ignored(course):
+    """The site shows the course's settings for every assignment, so its grading follows them: a Course settings.json
+    in an assignment folder of the site (one with a submissions folder: a copy put there by hand) is never read,
+    valid or broken, and never stops the site (/api/state reads load_context of every assignment)."""
+    course_settings.save(course, "נועה", {"level": "strict"})
+    frozen = hw(course) / course_rules.FROZEN
+    frozen.write_text(json.dumps(settings(level="lenient"), ensure_ascii=False), encoding="utf-8")
+    assert course_rules.for_assignment(hw(course)) == "\n".join([TITLE, STRICT])
+    for bad in ("{half a file", "[]"):
+        frozen.write_text(bad, encoding="utf-8")
+        assert course_rules.for_assignment(hw(course)) == "\n".join([TITLE, STRICT])
+        assert STRICT in grade.load_context(hw(course)).instructions
 
 
 def test_a_frozen_copy_that_cannot_be_read_stops_grading(course):
     """Only `build` writes it, as a JSON object. Anything else is a broken package: grading it without the course's
-    rules would be silently wrong, so it says so (the skill's commands print it; rebuild the package)."""
+    rules would be silently wrong, so it says so, as a GradingError like a bad grading_options (the skill's commands
+    print it; rebuild the package)."""
+    package = not_of_the_site(course)
     for bad in ("{half a file", "[]", '"strict"'):
-        (hw(course) / course_rules.FROZEN).write_text(bad, encoding="utf-8")
-        with pytest.raises(ValueError, match=course_rules.FROZEN):
-            grade.load_context(hw(course))
+        (package / course_rules.FROZEN).write_text(bad, encoding="utf-8")
+        with pytest.raises(grade.GradingError, match=course_rules.FROZEN):
+            grade.load_context(package)
+
+
+def test_a_relative_path_finds_the_course(course, monkeypatch):
+    course_settings.save(course, "נועה", {"level": "strict"})
+    monkeypatch.chdir(hw(course))
+    assert course_rules.for_assignment(Path(".")) == "\n".join([TITLE, STRICT])
+    assert STRICT in grade.load_context(Path(".")).instructions
 
 
 def test_a_rubric_file_alone_reads_no_course(tmp_path, monkeypatch):

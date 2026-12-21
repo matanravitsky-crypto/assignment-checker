@@ -281,6 +281,56 @@ def test_a_brought_rubric_is_drafted_with_the_course_settings(data, tmp_path):
     assert course_rules.TITLE not in grade.load_context(src).instructions
 
 
+def test_a_resave_of_the_same_settings_is_not_a_change(data, tmp_path):
+    """Only what the settings say counts, not who saved them or when; the Moodle part counts too (it decides the
+    course grade of a package's works)."""
+    from grading import course_rules
+    from moodle import atomic, course_settings
+    course = data / COURSE
+    course_settings.save(course, "נועה", {"level": "strict"})
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    same = {k: v for k, v in course_settings.read(course).items() if k not in ("at", "by")}
+    atomic.write_json_atomic(course / paths.COURSE_SETTINGS / "מתן.json",
+                             {**same, "at": "2099-01-01T10:00:00+02:00", "by": "מתן"}, indent=1)
+    assert course_settings.read(course)["by"] == "מתן" and S.stale(package) == []
+    atomic.write_json_atomic(course / paths.COURSE_SETTINGS / "מתן.json",
+                             {**same, "moodle": {"mode": "fixed", "fixed": 100, "table": []},
+                              "at": "2099-01-01T11:00:00+02:00", "by": "מתן"}, indent=1)
+    assert S.stale(package) == [course_rules.FROZEN]
+
+
+def test_a_brought_rubric_inside_the_data_folder_is_refused_before_anything_is_written(data, tmp_path):
+    from grading import course_rules
+    from moodle import course_settings
+    course_settings.save(data / COURSE, "נועה", {"level": "strict"})
+    inside = data / COURSE / "Brought rubric"
+    (inside / "פדגוגי").mkdir(parents=True)
+    (inside / "פדגוגי" / "Rubric.md").write_text("# מחוון\n", encoding="utf-8")
+    (inside / paths.INFO).write_text(json.dumps({"title": "הגשה 1", "rubric": {"questions": [{"label": l, "points": 50}
+                                                                                              for l in LABELS]}},
+                                                ensure_ascii=False), encoding="utf-8")
+    before = {p: p.read_bytes() for p in data.rglob("*") if p.is_file()}
+    for source in (inside, assignment(data)):
+        with pytest.raises(SystemExit, match="--from"):
+            S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=source)
+        with pytest.raises(SystemExit, match="--from"):
+            S.supplement(source, assignment(data))
+    assert {p: p.read_bytes() for p in data.rglob("*") if p.is_file()} == before
+    assert not (inside / course_rules.FROZEN).exists() and not (tmp_path / "drafts").exists()
+
+
+def test_install_all_goes_on_past_a_broken_package(data, tmp_path):
+    from grading import course_rules
+    S.build("3438638", install_to=tmp_path / "builder")
+    S.build("3438638", name="grade-linear-1-b", install_to=tmp_path / "builder")
+    broken, good = S.all_packages(data)
+    (broken / S.SNAPSHOT / course_rules.FROZEN).write_text("{half a file", encoding="utf-8")
+    out = S.install_all(tmp_path / "teammate", data)
+    assert [(r["skill"], r["action"]) for r in out] == [(broken.name, "error"), (good.name, "installed")]
+    assert course_rules.FROZEN in out[0]["error"]
+    assert (tmp_path / "teammate" / good.name / "SKILL.md").is_file()
+
+
 def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
     from grading import grade, options
     course = grade.universal_rules_text("")
