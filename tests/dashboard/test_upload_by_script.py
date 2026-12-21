@@ -296,3 +296,11 @@ def test_a_dry_run_of_the_grades_stops_at_the_confirmation_page(root, server):
     assert jobs[1]["state"] == "grades" and jobs[1]["dry_run"] is True
     assert done["stopped"] is None and done["grades_status"] == "dry_run_ok"
     assert not send_grades.read_log(root / COURSE / HW)
+
+
+def test_a_zip_moodle_lists_fewer_files_of_goes_up_and_the_run_says_how_many(root, server):
+    _, token = start(server, root)
+    browser(server, token, lambda job: {"status": "imported", "numbers": [], "preview": job["expected"] - 1})
+    done = idle()
+    assert done["stopped"] is None and "מודל לא קיבל 1 קבצים: Graded - part 01.zip (1)" in done["message"]
+    assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]

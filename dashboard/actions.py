@@ -1344,6 +1344,10 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 job.stopped, job.message = rep.stopped, rep.message
                 if by_script and rep.stopped == "error" and _stop.is_set():
                     job.stopped = "user"  # "ביטול" בזמן ההמתנה לסקריפט: שום דבר לא נשלח, ואפשר להמשיך
+                left = getattr(base_driver, "left_out", None)
+                if left:  # מודל לא קיבל חלק מהקבצים (סטודנט שעזב את המטלה, או קובץ שכבר אצלו): כמה, ובאילו קובצי ZIP
+                    job.message = (f"{job.message} מודל לא קיבל {sum(left.values())} קבצים: "
+                                   + ", ".join(f"{n} ({c})" for n, c in sorted(left.items())) + ".").strip()
             if rep.stopped is None and not _stop.is_set():
                 _grades_after_files(a, base_driver, job, dry_run)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח

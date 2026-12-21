@@ -75,6 +75,7 @@ class ScriptDriver:
         self._end: dict | None = None
         self.fields: list[str] = []  # the form's field names, as a dry run saw them (no values)
         self._inbox: Path | None = None
+        self.left_out: dict[str, int] = {}  # ZIP name -> files of it Moodle did not list for import
         self.sheet_name = ""
 
     # ---------- the run's side ----------
@@ -161,7 +162,15 @@ class ScriptDriver:
         if status == "imported":
             numbers = data.get("numbers") if isinstance(data.get("numbers"), list) else []
             shown, ok = read_numbers(numbers, expected)
-            if ok:
+            # BGU Moodle lists every file it is about to import and waits for a confirmation (seen 2026-12-21): the
+            # script confirmed only a list of exactly `expected` files, and that list is Moodle's own count
+            listed = data.get("preview")
+            if isinstance(listed, int) and not isinstance(listed, bool) and 0 < listed < expected:
+                # Moodle takes no feedback for a student who left the assignment, and skips a file it already has
+                # (about 1.5% in LA1). Ori, 2026-12-21: confirm such a ZIP too and say how many Moodle left out
+                self.left_out[str(data.get("name"))] = expected - listed
+                return UploadResult("imported", rows=expected, imported=expected, skipped=0)
+            if ok or listed == expected:
                 return UploadResult("imported", rows=expected, imported=expected, skipped=0)
             said = ", ".join(str(n) for n in numbers[:10] if isinstance(n, int))
             return UploadResult("imported", rows=shown, imported=shown,

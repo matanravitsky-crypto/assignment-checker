@@ -51,19 +51,20 @@
   }
   const waiting = new Map();
   let asks = 0;
+  let peer = window.opener && !window.opener.closed ? window.opener : null;
   if (window.__bodekListener) window.removeEventListener("message", window.__bodekListener);
   window.__bodekListener = (e) => {
     const d = e.data;
-    if (e.source !== window.opener || !ORIGINS.includes(e.origin) || !d || !waiting.has(d.bodekReply)) return;
+    if (!peer || e.source !== peer || !ORIGINS.includes(e.origin) || !d || !waiting.has(d.bodekReply)) return;
     const done = waiting.get(d.bodekReply);
     waiting.delete(d.bodekReply);
     done(d);
   };
   window.addEventListener("message", window.__bodekListener);
   const home = (path, options) => new Promise((resolve, reject) => {
-    if (!window.opener || window.opener.closed) return reject(new Error("no site tab"));
+    if (!peer || peer.closed) return reject(new Error("no site tab"));
     const n = ++asks;
-    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, 180000);
+    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, path === "/next" ? 8000 : 180000);
     waiting.set(n, (d) => {
       clearTimeout(timer);
       if (!d.ok) return reject(new Error("home " + d.status));
@@ -71,7 +72,7 @@
     });
     const ask = { bodekAsk: n, path: path.slice(1) + (path.includes("?") ? "&" : "?") + "token=" + TOKEN,
                   method: (options && options.method) || "GET", body: (options && options.body) || null };
-    for (const origin of ORIGINS) window.opener.postMessage(ask, origin);
+    for (const origin of ORIGINS) peer.postMessage(ask, origin);
   });
   const page = async (url, options) => {
     const r = await fetch(url, Object.assign({ credentials: "same-origin" }, options || {}));
@@ -182,25 +183,43 @@
     if (!options.accepted_types) options.accepted_types = [".zip"];
     await toDraft(blob, job.name, "application/zip", options, repo, item.value, sesskey, "קובץ ה-ZIP");
     if (job.dry_run) return { status: "dry_run_ok", fields: names };
-
     const body = fields(f);
     const go = submitOf(f);
     if (!go) throw new Stop("error", "בטופס של מודל לא נמצא כפתור הייבוא. שום דבר לא יובא.");
     body.append(go.name, go.value || "1");
     const action = new URL(f.getAttribute("action") || form.url, form.url).href;
     sent = true;
-    const result = await page(action, { method: "POST", body });
-    const again = uploadForm(result.doc);
-    if (again && again.querySelector('input[name="confirm"]')) {
+    let result = await page(action, { method: "POST", body });
+    let c = uploadForm(result.doc);
+    let listed = null;
+    if (c && c.querySelector('input[name="confirm"]')) {
       sent = false;
-      throw new Stop("error", "מודל ביקש אישור נוסף לפני הייבוא, והסקריפט לא מאשר במקומך. שום דבר לא יובא: מעלים את ה-ZIP הזה ביד.");
-    }
-    if (again) {
+      listed = Array.from(c.querySelectorAll("li")).filter((li) => (li.textContent || "").trim()).length;
+      if (listed > job.expected || listed < 1) {
+        throw new Stop("error", "בעמוד האישור של מודל רשומים " + listed + " קבצים לייבוא, וב-ZIP יש " + job.expected +
+          ". לא אישרתי, ושום דבר לא יובא.");
+      }
+      const yes = submitOf(c);
+      if (!yes) throw new Stop("error", "בעמוד האישור של מודל לא נמצא כפתור האישור. שום דבר לא יובא.");
+      const confirm = fields(c);
+      confirm.append(yes.name, yes.value || "1");
+      sent = true;
+      result = await page(new URL(c.getAttribute("action") || result.url, result.url).href, { method: "POST", body: confirm });
+      c = uploadForm(result.doc);
+      if (c) throw new Error("the form came back after the confirmation");
+    } else if (c) {
       sent = false;
       throw new Stop("error", "מודל החזיר את טופס ההעלאה בלי לייבא (כנראה לא קיבל את הקובץ). שום דבר לא יובא.");
     }
     const seen = said(result.doc);
-    return { status: "imported", numbers: numbersIn(seen), said: seen.slice(0, 3).join(" | ") };
+    const main = result.doc.querySelector('[role="main"], #region-main');
+    if (main) {
+      for (const e of main.querySelectorAll("li, p")) {
+        const text = (e.textContent || "").replace(/\s+/g, " ").trim();
+        if (!e.closest("table") && text && text.length < 300 && !seen.includes(text)) seen.push(text);
+      }
+    }
+    return { status: "imported", numbers: numbersIn(seen), preview: listed, said: seen.slice(0, 3).join(" | ").replace(/\d{5,}/g, "") };
   };
 
   const offlineForm = (doc) => {
@@ -311,8 +330,23 @@
     document.title = title;
     say(text, kind);
   };
+  const connect = () => new Promise((resolve) => {
+    if (peer) return resolve();
+    const local = ORIGINS.find((o) => o.startsWith("http://127.0.0.1")) || ORIGINS[ORIGINS.length - 1];
+    say("לחצו כאן כדי לחבר את העמוד הזה למערכת שבמחשב. תיפתח לשונית של האתר: משאירים אותה פתוחה וחוזרים לכאן.");
+    const box = document.getElementById("bodek-upload");
+    box.style.cursor = "pointer";
+    box.onclick = () => {
+      peer = window.open(local + "/#/return", "_blank");
+      if (!peer) return say("Chrome חסם את פתיחת הלשונית. מאשרים חלונות קופצים לאתר הזה (בסרגל הכתובת) ולוחצים כאן שוב.", "bad");
+      box.onclick = null;
+      box.style.cursor = "";
+      resolve();
+    };
+  });
   const run = async () => {
     window.__bodekUpload = "running";
+    await connect();
     window.addEventListener("beforeunload", leave);
     say("מתחבר למערכת שבמחשב הזה...");
     let fails = 0, asked = false;
@@ -321,7 +355,7 @@
       try {
         job = await (await home("/next")).json();
       } catch (e) {
-        if (++fails >= 5) {
+        if (++fails >= 8) {
           return end(asked ? "הקשר עם המערכת שבמחשב נותק. בודקים באתר מה עלה, ולוחצים שם \"המשך\"."
             : "הלשונית הזו לא מחוברת לאתר. את מודל פותחים מהכפתור \"העתק את הסקריפט ופתח את מודל\" שבאתר, מדביקים בלשונית " +
               "שנפתחה, ומשאירים את לשונית האתר פתוחה. אם ההעלאה באתר כבר לא מחכה: לוחצים שם שוב. שום דבר לא עלה.", "bad");

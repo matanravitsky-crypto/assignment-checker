@@ -472,9 +472,27 @@ Python fills it by participant id, the script puts it into Moodle's form with "i
 counts the grade lines of the confirmation page (told from feedback lines by Moodle's own `gradeupdate` /
 `feedbackupdate` strings, `core_get_strings`, so no wording is assumed) and confirms only when they equal Python's
 count; otherwise it does not confirm and no grade changes. When only grades wait, `POST /api/grades/start`
-`{byScript: true}` gives the script the same way. Tried only against a pretend Moodle: **the first
-real run is a dry run on a test assignment**, since the field names of BGU's form and the wording of its result
-message were never seen. A server without `uploadByScript` in `/api/health` still uploads the old way.
+`{byScript: true}` gives the script the same way. A server without `uploadByScript` in `/api/health` still uploads the old way.
+**What the first real run showed** (LA Assignment 6, 3493911, 2026-12-21, 1000 works in 31 ZIPs of ~37 MB, about a
+minute a ZIP; don't re-solve):
+- **Moodle's page may not connect to this computer.** BGU Moodle sends `Content-Security-Policy: connect-src 'self'
+  https: ...`, so `fetch("http://127.0.0.1:...")` from its page is refused. The script asks through a tab of the
+  site instead (`postMessage`): `window.opener` when the site's button opened Moodle, otherwise a click on the
+  script's bar opens the site (`http://127.0.0.1:<port>/#/return`) and uses that tab. The site (`website/app.js`,
+  the `message` listener) answers only Moodle's origin (`moodleOrigin` in `/api/health`) and only
+  `next|zip|result|worksheet`; the server still checks the run's token. Both tabs stay open until the bar is green.
+- **BGU Moodle does list the files before importing** when the form is posted: a second form with `confirm` and one
+  `<li>` per file it will import (the older note "imports at once, no confirmation list" was what Claude in Chrome
+  saw). The script counts that list and confirms it; a list longer than the ZIP, or empty, is never confirmed.
+- **Moodle lists fewer files than the ZIP holds in some ZIPs** (31 of 32 in part 10; ~1.5% in LA1): a student who
+  left the assignment, or a file Moodle already has. Ori, 2026-12-21: confirm such a ZIP too, log the whole ZIP and
+  say at the end how many Moodle left out and in which ZIPs (`ScriptDriver.left_out`); who they are shows in the
+  grades step (numbers not found in Moodle's worksheet).
+- **Never prepare a batch again while an upload waits for its script**: a prepare that was already running when the
+  upload started deleted the batch folder under it, and the script got 404 for its first ZIP.
+- The form's fields were the standard ones (`feedbackzip`, the file picker's `M.form_filepicker.init`), and the
+  draft upload through `repository_ajax.php?action=upload` worked as written.
+- The clipboard is easy to lose: the CLI path also saves the script to Downloads.
 The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.
