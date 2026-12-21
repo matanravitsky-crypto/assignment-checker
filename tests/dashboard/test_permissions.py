@@ -326,6 +326,16 @@ def test_every_address_of_the_server_is_in_the_table():
     assert len(found) > 40
 
 
+def test_every_address_of_the_new_interface_is_in_the_table():
+    """/api/new/* is dispatched by its prefix (web_server → dashboard/new_api.py), so the scan above does not see its
+    addresses: each one new_api.py answers must be in both tables, or it is the admin's only."""
+    from dashboard import new_api
+    source = Path(new_api.__file__).read_text(encoding="utf-8")
+    found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
+    assert found == {"/api/new/reviewed", "/api/new/course-settings"}
+    assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
+
+
 def test_every_need_in_the_table_is_a_known_one():
     known = {permissions.OPEN, permissions.SIGNED, permissions.STAFF, permissions.MANAGE, permissions.ADMIN,
              *(f"can:{c}" for c in access.EDITOR_CAN), *(f"sees:{s}" for s in access.VIEWER_SEES)}
@@ -561,3 +571,96 @@ def test_the_site_cannot_pose_as_the_command_line(team, server):
     assert post(server, "/api/access", body)[0] == 401
     with pytest.raises(access.AccessError):
         access.add(team, "setup", "x@post.bgu.ac.il")            # an equal string is not the constant itself
+
+
+# ---------- the new interface (website/new, dashboard/new_api.py) ----------
+def nq(path, course=COURSE, **extra):
+    from urllib.parse import urlencode
+    return path + "?" + urlencode({"course": course, **extra})
+
+
+REVIEWED = {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}
+SETTINGS = {"course": COURSE, "settings": {"level": "strict"}}
+
+
+def _nothing_new_written(root, *courses):
+    for course in courses or (COURSE, DM):
+        assert not (root / course / paths.COURSE_SETTINGS).exists(), course
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+
+
+def test_the_new_interface_needs_a_sign_in(team, server):
+    for path in [nq("/api/new/reviewed", assignment=HW), nq("/api/new/course-settings")]:
+        status, body = get(server, path)
+        assert status == 401 and body["signIn"] is True, path
+    assert post(server, "/api/new/reviewed", REVIEWED)[0] == 401
+    assert post(server, "/api/new/course-settings", SETTINGS)[0] == 401
+    _nothing_new_written(team)
+
+
+#              method  path                                    admin editor viewer manager  (editor: grade + review)
+NEW_MATRIX = [("GET",  nq("/api/new/reviewed", assignment=HW), YES, YES, NO, YES),
+              ("POST", "/api/new/reviewed",                    YES, YES, NO, YES),
+              ("GET",  nq("/api/new/course-settings"),         YES, YES, YES, YES),
+              ("POST", "/api/new/course-settings",             YES, NO, NO, YES)]
+
+
+@pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX, ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX])
+def test_each_role_reaches_only_what_it_may_in_the_new_interface(managed, server, method, path, admin, editor, viewer, manager):
+    body = REVIEWED if "reviewed" in path else SETTINGS
+    for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
+        status, got = get(server, path, who) if method == "GET" else post(server, path, body, who)
+        if may:
+            assert status == 200, (who, status, got)
+        else:
+            assert status == 403 and "הרשאה" in got["error"], (who, status, got)
+
+
+def test_a_refused_write_of_the_new_interface_writes_nothing(team, server):
+    access.change(team, ADMIN, VIEWER, sees=["works"])        # the admin opens the works to the viewer
+    assert get(server, nq("/api/new/reviewed", assignment=HW), VIEWER)[0] == 200
+    assert post(server, "/api/new/reviewed", REVIEWED, VIEWER)[0] == 403   # and still "עברתי" is not theirs to mark
+    for who in (EDITOR, VIEWER):    # the editor grades and reviews, with no "rubric": the course's settings are not theirs
+        assert post(server, "/api/new/course-settings", SETTINGS, who)[0] == 403
+    _nothing_new_written(team)
+    status, got = post(server, "/api/new/reviewed", REVIEWED, EDITOR)
+    assert status == 200 and got["mine"] == ["0001"]
+
+
+def test_the_new_interface_keeps_to_the_persons_courses(managed, server):
+    """An editor of Discrete Mathematics only (every action there) neither reads nor writes the settings or "עברתי" of
+    Linear Algebra, also by a path that climbs out of its own course; its own course is open to it."""
+    assert get(server, nq("/api/new/course-settings"), OTHER)[0] == 403
+    assert get(server, nq("/api/new/reviewed", assignment=HW), OTHER)[0] == 403
+    assert post(server, "/api/new/course-settings", SETTINGS, OTHER)[0] == 403
+    assert post(server, "/api/new/reviewed", REVIEWED, OTHER)[0] == 403
+    for course, assignment in [(f"{DM}/../{COURSE}", HW), (DM, f"../{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW)]:
+        assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "assignment": assignment}, OTHER)[0] == 403
+        assert get(server, nq("/api/new/reviewed", course=course, assignment=assignment), OTHER)[0] == 403
+    for course in (f"{DM}/../{COURSE}", f"{DM}\\..\\{COURSE}", [COURSE], {"a": 1}):
+        assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course}, OTHER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=f"{DM}/../{COURSE}"), OTHER)[0] == 403
+    _nothing_new_written(managed)
+    # the manager of Linear Algebra saves its settings, and not those of the other course
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DM}, MANAGER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=DM), MANAGER)[0] == 403
+    assert post(server, "/api/new/course-settings", SETTINGS, MANAGER)[0] == 200
+    # and the editor of Discrete Mathematics, its own course's
+    assert get(server, nq("/api/new/course-settings", course=DM), OTHER)[0] == 200
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DM}, OTHER)[0] == 200
+    assert (managed / DM / paths.COURSE_SETTINGS).is_dir()
+
+
+def test_course_of_the_new_interface():
+    f = permissions.course_of
+    assert f("/api/new/course-settings", {"course": COURSE}) == COURSE
+    assert f("/api/new/course-settings", {"course": COURSE, "settings": {"level": "strict"}}) == COURSE
+    assert f("/api/new/reviewed", {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}) == COURSE
+    assert f("/api/new/course-settings", {"course": f"{DM}/../{COURSE}"}) == COURSE
+    assert f("/api/new/course-settings", {"course": [COURSE]}) == permissions.NO_COURSE
+
+
+def test_without_a_list_the_new_interface_works_as_before(root, server):
+    assert get(server, nq("/api/new/course-settings"))[0] == 200
+    assert post(server, "/api/new/course-settings", SETTINGS)[0] == 200
+    assert post(server, "/api/new/reviewed", REVIEWED)[0] == 200
