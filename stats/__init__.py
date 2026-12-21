@@ -147,7 +147,7 @@ def read(assignment_dir: Path) -> dict:
 def assignment_dirs(root: Path) -> list[Path]:
     """כל תיקיות המטלות בתיקיית הנתונים (קורס/מטלה עם פרטי מטלה), בלי Statistics עצמה."""
     root = Path(root)
-    return sorted(p.parent for p in root.glob(f"*/*/{paths.INFO}") if p.parent.parent.name != paths.STATISTICS)
+    return sorted(p.parent for p in root.glob(f"*/*/{paths.INFO}") if p.parent.parent.name not in paths.NOT_COURSES)
 
 
 def rebuild(root: Path) -> list[dict]:

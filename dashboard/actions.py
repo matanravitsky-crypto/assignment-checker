@@ -873,6 +873,28 @@ def set_my_name(root: Path | None, name: str) -> dict:
     return me()
 
 
+_COURSE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,58}[A-Za-z0-9]$")
+
+
+def new_course(root: Path, name, title, by: str = "") -> dict:
+    """קורס חדש (אדמין, POST /api/courses): תיקייה בשם אנגלי בתיקיית הנתונים, עם קובץ הקורס (הכותרת בעברית, מי
+    ומתי). לא נוגע בשום דבר קיים: שם שכבר יש לו תיקייה נדחה. המטלות שלו נוצרות במשיכה הראשונה, כמו בכל קורס."""
+    name, title = " ".join(str(name or "").split()), " ".join(str(title or "").split())[:80]
+    if not _COURSE_NAME.match(name):
+        raise UserError("שם התיקייה של הקורס באנגלית: אותיות, ספרות, רווחים ומקף, 3 עד 60 תווים. למשל Calculus 1.")
+    if not title:
+        raise UserError("צריך את שם הקורס בעברית, כפי שיוצג באתר.")
+    taken = {p.name.lower() for p in root.iterdir()} | {n.lower() for n in paths.NOT_COURSES}
+    if name.lower() in taken:
+        raise UserError("כבר יש תיקייה בשם הזה.")
+    d = root / name
+    d.mkdir()
+    atomic.write_json_atomic(d / paths.COURSE_INFO, {"title": title, "created_by": by,
+                                                     "created_at": datetime.now().astimezone().isoformat(timespec="seconds")})
+    forget_views()
+    return {"folder": name, "title": title}
+
+
 def _course_dir(root: Path, course: str) -> Path:
     d = root / course
     if not course or not d.is_dir() or d.resolve().parent != root.resolve():
