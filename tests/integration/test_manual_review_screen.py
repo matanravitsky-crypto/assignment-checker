@@ -98,7 +98,8 @@ def test_a_drawn_page_is_kept_on_this_computer_and_the_browser_may_keep_it(root,
     monkeypatch.setattr(grading, "submission_pdf", lambda files: 1 / 0)
     actions._docs.clear()
     assert get_raw(server, f"/api/page?{Q}&number=0001&page=1&v={v}")[2] == first
-    assert call(server, "GET", f"/api/pages?{Q}&number=0001")[1] == info
+    again = call(server, "GET", f"/api/pages?{Q}&number=0001")[1]
+    assert {k: again[k] for k in ("pages", "sizes", "v")} == {k: info[k] for k in ("pages", "sizes", "v")} and again["ready"] >= 1
     monkeypatch.setattr(grading, "submission_pdf", real)
     assert get_raw(server, f"/api/page?{Q}&number=0001&page=99")[0] == 404
     # the student's file changed: another v, so no page of the old file is shown
@@ -144,3 +145,18 @@ def test_after_a_restart_an_unchanged_assignment_comes_from_the_disk_not_built_a
     actions.forget_views()   # "סנכרון": בונה מחדש, גם בלי העותק
     actions.state(root)
     assert built == [1]
+
+
+def test_warming_ahead_never_builds_in_the_request_and_says_when_pages_are_ready(root, server):
+    """חימום (ahead=1) של עבודה שעוד לא נפתחה לא בונה בבקשה עצמה (זה תפס את הנעילה, ומעבר לעבודה הבאה חיכה): השרת
+    עונה pending ובונה ברקע, ואחר כך ready אומר כמה עמודים כבר מצוירים."""
+    import time
+    graded(root)
+    st, first = call(server, "GET", f"/api/pages?{Q}&number=0002&ahead=1")
+    assert st == 200 and first.get("pending") and first["pages"] == 0
+    for _ in range(100):
+        st, info = call(server, "GET", f"/api/pages?{Q}&number=0002&ahead=1")
+        if not info.get("pending") and info["ready"] == info["pages"] > 0:
+            break
+        time.sleep(0.1)
+    assert not info.get("pending") and info["ready"] == info["pages"] > 0

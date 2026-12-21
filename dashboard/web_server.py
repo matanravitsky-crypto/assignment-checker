@@ -288,7 +288,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if url.path == "/api/pages":
                     # ahead=1: עבודה שהאתר מחמם מראש (הבאות בתור), העמודים שלה מצוירים אחרי העבודה שמוצגת
                     info = actions.page_info(root, course, assignment, number, ahead=q.get("ahead") == "1")
-                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"]})
+                    return self._json({"pages": len(info["sizes"]), "sizes": info["sizes"], "v": info["v"],
+                                       "ready": info.get("ready", 0), **({"pending": True} if info.get("pending") else {})})
                 data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
@@ -675,7 +676,40 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_error(HTTPStatus.NOT_FOUND)
 
 
-def connect_stores() -> None:
+class _Background:
+    """תהליך אחד ברקע שמריץ עבודות לפי הסדר; עבודה שנכנסה שוב לפני שרצה (אותה מטלה) רצה פעם אחת, בגרסה האחרונה."""
+
+    def __init__(self) -> None:
+        self._jobs: dict[object, object] = {}
+        self._cv = threading.Condition()
+        self._thread: threading.Thread | None = None
+
+    def __call__(self, job, key=None) -> None:
+        with self._cv:
+            self._jobs.pop(key if key is not None else id(job), None)
+            self._jobs[key if key is not None else id(job)] = job
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name="after-save", daemon=True)
+                self._thread.start()
+            self._cv.notify()
+
+    def _run(self) -> None:
+        while True:
+            with self._cv:
+                while not self._jobs:
+                    self._cv.wait()
+                key = next(iter(self._jobs))
+                job = self._jobs.pop(key)
+            try:
+                job()
+            except Exception as e:  # noqa: BLE001  נגזר בלבד: הקורא הבא של הסטטיסטיקה מחשב אותה מחדש
+                print(f"בנייה ברקע אחרי שמירה נכשלה: {e}", flush=True)
+
+
+after_save = _Background()
+
+
+def connect_stores(background: bool = False) -> None:
     """מרכיב את המערכת: מחבר ל-grading את מה שנגזר מהציונים, כי grading לא מייבא אותם בעצמו.
     - יומן האירועים (datastore/ledger.py) לעריכת ציונים: "עריכה התחילה" נרשמת לפני שאר היעדים, כך שקריסה באמצע עריכה
       נראית ב-doctor (incomplete_edit). connect_database(None) מנתק.
@@ -688,13 +722,14 @@ def connect_stores() -> None:
     def build_stats(assignment_dir, by=None):
         return stats.build(assignment_dir, by=by)   # נקרא בזמן הקריאה, כך שהחלפה של stats.build (בבדיקות) נתפסת
 
-    grade_edit.connect_stats(build_stats)
+    # background (הדשבורד): אחרי "שמור" הסטטיסטיקה נבנית ברקע, והשמירה לא מחכה לה
+    grade_edit.connect_stats(build_stats, after_save if background else None)
     grade_edit.connect_moodle_table(moodle_table.build)
 
 
 def serve(port: int = 8765, open_browser: bool = True) -> None:
     cfg.load_env()
-    connect_stores()
+    connect_stores(background=True)
     root, err = actions.root_info()
     if root:
         print(f"תיקיית המערכת: {root}")

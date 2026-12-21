@@ -191,12 +191,19 @@ class StatsTarget:
     label: str = "מסד הנתונים הסטטיסטי בדרייב"
     optional: bool = True
     build: Callable[..., object] | None = None
+    # later(job): מריץ את הבנייה ברקע ומחזיר מיד. הדשבורד מחבר אותו (web_server.connect_stores(background=True)), כי
+    # בנייה של מטלה עם 1,000 עבודות לוקחת שנייה וחצי ויותר, ו"שמור" חיכה לה (אורי, 2026-12-16: "שמור שינויים וזה איטי")
+    later: Callable[..., None] | None = None   # later(job, key): key = המטלה, כדי ששתי שמירות ברצף יבנו פעם אחת
 
     def enabled(self) -> bool:
         return self.build is not None
 
     def apply(self, edit: GradeEdit) -> None:
-        self.build(edit.assignment_dir, by=edit.by)
+        build, where, by = self.build, edit.assignment_dir, edit.by
+        if self.later is not None:
+            self.later(lambda: build(where, by=by), str(where))
+        else:
+            build(where, by=by)
 
 
 @dataclass
@@ -232,12 +239,12 @@ def connect_database(store: GradeStore | None) -> None:
             t.store = store
 
 
-def connect_stats(build: Callable[..., object] | None) -> None:
+def connect_stats(build: Callable[..., object] | None, later: Callable[..., None] | None = None) -> None:
     """מחבר את מסד הנתונים הסטטיסטי (או מנתק, עם None): build(assignment_dir, by=None), כמו stats.build.
-    אחרי כל עריכה (יעד optional) ובסוף כל ריצת בדיקה (grade.grade_assignment)."""
+    אחרי כל עריכה (יעד optional) ובסוף כל ריצת בדיקה (grade.grade_assignment). later: אחרי עריכה הבנייה רצה דרכו ברקע."""
     for t in TARGETS:
         if isinstance(t, StatsTarget):
-            t.build = build
+            t.build, t.later = build, later
 
 
 def stats_builder() -> Callable[..., object] | None:
