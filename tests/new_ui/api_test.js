@@ -237,6 +237,43 @@ testAsync("sign-in: a 401 with signIn brings back the sign-in screen (BodekAuth.
   } finally { global.fetch = real; delete global.BodekAuth; }
 });
 
+// ---------- the upload script asks through this tab (PR #199): NA.scriptRelay, as website/app.js passes it on ----------
+testAsync("scriptRelay: a question goes to api/upload/script/<path> as it came, with no sign-in key, and its answer as bytes", async () => {
+  const real = global.fetch, seen = [];
+  global.BodekAuth = { headers: () => ({ "X-Session": KEY }), withKey: (u) => u, expired: () => {} };
+  try {
+    global.fetch = async (url, opts) => { seen.push({ url, opts }); return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode('{"state":"wait"}').buffer }; };
+    const got = await NA.scriptRelay("next?token=abc", false);
+    assert.strictEqual(got.ok, true);
+    assert.strictEqual(got.status, 200);
+    assert.strictEqual(new TextDecoder().decode(got.body), '{"state":"wait"}');
+    const sent = await NA.scriptRelay("result?token=abc", true, '{"name":"x"}');
+    assert.strictEqual(sent.ok, true);
+    const [get, post] = seen;
+    assert.strictEqual(get.url, "/api/upload/script/next?token=abc");
+    assert.deepStrictEqual(get.opts, { method: "GET", cache: "no-store" });  // no headers at all: no X-Session, as the current site
+    assert.strictEqual(post.url, "/api/upload/script/result?token=abc");
+    assert.deepStrictEqual(post.opts, { method: "POST", cache: "no-store", body: '{"name":"x"}', headers: { "Content-Type": "text/plain" } });
+    global.fetch = async () => ({ ok: false, status: 403, arrayBuffer: async () => new ArrayBuffer(0) });
+    const refused = await NA.scriptRelay("next?token=bad", false);
+    assert.deepStrictEqual([refused.ok, refused.status], [false, 403]);
+    global.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    assert.deepStrictEqual(await NA.scriptRelay("next?token=abc", false), { ok: false, status: 0 });  // the script asks again
+  } finally { global.fetch = real; delete global.BodekAuth; }
+});
+testAsync("grades only: how many wait (GET api/grades) and the start after the yes, with the current site's bodies", async () => {
+  await withAuth({ key: KEY, until: soon() }, async () => {
+    const [g, start] = await asked(async () => {
+      await NA.grades("Linear Algebra", "Assignment 0");
+      await NA.gradesStart({ course: "Linear Algebra", assignment: "Assignment 0", byScript: true });
+    });
+    assert.strictEqual(g.url, "/api/grades?course=Linear%20Algebra&assignment=Assignment%200");
+    assert.strictEqual(start.url, "/api/grades/start");
+    assert.deepStrictEqual(JSON.parse(start.opts.body), { course: "Linear Algebra", assignment: "Assignment 0", byScript: true });
+    assert.ok([g, start].every((x) => x.opts.headers["X-Session"] === KEY));
+  });
+});
+
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

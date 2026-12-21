@@ -1111,5 +1111,73 @@ test("the page calls the server only through NA, at the current site's addresses
   assert.ok(ACCESS_JS.includes('ctx.api("api/access")') && ACCESS_JS.includes('"api/courses"'));
 });
 
+// ---------- the upload script asks through this tab (PR #199): NM.relayAsk, as website/app.js decides it ----------
+const MAIN_APP = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "app.js"), "utf8");
+const NEW_APP = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+const MOODLE = "https://moodle.bgu.ac.il";
+const askOf = (path, more = {}) => ({ bodekAsk: 7, path, method: "GET", body: null, ...more });
+test("relayAsk: a question from Moodle's page for one of the script's four addresses is passed on", () => {
+  assert.deepStrictEqual(NM.relayAsk(askOf("next?token=abc"), MOODLE, undefined, true), { id: 7, path: "next?token=abc", post: false, body: undefined });
+  assert.deepStrictEqual(NM.relayAsk(askOf("zip?name=Graded%20-%20part%2001.zip&token=abc"), MOODLE, null, true).path, "zip?name=Graded%20-%20part%2001.zip&token=abc");
+  assert.deepStrictEqual(NM.relayAsk(askOf("result?token=abc", { method: "POST", body: '{"name":"x"}' }), MOODLE, "", true),
+    { id: 7, path: "result?token=abc", post: true, body: '{"name":"x"}' });
+  assert.strictEqual(NM.relayAsk(askOf("worksheet?token=abc", { method: "POST", body: "a,b" }), MOODLE, MOODLE, true).post, true);
+  // the origin the system names (/api/health moodleOrigin) wins over the default
+  assert.ok(NM.relayAsk(askOf("next?token=abc"), "https://moodle.example.com", "https://moodle.example.com", true));
+});
+test("relayAsk: another origin is not answered at all", () => {
+  ["https://example.com", "http://moodle.bgu.ac.il", "https://moodle.bgu.ac.il.example.com", "null", "", undefined]
+    .forEach((o) => assert.strictEqual(NM.relayAsk(askOf("next?token=abc"), o, undefined, true), null, String(o)));
+  assert.strictEqual(NM.relayAsk(askOf("next?token=abc"), MOODLE, "https://moodle.example.com", true), null);
+});
+test("relayAsk: any other address, one that climbs (..), and anything that is not the script's question are refused", () => {
+  ["state?x=1", "access?", "next", "next/../../api/access?x=1", "../access?x=1", "..%2Faccess?x=1", "next%2F..%2F..%2Faccess?x=1",
+    "zip/../../state?x", "next?token=a b", "next?token=a#b", "next?token=a/b", "next?token=<x>", "NEXT?token=abc", " next?token=abc"]
+    .forEach((p) => assert.strictEqual(NM.relayAsk(askOf(p), MOODLE, undefined, true), null, p));
+  assert.strictEqual(NM.relayAsk(askOf("next?token=abc", { bodekAsk: "7" }), MOODLE, undefined, true), null);  // not a number
+  assert.strictEqual(NM.relayAsk(askOf("next?token=abc", { bodekAsk: undefined }), MOODLE, undefined, true), null);
+  assert.strictEqual(NM.relayAsk(askOf("next?token=abc", { path: 7 }), MOODLE, undefined, true), null);
+  assert.strictEqual(NM.relayAsk(askOf("next?token=abc"), MOODLE, undefined, false), null);  // no window to answer
+  [null, undefined, "next?token=abc", 7, { bodekReply: 7 }].forEach((d) => assert.strictEqual(NM.relayAsk(d, MOODLE, undefined, true), null));
+});
+test("relayAsk: the same addresses and the same origin as the current site's listener", () => {
+  assert.ok(MAIN_APP.includes(`if (!${NM.RELAY_PATH.toString()}.test(d.path)) return;`), "website/app.js's path regex");
+  assert.ok(MAIN_APP.includes(`LOCAL.health?.moodleOrigin || "${NM.MOODLE_ORIGIN}"`));
+  assert.ok(MAIN_APP.includes('typeof d.bodekAsk !== "number" || typeof d.path !== "string" || !e.source'));
+});
+test("the upload tab opens with an opener (the script answers through it); the pull tab, which asks nothing, keeps noopener", () => {
+  assert.ok(NEW_APP.includes('window.open(sc.url, "_blank");'));
+  assert.ok(!/window\.open\(sc\.url,[^)]*noopener/.test(NEW_APP));
+  assert.ok(NEW_APP.includes('window.open(s.url, "_blank", "noopener");'));
+  assert.ok(MAIN_APP.includes('window.open(sc.url, "_blank");') && MAIN_APP.includes('window.open(s.url, "_blank", "noopener");'));
+  assert.ok(NEW_APP.includes('window.addEventListener("message"') && NEW_APP.includes("NM.relayAsk(") && NEW_APP.includes("NA.scriptRelay("));
+});
+test("gradesOnly: a prepared batch with no ZIPs and grades waiting is grades only, in the current site's words", () => {
+  assert.strictEqual(NM.gradesOnly({ zips: [], grades: 12 }), 12);
+  assert.strictEqual(NM.gradesOnly({ grades: 3 }), 3);
+  assert.strictEqual(NM.gradesOnly({ zips: [{ name: "Graded - part 01.zip" }], grades: 12 }), 0);  // the files first, the grades after
+  assert.strictEqual(NM.gradesOnly({ zips: [], grades: 0 }), 0);
+  assert.strictEqual(NM.gradesOnly(null), 0);
+  assert.strictEqual(NM.gradesOnlyText(12), "כל העבודות הבדוקות כבר במודל. 12 ציונים יעלו עכשיו.");
+  assert.ok(MAIN_APP.includes("summary: `כל העבודות הבדוקות כבר במודל. ${rep.grades} ציונים יעלו עכשיו.`"));
+});
+test("grades only: the confirm panel, its hint and the stopped grades say what the current site says", () => {
+  ["אישור העלאת ציונים", "אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך.",
+    "לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.",
+    "אין ציונים חדשים להעלאה.", "מעלה את המטלה הזו עכשיו.", "העלאת הציונים נעצרה", "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים.",
+    "לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.", "הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל",
+    "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל.",
+    'S.phase === "grades" ? "העלאת ציונים למודל"', "batchId: \"\"", "(S.batch_id || \"\")"]
+    .forEach((t) => assert.ok(MAIN_APP.includes(t), "website/app.js: " + t));
+  ["אישור העלאת ציונים", "אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך.",
+    "לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.",
+    "אין ציונים חדשים להעלאה.", "מעלה את המטלה הזו עכשיו.", "העלאת הציונים נעצרה", "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים.",
+    "לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.", "הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל",
+    "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל.",
+    'job.phase === "grades" ? "העלאת ציונים למודל"', "batchId: \"\"", "(job.batch_id || \"\")"]
+    .forEach((t) => assert.ok(NEW_APP.includes(t), "website/new/app.js: " + t));
+  assert.ok(!NEW_APP.includes("לא עולים בדרך הזו"), "no text left that says the grades don't go up by the script");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

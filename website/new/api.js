@@ -105,6 +105,24 @@
     uploadPrepare: (body) => post("api/upload/prepare", body),
     uploadStart: (body) => post("api/upload/start", body),  // only after a person's yes on the prepared batch
     uploadStop: () => post("api/upload/stop", {}),
+    // grades only, when every marked work is already in Moodle (website/app.js prepareLocalGrades, startLocalGrades):
+    // how many wait, then the start, after the person's yes; with byScript the answer has the script to paste
+    grades: (courseFolder, folder) => call(`api/grades?course=${encodeURIComponent(courseFolder)}&assignment=${encodeURIComponent(folder)}`),
+    gradesStart: (body) => post("api/grades/start", body),
+    // one question of the upload script in Moodle's tab, passed on as the current site passes it (website/app.js, the
+    // "message" listener): GET or POST to api/upload/script/<path>, text/plain, no session key and no
+    // X-Assignment-Checker (the run's token in the path is its key). Never throws: {ok, status, body: ArrayBuffer}
+    scriptRelay: async (path, isPost, body) => {
+      const out = { ok: false, status: 0 };
+      try {
+        const r = await fetch(baseUrl() + "api/upload/script/" + path, { method: isPost ? "POST" : "GET", cache: "no-store",
+          ...(isPost ? { body, headers: { "Content-Type": "text/plain" } } : {}) });
+        out.ok = r.ok;
+        out.status = r.status;
+        out.body = await r.arrayBuffer();
+      } catch (e) { /* the system did not answer: the script asks again */ }
+      return out;
+    },
     // take (or release) the pull or the return of an assignment: {course, assignment, stage: "pull"|"return", take}
     task: (body) => post("api/tasks", body),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),

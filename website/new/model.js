@@ -766,6 +766,26 @@
   const RESUMABLE = ["needs_login", "user", "error"];
   // "המשך" on a stopped upload (website/app.js startLocalSend(batch_id)): the same batch. A dry run goes on as a dry run,
   // so "המשך" never turns it into a real upload: that takes the confirm panel's own "כן, להעלות". null: no "המשך"
+  // ---------- the upload script asks through this tab (website/app.js, the "message" listener; PR #199) ----------
+  // Moodle's page may not connect to this computer (its Content-Security-Policy), so the script pasted there asks the
+  // tab that opened Moodle, by postMessage. Answered only for Moodle's page (moodleOrigin from /api/health) and only the
+  // four addresses of the script upload; the server still checks the run's token in the question.
+  const MOODLE_ORIGIN = "https://moodle.bgu.ac.il";
+  const RELAY_PATH = /^(next|zip|result|worksheet)\?[\w%.=&~+()-]*$/;
+  // a message: what to ask the system ({id, path, post, body}), or null when it is not answered at all
+  function relayAsk(data, origin, moodleOrigin, hasSource) {
+    const d = data;
+    if (!d || typeof d.bodekAsk !== "number" || typeof d.path !== "string" || !hasSource) return null;
+    if (origin !== (moodleOrigin || MOODLE_ORIGIN)) return null;
+    if (!RELAY_PATH.test(d.path)) return null;
+    const post = d.method === "POST";
+    return { id: d.bodekAsk, path: d.path, post, body: post ? d.body : undefined };
+  }
+  // grades only (website/app.js prepareLocalSend / prepareLocalGrades): every marked work is already in Moodle and
+  // only grades wait. The confirm panel's line, as the current site words it
+  const gradesOnlyText = (n) => `כל העבודות הבדוקות כבר במודל. ${n} ציונים יעלו עכשיו.`;
+  const gradesOnly = (batch) => (!!batch && !((batch.zips || []).length) && Number(batch.grades) > 0 ? Number(batch.grades) : 0);
+
   const sendResume = (job) => (job && job.batch_id && RESUMABLE.includes(job.stopped)
     ? { batchId: job.batch_id, dryRun: !!job.dry_run, label: job.dry_run ? "המשך הבדיקה היבשה" : "המשך" } : null);
 
@@ -807,7 +827,8 @@
   for (const [thing, acts] of Object.entries({
     pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
     grade: ["grade-pick", "grade-go", "grade-stop", "claim-next", "release-mine"],
-    upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy"],
+    upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
+      "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
     review: ["place", "note-edit", "note-save", "note-del", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
@@ -921,6 +942,7 @@
     courseGroups, handedSet, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
     KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
+    MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
     MAY, denied, ACT_THING, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole };

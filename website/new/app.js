@@ -213,7 +213,7 @@
     pull: { pick: null, limit: 0, draft: {}, busy: false, script: null, run: null, report: null, resuming: false },
     // the return: the window open on an assignment, the scope, the batch prepared and waiting for a yes, the upload of
     // this computer (GET api/upload), its script to paste, and how the last one ended
-    up: { open: false, aid: null, scope: "all", busy: false, batch: null, job: null, script: null, follow: false, stopping: false, ended: null, taking: false },
+    up: { open: false, aid: null, scope: "all", busy: false, batch: null, grades: null, job: null, script: null, follow: false, stopping: false, ended: null, taking: false },
   };
   let lastSig = null, lastVersion = null, touchedAt = 0;
 
@@ -1051,7 +1051,7 @@
   const upJobHere = (A) => NM.sendFor(S.up.job, A);
   function openUpload(A) {
     const U = S.up;
-    if (U.aid !== A.id) { U.batch = null; U.scope = "all"; }
+    if (U.aid !== A.id) { U.batch = null; U.grades = null; U.scope = "all"; }
     U.open = true; U.aid = A.id; U.ended = null;
     render();
   }
@@ -1063,7 +1063,9 @@
     U.busy = true; U.batch = null; U.ended = null; render();
     try {
       const rep = await NA.uploadPrepare({ course: A.courseFolder, assignment: A.folder, byScript: true });
-      U.batch = { ...rep, aid: A.id, shownAt: Date.now() };  // its yes counts only after YES_WAIT_MS (a double click)
+      const only = NM.gradesOnly(rep);  // every marked work is already in Moodle: only grades wait (website/app.js prepareLocalSend)
+      if (only) U.grades = { count: only, aid: A.id, summary: NM.gradesOnlyText(only), shownAt: Date.now() };
+      else U.batch = { ...rep, aid: A.id, shownAt: Date.now() };  // its yes counts only after YES_WAIT_MS (a double click)
     } catch (e) {
       toast(NA.describeError(e), ICON.warn);
     } finally {
@@ -1081,6 +1083,41 @@
       delete rep.script;
       U.job = rep;
       if (!dryRun) U.batch = null;  // after a dry run the confirm panel stays, for the upload itself
+      U.stopping = false;
+      followSend();
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      U.busy = false; render();
+    }
+  }
+  // "העלה N ציונים" (website/app.js gradesButton → prepareLocalGrades): how many wait, and the confirm panel
+  async function gradesPrepare() {
+    const A = upAsg(), U = S.up;
+    if (!A || U.busy || (U.job && U.job.running) || upLock(A)) return;
+    U.busy = true; U.batch = null; U.ended = null; render();
+    try {
+      const g = await NA.grades(A.courseFolder, A.folder);
+      if (g.uploading) toast(`${g.uploading} מעלה את המטלה הזו עכשיו.`, ICON.warn);
+      else if (!g.count) toast("אין ציונים חדשים להעלאה.", ICON.check);
+      else U.grades = { ...g, aid: A.id, shownAt: Date.now() };
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      U.busy = false; render();
+    }
+  }
+  // after the yes on the grades (website/app.js startLocalGrades): the server starts and gives the script to paste
+  async function gradesStart() {
+    const A = upAsg(), U = S.up;
+    if (!A || !U.grades || U.grades.aid !== A.id || U.busy || (U.job && U.job.running) || upLock(A)) return;
+    U.busy = true; U.ended = null; render();
+    try {
+      const rep = await NA.gradesStart({ course: A.courseFolder, assignment: A.folder, byScript: true });
+      U.script = rep.script ? { script: rep.script, url: rep.url, batchId: "" } : null;
+      delete rep.script;
+      U.job = rep;
+      U.grades = null;
       U.stopping = false;
       followSend();
     } catch (e) {
@@ -1157,8 +1194,17 @@
   async function sendScriptGo() {
     const sc = S.up.script;
     if (!sc || !(await sendScriptCopy())) return;
-    window.open(sc.url, "_blank", "noopener");
+    window.open(sc.url, "_blank");  // no noopener: the script on Moodle's page asks the system through this tab
   }
+  // Moodle's page may not connect to this computer (Content-Security-Policy), so the script there asks through this
+  // tab (website/app.js, the same listener): only Moodle's page, only the four addresses of the script upload
+  // (NM.relayAsk), and the server checks the run's token
+  window.addEventListener("message", async (e) => {
+    const ask = NM.relayAsk(e.data, e.origin, S.health && S.health.moodleOrigin, !!e.source);
+    if (!ask) return;
+    const out = { bodekReply: ask.id, ...(await NA.scriptRelay(ask.path, ask.post, ask.body)) };
+    e.source.postMessage(out, e.origin, out.body ? [out.body] : []);
+  });
 
   // the window's body, by where the return is: running (its script to paste, or its progress), a batch waiting for the
   // yes, how it ended, or the choice of what goes up. foot: its buttons
@@ -1171,11 +1217,11 @@
     }
     if (job && job.running) {
       if (job.by_script && job.script_state === "paste") {
-        const sc = U.script && U.script.batchId === job.batch_id ? U.script : null;
-        return { title: `${job.dry_run ? "בדיקה יבשה מול מודל" : "העלאה למודל"}: הסקריפט מוכן`, body: `
+        const sc = U.script && U.script.batchId === (job.batch_id || "") ? U.script : null;
+        return { title: `${job.dry_run ? "בדיקה יבשה מול מודל" : job.phase === "grades" ? "העלאת ציונים למודל" : "העלאה למודל"}: הסקריפט מוכן`, body: `
           <p class="send-line">${ICON.spin}<b>${sc ? "לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:" : "ההעלאה מחכה לסקריפט, אבל העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה."}</b></p>
           ${sc ? UPLOAD_PASTE_STEPS : ""}
-          <p class="hint">${job.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את קובצי ה-ZIP שאישרת, למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה ציון או הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>`,
+          <p class="hint">${job.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>`,
           foot: `<span class="tag warn">מחכה שתדביקו</span>
             <button class="btn ghost" data-act="send-stop" ${U.stopping ? "disabled" : ""}>ביטול</button>
             ${sc ? `<button class="btn secondary" data-act="send-script-copy">העתק שוב</button>
@@ -1193,6 +1239,15 @@
     }
     const owner = NM.returnOwner(A, myName()), runBlk = NM.runBlock("upload", runsOf(A));
     const locked = owner ? ownerBanner(A, owner) : blockBanner(runBlk);
+    const g = U.grades && U.grades.aid === A.id ? U.grades : null;
+    if (g) {
+      return { title: "אישור העלאת ציונים", body: `${locked}
+          <p class="send-line"><b>${esc(g.summary)}</b></p>
+          <p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך. לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.</p>`,
+        foot: `<span class="tag warn">ממתין לאישור</span>
+          <button class="btn secondary" data-act="grades-cancel" ${busy ? "disabled" : ""}>ביטול</button>
+          <button class="btn primary" data-act="grades-confirm" ${busy || locked ? "disabled" : ""}>${busy ? ICON.spin : ICON.upload}העלה ציונים</button>` };
+    }
     const b = U.batch && U.batch.aid === A.id ? U.batch : null;
     if (b) {
       const notes = NM.batchNotes(b), noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
@@ -1225,7 +1280,9 @@
     const opt = (k, label, small) => `<label class="rcard" ${sets[k].length || k === U.scope ? "" : 'aria-disabled="true"'}><input type="radio" name="up-pick" data-up-pick="${k}" ${U.scope === k ? "checked" : ""} ${sets[k].length || k === U.scope ? "" : "disabled"}>
       <div><b>${label}</b><small>${small}</small></div><span class="n num">${sets[k].length}</span></label>`;
     const resume = upJobHere(A) ? NM.sendResume(job) : null;
-    const stopped = upJobHere(A) && job.stopped ? `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה נעצרה" : "ההעלאה הקודמת נעצרה"}: ${esc(job.done || 0)} מתוך ${esc(job.total)} ${job.dry_run ? "נבדקו" : "הועלו"}.</b> ${esc(job.stopped === "needs_login" ? `צריך להתחבר שוב למודל בכרום. אחרי ההתחברות לוחצים '${resume ? resume.label : "המשך"}'.` : job.message || "")}</div>
+    const stopped = upJobHere(A) && job.stopped && job.phase === "grades"
+      ? `<div class="banner warn">${ICON.warn}<div><b>העלאת הציונים נעצרה.</b> ${esc(job.stopped === "needs_login" ? "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים." : `${job.message || ""} לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.`)}</div></div>`
+      : upJobHere(A) && job.stopped ? `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה נעצרה" : "ההעלאה הקודמת נעצרה"}: ${esc(job.done || 0)} מתוך ${esc(job.total)} ${job.dry_run ? "נבדקו" : "הועלו"}.</b> ${esc(job.stopped === "needs_login" ? `צריך להתחבר שוב למודל בכרום. אחרי ההתחברות לוחצים '${resume ? resume.label : "המשך"}'.` : job.message || "")}</div>
         ${resume ? `<button class="btn primary small" data-act="send-resume" ${busy || locked ? "disabled" : ""}>${ICON.redo}${esc(resume.label)}</button>` : ""}</div>` : "";
     const ended = U.ended && U.ended.aid === A.id ? `<div class="notice ${U.ended.warn ? "" : "ok"}">${U.ended.warn ? ICON.warn : ICON.check}<div><b>${esc(U.ended.text)}</b></div></div>` : "";
     return { body: `${locked}${ended}${stopped}
@@ -1239,12 +1296,13 @@
           <div><dt>עולות למודל</dt><dd>${ok && pick.length ? "עד " : ""}${plural(pick.length, "עבודה אחת", "עבודות")}${ok ? ": רק מה שחדש או השתנה מאז ההעלאה האחרונה" : ""}</dd></div>
           <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : "אין: עברת על כולן"}</dd></div>
           <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות</dd></div>
-          <div><dt>הציונים</dt><dd>לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד</dd></div>
+          <div><dt>הציונים</dt><dd>עולים אחרי הקבצים, באותה הדבקה${A.gradesToSend ? ` · ${esc(A.gradesToSend)} ציונים של עבודות שכבר במודל מחכים להעלאה` : ""}</dd></div>
           <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}${A.moodleId ? ` (<span dir="ltr">${esc(A.moodleId)}</span>)` : ""}</dd></div>
         </dl></div>
         <p class="hint">"הכנת הקבצים" בונה במחשב הזה את קובצי ה-ZIP ומראה בדיוק מה יעלה. עוד לא עולה כלום.</p>`,
       foot: `<span class="hint">שום דבר לא עולה לפני "כן, להעלות".</span>
         <button class="btn secondary" data-act="modal-close">ביטול</button>
+        ${A.gradesToSend ? `<button class="btn secondary" data-act="grades-flow" ${busy || locked ? "disabled" : ""} title="הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל">${ICON.upload}העלה ${esc(A.gradesToSend)} ציונים</button>` : ""}
         <button class="btn primary" data-act="send-prepare" ${ok && pick.length && !busy && !locked ? "" : "disabled"}>${busy ? ICON.spin : ICON.upload}${busy ? "מכין…" : "הכנת הקבצים"}</button>` };
   }
   function uploadModalHTML() {
@@ -1282,7 +1340,7 @@
     const job = S.up.job;
     if (!upJobHere(A) || S.up.open) return "";
     if (job.running) return `<div class="banner">${ICON.spin}<div><b>${job.by_script && job.script_state === "paste" ? "ההעלאה למודל מחכה שתדביקו את הסקריפט בעמוד ההגשות של מודל." : esc(NM.sendText(job))}</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
-    if (job.stopped) return `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה מול מודל נעצרה" : `ההעלאה למודל נעצרה: ${esc(job.done || 0)} מתוך ${esc(job.total)} הועלו`}.</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
+    if (job.stopped) return `<div class="banner warn">${ICON.warn}<div><b>${job.dry_run ? "הבדיקה היבשה מול מודל נעצרה" : job.phase === "grades" ? "העלאת הציונים נעצרה" : `ההעלאה למודל נעצרה: ${esc(job.done || 0)} מתוך ${esc(job.total)} הועלו`}.</b></div><button class="btn secondary small" data-act="upload-view">לחלון ההעלאה</button></div>`;
     return "";
   }
 
@@ -2645,6 +2703,9 @@
       case "modal-close": if (!S.up.busy) { S.up.open = false; render(); } return;
       case "send-prepare": uploadPrepare(); return;
       case "send-cancel": S.up.batch = null; render(); return;
+      case "grades-flow": gradesPrepare(); return;
+      case "grades-cancel": S.up.grades = null; render(); return;
+      case "grades-confirm": if (S.up.grades && Date.now() - (S.up.grades.shownAt || 0) >= YES_WAIT_MS) gradesStart(); return;
       // the yes counts for the batch of the window's assignment only (website/app.js), and not as the second click of
       // a double click on "הכנת הקבצים"
       case "send-confirm": case "send-dry": {
