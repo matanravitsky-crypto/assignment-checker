@@ -106,6 +106,81 @@ def test_a_write_without_the_header_is_refused(server):
     assert call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {}})[0] == 403
 
 
+# ---------- the final review (2026-12-21): what reaches /api/new/ and where it may write ----------
+REVIEWED_BODY = {**BODY, "numbers": ["0001"], "seen": True}
+SETTINGS_BODY = {"course": COURSE, "settings": {"level": "strict"}}
+
+
+def _nothing_written(root):
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+    assert not (root / COURSE / paths.COURSE_SETTINGS).exists()
+
+
+def test_a_write_from_another_site_is_refused_and_writes_nothing(server, root):
+    """As the other writes (web_server._write_ok): only the public site, or no Origin, with X-Assignment-Checker."""
+    for origin in ("https://evil.example", "https://bodek-hacham-git-new-ui-team.vercel.app", "null",
+                   "http://192.168.1.20:8765"):
+        for path, body in (("/api/new/reviewed", REVIEWED_BODY), ("/api/new/course-settings", SETTINGS_BODY)):
+            st, _ = call(server, "POST", path, body, {**HDR, "Origin": origin})
+            assert st == 403, (origin, path)
+            st, _ = call(server, "POST", path, body, {"Origin": origin})
+            assert st == 403, (origin, path)
+    for path, body in (("/api/new/reviewed", REVIEWED_BODY), ("/api/new/course-settings", SETTINGS_BODY)):
+        assert call(server, "POST", path, body)[0] == 403  # no header
+        assert call(server, "POST", path, body, {"X-Assignment-Checker": "0"})[0] == 403
+    _nothing_written(root)
+    # the same writes from this computer's own pages and from the public site go through
+    assert call(server, "POST", "/api/new/reviewed", REVIEWED_BODY, {**HDR, "Origin": "https://bodek-hacham.vercel.app"})[0] == 200
+    assert call(server, "POST", "/api/new/course-settings", SETTINGS_BODY, {**HDR, "Origin": f"http://localhost:{server}"})[0] == 200
+
+
+def test_a_folder_that_is_not_a_course_is_refused_and_nothing_is_written_in_it(server, root):
+    """Folders in the data root that the site does not show as a course: Statistics, a hidden one, leftovers with no
+    assignment ("from nadav"), "Course settings" made at the root by mistake, and a file."""
+    for name in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
+        (root / name).mkdir()
+    (root / "notes.txt").write_text("x", encoding="utf-8")
+    for bad in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS, "notes.txt", "Linear Algebra:x", "C:x"):
+        st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": HW, "numbers": ["0001"], "seen": True}, HDR)
+        assert st == 404, bad
+    for name in (paths.STATISTICS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
+        assert not (root / name / paths.COURSE_SETTINGS).exists(), name
+        assert list((root / name).iterdir()) == [], name
+    assert (root / "notes.txt").read_text(encoding="utf-8") == "x"
+    _nothing_written(root)
+
+
+def test_an_assignment_name_that_leaves_its_course_folder_is_refused_and_writes_nothing(server, root):
+    """The assignment is a folder directly in the course folder, with its details: not a path into another course,
+    not the course itself, not the course's settings or another folder of the system."""
+    (root / COURSE / paths.COURSE_SETTINGS).mkdir()
+    (root / COURSE / "Leftovers").mkdir()  # a folder with no Assignment details.json
+    other = root / "Discrete Mathematics" / "Assignment 0"
+    other.mkdir()
+    (other / paths.INFO).write_text(json.dumps({"id": "1"}), encoding="utf-8")
+    for bad in ("..", ".", "../Discrete Mathematics/Assignment 0", f"{HW}/..", f"..\\Discrete Mathematics\\Assignment 0",
+                f"{HW}/{paths.MARKED}", paths.COURSE_SETTINGS, "Leftovers", f"{HW}:x", ".git"):
+        st, got = call(server, "POST", "/api/new/reviewed", {"course": COURSE, "assignment": bad, "numbers": ["0001"], "seen": True}, HDR)
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "GET", f"/api/new/reviewed?course={quote(COURSE)}&assignment={quote(bad, safe='')}")
+        assert st == 404, bad
+    # a path through the course name is refused too, even when it would end at a real assignment
+    st, _ = call(server, "POST", "/api/new/reviewed", {"course": "Discrete Mathematics/../" + COURSE, "assignment": HW,
+                                                       "numbers": ["0001"], "seen": True}, HDR)
+    assert st == 404
+    assert not (other / paths.REVIEWED).exists()
+    assert list((root / COURSE / paths.COURSE_SETTINGS).iterdir()) == []
+    assert list((root / COURSE / "Leftovers").iterdir()) == []
+    assert not (root / paths.REVIEWED).exists() and not (root / COURSE / paths.REVIEWED).exists()
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+    # the real assignment still works
+    assert call(server, "POST", "/api/new/reviewed", REVIEWED_BODY, HDR)[0] == 200
+
+
 def test_an_unknown_new_path_is_404(server):
     assert call(server, "GET", "/api/new/nothing")[0] == 404
     assert call(server, "POST", "/api/new/nothing", {}, HDR)[0] == 404

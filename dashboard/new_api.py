@@ -8,7 +8,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from pathlib import Path
 
-from moodle import course_settings, grades, reviewed
+from moodle import course_settings, grades, paths, reviewed
 
 from . import actions, folder_view
 
@@ -24,12 +24,25 @@ def _reviewed_view(a_dir: Path, who: str) -> dict:
     return {"all": reviewed.read_all(a_dir), "mine": sorted(reviewed.mine(a_dir, who))}
 
 
+def _plain_name(name) -> bool:
+    """One folder's name: no separator, no "..", no drive or stream (":"), not hidden. Checked before any path is
+    built from it."""
+    return (isinstance(name, str) and bool(name) and not any(c in name for c in "/\\:\0") and ".." not in name
+            and not name.startswith("."))
+
+
 def _course_dir(root: Path, course) -> Path:
-    """The course FOLDER directly under the data root; anything else is FileNotFoundError, before a path is built."""
-    if not isinstance(course, str) or not course or "/" in course or "\\" in course or ".." in course:
+    """The course FOLDER directly under the data root, one the site shows as a course (folder_view.courses and
+    is_course: not Statistics, not hidden, a known course or one with an assignment); anything else is
+    FileNotFoundError, before a path is built, so nothing is written there."""
+    if not _plain_name(course) or course == paths.STATISTICS:
         raise FileNotFoundError("הקורס לא נמצא בתיקייה")
     d = root / course
-    if not d.is_dir() or d.resolve().parent != Path(root).resolve():
+    try:
+        ok = d.is_dir() and d.resolve().parent == Path(root).resolve() and folder_view.is_course(d)
+    except OSError:
+        ok = False
+    if not ok:
         raise FileNotFoundError(f"הקורס {course} לא נמצא בתיקייה")
     return d
 
@@ -59,8 +72,22 @@ def _own_policy(course_dir: Path) -> list[dict]:
 
 
 def _assignment(root: Path, course, assignment) -> Path:
+    """An assignment FOLDER directly in a course folder (_course_dir), one with its Assignment details.json as
+    folder_view.assignments lists them; anything else (a path, "..", "Course settings", "Who reviewed what", a file)
+    is FileNotFoundError before anything is written."""
     if not isinstance(course, str) or not isinstance(assignment, str) or not course or not assignment:
         raise ValueError("חסרים קורס ומטלה")
+    course_dir = _course_dir(root, course)
+    missing = FileNotFoundError(f"המטלה {course} / {assignment} לא נמצאה בתיקייה")
+    if not _plain_name(assignment):
+        raise missing
+    d = course_dir / assignment
+    try:
+        ok = d.is_dir() and d.resolve().parent == course_dir.resolve() and (d / paths.INFO).exists()
+    except OSError:
+        ok = False
+    if not ok:
+        raise missing
     return actions.find_assignment(root, course, assignment).dir
 
 
