@@ -14,17 +14,29 @@ test("baseFor: a page the system serves asks its own server from the root, also 
   assert.strictEqual(NA.baseFor(new URL("http://127.0.0.1:8766/new/#courses")), "/");
   assert.strictEqual(NA.baseFor(new URL("http://localhost:8765/")), "/");
 });
-test("baseFor: the public site reaches the local system", () => {
+test("baseFor: only the public site reaches the local system on 8765", () => {
   assert.strictEqual(NA.baseFor(new URL("https://bodek-hacham.vercel.app/new/")), "http://127.0.0.1:8765/");
-  assert.strictEqual(NA.baseFor(undefined), "http://127.0.0.1:8765/");  // no location (Node)
+  assert.strictEqual(NA.baseFor(undefined), "/");  // no location (Node): never the system on 8765
+});
+test("baseFor: any other origin asks the server that served it, never 8765 (SITE_ORIGINS lets in the public site only)", () => {
+  assert.strictEqual(NA.baseFor(new URL("about:srcdoc")), "/");  // a test frame
+  assert.strictEqual(NA.baseFor(new URL("http://192.168.1.20:8765/new/")), "/");  // a LAN address
+  assert.strictEqual(NA.baseFor(new URL("https://bodek-hacham-git-new-ui-team.vercel.app/new/")), "/");  // a Vercel preview
+  assert.strictEqual(NA.baseFor(new URL("https://bodek-hacham.vercel.app.example.org/new/")), "/");
+  assert.strictEqual(NA.baseFor({ hostname: "" }), "/");
 });
 test("pageUrl and the calls are made from BASE; no GET api/me (the name comes with the state)", () => {
-  assert.strictEqual(NA.BASE, "http://127.0.0.1:8765/");  // in Node there is no location
+  assert.strictEqual(NA.BASE, "/");  // in Node there is no location
   assert.strictEqual(NA.pageUrl({ course: "Linear Algebra", assignment: "Assignment 0", number: "0001", page: 2 }),
-    "http://127.0.0.1:8765/api/page?course=Linear%20Algebra&assignment=Assignment%200&number=0001&page=2");
+    "/api/page?course=Linear%20Algebra&assignment=Assignment%200&number=0001&page=2");
   assert.strictEqual(typeof NA.changes, "function");
   assert.strictEqual(typeof NA.setMe, "function");
   assert.strictEqual(NA.me, undefined);
+});
+test("fileUrl: a file of the shared folder as the current site links it (api/file?path=)", () => {
+  assert.strictEqual(NA.fileUrl("Linear Algebra/Assignment 0/Official key/key.pdf"),
+    "/api/file?path=Linear%20Algebra%2FAssignment%200%2FOfficial%20key%2Fkey.pdf");
+  assert.strictEqual(typeof NA.officialKey, "function");
 });
 
 test("describeError: network failure", () => {
@@ -77,7 +89,7 @@ const testAsync = (name, fn) => { chain = chain.then(() => fn()).then(() => cons
 testAsync("pages: ahead=1 only when asked (the current site's warm-up of the next works)", async () => {
   const o = { course: "Linear Algebra", assignment: "Assignment 0", number: "0004" };
   const [plain, ahead] = await asked(async () => { await NA.pages(o); await NA.pages({ ...o, ahead: true }); });
-  assert.strictEqual(plain.url, "http://127.0.0.1:8765/api/pages?course=Linear%20Algebra&assignment=Assignment%200&number=0004");
+  assert.strictEqual(plain.url, "/api/pages?course=Linear%20Algebra&assignment=Assignment%200&number=0004");
   assert.strictEqual(ahead.url, plain.url + "&ahead=1");
   assert.strictEqual(plain.opts.cache, "no-store");
   assert.strictEqual(plain.opts.headers["X-Assignment-Checker"], "1");
@@ -85,7 +97,7 @@ testAsync("pages: ahead=1 only when asked (the current site's warm-up of the nex
 testAsync("review posts the body as it is given", async () => {
   const body = { course: "c", assignment: "a", number: "0001", points: [1], comments: [], feedback: "", marks: [] };
   const [r] = await asked(() => NA.review(body));
-  assert.strictEqual(r.url, "http://127.0.0.1:8765/api/review");
+  assert.strictEqual(r.url, "/api/review");
   assert.strictEqual(r.opts.method, "POST");
   assert.deepStrictEqual(JSON.parse(r.opts.body), body);
 });
@@ -115,7 +127,7 @@ testAsync("pull and upload: the current site's calls, with the bodies given", as
     await NA.pullStatus(); await NA.pull(pull); await NA.pullCancel();
     await NA.uploadStatus(); await NA.uploadPrepare(prep); await NA.uploadStart(start); await NA.uploadStop();
   });
-  const B = "http://127.0.0.1:8765/";
+  const B = "/";
   assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method || "GET"]), [
     [B + "api/pull", "GET"], [B + "api/pull", "POST"], [B + "api/pull", "POST"],
     [B + "api/upload", "GET"], [B + "api/upload/prepare", "POST"], [B + "api/upload/start", "POST"], [B + "api/upload/stop", "POST"],
@@ -135,7 +147,7 @@ testAsync("claims and grading: the bodies the grading page sends", async () => {
     await NA.gradeStop({});
     await NA.gradeStatus();
   });
-  const B = "http://127.0.0.1:8765/";
+  const B = "/";
   assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method || "GET"]), [
     [B + "api/claims?course=Linear%20Algebra&assignment=Assignment%201", "GET"], [B + "api/claims", "POST"],
     [B + "api/grade", "POST"], [B + "api/grade/stop", "POST"], [B + "api/grade", "GET"],
@@ -147,7 +159,7 @@ testAsync("claims and grading: the bodies the grading page sends", async () => {
 testAsync("task: taking over the return, the current site's body (website/app.js changeTask)", async () => {
   const body = { course: "Linear Algebra", assignment: "Assignment 0", stage: "return", take: true };
   const seen = await asked(async () => { await NA.task(body); });
-  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method]), [["http://127.0.0.1:8765/api/tasks", "POST"]]);
+  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method]), [["/api/tasks", "POST"]]);
   assert.deepStrictEqual(JSON.parse(seen[0].opts.body), body);
 });
 

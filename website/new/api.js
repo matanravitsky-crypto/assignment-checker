@@ -8,9 +8,13 @@
     .map(([k, v]) => `${enc(k)}=${enc(v)}`).join("&");
   const withQ = (path, o) => { const s = q(o); return s ? `${path}?${s}` : path; };
 
-  // Like website/app.js (ON_LOCAL_HOST, BASE): on localhost / 127.0.0.1 the same server, from its root; otherwise the
-  // local system. loc is anything with a hostname (location, a URL).
-  const baseFor = (loc) => (["localhost", "127.0.0.1"].includes(loc && loc.hostname) ? "/" : "http://127.0.0.1:8765/");
+  // The local system at 127.0.0.1:8765 only from the public site, the one origin the server lets in (SITE_ORIGINS in
+  // dashboard/web_server.py: exactly https://bodek-hacham.vercel.app, not Vercel's preview hosts). Anywhere else, the
+  // server that served this page, from its root: localhost / 127.0.0.1 (the system, or the test server on 8766), and any
+  // other host too, so a page served elsewhere (a LAN address, a preview, an about:srcdoc frame) never reaches the
+  // system on 8765. loc is anything with a hostname (location, a URL)
+  const SITE_HOST = "bodek-hacham.vercel.app";
+  const baseFor = (loc) => (loc && loc.hostname === SITE_HOST ? "http://127.0.0.1:8765/" : "/");
   let base = null;
   const baseUrl = () => {
     if (base == null) base = baseFor(root.location);
@@ -68,6 +72,11 @@
     pageUrl: ({ course, assignment, number, page, v }) =>
       `${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`,
     review: (body) => post("api/review", body),
+    // a file of the shared folder by its path from the data root (a rubric PDF, a file of the official key), as the
+    // current site links it (website/app.js rubricFilePanel, officialKeyPanel)
+    fileUrl: (p) => `${baseUrl()}api/file?path=${enc(p)}`,
+    // the lecturer's official key: {course, assignment, remove} or {..., fileName, data (base64), text, points}
+    officialKey: (body) => post("api/official-key", body),
     gradeLog: (o) => call(`api/grade-log?${gradeLogQuery(o)}`),
     claims: (o) => call(withQ("api/claims", o)),
     claim: (body) => post("api/claims", body),
