@@ -493,6 +493,23 @@ minute a ZIP; don't re-solve):
 - The form's fields were the standard ones (`feedbackzip`, the file picker's `M.form_filepicker.init`), and the
   draft upload through `repository_ajax.php?action=upload` worked as written.
 - The clipboard is easy to lose: the CLI path also saves the script to Downloads.
+- **The grades' confirmation page**: its lines were not recognized by the strings `core_get_strings` gave by default
+  (1000 lines, none counted). Asking the strings also in the page's language, `he` and `en` fixed it: 1000 of 1000,
+  confirmed, and Moodle's fresh worksheet then showed every grade.
+- **The check against Moodle after the upload** (Ori, 2026-12-21: "I verify nothing; nobody may get what is not
+  theirs"): `moodle/moodle_verify.py`, the script's "verify" job, last in every script upload and alone by
+  `POST /api/upload/verify/start`. The script reads Moodle back (reads only): a fresh worksheet, and per row of the
+  grading table the SHA-256 of the feedback files and of the submission files; Python compares by number and
+  participant id (rows are tied to the worksheet by email, in memory only). `Upload verification.json` / `.txt`
+  (numbers only). The bar is green only when everything was read and matches. LA6: 1000 students, ~2,000 files read
+  in 6 minutes; 1000/1000 grades, 997/1000 feedback files (3 Moodle left out, named by number), 999/1000 submissions
+  the same bytes as in Moodle (1 changed since the pull), 0 with another student.
+- **The grading table shows what the person's filter lets through**: with "requires grading" on, the table had 1000
+  rows before the grades and 8 after them, so the first two checks read 8 students. The check says "N of M" (M = the
+  worksheet's participants) and is not a pass then; the person clears the filter and runs the check again.
+- **The count of Moodle's confirmation list is not the last word**: part 10 listed 31 of 32 and all 32 were in
+  Moodle afterwards, while the 3 files that were missing afterwards went up in parts 13 and 16. Only the read-back
+  check tells.
 The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.

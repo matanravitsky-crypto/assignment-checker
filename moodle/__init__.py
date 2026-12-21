@@ -20,6 +20,7 @@ INTERFACE = {
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],
     "return_check": ["check", "read", "ReturnCheckFailed"],
+    "moodle_verify": ["check", "write", "read", "summary", "CannotVerify"],
     # the return
     "upload": ["prepare_upload", "find_worksheet", "INSTRUCTIONS_FILE"],
     "upload_log": ["read_log", "read_batch", "last_hashes", "file_hash", "log_conflicts"],

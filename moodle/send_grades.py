@@ -261,5 +261,6 @@ def _send(assignment_dir, driver, todo, dry_run, downloads, wait_s, sleep, clock
     why = result.status if result.status in ("needs_login", "mismatch", "error") else "error"
     detail = result.message or numbers
     if why == "mismatch":
-        detail = f"התצוגה המקדימה של מודל לא תאמה ({numbers}), ולכן ההעלאה בוטלה ושום ציון לא השתנה."
+        detail = (f"התצוגה המקדימה של מודל לא תאמה ({numbers}), ולכן ההעלאה בוטלה ושום ציון לא השתנה."
+                  + (f" {result.message}" if result.message else ""))
     return GradesReport(why, detail + note)

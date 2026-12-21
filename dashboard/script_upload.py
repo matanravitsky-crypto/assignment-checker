@@ -35,6 +35,7 @@ from moodle.send_grades import WORKSHEET_NAME, GradesResult
 PASTE_WAIT_S = 10 * 60  # how long to wait for the script's first question (the person has not pasted yet)
 GONE_S = 90             # a script that asked before and has been silent this long: the tab is closed
 ZIP_WAIT_S = 20 * 60    # how long one ZIP may take in the browser (fetch it, send it, Moodle imports)
+VERIFY_WAIT_S = 3 * 60 * 60  # reading every student's files back from Moodle (several GB for 1,000 students)
 
 CANCELLED = "ההעלאה בוטלה לפני שהקובץ נשלח. הקובץ הזה לא עלה."
 NOBODY = ("הסקריפט לא הודבק תוך 10 דקות, אז הפסקתי לחכות. שום דבר לא עלה. לוחצים \"המשך\", "
@@ -91,7 +92,7 @@ class ScriptDriver:
                     self._cond.wait(0.5)
                     now = time.time()
                     if self._taken_at:
-                        if now - self._taken_at > ZIP_WAIT_S:
+                        if now - self._taken_at > want.get("wait", ZIP_WAIT_S):
                             return "no_answer", None
                         continue
                     if self.should_stop():
@@ -152,6 +153,17 @@ class ScriptDriver:
         numbers = [n for n in (data.get("numbers") or []) if count(n) is not None] if status == "imported" else []
         return GradesResult(status, count(data.get("preview")), 0, numbers[0] if len(numbers) == 1 else None, message)
 
+    def verify(self, submissions: bool = True) -> dict:
+        """What Moodle holds now, as the script read it from the grading table: {"status": "verified", "rows": [...]},
+        or "error" with why. Read only: nothing in Moodle changes."""
+        how, data = self._hand({"kind": "verify", "name": "verify", "submissions": bool(submissions),
+                                "wait": VERIFY_WAIT_S})
+        if how != "answer":
+            return {"status": "error", "message": "הסקריפט לא סיים את הקריאה ממודל." if how == "no_answer" else NOT_SENT[how]}
+        if data.get("status") != "verified" or not isinstance(data.get("rows"), list):
+            return {"status": "error", "message": str(data.get("message") or "הסקריפט לא החזיר את מה שקרא ממודל.")[:400]}
+        return {"status": "verified", "rows": data["rows"], "view": str(data.get("message") or "")[:400]}
+
     def _read(self, data: dict, expected: int) -> UploadResult:
         status, message = data.get("status"), str(data.get("message") or "")[:400]
         if status == "dry_run_ok":
@@ -207,6 +219,8 @@ class ScriptDriver:
             self._cond.notify_all()
             if want["kind"] == "worksheet":
                 return {"state": "worksheet"}
+            if want["kind"] == "verify":
+                return {"state": "verify", "name": "verify", "submissions": want["submissions"]}
             return {"state": want["kind"], "name": want["name"], "size": want["size"], "sha256": want["sha256"],
                     "expected": want["expected"], "dry_run": want["dry_run"], "index": self.index, "total": self.total}
 

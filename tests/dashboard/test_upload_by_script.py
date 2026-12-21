@@ -69,7 +69,7 @@ def two_grades(root):
     (root / COURSE / HW / paths.GRADES).write_text("number,grade,feedback\n0001,90,ok\n0002,75,\n", encoding="utf-8")
 
 
-def browser(server, token, answer, sheet=SHEET, grades=CONFIRMED):
+def browser(server, token, answer, sheet=SHEET, grades=CONFIRMED, verify=None):
     """The script's loop: take each ZIP, check it is the one promised, and report `answer(job)`. Returns the jobs."""
     jobs = []
     end = time.time() + 10
@@ -79,9 +79,16 @@ def browser(server, token, answer, sheet=SHEET, grades=CONFIRMED):
         if job["state"] == "done":
             jobs.append(job)
             break
+        if job["state"] == "verify":  # after the upload: what Moodle holds, as the script read it
+            jobs.append(job)
+            said = {"status": "verified", "rows": verify()} if verify else {"status": "error", "message": "לא נקרא"}
+            assert ask(server, "result", token, {"name": "verify", **said})[1] == {"ok": True}
+            continue
         if job["state"] == "worksheet":
             jobs.append(job)
-            if isinstance(sheet, dict):  # Moodle gave no worksheet: the script says why
+            if callable(sheet):  # the second worksheet of a run is the one the check reads
+                assert post_sheet(server, token, sheet()) == (200, {"ok": True})
+            elif isinstance(sheet, dict):  # Moodle gave no worksheet: the script says why
                 assert ask(server, "result", token, {"name": "worksheet", **sheet})[1] == {"ok": True}
             else:
                 assert post_sheet(server, token, sheet) == (200, {"ok": True})
@@ -129,7 +136,8 @@ def test_every_zip_goes_through_the_script_and_into_the_log(root, server):
     jobs = browser(server, token, lambda job: {"status": "imported", "numbers": [0, job["expected"], job["expected"]]})
     done = idle()
     assert done["stopped"] is None and done["done"] == done["total"] == 1
-    assert [j["state"] for j in jobs] == ["zip", "done"] and jobs[0]["expected"] == 2 and jobs[-1]["ok"] is True
+    assert [j["state"] for j in jobs] == ["zip", "worksheet", "verify", "done"] and jobs[0]["expected"] == 2
+    assert jobs[-1]["ok"] is False  # everything went up, and the check against Moodle did not run: not a green bar
     assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
 
 
@@ -221,8 +229,8 @@ def test_the_grades_follow_the_files_through_the_same_script(root, server):
     _, token = start(server, root)
     jobs = browser(server, token, IMPORTED)
     done = idle()
-    assert [j["state"] for j in jobs] == ["zip", "worksheet", "grades", "done"] and jobs[-1]["ok"] is True
-    assert (done["stopped"], done["phase"], done["grades_status"], done["grades_sent"]) == (None, "grades", "done", 2)
+    assert [j["state"] for j in jobs] == ["zip", "worksheet", "grades", "worksheet", "verify", "done"]
+    assert (done["stopped"], done["phase"], done["grades_status"], done["grades_sent"]) == (None, "verify", "done", 2)
     # filled by participant id, never by row order; the student with no grade here stays empty
     assert {r[0]: r[2] for r in jobs[2]["rows"][1:]} == {"Participant 1001": "90", "Participant 1002": "75", "Participant 1003": ""}
     assert jobs[2]["expected"] == 2 and jobs[2]["dry_run"] is False
@@ -269,7 +277,7 @@ def test_the_grades_button_alone_gives_the_script_too(root, server):
     token = re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
     jobs = browser(server, token, IMPORTED)
     done = idle()
-    assert [j["state"] for j in jobs] == ["worksheet", "grades", "done"]
+    assert [j["state"] for j in jobs] == ["worksheet", "grades", "worksheet", "verify", "done"]
     assert (done["stopped"], done["grades_status"], done["grades_sent"]) == (None, "done", 2)
 
 
@@ -304,3 +312,86 @@ def test_a_zip_moodle_lists_fewer_files_of_goes_up_and_the_run_says_how_many(roo
     done = idle()
     assert done["stopped"] is None and "מודל לא קיבל 1 קבצים: Graded - part 01.zip (1)" in done["message"]
     assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
+
+
+# ---------- the check against Moodle after the upload (moodle/moodle_verify.py) ----------
+def in_moodle(root, change=lambda rows: None):
+    """What the script would read from Moodle after an upload that went right: (the worksheet, the table's rows)."""
+    a = root / COURSE / HW
+    key = list(csv.DictReader(open(a / paths.KEY, encoding="utf-8-sig", newline="")))
+    sent, grades = upload_log.last_hashes(a), send_grades.last_sent(a)
+    sheet = "Identifier,Full name,Email address,Grade\r\n"
+    rows = {}
+    for r in key:
+        sub = a / paths.TO_GRADE / r["anon_file"]
+        mine = {"sha256": hashlib.sha256(sub.read_bytes()).hexdigest(), "size": sub.stat().st_size}
+        if r["number"] in rows:  # a second file of the same student
+            rows[r["number"]]["submission"].append(mine)
+            continue
+        mail = f"s{r['participant_id']}@x.il"
+        sheet += f"Participant {r['participant_id']},x,{mail},{grades.get(r['number'], ('',))[0]}\r\n"
+        up = sent.get(r["number"] + ".pdf")
+        rows[r["number"]] = {"email": mail, "feedback": [{"sha256": up, "size": 1}] if up else [], "submission": [mine]}
+    change(rows)
+    return sheet.encode("utf-8-sig"), list(rows.values())
+
+
+def test_after_the_upload_moodle_is_read_back_and_compared(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    sheets = iter([lambda: SHEET, lambda: in_moodle(root)[0]])
+    jobs = browser(server, token, IMPORTED, sheet=lambda: next(sheets)(), verify=lambda: in_moodle(root)[1])
+    assert [j["state"] for j in jobs][-3:] == ["worksheet", "verify", "done"] and jobs[-1]["ok"] is True
+    done = idle()
+    assert done["stopped"] is None and done["verify"]["ok"] is True and done["verify"]["complete"] is True
+    assert done["verify"]["files"]["ok"] == 2 and done["verify"]["grades"]["ok"] == 2 and done["verify"]["submissions"]["same"] == 2
+    saved = json.loads((root / COURSE / HW / paths.UPLOAD_VERIFICATION).read_text(encoding="utf-8"))
+    assert saved["files"]["ok"] == ["0001", "0002"] and "@" not in json.dumps(saved)
+
+
+def test_a_file_that_sits_with_another_student_turns_the_run_red(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+
+    def swapped(rows):
+        rows["0001"]["feedback"], rows["0002"]["feedback"] = rows["0002"]["feedback"], rows["0001"]["feedback"]
+    sheets = iter([lambda: SHEET, lambda: in_moodle(root)[0]])
+    jobs = browser(server, token, IMPORTED, sheet=lambda: next(sheets)(), verify=lambda: in_moodle(root, swapped)[1])
+    done = idle()
+    assert jobs[-1]["ok"] is False and done["stopped"] == "mismatch"
+    assert done["verify"]["ok"] is False and done["verify"]["wrong_student"] == 2
+    assert "קובץ אצל סטודנט אחר: 2" in done["message"]
+
+
+def test_a_file_moodle_left_out_is_named_by_its_number(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    sheets = iter([lambda: SHEET, lambda: in_moodle(root)[0]])
+    browser(server, token, IMPORTED, sheet=lambda: next(sheets)(),
+            verify=lambda: in_moodle(root, lambda rows: rows["0002"].update(feedback=[]))[1])
+    done = idle()
+    assert done["verify"]["ok"] is True and done["verify"]["complete"] is False and done["verify"]["files"]["missing"] == 1
+    assert "0002" in (root / COURSE / HW / paths.UPLOAD_VERIFICATION_REPORT).read_text(encoding="utf-8")
+
+
+def test_a_check_that_could_not_run_says_so_and_is_not_a_pass(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED)
+    done = idle()
+    assert done["verify"]["ok"] is None and "הווידוא מול מודל לא רץ" in done["message"]
+    assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
+
+
+def test_the_check_alone_reads_and_uploads_nothing(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED)
+    idle()
+    st, rep = call(server, "POST", "/api/upload/verify/start", BODY, HDR)
+    assert st == 202 and rep["phase"] == "verify"
+    token = re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
+    jobs = browser(server, token, lambda job: pytest.fail("the check asked for a ZIP"),
+                   sheet=lambda: in_moodle(root)[0], verify=lambda: in_moodle(root)[1])
+    assert [j["state"] for j in jobs] == ["worksheet", "verify", "done"]
+    assert idle()["verify"]["complete"] is True

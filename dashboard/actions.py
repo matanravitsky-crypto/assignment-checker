@@ -38,6 +38,7 @@ import pymupdf
 
 from copying import check as copying
 from grading import grade as grading, grade_edit
+from moodle import moodle_verify
 from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, send_grades, upload_log)
@@ -1114,6 +1115,7 @@ class SendJob:
     started_at: str = ""
     finished_at: str = ""
     by_script: bool = False  # האדם מדביק סקריפט בעמוד של מודל (dashboard/script_upload.py); Claude לא פותח את מודל
+    verify: dict | None = None  # הווידוא מול מודל אחרי ההעלאה (moodle/moodle_verify.py): ok, complete, וכמה מכל סוג
     script_state: str = ""  # paste: מחכים שידביק. running: הסקריפט רץ בלשונית שלו
 
 
@@ -1221,6 +1223,8 @@ def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bo
                 job.done = gr.sent
                 if gr.status not in ("done", "nothing", "dry_run_ok"):
                     job.stopped = "user" if by_script and gr.status == "error" and _stop.is_set() else gr.status
+            if job.stopped is None and not dry_run and not _stop.is_set():
+                _verify_after(a, base_driver, job)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
                 job.stopped, job.message = "error", f"העלאת הציונים נכשלה: {e}"
@@ -1229,7 +1233,7 @@ def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bo
                 job.running, job.current = False, ""
                 job.finished_at = datetime.now().isoformat(timespec="seconds")
                 if by_script and hasattr(base_driver, "finish"):
-                    base_driver.finish(job.stopped is None, job.message or ("העלאת הציונים הסתיימה." if job.stopped is None
+                    base_driver.finish(job.stopped is None and _checked(job), job.message or ("העלאת הציונים הסתיימה." if job.stopped is None
                                                                              else "העלאת הציונים נעצרה. הפרטים באתר."))
 
     t = threading.Thread(target=run, daemon=True)
@@ -1257,6 +1261,80 @@ def _grades_after_files(a: folder_view.Assignment, driver, job: SendJob, dry_run
             job.message = f"הקבצים עלו. הציונים לא עלו: {gr.message}"
         else:
             job.message = " ".join(x for x in (job.message, gr.message if gr.status != "nothing" else "") if x)
+
+
+def _checked(job: SendJob) -> bool:
+    """הפס במודל ירוק רק כשהווידוא מול מודל רץ, הכול נבדק והכול תואם (או כשלא היה וידוא: בדיקה יבשה)."""
+    return job.verify is None or bool(job.verify.get("ok") and job.verify.get("complete"))
+
+
+def _verify_after(a: folder_view.Assignment, driver, job: SendJob) -> None:
+    """אחרי הקבצים והציונים, באותה ריצה ובלי שאדם בודק במודל: הסקריפט קורא ממודל עצמו מה יש אצל כל סטודנט
+    (גיליון טרי, וטביעת האצבע של קובץ המשוב ושל ההגשה בכל שורה), ו-moodle_verify משווה למה שנשלח. קריאה בלבד."""
+    if not isinstance(driver, script_upload.ScriptDriver):
+        return
+    with _send_lock:
+        job.phase, job.current = "verify", "וידוא מול מודל"
+    try:
+        sheet = driver.download_worksheet({"id": _moodle_id(a)})
+        got = driver.verify() if sheet["status"] == "started" else sheet
+        if got["status"] != "verified":
+            raise moodle_verify.CannotVerify(got.get("message") or "גיליון הציונים לא הגיע ממודל.")
+        path = driver.inbox / driver.sheet_name
+        try:
+            rep = moodle_verify.check(a.dir, path, got["rows"], view=got.get("view", ""))
+        finally:
+            path.unlink(missing_ok=True)  # יש בו שמות
+        moodle_verify.write(a.dir, rep)
+        with _send_lock:
+            job.verify = {"ok": rep["ok"], "complete": rep["complete"], "at": rep["at"],
+                          "files": {k: len(v) for k, v in rep["files"].items()},
+                          "grades": {k: len(v) for k, v in rep["grades"].items()},
+                          "submissions": {k: len(v) for k, v in (rep["submissions"] or {}).items()},
+                          "wrong_student": len(rep["wrong_student"])}
+            job.message = " ".join(x for x in (job.message, moodle_verify.summary(rep)) if x)
+            if not rep["ok"] and job.stopped is None:
+                job.stopped = "mismatch"
+    except Exception as e:  # ההעלאה עצמה הסתיימה: וידוא שלא רץ נאמר במפורש, ולא נראה כמו וידוא שעבר
+        with _send_lock:
+            job.verify = {"ok": None, "complete": False}
+            job.message = " ".join(x for x in (job.message, f"הווידוא מול מודל לא רץ: {e}") if x)
+
+
+def start_verify(root: Path, course: str, assignment: str, home=None, driver=None, wait: bool = False) -> dict:
+    """רק הווידוא מול מודל, בלי להעלות כלום: למטלה שכבר עלתה. האדם מדביק את הסקריפט, והוא קורא בלבד."""
+    global _send, _script
+    a = find_assignment(root, course, assignment)
+    base_driver = driver if driver is not None else script_upload.ScriptDriver(1, should_stop=_stop.is_set)
+    mid, token = _moodle_id(a), getattr(base_driver, "token", "")
+    script = {"url": console_script.grading_url(mid),
+              "script": console_script.build_upload(mid, home, token) if home and token else ""}
+    with _send_lock:
+        if _send.running:
+            raise RuntimeError("העלאה אחרת כבר רצה.")
+        _send = job = SendJob(course, assignment, "", False, running=True, total=1, phase="verify",
+                              current="וידוא מול מודל", started_at=datetime.now().isoformat(timespec="seconds"),
+                              by_script=True, script_state="paste")
+        _stop.clear()
+        _script = base_driver
+
+    def run() -> None:
+        try:
+            _verify_after(a, base_driver, job)
+        finally:
+            with _send_lock:
+                job.running, job.current = False, ""
+                job.finished_at = datetime.now().isoformat(timespec="seconds")
+                ok = bool(job.verify and job.verify.get("ok") and job.verify.get("complete"))
+                if not ok and job.stopped is None:
+                    job.stopped = "error"
+            base_driver.finish(ok, job.message or "הווידוא הסתיים.")
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    if wait:
+        t.join()
+    return {**send_status(), **script}
 
 
 def _worksheet_inbox(driver) -> dict:
@@ -1350,6 +1428,8 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                                    + ", ".join(f"{n} ({c})" for n, c in sorted(left.items())) + ".").strip()
             if rep.stopped is None and not _stop.is_set():
                 _grades_after_files(a, base_driver, job, dry_run)
+                if job.stopped is None and not dry_run and not _stop.is_set():
+                    _verify_after(a, base_driver, job)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
                 job.stopped, job.message = "error", f"ההעלאה נכשלה: {e}"
@@ -1358,7 +1438,7 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 job.running, job.current = False, ""
                 job.finished_at = datetime.now().isoformat(timespec="seconds")
                 if by_script and hasattr(base_driver, "finish"):  # הפס בעמוד של מודל: ירוק או אדום, עם אותה הודעה
-                    base_driver.finish(job.stopped is None, job.message or ("ההעלאה הסתיימה." if job.stopped is None
+                    base_driver.finish(job.stopped is None and _checked(job), job.message or ("ההעלאה הסתיימה." if job.stopped is None
                                                                              else "ההעלאה נעצרה. הפרטים באתר."))
 
     t = threading.Thread(target=run, daemon=True)

@@ -222,6 +222,63 @@
     return { status: "imported", numbers: numbersIn(seen), preview: listed, said: seen.slice(0, 3).join(" | ").replace(/\d{5,}/g, "") };
   };
 
+  // After the upload: what Moodle holds now, read from Moodle itself. For every row of the grading table, the
+  // SHA-256 of the feedback files and of the submission files, with the row's email (the worksheet ties it to the
+  // participant id; it goes only to the system on this computer). Nothing is changed in Moodle: reads only.
+  const verify = async (job) => {
+    const rows = [], seen = new Set(), todo = [], view = {};
+    const MAIL = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
+    for (let p = 0; p < 400; p++) {
+      const r = await page(ROOT + VIEW + "?id=" + ID + "&action=grading&page=" + p);
+      let fresh = 0;
+      if (p === 0) {  // how the person's table is set: a filter left on hides students, and the check must say so
+        for (const s of r.doc.querySelectorAll("select")) {
+          if (/filter|perpage|status/i.test(s.name || s.id || "")) view[(s.name || s.id).slice(0, 30)] = String(s.value).slice(0, 30);
+        }
+        view.url = (new URL(r.url).search || "").replace(/sesskey=[^&]*/, "").slice(0, 120);
+      }
+      for (const box of r.doc.querySelectorAll('input[name="selectedusers"]')) {
+        const tr = box.closest("tr");
+        if (!/^\d+$/.test(box.value) || seen.has(box.value) || !tr) continue;
+        seen.add(box.value);
+        fresh++;
+        const mails = Array.from(new Set(Array.from(tr.cells).map((c) => (c.textContent || "").trim().toLowerCase()).filter((t) => MAIL.test(t))));
+        const links = (part) => Array.from(new Set(Array.from(tr.querySelectorAll("a[href]"))
+          .map((a) => new URL(a.getAttribute("href"), r.url).href).filter((h) => h.includes(part))));
+        const row = { email: mails.length === 1 ? mails[0] : null, feedback: [], submission: [] };
+        for (const u of links("/assignfeedback_file/feedback_files/")) todo.push([row.feedback, u]);
+        if (job.submissions) for (const u of links("/assignsubmission_file/submission_files/")) todo.push([row.submission, u]);
+        rows.push(row);
+      }
+      if (!fresh) break;
+      say("מוודא מול מודל: נקראו " + rows.length + " שורות מטבלת ההגשות. לא לסגור את הלשונית.");
+    }
+    if (!rows.length) throw new Stop("error", "בטבלת ההגשות של מודל לא נמצאה אף שורה, אז אין מה לוודא. שום דבר לא השתנה.");
+    let at = 0, done = 0;
+    const one = async () => {
+      while (at < todo.length) {
+        const [list, url] = todo[at++];
+        let item = { error: true };
+        for (let i = 0; i < 3 && item.error; i++) {
+          try {
+            const r = await fetch(url, { credentials: "same-origin" });
+            if (r.ok && !/\/login\//.test(r.url) && !(r.headers.get("content-type") || "").includes("text/html")) {
+              const buf = await r.arrayBuffer();
+              item = { size: buf.byteLength, sha256: hex(await crypto.subtle.digest("SHA-256", buf)) };
+            }
+          } catch (e) { await sleep(1500); }
+        }
+        list.push(item);
+        if (++done % 10 === 0 || done === todo.length) {
+          document.title = "וידוא " + done + "/" + todo.length;
+          say("מוודא מול מודל: " + done + " מתוך " + todo.length + " קבצים נקראו והושוו. לא לסגור את הלשונית.");
+        }
+      }
+    };
+    await Promise.all([one(), one(), one(), one()]);
+    return { status: "verified", rows, students: rows.length, message: JSON.stringify(view).slice(0, 390) };
+  };
+
   const offlineForm = (doc) => {
     const mark = doc.querySelector('form input[name="pluginaction"][value="uploadgrades"]');
     return mark ? mark.closest("form") : null;
@@ -241,18 +298,32 @@
     await home("/worksheet", { method: "POST", headers: { "Content-Type": "text/plain" }, body: sheet });
     return null;
   };
-  const template = async (sesskey) => {
-    const ask = ["gradeupdate", "feedbackupdate"].map((id) => ({ stringid: id, component: "assignfeedback_offline" }));
+  // The lines of Moodle's confirmation page are told apart by Moodle's own strings. The page may be in another
+  // language than the one the strings come in by default (a course that forces its language; seen at BGU,
+  // 2026-12-21: 1000 lines and none recognized), so they are asked in the page's language, Hebrew and English too
+  const plain = (t) => (t || "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+  const template = async (sesskey, doc) => {
+    const langs = Array.from(new Set([null, ((doc && doc.documentElement.lang) || "").toLowerCase().replace("-", "_") || null, "he", "en"]));
+    const ask = [];
+    for (const lang of langs) {
+      for (const id of ["gradeupdate", "feedbackupdate"]) {
+        ask.push(Object.assign({ stringid: id, component: "assignfeedback_offline" }, lang ? { lang } : {}));
+      }
+    }
     const r = await fetch(ROOT + "/lib/ajax/service.php?sesskey=" + encodeURIComponent(sesskey) + "&info=core_get_strings",
       { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify([{ index: 0, methodname: "core_get_strings", args: { strings: ask } }]) });
     const got = await r.json().catch(() => null);
     const data = got && got[0] && !got[0].error && Array.isArray(got[0].data) ? got[0].data : [];
     const line = (id) => {
-      const text = (data.find((d) => d.stringid === id) || {}).string;
-      if (!text || !/\{\$a->\w+\}/.test(text)) return null;
-      const parts = text.split(/\{\$a->\w+\}/).map((p) => p.replace(/\s+/g, " ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-      return new RegExp("^" + parts.join("[\\s\\S]*") + "$");
+      const all = [];
+      for (const d of data) {
+        const text = d.stringid === id ? d.string : null;
+        if (!text || !/\{\$a->\w+\}/.test(text)) continue;
+        const parts = text.split(/\{\$a->\w+\}/).map((p) => plain(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        if (parts.some((p) => p.length > 1)) all.push(new RegExp("^\\s*" + parts.join("[\\s\\S]*") + "\\s*$"));
+      }
+      return all.length ? { test: (t) => all.some((re) => re.test(t)) } : null;
     };
     return { grade: line("gradeupdate"), feedback: line("feedbackupdate") };
   };
@@ -272,7 +343,7 @@
       throw new Stop("error", "טופס גיליון הציונים של מודל בנוי אחרת ממה שהסקריפט מכיר (שדות: " + names.join(", ") +
         "; העלאת קובץ: " + (repo ? "יש" : "אין") + "). שום ציון לא השתנה.");
     }
-    const words = await template(sesskey);
+    const words = await template(sesskey, form.doc);
     if (!words.grade) throw new Stop("error", "מודל לא נתן את הנוסח של שורת ציון בעמוד האישור, אז אי אפשר לספור אותן. שום ציון לא השתנה.");
     if (!options.accepted_types) options.accepted_types = [".csv"];
     await toDraft(blob, job.name, "text/csv", options, repo, item.value, sesskey, "גיליון הציונים");
@@ -288,16 +359,19 @@
       throw new Stop("error", "מודל לא הציג את עמוד האישור של הציונים" + (c ? " (החזיר את הטופס)" : "") +
         (why ? ": " + why.slice(0, 200) : "") + ". שום ציון לא השתנה.");
     }
-    const lines = Array.from(c.querySelectorAll("li")).map((li) => (li.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    const lines = Array.from(c.querySelectorAll("li")).map((li) => plain(li.textContent)).filter(Boolean);
     let count = 0, other = 0;
     for (const text of lines) {
       const g = words.grade.test(text), fb = !!words.feedback && words.feedback.test(text);
       if (g && !fb) count++;
       else if (!fb) other++;
     }
-    if (other || count !== job.expected) {
-      return { status: "mismatch", preview: other ? null : count,
-               message: other ? other + " שורות בעמוד האישור של מודל לא זוהו, ולכן לא אישרתי. שום ציון לא השתנה." : "" };
+    // every line of that list is one change, and the grade lines are the ones counted: exactly `expected` of them
+    // is the match, whatever else Moodle lists next to them (a feedback comment per student)
+    if (count !== job.expected) {
+      return { status: "mismatch", preview: count,
+               message: "בעמוד האישור של מודל " + lines.length + " שורות: " + count + " שינויי ציון, " + other +
+                 " שלא זוהו, וצפויים " + job.expected + " שינויי ציון. לא אישרתי, ושום ציון לא השתנה." };
     }
     if (job.dry_run) return { status: "dry_run_ok", preview: count, fields: names };
     const yes = submitOf(c);
@@ -312,7 +386,7 @@
   const report = async (out) => {
     const body = JSON.stringify({ name: out.name, status: out.status, numbers: out.numbers || [],
                                   preview: out.preview == null ? null : out.preview,
-                                  fields: out.fields || [], message: out.message || "" });
+                                  fields: out.fields || [], message: out.message || "", rows: out.rows || undefined });
     for (let i = 0; i < 5; i++) {
       try {
         await home("/result", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
@@ -366,11 +440,14 @@
       fails = 0;
       asked = true;
       if (job.state === "done") return end(job.message || "ההעלאה הסתיימה.", job.ok ? "done" : "bad");
-      if (!["zip", "worksheet", "grades"].includes(job.state)) { await sleep(1500); continue; }
+      if (!["zip", "worksheet", "grades", "verify"].includes(job.state)) { await sleep(1500); continue; }
       if (job.state === "zip") {
         document.title = "העלאה " + job.index + "/" + job.total;
         say((job.dry_run ? "בדיקה יבשה (שום דבר לא מיובא): " : "מעלה למודל: ") + "קובץ " + job.index + " מתוך " + job.total +
           ", " + job.expected + " עבודות. לא לסגור את הלשונית.");
+      } else if (job.state === "verify") {
+        document.title = "וידוא מול מודל";
+        say("מוודא מול מודל שכל קובץ וכל ציון נמצאים אצל הסטודנט הנכון. לא לסגור את הלשונית.");
       } else {
         document.title = "העלאת ציונים";
         say(job.state === "worksheet" ? "מביא ממודל גיליון ציונים טרי. לא לסגור את הלשונית."
@@ -379,7 +456,8 @@
       let out;
       try {
         sent = false;
-        out = job.state === "zip" ? await oneZip(job) : job.state === "grades" ? await grades(job) : await worksheet();
+        out = job.state === "zip" ? await oneZip(job) : job.state === "grades" ? await grades(job)
+          : job.state === "verify" ? await verify(job) : await worksheet();
         if (out === null) continue;
       } catch (e) {
         out = { status: sent ? "unknown" : (e.status || "error"),

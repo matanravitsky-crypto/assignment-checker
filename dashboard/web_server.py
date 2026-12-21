@@ -520,6 +520,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except RuntimeError as e:
                 return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+        if url.path == "/api/upload/verify/start":
+            # רק הווידוא מול מודל (קריאה בלבד): הסקריפט קורא מה יש אצל כל סטודנט, והמערכת משווה למה שנשלח
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                port = self.server.server_address[1]
+                home = [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+                return self._json(actions.start_verify(root, course, assignment, home=home), HTTPStatus.ACCEPTED)
+            except LookupError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
         if url.path == "/api/grades/start":
             # הכפתור "העלה ציונים", אחרי "כן" של אדם. רץ ברקע, והאתר שואל על המצב ב-GET /api/upload
             course, assignment = body.get("course"), body.get("assignment")
