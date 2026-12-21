@@ -808,7 +808,7 @@
               <td><div class="lost-qs">${lost.map((x) => `<span>${x}</span>`).join("") || `<span class="muted" style="background:none;color:var(--ink-3)">—</span>`}</div></td>
               <td class="num">${w.marks.filter((m) => !m.gone).length}</td>
               <td>${w.unsure ? `<span class="flag-i" title="${esc(`סעיף ${w.unsure[0]}: ${w.unsure[1]}`)}">${ICON.flag}התלבטות</span>` : ""}</td>
-              <td>${w.uploaded ? `<span class="st up">${ICON.upload}עלתה</span>` : w.seen ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${w.edited ? ` <span class="edited">· שינית</span>` : ""}</td></tr>`;
+              <td>${w.uploaded ? `<span class="st up">${ICON.upload}עלתה</span>` : w.seen ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${w.edited ? ` <span class="edited">· שיניתי</span>` : ""}</td></tr>`;
           }).join("") || `<tr><td colspan="8"><div class="empty slim">אין עבודות שמתאימות לסינון.</div></td></tr>`}
         </tbody></table></div>
         ${list.length > shown.length ? `<div class="more-rows"><button class="btn secondary small" data-act="more">הצג עוד ${Math.min(30, list.length - shown.length)} (מוצגות ${shown.length} מתוך ${list.length})</button></div>` : ""}
