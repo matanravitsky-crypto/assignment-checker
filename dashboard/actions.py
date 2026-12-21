@@ -44,7 +44,7 @@ from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver
 from datastore import doctor as integrity_doctor
 import report
 
-from . import folder_view, onedrive_check, usage as grading_usage
+from . import folder_view, onedrive_check, script_upload, usage as grading_usage
 
 
 def root_info() -> tuple[Path | None, str | None]:
@@ -1113,16 +1113,30 @@ class SendJob:
     grades_sent: int = 0
     started_at: str = ""
     finished_at: str = ""
+    by_script: bool = False  # האדם מדביק סקריפט בעמוד של מודל (dashboard/script_upload.py); Claude לא פותח את מודל
+    script_state: str = ""  # paste: מחכים שידביק. running: הסקריפט רץ בלשונית שלו
 
 
 _send = SendJob()
+_script: script_upload.ScriptDriver | None = None  # הנהג של ההעלאה בסקריפט שרצה עכשיו (או האחרונה)
+# קובצי ה-ZIP של העלאה בסקריפט: בלי המגבלה של Claude בכרום (9MB), אבל קטנים מספיק כדי שייבוא אחד במודל יהיה קל
+SCRIPT_MAX_ZIP_BYTES = 50_000_000
+SCRIPT_GRADES = "הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד."
 _send_lock = threading.Lock()
 _stop = threading.Event()  # "עצור" של ההעלאה: ה-ZIP הבא לא מתחיל (לבדיקה יש _grade_stop משלה)
 
 
 def send_status() -> dict:
     with _send_lock:
+        if _send.by_script and _script is not None:
+            _send.script_state = ("running" if _script.connected else "paste") if _send.running else ""
         return asdict(_send)
+
+
+def script_driver(token: str) -> script_upload.ScriptDriver | None:
+    """הנהג של ההעלאה בסקריפט, רק למי שמחזיק את האסימון של הריצה הזו (הסקריפט שהאדם הדביק). אחרת None."""
+    driver = _script
+    return driver if driver is not None and driver.allows(token) else None
 
 
 def stop_send() -> dict:
@@ -1133,7 +1147,7 @@ def stop_send() -> dict:
         return asdict(_send)
 
 
-def prepare_send(root: Path, course: str, assignment: str) -> dict:
+def prepare_send(root: Path, course: str, assignment: str, by_script: bool = False) -> dict:
     a = find_assignment(root, course, assignment)
     who = _upload_lock_holder(a)
     with _send_lock:
@@ -1142,7 +1156,7 @@ def prepare_send(root: Path, course: str, assignment: str) -> dict:
     if who:  # הכנה חדשה באמצע העלאה הייתה הופכת את האצווה שרצה לישנה
         raise UserError(f"{who} מעלה את המטלה הזו עכשיו. אפשר להכין העלאה חדשה כשהיא תסתיים.")
     try:
-        summary = moodle_send.prepare_batch(a.dir)
+        summary = moodle_send.prepare_batch(a.dir, **({"max_bytes": SCRIPT_MAX_ZIP_BYTES} if by_script else {}))
     except FileNotFoundError as e:  # למשל אין טבלת מפתח
         raise UserError(f"חסר קובץ במטלה: {Path(e.filename).name if e.filename else e}") from e
     except ValueError as e:  # כולל BatchBlocked: ההודעה כבר בעברית
@@ -1150,7 +1164,8 @@ def prepare_send(root: Path, course: str, assignment: str) -> dict:
     rep = asdict(summary)
     in_batch = {f["number"] for z in (upload_log.read_batch(a.dir) or {}).get("zips", []) for f in z.get("files", [])}
     returned = returned_numbers(a.dir, grading.marked_files(a.dir))
-    rep["grades"] = _grades_to_send(a.dir, returned | in_batch)
+    rep["grades"] = 0 if by_script else _grades_to_send(a.dir, returned | in_batch)
+    rep["by_script"] = by_script
     rep["summary"] = (f'מטלה "{summary.title}" (מודל {summary.assignment_id}): '
                       f"{summary.files} קבצים של {summary.students} סטודנטים, ב-{len(summary.zips)} קובצי ZIP"
                       + (f", ואחריהם {rep['grades']} ציונים." if rep["grades"] else "."))
@@ -1259,17 +1274,28 @@ class _Tracking:
 
 def start_send(root: Path, course: str, assignment: str, batch_id: str,
                driver: moodle_send.MoodleDriver | None = None, wait: bool = False,
-               dry_run: bool = False) -> dict:
+               dry_run: bool = False, by_script: bool = False, home: str = "") -> dict:
     """מתחיל להעלות ברקע את האצווה `batch_id`. זורק RuntimeError אם כבר רצה העלאה,
-    ו-ValueError("stale") אם האצווה כבר לא זו שבקובץ Upload batch.json (הוכנה אחרת מאז)."""
-    global _send
+    ו-ValueError("stale") אם האצווה כבר לא זו שבקובץ Upload batch.json (הוכנה אחרת מאז).
+
+    `by_script`: האדם מעלה בסקריפט שהוא מדביק בעמוד ההגשות במודל (moodle/console_upload.js), ו-Claude לא פותח
+    את מודל ולא נבדק. התשובה מביאה אז גם את הסקריפט (`script`, עם האסימון של הריצה והכתובת `home` של המערכת
+    במחשב הזה) ואת הכתובת של העמוד (`url`). ההעלאה מחכה שידביק, והציונים לא עולים אחריה."""
+    global _send, _script
     a = find_assignment(root, course, assignment)
-    require_moodle(root, course, assignment, "העליתי")
-    base_driver = driver if driver is not None else _make_driver()
+    if not by_script:
+        require_moodle(root, course, assignment, "העליתי")
+    base_driver = driver if driver is not None else script_upload.ScriptDriver(should_stop=_stop.is_set) \
+        if by_script else _make_driver()
+    script = {}
+    if by_script:  # לפני שמשהו מתחיל: כתובת או אסימון לא תקינים לא משאירים העלאה שמחכה לסקריפט שלא קיים
+        mid, token = _moodle_id(a), getattr(base_driver, "token", "")
+        script = {"url": console_script.grading_url(mid),
+                  "script": console_script.build_upload(mid, home, token) if home and token else ""}
     with _send_lock:
         if _send.running:
             raise RuntimeError("העלאה אחרת כבר רצה.")
-        if _checking:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
+        if _checking and not by_script:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
             raise RuntimeError("בדיקת החיבור למודל רצה עכשיו. אפשר להתחיל בעוד רגע.")
         batch = moodle_send.current_batch(a.dir, batch_id)
         if batch is None:
@@ -1277,8 +1303,13 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
         uploaded = upload_log.last_hashes(a.dir)
         already = sum(all(uploaded.get(f["file"]) == f["sha256"] for f in z["files"]) for z in batch["zips"])
         _send = job = SendJob(course, assignment, batch_id, dry_run, running=True, total=len(batch["zips"]),
-                              done=already, started_at=datetime.now().isoformat(timespec="seconds"))
+                              done=already, started_at=datetime.now().isoformat(timespec="seconds"),
+                              by_script=by_script, script_state="paste" if by_script else "")
         _stop.clear()
+        if by_script:
+            _script = base_driver
+            if isinstance(base_driver, script_upload.ScriptDriver):
+                base_driver.total, base_driver.index = len(batch["zips"]), already
     _take_task_if_free(a.dir.parent, assignment, "return")
     tracked = _Tracking(base_driver, job)
 
@@ -1294,7 +1325,11 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 job.done = len(rep.done_zips)
                 job.total = rep.total_zips or job.total
                 job.stopped, job.message = rep.stopped, rep.message
-            if rep.stopped is None and not _stop.is_set():
+                if by_script and rep.stopped == "error" and _stop.is_set():
+                    job.stopped = "user"  # "ביטול" בזמן ההמתנה לסקריפט: שום דבר לא נשלח, ואפשר להמשיך
+                if by_script and rep.stopped is None and not dry_run and rep.recorded:
+                    job.message = f"{rep.message} {SCRIPT_GRADES}"
+            if rep.stopped is None and not _stop.is_set() and not by_script:
                 _grades_after_files(a, base_driver, job, dry_run)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
@@ -1303,6 +1338,9 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
             with _send_lock:
                 job.running, job.current = False, ""
                 job.finished_at = datetime.now().isoformat(timespec="seconds")
+                if by_script and hasattr(base_driver, "finish"):  # הפס בעמוד של מודל: ירוק או אדום, עם אותה הודעה
+                    base_driver.finish(job.stopped is None, job.message or ("ההעלאה הסתיימה." if job.stopped is None
+                                                                             else "ההעלאה נעצרה. הפרטים באתר."))
 
     t = threading.Thread(target=run, daemon=True)
     try:
@@ -1313,7 +1351,7 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
         raise
     if wait:
         t.join()
-    return send_status()
+    return {**send_status(), **script}
 
 
 # ---------- התחברות למודל, ומוכנות המחשב להעלאה ----------

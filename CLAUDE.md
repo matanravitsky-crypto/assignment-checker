@@ -457,7 +457,18 @@ checks every file against the key, the marked file and the grade, or removes the
 `Upload steps.txt`), `grades` (Moodle's worksheet a person downloaded, filled on its own without touching the ZIPs, in
 the one format BGU Moodle read, checked again, written to Downloads because it has names; Moodle's form needs "update grades
 even if more recent" ticked, since Hebrew Moodle cannot read its own dates; `--done` deletes the sheets; LA5, 2026-12-13),
-`record` after each ZIP a person uploaded. The skill `.claude/skills/moodle-manual` runs it, the
+`record` after each ZIP a person uploaded. **The site's "העלה למודל" uploads by a pasted script too** (Ori, 2026-12-21;
+`moodle/console_upload.js`, `dashboard/script_upload.py`): prepare (`{byScript: true}`: ZIPs of 50 MB, no grades), the
+person's yes, then `POST /api/upload/start` `{byScript: true}` gives the script and waits; the person pastes it into
+the Console of the grading page. The script asks the system on this computer (`/api/upload/script/next|zip|result`,
+CORS for Moodle's origin only, every call with the run's token) for each ZIP, checks its sha256, puts it into Moodle's
+feedback-ZIP form with the person's own session and reports the numbers in Moodle's answer; `run_batch` checks and logs
+as with any driver (`ScriptDriver`). A ZIP is given out once; a form it does not know, or a confirm step, uploads
+nothing; an answer it cannot read is a "mismatch" for a person. `{dryRun: true}` ("בדיקה יבשה") attaches the first ZIP
+and imports nothing. Grades are not sent this way (`grades`, by hand). Tried only against a pretend Moodle: **the first
+real run is a dry run on a test assignment**, since the field names of BGU's form and the wording of its result
+message were never seen. A server without `uploadByScript` in `/api/health` still uploads the old way.
+The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.
 

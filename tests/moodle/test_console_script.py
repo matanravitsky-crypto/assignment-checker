@@ -101,3 +101,39 @@ def test_the_steps_name_the_page_and_the_next_command(tmp_path):
     assert "F12" in text and "allow pasting" in text
     assert "python -m moodle ingest 3438636" in text
     assert "את כל ההגשות" in text
+
+
+# ---------- the upload script (moodle/console_upload.js) ----------
+HOME = "http://127.0.0.1:8765/api/upload/script"
+
+
+def test_the_upload_script_is_for_this_assignment_and_this_run():
+    text = console_script.build_upload("3438636", HOME, "t" * 32)
+    assert 'const ID = "3438636", HOME = "%s", TOKEN = "%s";' % (HOME, "t" * 32) in text
+    assert not [p for p in ("__ASSIGNMENT_ID__", "__HOME__", "__TOKEN__") if p in text]
+    assert not [line for line in text.split("\n") if line.lstrip().startswith("//")]
+    assert "moodle.bgu.ac.il" not in text  # it works in the page it is pasted into, and names no other site
+
+
+@pytest.mark.parametrize("bad", [
+    ('1"; alert(1); "', HOME, "t" * 32),
+    ("3438636", "https://example.com/api/upload/script", "t" * 32),  # the ZIPs come only from this computer
+    ("3438636", HOME + '";alert(1);"', "t" * 32),
+    ("3438636", HOME, 'x"; alert(1); "'),
+])
+def test_an_upload_script_with_anything_odd_in_it_is_refused(bad):
+    with pytest.raises(ValueError):
+        console_script.build_upload(*bad)
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node")
+def test_the_upload_script_is_javascript_and_stops_in_hebrew_on_another_page(tmp_path):
+    text = console_script.build_upload("3438636", HOME, "t" * 32)
+    script = tmp_path / "upload.js"
+    script.write_text(text, encoding="utf-8")
+    assert subprocess.run([NODE, "--check", str(script)], capture_output=True).returncode == 0
+    page = tmp_path / "page.js"
+    page.write_text(FAKE_PAGE % text, encoding="utf-8")
+    out = subprocess.run([NODE, str(page)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    said = json.loads(out.stdout)
+    assert len(said) == 1 and "זה לא עמוד ההגשות של המטלה הזו" in said[0] and "שום דבר לא עלה" in said[0]

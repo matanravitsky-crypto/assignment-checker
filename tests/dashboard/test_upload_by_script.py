@@ -1,0 +1,180 @@
+"""The site's upload with the script a person pastes into Moodle's console: the server gives the script, hands each
+ZIP of the confirmed batch to it and logs what Moodle answered. Claude opens nothing (actions.start_send by_script,
+dashboard/script_upload.py). The "browser" here is a thread that asks the server what the real script asks."""
+import hashlib
+import http.client
+import json
+import re
+import threading
+import time
+
+import pytest
+
+from dashboard import actions, script_upload, web_server
+from moodle import paths, upload_log
+
+from tests.dashboard.helpers import BODY, COURSE, HDR, HW, MID, call, mark
+
+MOODLE = {"Origin": web_server.MOODLE_ORIGIN}
+
+
+@pytest.fixture(autouse=True)
+def no_claude(monkeypatch):
+    monkeypatch.setattr(actions, "_make_driver", lambda: pytest.fail("an upload by script started Claude"))
+    monkeypatch.setattr(actions, "require_moodle", lambda *a, **k: pytest.fail("an upload by script checked Chrome"))
+
+
+def start(server, root, numbers=("0001", "0002"), **more):
+    """Prepare and confirm a batch by script. Returns (the start answer, the run's token)."""
+    mark(root, *numbers)
+    st, batch = call(server, "POST", "/api/upload/prepare", {**BODY, "byScript": True}, HDR)
+    assert st == 200, batch
+    assert batch["by_script"] is True and batch["grades"] == 0
+    st, rep = call(server, "POST", "/api/upload/start", {**BODY, "batchId": batch["id"], "byScript": True, **more}, HDR)
+    assert st == 202, rep
+    return rep, re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
+
+
+def ask(server, path, token, body=None, headers=MOODLE):
+    """One call of the script, as the browser makes it from Moodle's page: no site header, its Origin, the token."""
+    conn = http.client.HTTPConnection("127.0.0.1", server, timeout=30)
+    data = json.dumps(body).encode() if body is not None else None
+    conn.request("POST" if body is not None else "GET", f"/api/upload/script/{path}{'&' if '?' in path else '?'}token={token}",
+                 body=data, headers={"Host": f"localhost:{server}", "Content-Type": "text/plain", **headers})
+    r = conn.getresponse()
+    raw = r.read()
+    kind = r.getheader("Content-Type", "")
+    return r.status, (json.loads(raw) if kind.startswith("application/json") else raw), dict(r.getheaders())
+
+
+def browser(server, token, answer):
+    """The script's loop: take each ZIP, check it is the one promised, and report `answer(job)`. Returns the jobs."""
+    jobs = []
+    end = time.time() + 10
+    while time.time() < end:
+        st, job, _ = ask(server, "next", token)
+        assert st == 200
+        if job["state"] == "done":
+            jobs.append(job)
+            break
+        if job["state"] != "zip":
+            time.sleep(0.02)
+            continue
+        st, data, _ = ask(server, f"zip?name={job['name'].replace(' ', '%20')}", token)
+        assert st == 200 and len(data) == job["size"] and hashlib.sha256(data).hexdigest() == job["sha256"]
+        jobs.append(job)
+        assert ask(server, "result", token, {"name": job["name"], **answer(job)})[1] == {"ok": True}
+    return jobs
+
+
+def idle():
+    end = time.time() + 10
+    while actions.send_status()["running"] and time.time() < end:
+        time.sleep(0.01)
+    return actions.send_status()
+
+
+def logged(root):
+    return upload_log.last_hashes(root / COURSE / HW)
+
+
+def test_the_site_gets_the_script_and_the_upload_waits_for_it(root, server):
+    rep, token = start(server, root)
+    assert rep["url"].endswith(f"view.php?id={MID}&action=grading")
+    assert f'const ID = "{MID}"' in rep["script"] and f'HOME = "http://127.0.0.1:{server}/api/upload/script"' in rep["script"]
+    assert rep["running"] is True and rep["by_script"] is True and rep["script_state"] == "paste"
+    assert "script" not in call(server, "GET", "/api/upload")[1]  # the token stays out of the status everyone polls
+    actions.stop_send()
+    assert idle()["stopped"] == "user" and not logged(root)  # cancelled before anything was taken: may be resumed
+
+
+def test_every_zip_goes_through_the_script_and_into_the_log(root, server):
+    _, token = start(server, root)
+    jobs = browser(server, token, lambda job: {"status": "imported", "numbers": [0, job["expected"], job["expected"]]})
+    done = idle()
+    assert done["stopped"] is None and done["done"] == done["total"] == 1
+    assert [j["state"] for j in jobs] == ["zip", "done"] and jobs[0]["expected"] == 2 and jobs[-1]["ok"] is True
+    assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
+    assert "הציונים לא עולים בדרך הזו" in done["message"]  # the grades do not go up this way, and it says so
+
+
+def test_only_the_moodle_page_with_the_token_is_answered(root, server):
+    _, token = start(server, root)
+    assert ask(server, "next", "x" * 32)[0] == 403  # another token
+    assert ask(server, "next", token, headers={"Origin": "https://example.com"})[0] == 403  # another site
+    st, job, headers = ask(server, "next", token)
+    while job["state"] == "wait":  # the run has not reached its first ZIP yet
+        time.sleep(0.02)
+        st, job, headers = ask(server, "next", token)
+    assert st == 200 and job["state"] == "zip"
+    assert headers["Access-Control-Allow-Origin"] == web_server.MOODLE_ORIGIN
+    assert ask(server, "zip?name=Upload%20log.csv", token)[0] == 404  # only the ZIP it holds now
+    assert ask(server, "next", token)[1] == {"state": "wait"}  # a ZIP is given out once
+    conn = http.client.HTTPConnection("127.0.0.1", server, timeout=30)
+    conn.request("GET", "/api/health", headers={"Host": f"localhost:{server}", **MOODLE})
+    assert conn.getresponse().getheader("Access-Control-Allow-Origin") is None
+    ask(server, "result", token, {"name": job["name"], "status": "error", "message": "x"})
+    idle()
+
+
+def test_numbers_that_do_not_add_up_stop_for_a_person(root, server):
+    _, token = start(server, root)
+    browser(server, token, lambda job: {"status": "imported", "numbers": [1]})
+    done = idle()
+    assert done["stopped"] == "mismatch" and "מודל כבר ייבא" in done["message"]
+    assert not logged(root)
+
+
+def test_an_answer_that_was_not_read_is_never_logged(root, server):
+    _, token = start(server, root)
+    browser(server, token, lambda job: {"status": "unknown"})
+    assert idle()["stopped"] == "mismatch" and not logged(root)
+
+
+def test_a_form_the_script_does_not_know_uploads_nothing(root, server):
+    _, token = start(server, root)
+    jobs = browser(server, token, lambda job: {"status": "error", "message": "הטופס של מודל בנוי אחרת"})
+    done = idle()
+    assert done["stopped"] == "error" and "הטופס של מודל בנוי אחרת" in done["message"] and not logged(root)
+    assert jobs[-1]["state"] == "done" and jobs[-1]["ok"] is False
+
+
+def test_a_dry_run_imports_and_logs_nothing(root, server):
+    rep, token = start(server, root, dryRun=True)
+    assert rep["dry_run"] is True
+    jobs = browser(server, token, lambda job: {"status": "dry_run_ok", "fields": ["id", "feedbackzip", "sesskey"]})
+    done = idle()
+    assert jobs[0]["dry_run"] is True and done["stopped"] is None and "בדיקה יבשה עברה" in done["message"]
+    assert not logged(root)
+
+
+def test_nobody_pasted(root, server, monkeypatch):
+    monkeypatch.setattr(script_upload, "PASTE_WAIT_S", 0.05)
+    start(server, root)
+    done = idle()
+    assert done["stopped"] == "error" and "לא הודבק" in done["message"] and not logged(root)
+
+
+def test_a_tab_that_went_away_before_taking_the_next_zip(root, server, monkeypatch):
+    monkeypatch.setattr(script_upload, "GONE_S", 0.05)
+    monkeypatch.setattr(actions, "SCRIPT_MAX_ZIP_BYTES", 30)  # a ZIP per student
+    mark(root, "0001", "0002")
+    batch = actions.prepare_send(root, COURSE, HW, by_script=True)
+    assert len(batch["zips"]) == 2
+    rep = actions.start_send(root, COURSE, HW, batch["id"], by_script=True, home="http://127.0.0.1:8765/api/upload/script")
+    driver = actions.script_driver(re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1))
+    first = driver.next()
+    while first["state"] != "zip":  # the run has not reached its first ZIP yet
+        time.sleep(0.01)
+        first = driver.next()
+    assert driver.result({"name": first["name"], "status": "imported", "numbers": [1]}) is True
+    done = idle()  # the script never asked for the second
+    assert done["stopped"] == "error" and done["done"] == 1 and len(logged(root)) == 1
+
+
+def test_the_message_is_read_by_its_numbers():
+    assert script_upload.read_numbers([35], 35) == (35, True)
+    assert script_upload.read_numbers([5, 30, 35], 35) == (35, True)  # added + updated
+    assert script_upload.read_numbers([34], 35) == (34, False)
+    assert script_upload.read_numbers([], 35) == (None, False)
+    assert script_upload.read_numbers(["35", True, -1], 35) == (None, False)
