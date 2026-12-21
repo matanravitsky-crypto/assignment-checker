@@ -4,7 +4,9 @@
   const GRADED = ["graded", "returned"];
   const isGraded = (s) => GRADED.includes(s.status);
   const subsOf = (a) => (a && Array.isArray(a.subs) ? a.subs : []);
-  const hasKind = (s) => typeof s.reviewKind === "string" && s.reviewKind !== "";
+  const kindSet = (s) => typeof s.reviewKind === "string" && s.reviewKind !== "";
+  // waits for a person: a kind from the grading, and nobody saved it since (the current site's queue: !approved && review)
+  const hasKind = (s) => kindSet(s) && !s.approved;
   const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 
   const coursesOf = (state) => (state.courses || []).map((c) => ({
@@ -59,12 +61,19 @@
     return subs.filter(test).filter((s) => !q || String(s.id).includes(q));
   }
 
+  // a mark's part is its question's label; spaces don't count (the current site's normLabel)
+  const normLabel = (t) => String(t ?? "").replace(/\s+/g, "");
+  const questionOf = (a, part) => {
+    const want = normLabel(part);
+    return want ? ((a && a.rubric) || []).findIndex((q) => normLabel(q.label) === want) : -1;
+  };
+
   // new points per question after the editor's changes; edits: {i, deduct} | {i, remove:true} | {add:true, part, deduct}
   function pointsAfterEdits(a, sub, edits) {
     const rubric = (a && a.rubric) || [];
     const pts = rubric.map((_, i) => Number((sub.q || [])[i]) || 0);
     const marks = sub.marks || [];
-    const qOf = (part) => rubric.findIndex((q) => q.label === part);
+    const qOf = (part) => questionOf(a, part);
     const move = (qi, by) => {
       if (qi < 0) return;
       pts[qi] = Math.min(rubric[qi].points, Math.max(0, pts[qi] + by));
@@ -77,6 +86,102 @@
       move(qOf(m.part), old - (e.remove ? 0 : Number(e.deduct) || 0));
     }
     return pts.map((x) => round(x, 2));
+  }
+
+  // ---------- the review of one work: a draft of the person's changes, and the body of POST api/review ----------
+  // the works of the review page: graded ones, and ones that need a person (also when their grading failed)
+  const reviewable = (a) => subsOf(a).filter((s) => isGraded(s) || kindSet(s));
+
+  // a mark's box in thousandths of its page. One thinner than 5 is widened around its middle, as
+  // grade_edit._move_marks needs (website/app.js wide/sendBox, copied)
+  const BOX = ["x0", "y0", "x1", "y1"], MIN_BOX = 5;
+  const wide = (lo, hi) => {
+    if (hi - lo >= MIN_BOX) return [lo, hi];
+    const at = Math.min(1000 - MIN_BOX, Math.max(0, (lo + hi - MIN_BOX) / 2));
+    return [at, at + MIN_BOX];
+  };
+  const sendBox = (b) => { const [x0, x1] = wide(b.x0, b.x1), [y0, y1] = wide(b.y0, b.y1); return { x0, y0, x1, y1 }; };
+
+  // a note of my own, placed by a click at (x, y) of the page: 220 x 48 around it, kept inside the page
+  const NEW_W = 220, NEW_H = 48;
+  function newBox(x, y) {
+    const at = (v, size) => round(Math.min(1000 - size, Math.max(0, Number(v) - size / 2)), 1);
+    const x0 = at(x, NEW_W), y0 = at(y, NEW_H);
+    return { x0, y0, x1: x0 + NEW_W, y1: y0 + NEW_H };
+  }
+
+  // the same note text with other spaces is the same note (the server compares " ".join(text.split()))
+  const noteText = (t) => String(t ?? "").split(/\s+/).filter(Boolean).join(" ");
+  const deductOf = (m) => Number(m && m.deduct) || 0;
+
+  // A draft: {base: subSig(sub) when the editing began, edits: {i: {text?, deduct?, remove?}}, adds: [{page, x0..y1, text,
+  // part, deduct}], feedback?}. What changed in an edit of mark i (nothing: null).
+  function editOf(sub, d, i) {
+    const e = d && d.edits && d.edits[i], m = (sub.marks || [])[i];
+    if (!e || !m) return null;
+    if (e.remove) return { remove: true };
+    const out = {};
+    if (e.text !== undefined && noteText(e.text) && noteText(e.text) !== noteText(m.text)) out.text = String(e.text).trim();
+    if (e.deduct !== undefined && Number(e.deduct) !== deductOf(m)) out.deduct = Number(e.deduct);
+    return Object.keys(out).length ? out : null;
+  }
+  const editedIndexes = (sub, d) => Object.keys((d && d.edits) || {}).map(Number).filter((i) => Number.isInteger(i))
+    .sort((p, q) => p - q).filter((i) => editOf(sub, d, i));
+
+  // the edits for pointsAfterEdits: a note's new points, a removed note, a note of my own
+  function draftEdits(sub, d) {
+    const out = editedIndexes(sub, d).map((i) => {
+      const e = editOf(sub, d, i);
+      return e.remove ? { i, remove: true } : e.deduct !== undefined ? { i, deduct: e.deduct } : null;
+    }).filter(Boolean);
+    return out.concat(((d && d.adds) || []).map((x) => ({ add: true, part: x.part, deduct: Number(x.deduct) || 0 })));
+  }
+
+  // `marks` of POST api/review, as website/app.js movedMarks sends them: every changed mark with its box and `was` (where it
+  // was when the page was shown: the server refuses when the work changed since), then the notes of my own ("add")
+  function markItems(sub, d) {
+    const marks = sub.marks || [];
+    const edited = editedIndexes(sub, d).map((i) => ({ i, ...sendBox(marks[i]), was: BOX.map((k) => marks[i][k]), ...editOf(sub, d, i) }));
+    const added = ((d && d.adds) || []).map((x) => ({ add: true, page: x.page, x0: x.x0, y0: x.y0, x1: x.x1, y1: x.y1,
+      text: String(x.text ?? "").trim(), part: x.part, deduct: Number(x.deduct) || 0 }));
+    return edited.concat(added);
+  }
+
+  const feedbackOf = (sub, d) => (d && typeof d.feedback === "string" ? d.feedback : (sub.feedback ?? "") || "");
+  const isChanged = (sub, d) => !!d && (markItems(sub, d).length > 0 || feedbackOf(sub, d) !== ((sub.feedback ?? "") || ""));
+
+  // the body of POST api/review: the points after the changes, the work's own comments, the feedback and the marks
+  const reviewBody = (a, sub, d) => ({
+    course: a.courseFolder, assignment: a.folder, number: sub.id,
+    points: pointsAfterEdits(a, sub, draftEdits(sub, d)), comments: sub.comments || [], feedback: feedbackOf(sub, d),
+    marks: markItems(sub, d),
+  });
+
+  // what a draft was made on: a work whose marks, points, grade, feedback or comments changed since is another work
+  const subSig = (sub) => JSON.stringify([sub.q || [], sub.marks || [], sub.score ?? null, sub.feedback ?? null, sub.comments || []]);
+
+  // the grade of these points, as grading.compute_grade gives it (each point to half a point first, as the server does)
+  function gradeFor(a, pts) {
+    const rubric = (a && a.rubric) || [];
+    const full = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0);
+    if (!full) return 0;
+    const sum = (pts || []).reduce((p, x) => p + Math.floor((Number(x) || 0) * 2 + 0.5) / 2, 0);
+    return Math.floor((sum / full) * (Number(a.maxGrade) || 100) + 0.5);
+  }
+
+  // why this work can't be saved from here ("" = it can): no rubric, no points to start from, being graded, over the rubric
+  function saveBlock(a, sub, pts) {
+    const rubric = (a && a.rubric) || [];
+    if (a && a.noRubric) return `אין ציונים בלי מחוון: ${a.noRubric}`;
+    if (!rubric.length) return "למטלה אין מחוון עם ניקוד לכל סעיף, ולכן אין כאן ניקוד לשמור.";
+    if (sub.status === "grading") return "העבודה נבדקת עכשיו במחשב הזה. אפשר לשמור אחרי שהבדיקה שלה מסתיימת.";
+    const q = sub.q || [];
+    if (sub.score == null || q.length !== rubric.length || q.some((x) => !Number.isFinite(Number(x)))) {
+      return "לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה). ציון ראשון נותנים בבדיקה הידנית באתר הנוכחי.";
+    }
+    const over = rubric.map((r, i) => ({ r, p: Number((pts || [])[i]) || 0 })).filter((x) => x.p > Number(x.r.points));
+    return over.length ? `הניקוד עובר את המחוון: ${over.map((x) => `הניקוד של ${x.r.label} (${x.p}) עובר את המחוון (${x.r.points})`).join("; ")}. `
+      + "כנראה העבודה נבדקה לפי חלוקה אחרת של הניקוד; נותנים לה ניקוד מחדש בבדיקה הידנית באתר הנוכחי." : "";
   }
 
   function uploadNumbers(subs, scope, seen, sel) {
@@ -115,6 +220,8 @@
   }
 
   const NM = { coursesOf, countsOf, stageOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
-    uploadNumbers, FEMALE, greeting, freeLines, moodleGrade };
+    uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
+    needsPerson: hasKind, normLabel, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
+    subSig, gradeFor, saveBlock };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

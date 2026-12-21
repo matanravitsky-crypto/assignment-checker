@@ -123,6 +123,128 @@ test("uploadNumbers: all / seen / sel, never returned or ungraded", () => {
   assert.deepStrictEqual(NM.uploadNumbers(up, "sel", seen, sel), ["0002"]);
 });
 
+// ---------- the review (Task 8) ----------
+test("a work a person already saved no longer waits for a person (the current site's queue: !approved && review)", () => {
+  const a = { rubric: [{ label: "1", points: 50 }], subs: [sub("0001", "graded", { score: 40, reviewKind: "unreadable" }),
+    sub("0002", "graded", { score: 45, reviewKind: "unreadable", approved: true })] };
+  assert.strictEqual(NM.countsOf(a).review, 1);
+  assert.deepStrictEqual(NM.filterWorks(a.subs, { filter: "person" }).map((s) => s.id), ["0001"]);
+  assert.deepStrictEqual(a.subs.map(NM.needsPerson), [true, false]);
+  assert.strictEqual(NM.needsPerson(sub("0003", "graded", { reviewKind: "" })), false);
+});
+test("pointsAfterEdits: a mark's part matches its question with any spaces, like the current site (normLabel)", () => {
+  const a = { rubric: [{ label: "דף קבוצות 11", points: 25 }] };
+  const s = { q: [20], marks: [{ part: "דף  קבוצות 11 ", deduct: 5 }] };
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, s, [{ i: 0, remove: true }]), [25]);
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, s, [{ add: true, part: "דף קבוצות11", deduct: 2 }]), [18]);
+});
+test("reviewable: graded works and works that need a person, in folder order; not pulled-only or grading ones", () => {
+  const a = { subs: [sub("0001", "pulled"), sub("0002", "graded"), sub("0003", "pulled", { reviewKind: "failed" }),
+    sub("0004", "returned"), sub("0005", "grading"), sub("0006", "graded", { approved: true, reviewKind: "other" })] };
+  assert.deepStrictEqual(NM.reviewable(a).map((s) => s.id), ["0002", "0003", "0004", "0006"]);
+  assert.deepStrictEqual(NM.reviewable(null), []);
+});
+test("sendBox: a mark thinner than 5 is widened around its middle, like grade_edit._move_marks (app.js wide)", () => {
+  assert.deepStrictEqual(NM.sendBox({ x0: 100, y0: 200, x1: 300, y1: 260 }), { x0: 100, y0: 200, x1: 300, y1: 260 });
+  assert.deepStrictEqual(NM.sendBox({ x0: 100, y0: 200, x1: 102, y1: 260 }), { x0: 98.5, y0: 200, x1: 103.5, y1: 260 });
+  assert.deepStrictEqual(NM.sendBox({ x0: 999, y0: 0, x1: 1000, y1: 1 }), { x0: 995, y0: 0, x1: 1000, y1: 5 });
+});
+test("newBox: a note placed by a click is 220 x 48 around it, inside the page", () => {
+  assert.deepStrictEqual(NM.newBox(500, 500), { x0: 390, y0: 476, x1: 610, y1: 524 });
+  assert.deepStrictEqual(NM.newBox(10, 990), { x0: 0, y0: 952, x1: 220, y1: 1000 });
+  assert.deepStrictEqual(NM.newBox(1000, 0), { x0: 780, y0: 0, x1: 1000, y1: 48 });
+  assert.deepStrictEqual(NM.newBox(-50, 2000), { x0: 0, y0: 952, x1: 220, y1: 1000 });
+});
+
+const A8 = { courseFolder: "Linear Algebra", folder: "Assignment 0", maxGrade: 100,
+  rubric: [{ label: "11", points: 25 }, { label: "12", points: 25 }, { label: "6", points: 50 }] };
+const box = (y) => ({ x0: 100, y0: y, x1: 900, y1: y + 60 });
+const S8 = { id: "0004", status: "graded", score: 80, approved: false, feedback: "עבודה טובה.", comments: ["a", "b", "c"],
+  q: [20, 25, 35], marks: [
+    { page: 1, ...box(150), text: "חסר נימוק", part: "11", deduct: 5 },
+    { page: 2, ...box(600), text: "טעות חישוב", part: "6", deduct: 10 },
+    { page: 2, ...box(800), text: "גם כאן", part: "6", deduct: 5 },
+    { page: 1, x0: 10, y0: 10, x1: 12, y1: 70, text: "צר", part: "12", deduct: 0 }] };
+const D = (o) => ({ base: NM.subSig(S8), edits: {}, adds: [], ...o });
+
+test("an empty draft sends no marks, keeps the points and the feedback, and is not a change", () => {
+  const d = D();
+  assert.deepStrictEqual(NM.markItems(S8, d), []);
+  assert.deepStrictEqual(NM.draftEdits(S8, d), []);
+  assert.strictEqual(NM.isChanged(S8, d), false);
+  assert.strictEqual(NM.isChanged(S8, null), false);
+  assert.deepStrictEqual(NM.reviewBody(A8, S8, d), { course: "Linear Algebra", assignment: "Assignment 0", number: "0004",
+    points: [20, 25, 35], comments: ["a", "b", "c"], feedback: "עבודה טובה.", marks: [] });
+});
+test("a note's new points: its box and was as shown, the new deduct, and the question's points move by the difference", () => {
+  const d = D({ edits: { 1: { deduct: 4 } } });
+  assert.deepStrictEqual(NM.markItems(S8, d), [{ i: 1, ...box(600), was: [100, 600, 900, 660], deduct: 4 }]);
+  assert.deepStrictEqual(NM.reviewBody(A8, S8, d).points, [20, 25, 41]);
+  assert.strictEqual(NM.isChanged(S8, d), true);
+});
+test("a note's new text: sent trimmed, with its box and was; the same text with other spaces is no change", () => {
+  assert.deepStrictEqual(NM.markItems(S8, D({ edits: { 0: { text: "  חסר נימוק להכלה " } } })),
+    [{ i: 0, ...box(150), was: [100, 150, 900, 210], text: "חסר נימוק להכלה" }]);
+  assert.deepStrictEqual(NM.markItems(S8, D({ edits: { 0: { text: "חסר   נימוק", deduct: 5 } } })), []);
+  assert.deepStrictEqual(NM.markItems(S8, D({ edits: { 0: { text: "   " } } })), []);
+});
+test("text and points together in one item; a thin mark goes with its widened box and its own was", () => {
+  assert.deepStrictEqual(NM.markItems(S8, D({ edits: { 3: { text: "רחב", deduct: 2 } } })),
+    [{ i: 3, x0: 8.5, y0: 10, x1: 13.5, y1: 70, was: [10, 10, 12, 70], text: "רחב", deduct: 2 }]);
+  assert.deepStrictEqual(NM.reviewBody(A8, S8, D({ edits: { 3: { text: "רחב", deduct: 2 } } })).points, [20, 23, 35]);
+});
+test("a removed note: remove with its box and was, and its points return to its question", () => {
+  const d = D({ edits: { 2: { remove: true, text: "לא משנה" } } });
+  assert.deepStrictEqual(NM.markItems(S8, d), [{ i: 2, ...box(800), was: [100, 800, 900, 860], remove: true }]);
+  assert.deepStrictEqual(NM.reviewBody(A8, S8, d).points, [20, 25, 40]);
+});
+test("a note of my own: add with page, box, text, part and deduct, after the edits; its points come off its question", () => {
+  const add = { page: 2, x0: 390, y0: 476, x1: 610, y1: 524, text: " חסר מקרה ", part: "12", deduct: 3 };
+  const d = D({ edits: { 0: { remove: true } }, adds: [add] });
+  assert.deepStrictEqual(NM.markItems(S8, d), [{ i: 0, ...box(150), was: [100, 150, 900, 210], remove: true },
+    { add: true, page: 2, x0: 390, y0: 476, x1: 610, y1: 524, text: "חסר מקרה", part: "12", deduct: 3 }]);
+  assert.deepStrictEqual(NM.reviewBody(A8, S8, d).points, [25, 22, 35]);
+});
+test("feedback: the draft's when it has one, else the work's; a work with none sends an empty string", () => {
+  assert.strictEqual(NM.reviewBody(A8, S8, D({ feedback: "חדש" })).feedback, "חדש");
+  assert.strictEqual(NM.isChanged(S8, D({ feedback: "חדש" })), true);
+  assert.strictEqual(NM.isChanged(S8, D({ feedback: "עבודה טובה." })), false);
+  assert.strictEqual(NM.reviewBody(A8, { ...S8, feedback: null }, D()).feedback, "");
+});
+test("reviewBody never touches the work or the draft", () => {
+  const s = JSON.parse(JSON.stringify(S8)), d = D({ edits: { 1: { deduct: 4 } }, adds: [{ page: 1, ...box(300), text: "x", part: "11", deduct: 1 }] });
+  const dd = JSON.parse(JSON.stringify(d));
+  NM.reviewBody(A8, s, d);
+  assert.deepStrictEqual(s, S8);
+  assert.deepStrictEqual(d, dd);
+});
+test("subSig changes when the marks, the points, the grade, the feedback or the comments change", () => {
+  const sig = NM.subSig(S8);
+  assert.strictEqual(NM.subSig(JSON.parse(JSON.stringify(S8))), sig);
+  assert.notStrictEqual(NM.subSig({ ...S8, marks: S8.marks.slice(1) }), sig);
+  assert.notStrictEqual(NM.subSig({ ...S8, q: [20, 25, 36] }), sig);
+  assert.notStrictEqual(NM.subSig({ ...S8, score: 81 }), sig);
+  assert.notStrictEqual(NM.subSig({ ...S8, feedback: "" }), sig);
+  assert.notStrictEqual(NM.subSig({ ...S8, comments: [] }), sig);
+  assert.strictEqual(NM.subSig({ ...S8, approved: true }), sig);  // approval alone does not move a mark or a point
+});
+test("gradeFor: like grading.compute_grade (each point to half a point, sum over the rubric, times max, rounded half up)", () => {
+  assert.strictEqual(NM.gradeFor(A8, [20, 25, 35]), 80);
+  assert.strictEqual(NM.gradeFor({ ...A8, maxGrade: 10 }, [20, 25, 35]), 8);
+  assert.strictEqual(NM.gradeFor({ rubric: [{ label: "1", points: 30 }], maxGrade: 100 }, [24.5]), 82);  // 81.67
+  assert.strictEqual(NM.gradeFor({ rubric: [{ label: "1", points: 8 }], maxGrade: 100 }, [7.24]), 88);  // 7.24 -> 7 -> 87.5 -> 88
+  assert.strictEqual(NM.gradeFor({ rubric: [], maxGrade: 100 }, []), 0);
+});
+test("saveBlock: what stops a save before it reaches the server", () => {
+  assert.strictEqual(NM.saveBlock(A8, S8, [20, 25, 35]), "");
+  assert.match(NM.saveBlock({ ...A8, noRubric: "אין מחוון" }, S8, [20, 25, 35]), /מחוון/);
+  assert.match(NM.saveBlock({ ...A8, rubric: [] }, S8, []), /מחוון/);
+  assert.match(NM.saveBlock(A8, { ...S8, score: null, q: [] }, [0, 0, 0]), /באתר הנוכחי/);
+  assert.match(NM.saveBlock(A8, { ...S8, q: [20, 25] }, [20, 25, 0]), /באתר הנוכחי/);
+  assert.match(NM.saveBlock(A8, { ...S8, status: "grading" }, [20, 25, 35]), /נבדקת עכשיו/);
+  assert.match(NM.saveBlock(A8, S8, [20, 26, 35]), /12.*26.*25/);
+});
+
 test("greeting", () => {
   assert.strictEqual(NM.greeting("דנה"), "ברוך הבא, דנה");
   NM.FEMALE.add("דנה");

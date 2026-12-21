@@ -62,7 +62,8 @@
     state: (have) => call(`api/state${have ? `?have=${have}` : ""}`),
     changes: () => call("api/changes"),  // {sig, version}: poll it, reload the state when sig changes
     setMe: (name) => post("api/me", { name }),
-    pages: (o) => call(`api/pages?${pagesQuery(o)}`),
+    // ahead: a work warmed up before it is opened (the next ones in the list): the server draws its pages after the shown one's
+    pages: (o) => call(`api/pages?${pagesQuery(o)}${o.ahead ? "&ahead=1" : ""}`),
     pageUrl: ({ course, assignment, number, page, v }) =>
       `${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`,
     review: (body) => post("api/review", body),

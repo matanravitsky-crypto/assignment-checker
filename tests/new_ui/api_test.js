@@ -63,5 +63,42 @@ test("haveOf: sigs of what we hold", () => {
   assert.strictEqual(NA.haveOf(null), "");
 });
 
-if (failed) { console.log(failed + " failed"); process.exit(1); }
-console.log("all passed");
+// the calls themselves, with fetch replaced: which URL and which body each one sends
+async function asked(fn) {
+  const seen = [], real = global.fetch;
+  global.fetch = async (url, opts) => { seen.push({ url, opts }); return { ok: true, status: 200, json: async () => ({}) }; };
+  try { await fn(); } finally { global.fetch = real; }
+  return seen;
+}
+let chain = Promise.resolve();  // one at a time: they share global.fetch
+const testAsync = (name, fn) => { chain = chain.then(() => fn()).then(() => console.log("ok  " + name),
+  (e) => { failed++; console.log("FAIL " + name + "\n" + e.stack); }); };
+
+testAsync("pages: ahead=1 only when asked (the current site's warm-up of the next works)", async () => {
+  const o = { course: "Linear Algebra", assignment: "Assignment 0", number: "0004" };
+  const [plain, ahead] = await asked(async () => { await NA.pages(o); await NA.pages({ ...o, ahead: true }); });
+  assert.strictEqual(plain.url, "http://127.0.0.1:8765/api/pages?course=Linear%20Algebra&assignment=Assignment%200&number=0004");
+  assert.strictEqual(ahead.url, plain.url + "&ahead=1");
+  assert.strictEqual(plain.opts.cache, "no-store");
+  assert.strictEqual(plain.opts.headers["X-Assignment-Checker"], "1");
+});
+testAsync("review posts the body as it is given", async () => {
+  const body = { course: "c", assignment: "a", number: "0001", points: [1], comments: [], feedback: "", marks: [] };
+  const [r] = await asked(() => NA.review(body));
+  assert.strictEqual(r.url, "http://127.0.0.1:8765/api/review");
+  assert.strictEqual(r.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(r.opts.body), body);
+});
+testAsync("a refusal carries the server's status and Hebrew error", async () => {
+  const real = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 422, json: async () => ({ error: "העבודה השתנתה מאז שהדף נפתח" }) });
+  try {
+    await assert.rejects(NA.review({}), (e) => e.status === 422 && e.error === "העבודה השתנתה מאז שהדף נפתח"
+      && NA.describeError(e) === "העבודה השתנתה מאז שהדף נפתח");
+  } finally { global.fetch = real; }
+});
+
+chain.then(() => {
+  if (failed) { console.log(failed + " failed"); process.exit(1); }
+  console.log("all passed");
+});

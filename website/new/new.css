@@ -440,3 +440,30 @@ tr.slot-empty td b { font-weight: 500; }
 /* לוח הבקרה: למה אין מחוון (noRubric, מהמערכת) */
 .stage-note { margin: -4px 0 0; font-size: 13px; color: var(--ink-3); line-height: 1.5; }
 .conn:not(.ok) em { color: var(--ink-3); }
+
+/* ---------- הסקירה ועבודה אחת: מה שהנתונים האמיתיים צריכים ---------- */
+/* הדף האמיתי: התמונה של עמוד ההגשה, והסימונים מעליה במקום שלהם (אלפיות של העמוד, משמאל ומלמעלה) */
+.paper.real { aspect-ratio: auto; background-image: none; overflow: visible; container-type: normal; direction: ltr; }
+.paper.real img { display: block; width: 100%; height: auto; border-radius: 4px; user-select: none; -webkit-user-drag: none; }
+.paper.real.placing .mk { cursor: crosshair; }
+.wk-pages .rv-page.loading, .wk-pages .rv-page.empty { flex-wrap: wrap; text-align: center; padding: 16px; }
+.notes .page-no { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.ne-after { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.ne-after b { color: var(--ink); unicode-bidi: isolate; }
+.stepper button:disabled { opacity: .4; cursor: not-allowed; }
+/* מה שהשמירה ענתה, ולמה עבודה לא משתנה מכאן */
+.wk-msg { margin-bottom: 10px; align-items: center; }
+.wk-msg .icon-act { align-self: flex-start; }
+/* הסעיפים בצד: שם הסעיף האמיתי ארוך ("דף מספרים מרוכבים 6") */
+.q-rows.real li { grid-template-columns: minmax(0, 1fr) 56px 70px; }
+.q-rows.real b { font: 600 13px/1.3 var(--font-ui); }
+.wk-fb textarea { width: 100%; box-sizing: border-box; }
+.fb-dirty { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; color: var(--warn); font-weight: 600; }
+.fb-dirty span { flex: 1 1 auto; }
+/* היסטוריית הציון, מתחת להערות */
+.wk-hist { padding: 14px 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); }
+.wk-hist .rv-hist { padding-top: 0; border-top: 0; }
+.wk-hist p.muted { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.wk-hist p.muted svg { width: 16px; height: 16px; flex: none; }
+.rv-table .st + .st { margin-inline-start: 4px; }
+@media (max-width: 760px) { .wk-head h1 { font-size: 21px; } .wk-head .rv-steps { margin-inline-start: 0; } }
