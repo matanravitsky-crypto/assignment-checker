@@ -29,7 +29,7 @@ from datastore import ledger
 from grading import grade as grading, grade_edit
 from moodle import moodle_table, paths, settings as cfg
 
-from . import actions, folder_view, public_status, scheduler, skills, sync, updater
+from . import actions, folder_view, new_api, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -238,6 +238,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(actions.pull_status())
         if url.path == "/api/copying":
             return self._json(actions.copying_status())
+        if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
+            return (root := self._root()) and self._json(*new_api.get(root, url.path, parse_qs(url.query)))
         if url.path == "/api/claims":
             # מי לקח איזו עבודה. האתר שואל כל כמה שניות, כדי לראות מה אחרים בצוות סימנו
             root = self._root()
@@ -437,6 +439,8 @@ class Handler(SimpleHTTPRequestHandler):
         root = self._root()
         if not root:
             return
+        if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
+            return self._json(*new_api.post(root, url.path, body))
         if url.path == "/api/refresh":
             # הכפתור "סנכרון": קורא מחדש את כל התיקייה ובודק ש-OneDrive מסנכרן אותה (מפעיל אותו אם הוא לא רץ)
             try:
