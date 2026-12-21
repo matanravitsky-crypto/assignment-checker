@@ -465,7 +465,14 @@ CORS for Moodle's origin only, every call with the run's token) for each ZIP, ch
 feedback-ZIP form with the person's own session and reports the numbers in Moodle's answer; `run_batch` checks and logs
 as with any driver (`ScriptDriver`). A ZIP is given out once; a form it does not know, or a confirm step, uploads
 nothing; an answer it cannot read is a "mismatch" for a person. `{dryRun: true}` ("בדיקה יבשה") attaches the first ZIP
-and imports nothing. Grades are not sent this way (`grades`, by hand). Tried only against a pretend Moodle: **the first
+and imports nothing. **The grades follow the files through the same script** (Ori, 2026-12-21, the same evening;
+`ScriptDriver` is also the `GradesDriver`): the script fetches Moodle's fresh worksheet and hands it to this computer
+(`POST /api/upload/script/worksheet`, kept only in the run's temp folder, never Downloads or the shared folder),
+Python fills it by participant id, the script puts it into Moodle's form with "ignoremodified" ticked (Hebrew dates),
+counts the grade lines of the confirmation page (told from feedback lines by Moodle's own `gradeupdate` /
+`feedbackupdate` strings, `core_get_strings`, so no wording is assumed) and confirms only when they equal Python's
+count; otherwise it does not confirm and no grade changes. When only grades wait, `POST /api/grades/start`
+`{byScript: true}` gives the script the same way. Tried only against a pretend Moodle: **the first
 real run is a dry run on a test assignment**, since the field names of BGU's form and the wording of its result
 message were never seen. A server without `uploadByScript` in `/api/health` still uploads the old way.
 The skill `.claude/skills/moodle-manual` runs it, the

@@ -1121,7 +1121,6 @@ _send = SendJob()
 _script: script_upload.ScriptDriver | None = None  # הנהג של ההעלאה בסקריפט שרצה עכשיו (או האחרונה)
 # קובצי ה-ZIP של העלאה בסקריפט: בלי המגבלה של Claude בכרום (9MB), אבל קטנים מספיק כדי שייבוא אחד במודל יהיה קל
 SCRIPT_MAX_ZIP_BYTES = 50_000_000
-SCRIPT_GRADES = "הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד."
 _send_lock = threading.Lock()
 _stop = threading.Event()  # "עצור" של ההעלאה: ה-ZIP הבא לא מתחיל (לבדיקה יש _grade_stop משלה)
 
@@ -1164,7 +1163,7 @@ def prepare_send(root: Path, course: str, assignment: str, by_script: bool = Fal
     rep = asdict(summary)
     in_batch = {f["number"] for z in (upload_log.read_batch(a.dir) or {}).get("zips", []) for f in z.get("files", [])}
     returned = returned_numbers(a.dir, grading.marked_files(a.dir))
-    rep["grades"] = 0 if by_script else _grades_to_send(a.dir, returned | in_batch)
+    rep["grades"] = _grades_to_send(a.dir, returned | in_batch)
     rep["by_script"] = by_script
     rep["summary"] = (f'מטלה "{summary.title}" (מודל {summary.assignment_id}): '
                       f"{summary.files} קבצים של {summary.students} סטודנטים, ב-{len(summary.zips)} קובצי ZIP"
@@ -1184,34 +1183,44 @@ def grades_summary(root: Path, course: str, assignment: str) -> dict:
 
 
 def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bool = False,
-                 dry_run: bool = False) -> dict:
+                 dry_run: bool = False, by_script: bool = False, home: str = "") -> dict:
     """הכפתור "העלה ציונים", אחרי "כן" של אדם: מעלה ברקע את הציונים שמחכים (moodle/send_grades.py), באותו מקום
     של ההעלאה (העלאה אחת בכל פעם). האתר שואל על המצב ב-GET /api/upload, כמו בקבצים. זורק RuntimeError אם משהו רץ."""
-    global _send
+    global _send, _script
     a = find_assignment(root, course, assignment)
-    require_moodle(root, course, assignment, "העליתי")
-    base_driver = driver if driver is not None else _make_driver()
+    if not by_script:
+        require_moodle(root, course, assignment, "העליתי")
+    base_driver = driver if driver is not None else script_upload.ScriptDriver(1, should_stop=_stop.is_set) \
+        if by_script else _make_driver()
+    script = {}
+    if by_script:  # כמו ב-start_send: הסקריפט נבנה לפני שמשהו מתחיל
+        mid, token = str(paths.read_info(a.dir).get("id") or ""), getattr(base_driver, "token", "")
+        script = {"url": console_script.grading_url(mid),
+                  "script": console_script.build_upload(mid, home, token) if home and token else ""}
     with _send_lock:
         if _send.running:
             raise RuntimeError("העלאה אחרת כבר רצה.")
-        if _checking:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
+        if _checking and not by_script:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
             raise RuntimeError("בדיקת החיבור למודל רצה עכשיו. אפשר להתחיל בעוד רגע.")
         count = len(send_grades.pending(a.dir))
         if not count:
             raise UserError("אין ציונים חדשים להעלאה.")
         _send = job = SendJob(course, assignment, "", dry_run, running=True, total=count, phase="grades",
-                              current="ציונים", started_at=datetime.now().isoformat(timespec="seconds"))
+                              current="ציונים", started_at=datetime.now().isoformat(timespec="seconds"),
+                              by_script=by_script, script_state="paste" if by_script else "")
         _stop.clear()
+        if by_script:
+            _script = base_driver
     _take_task_if_free(a.dir.parent, assignment, "return")
 
     def run() -> None:
         try:
-            gr = send_grades.send_grades(a.dir, base_driver, dry_run=dry_run)
+            gr = send_grades.send_grades(a.dir, base_driver, dry_run=dry_run, **_worksheet_inbox(base_driver))
             with _send_lock:
                 job.grades_status, job.grades_sent, job.message = gr.status, gr.sent, gr.message
                 job.done = gr.sent
                 if gr.status not in ("done", "nothing", "dry_run_ok"):
-                    job.stopped = gr.status
+                    job.stopped = "user" if by_script and gr.status == "error" and _stop.is_set() else gr.status
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
                 job.stopped, job.message = "error", f"העלאת הציונים נכשלה: {e}"
@@ -1219,6 +1228,9 @@ def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bo
             with _send_lock:
                 job.running, job.current = False, ""
                 job.finished_at = datetime.now().isoformat(timespec="seconds")
+                if by_script and hasattr(base_driver, "finish"):
+                    base_driver.finish(job.stopped is None, job.message or ("העלאת הציונים הסתיימה." if job.stopped is None
+                                                                             else "העלאת הציונים נעצרה. הפרטים באתר."))
 
     t = threading.Thread(target=run, daemon=True)
     try:
@@ -1229,7 +1241,7 @@ def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bo
         raise
     if wait:
         t.join()
-    return send_status()
+    return {**send_status(), **script}
 
 
 def _grades_after_files(a: folder_view.Assignment, driver, job: SendJob, dry_run: bool) -> None:
@@ -1237,7 +1249,7 @@ def _grades_after_files(a: folder_view.Assignment, driver, job: SendJob, dry_run
     גיליון טרי ממודל, ממולא מאותם ציונים כמו "Grades for Moodle.csv", ונשמר רק אם התצוגה המקדימה של מודל תואמת."""
     with _send_lock:
         job.phase, job.current = "grades", "ציונים"
-    gr = send_grades.send_grades(a.dir, driver, dry_run=dry_run)
+    gr = send_grades.send_grades(a.dir, driver, dry_run=dry_run, **_worksheet_inbox(driver))
     with _send_lock:
         job.grades_status, job.grades_sent = gr.status, gr.sent
         if gr.status not in ("done", "nothing", "dry_run_ok"):
@@ -1245,6 +1257,11 @@ def _grades_after_files(a: folder_view.Assignment, driver, job: SendJob, dry_run
             job.message = f"הקבצים עלו. הציונים לא עלו: {gr.message}"
         else:
             job.message = " ".join(x for x in (job.message, gr.message if gr.status != "nothing" else "") if x)
+
+
+def _worksheet_inbox(driver) -> dict:
+    """בהעלאה בסקריפט גיליון הציונים לא יורד ל"הורדות": הסקריפט מוסר אותו לתיקייה של הריצה (script_upload.inbox)."""
+    return {"downloads": driver.inbox} if isinstance(driver, script_upload.ScriptDriver) else {}
 
 
 def _grades_to_send(assignment_dir: Path, returned: set[str]) -> int:
@@ -1327,9 +1344,7 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 job.stopped, job.message = rep.stopped, rep.message
                 if by_script and rep.stopped == "error" and _stop.is_set():
                     job.stopped = "user"  # "ביטול" בזמן ההמתנה לסקריפט: שום דבר לא נשלח, ואפשר להמשיך
-                if by_script and rep.stopped is None and not dry_run and rep.recorded:
-                    job.message = f"{rep.message} {SCRIPT_GRADES}"
-            if rep.stopped is None and not _stop.is_set() and not by_script:
+            if rep.stopped is None and not _stop.is_set():
                 _grades_after_files(a, base_driver, job, dry_run)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:

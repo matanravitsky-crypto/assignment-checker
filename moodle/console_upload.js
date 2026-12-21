@@ -5,6 +5,10 @@
 // and tells the system what Moodle answered; the system checks the count and writes the log, as with any driver.
 // One ZIP at a time, each sent at most once. Moodle imports at once, so after the form is sent nothing is retried:
 // an answer that cannot be read is reported as "unknown" and a person looks at Moodle.
+// Then the grades, in the same run: it fetches Moodle's fresh grading worksheet and hands it to the system (which
+// fills it by participant id), puts the filled sheet into Moodle's form, counts the grade lines of Moodle's
+// confirmation page and confirms only when they are exactly the expected count. Otherwise it does not confirm, and
+// nothing changes in Moodle.
 // A bar at the top of the page says in Hebrew what is going on. Numbers only go back to the system, never a name.
 (() => {
   const ID = "__ASSIGNMENT_ID__", HOME = "__HOME__", TOKEN = "__TOKEN__";
@@ -36,6 +40,8 @@
   }
   const ROOT = location.pathname.slice(0, -VIEW.length);
   const FORM = ROOT + VIEW + "?id=" + ID + "&plugin=file&pluginsubtype=assignfeedback&action=viewpluginpage&pluginaction=uploadzip";
+  const OFFLINE = ROOT + VIEW + "?id=" + ID + "&plugin=offline&pluginsubtype=assignfeedback&action=viewpluginpage&pluginaction=";
+  const LOGIN = "מודל ביקש להתחבר מחדש. מתחברים למודל, ואז לוחצים \"המשך\" באתר ומדביקים שוב.";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   class Stop extends Error {
     constructor(status, message) { super(message || status); this.status = status; }
@@ -50,10 +56,55 @@
     const text = await r.text();
     const doc = new DOMParser().parseFromString(text, "text/html");
     if (r.status === 404 || /\/login\//.test(r.url) || doc.querySelector('input[name="logintoken"]')) {
-      throw new Stop("needs_login", "מודל ביקש להתחבר מחדש. מתחברים למודל, ואז לוחצים \"המשך\" באתר ומדביקים שוב.");
+      throw new Stop("needs_login", LOGIN);
     }
     if (!r.ok) throw new Stop("error", "מודל ענה " + r.status + " במקום העמוד.");
     return { text, doc, url: r.url };
+  };
+  const fields = (f) => {
+    const body = new URLSearchParams();
+    for (const e of Array.from(f.elements)) {
+      const type = (e.type || "").toLowerCase();
+      if (!e.name || e.disabled || ["submit", "button", "reset", "file", "image"].includes(type)) continue;
+      if ((type === "checkbox" || type === "radio") && !e.checked) continue;
+      body.append(e.name, e.value);
+    }
+    return body;
+  };
+  const submitOf = (f) => Array.from(f.querySelectorAll('input[type="submit"], button[type="submit"]'))
+    .find((b) => b.name && !/cancel/i.test(b.name));
+  const said = (doc) => {
+    const seen = [];
+    for (const e of doc.querySelectorAll('.alert, [role="alert"], .notifications > *, .generalbox, .notifysuccess, .notifyproblem')) {
+      if (e.closest("table")) continue;
+      const text = (e.textContent || "").replace(/\s+/g, " ").trim();
+      if (text && text.length < 800 && !seen.includes(text)) seen.push(text);
+    }
+    return seen;
+  };
+  const numbersIn = (texts) => (texts.join(" ").match(/\d+/g) || []).map(Number).filter((n) => n < 1000000).slice(0, 50);
+  const toDraft = async (blob, name, mime, options, repo, itemid, sesskey, what) => {
+    const draft = new FormData();
+    draft.append("repo_upload_file", new File([blob], name, { type: mime }));
+    draft.append("sesskey", sesskey);
+    draft.append("repo_id", repo.id);
+    draft.append("itemid", itemid);
+    draft.append("author", "");
+    draft.append("title", name);
+    draft.append("savepath", "/");
+    draft.append("ctx_id", options.context.id);
+    draft.append("client_id", options.client_id || "");
+    draft.append("env", options.env || "filepicker");
+    draft.append("maxbytes", options.maxbytes == null ? -1 : options.maxbytes);
+    draft.append("areamaxbytes", options.areamaxbytes == null ? -1 : options.areamaxbytes);
+    for (const type of options.accepted_types || []) draft.append("accepted_types[]", type);
+    const drafted = await fetch(ROOT + "/repository/repository_ajax.php?action=upload",
+      { method: "POST", body: draft, credentials: "same-origin" });
+    const answer = await drafted.json().catch(() => null);
+    if (!answer || answer.error || !(answer.file || answer.url)) {
+      throw new Stop("error", "מודל לא קיבל את " + what +
+        (answer && answer.error ? " (" + String(answer.error).slice(0, 200) + ")" : "") + ". שום דבר לא השתנה במודל.");
+    }
   };
   const pickerOptions = (text) => {
     const at = text.indexOf("M.form_filepicker.init(");
@@ -79,14 +130,18 @@
   };
   const hex = (buffer) => Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, "0")).join("");
   let sent = false;
+  const fromHome = async (job) => {
+    const got = await (await home("/zip?name=" + encodeURIComponent(job.name))).blob();
+    const sum = hex(await crypto.subtle.digest("SHA-256", await got.arrayBuffer()));
+    if (got.size !== job.size || sum !== job.sha256) {
+      throw new Stop("error", "הקובץ שהגיע מהמחשב אינו זה שאושר. שום דבר לא עלה.");
+    }
+    return got;
+  };
 
   const oneZip = async (job) => {
     sent = false;
-    const blob = await (await home("/zip?name=" + encodeURIComponent(job.name))).blob();
-    const sum = hex(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-    if (blob.size !== job.size || sum !== job.sha256) {
-      throw new Stop("error", "קובץ ה-ZIP שהגיע מהמחשב אינו זה שאושר. שום דבר לא עלה.");
-    }
+    const blob = await fromHome(job);
     const form = await page(FORM);
     const f = uploadForm(form.doc);
     if (!f) throw new Stop("error", "בעמוד ההעלאה של מודל לא נמצא טופס קובצי המשוב. שום דבר לא עלה.");
@@ -102,38 +157,12 @@
       throw new Stop("error", "הטופס של מודל בנוי אחרת ממה שהסקריפט מכיר (שדות: " + names.join(", ") +
         "; העלאת קובץ: " + (repo ? "יש" : "אין") + "). שום דבר לא עלה.");
     }
-    const draft = new FormData();
-    draft.append("repo_upload_file", new File([blob], job.name, { type: "application/zip" }));
-    draft.append("sesskey", sesskey);
-    draft.append("repo_id", repo.id);
-    draft.append("itemid", item.value);
-    draft.append("author", "");
-    draft.append("title", job.name);
-    draft.append("savepath", "/");
-    draft.append("ctx_id", context);
-    draft.append("client_id", options.client_id || "");
-    draft.append("env", options.env || "filepicker");
-    draft.append("maxbytes", options.maxbytes == null ? -1 : options.maxbytes);
-    draft.append("areamaxbytes", options.areamaxbytes == null ? -1 : options.areamaxbytes);
-    for (const type of options.accepted_types || [".zip"]) draft.append("accepted_types[]", type);
-    const drafted = await fetch(ROOT + "/repository/repository_ajax.php?action=upload",
-      { method: "POST", body: draft, credentials: "same-origin" });
-    const answer = await drafted.json().catch(() => null);
-    if (!answer || answer.error || !(answer.file || answer.url)) {
-      throw new Stop("error", "מודל לא קיבל את קובץ ה-ZIP" +
-        (answer && answer.error ? " (" + String(answer.error).slice(0, 200) + ")" : "") + ". שום דבר לא יובא.");
-    }
+    if (!options.accepted_types) options.accepted_types = [".zip"];
+    await toDraft(blob, job.name, "application/zip", options, repo, item.value, sesskey, "קובץ ה-ZIP");
     if (job.dry_run) return { status: "dry_run_ok", fields: names };
 
-    const body = new URLSearchParams();
-    for (const e of Array.from(f.elements)) {
-      const type = (e.type || "").toLowerCase();
-      if (!e.name || e.disabled || ["submit", "button", "reset", "file", "image"].includes(type)) continue;
-      if ((type === "checkbox" || type === "radio") && !e.checked) continue;
-      body.append(e.name, e.value);
-    }
-    const go = Array.from(f.querySelectorAll('input[type="submit"], button[type="submit"]'))
-      .find((b) => b.name && !/cancel/i.test(b.name));
+    const body = fields(f);
+    const go = submitOf(f);
     if (!go) throw new Stop("error", "בטופס של מודל לא נמצא כפתור הייבוא. שום דבר לא יובא.");
     body.append(go.name, go.value || "1");
     const action = new URL(f.getAttribute("action") || form.url, form.url).href;
@@ -148,18 +177,100 @@
       sent = false;
       throw new Stop("error", "מודל החזיר את טופס ההעלאה בלי לייבא (כנראה לא קיבל את הקובץ). שום דבר לא יובא.");
     }
-    const seen = [];
-    for (const e of result.doc.querySelectorAll('.alert, [role="alert"], .notifications > *, .generalbox, .notifysuccess, .notifyproblem')) {
-      if (e.closest("table")) continue;
-      const text = (e.textContent || "").replace(/\s+/g, " ").trim();
-      if (text && text.length < 800 && !seen.includes(text)) seen.push(text);
+    const seen = said(result.doc);
+    return { status: "imported", numbers: numbersIn(seen), said: seen.slice(0, 3).join(" | ") };
+  };
+
+  const offlineForm = (doc) => {
+    const mark = doc.querySelector('form input[name="pluginaction"][value="uploadgrades"]');
+    return mark ? mark.closest("form") : null;
+  };
+  const worksheet = async () => {
+    const r = await fetch(OFFLINE + "downloadgrades", { credentials: "same-origin" });
+    const type = (r.headers.get("content-type") || "").toLowerCase();
+    if (r.status === 404 || /\/login\//.test(r.url)) throw new Stop("needs_login", LOGIN);
+    if (!r.ok) throw new Stop("error", "מודל ענה " + r.status + " במקום גיליון הציונים.");
+    if (type.includes("html")) {
+      const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+      if (doc.querySelector('input[name="logintoken"]')) throw new Stop("needs_login", LOGIN);
+      return { status: "not_enabled" };
     }
-    const numbers = (seen.join(" ").match(/\d+/g) || []).map(Number).filter((n) => n < 1000000).slice(0, 50);
-    return { status: "imported", numbers, said: seen.slice(0, 3).join(" | ") };
+    const sheet = await r.blob();
+    if (!sheet.size) throw new Stop("error", "מודל החזיר גיליון ציונים ריק.");
+    await home("/worksheet", { method: "POST", headers: { "Content-Type": "text/plain" }, body: sheet });
+    return null;
+  };
+  const template = async (sesskey) => {
+    const ask = ["gradeupdate", "feedbackupdate"].map((id) => ({ stringid: id, component: "assignfeedback_offline" }));
+    const r = await fetch(ROOT + "/lib/ajax/service.php?sesskey=" + encodeURIComponent(sesskey) + "&info=core_get_strings",
+      { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([{ index: 0, methodname: "core_get_strings", args: { strings: ask } }]) });
+    const got = await r.json().catch(() => null);
+    const data = got && got[0] && !got[0].error && Array.isArray(got[0].data) ? got[0].data : [];
+    const line = (id) => {
+      const text = (data.find((d) => d.stringid === id) || {}).string;
+      if (!text || !/\{\$a->\w+\}/.test(text)) return null;
+      const parts = text.split(/\{\$a->\w+\}/).map((p) => p.replace(/\s+/g, " ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      return new RegExp("^" + parts.join("[\\s\\S]*") + "$");
+    };
+    return { grade: line("gradeupdate"), feedback: line("feedbackupdate") };
+  };
+  const grades = async (job) => {
+    const blob = await fromHome(job);
+    const form = await page(OFFLINE + "uploadgrades");
+    const f = offlineForm(form.doc);
+    if (!f) return { status: "not_enabled" };
+    const options = pickerOptions(form.text) || {};
+    const repo = Object.values(options.repositories || {}).find((r) => r && r.type === "upload");
+    const item = f.querySelector('input[type="hidden"][name="gradesfile"]') ||
+      Array.from(f.querySelectorAll('input[type="hidden"]')).find((i) => options.itemid && String(i.value) === String(options.itemid));
+    const sesskey = (f.querySelector('input[name="sesskey"]') || {}).value;
+    const names = Array.from(f.elements).map((e) => e.name).filter(Boolean);
+    const go = submitOf(f);
+    if (!repo || !item || !item.value || !sesskey || !(options.context && options.context.id) || !go) {
+      throw new Stop("error", "טופס גיליון הציונים של מודל בנוי אחרת ממה שהסקריפט מכיר (שדות: " + names.join(", ") +
+        "; העלאת קובץ: " + (repo ? "יש" : "אין") + "). שום ציון לא השתנה.");
+    }
+    const words = await template(sesskey);
+    if (!words.grade) throw new Stop("error", "מודל לא נתן את הנוסח של שורת ציון בעמוד האישור, אז אי אפשר לספור אותן. שום ציון לא השתנה.");
+    if (!options.accepted_types) options.accepted_types = [".csv"];
+    await toDraft(blob, job.name, "text/csv", options, repo, item.value, sesskey, "גיליון הציונים");
+    const body = fields(f);
+    // Hebrew Moodle cannot read the dates of its own worksheet, and then skips every row as "changed since";
+    // the sheet was fetched from Moodle a moment ago, so it is the current one
+    if (f.querySelector('[name="ignoremodified"]')) body.set("ignoremodified", "1");
+    body.append(go.name, go.value || "1");
+    const preview = await page(new URL(f.getAttribute("action") || form.url, form.url).href, { method: "POST", body });
+    const c = offlineForm(preview.doc);
+    if (!c || !c.querySelector('input[name="confirm"]') || !c.querySelector('input[name="importid"]')) {
+      const why = said(preview.doc).slice(0, 2).join(" | ").replace(/\d{5,}/g, "");
+      throw new Stop("error", "מודל לא הציג את עמוד האישור של הציונים" + (c ? " (החזיר את הטופס)" : "") +
+        (why ? ": " + why.slice(0, 200) : "") + ". שום ציון לא השתנה.");
+    }
+    const lines = Array.from(c.querySelectorAll("li")).map((li) => (li.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    let count = 0, other = 0;
+    for (const text of lines) {
+      const g = words.grade.test(text), fb = !!words.feedback && words.feedback.test(text);
+      if (g && !fb) count++;
+      else if (!fb) other++;
+    }
+    if (other || count !== job.expected) {
+      return { status: "mismatch", preview: other ? null : count,
+               message: other ? other + " שורות בעמוד האישור של מודל לא זוהו, ולכן לא אישרתי. שום ציון לא השתנה." : "" };
+    }
+    if (job.dry_run) return { status: "dry_run_ok", preview: count, fields: names };
+    const yes = submitOf(c);
+    if (!yes) throw new Stop("error", "בעמוד האישור של מודל לא נמצא כפתור האישור. שום ציון לא השתנה.");
+    const confirm = fields(c);
+    confirm.append(yes.name, yes.value || "1");
+    sent = true;
+    const result = await page(new URL(c.getAttribute("action") || preview.url, preview.url).href, { method: "POST", body: confirm });
+    return { status: "imported", preview: count, numbers: numbersIn(said(result.doc)) };
   };
 
   const report = async (out) => {
     const body = JSON.stringify({ name: out.name, status: out.status, numbers: out.numbers || [],
+                                  preview: out.preview == null ? null : out.preview,
                                   fields: out.fields || [], message: out.message || "" });
     for (let i = 0; i < 5; i++) {
       try {
@@ -199,22 +310,30 @@
       fails = 0;
       asked = true;
       if (job.state === "done") return end(job.message || "ההעלאה הסתיימה.", job.ok ? "done" : "bad");
-      if (job.state !== "zip") { await sleep(1500); continue; }
-      document.title = "העלאה " + job.index + "/" + job.total;
-      say((job.dry_run ? "בדיקה יבשה (שום דבר לא מיובא): " : "מעלה למודל: ") + "קובץ " + job.index + " מתוך " + job.total +
-        ", " + job.expected + " עבודות. לא לסגור את הלשונית.");
+      if (!["zip", "worksheet", "grades"].includes(job.state)) { await sleep(1500); continue; }
+      if (job.state === "zip") {
+        document.title = "העלאה " + job.index + "/" + job.total;
+        say((job.dry_run ? "בדיקה יבשה (שום דבר לא מיובא): " : "מעלה למודל: ") + "קובץ " + job.index + " מתוך " + job.total +
+          ", " + job.expected + " עבודות. לא לסגור את הלשונית.");
+      } else {
+        document.title = "העלאת ציונים";
+        say(job.state === "worksheet" ? "מביא ממודל גיליון ציונים טרי. לא לסגור את הלשונית."
+          : (job.dry_run ? "בדיקה יבשה של הציונים (שום ציון לא משתנה): " : "מעלה ציונים למודל: ") + job.expected + " שינויי ציון. לא לסגור את הלשונית.");
+      }
       let out;
       try {
-        out = await oneZip(job);
+        sent = false;
+        out = job.state === "zip" ? await oneZip(job) : job.state === "grades" ? await grades(job) : await worksheet();
+        if (out === null) continue;
       } catch (e) {
         out = { status: sent ? "unknown" : (e.status || "error"),
-                message: sent ? "הטופס נשלח למודל, אבל התשובה לא נקראה. ייתכן שמודל ייבא: בודקים במודל."
+                message: sent ? "הטופס נשלח למודל, אבל התשובה לא נקראה. ייתכן שמודל קיבל אותו: בודקים במודל."
                   : String((e && e.message) || e).slice(0, 400) };
       }
-      out.name = job.name;
+      out.name = job.name || "worksheet";
       if (out.said) console.log("[העלאה] מודל ענה: " + out.said);
       if (!(await report(out))) {
-        return end("מה שמודל ענה לא הגיע למערכת שבמחשב. " + (sent ? "ייתכן שמודל ייבא את הקובץ: בודקים במודל לפני שממשיכים." : ""), "bad");
+        return end("מה שמודל ענה לא הגיע למערכת שבמחשב. " + (sent ? "ייתכן שמודל כבר קיבל את מה שנשלח: בודקים במודל לפני שממשיכים." : ""), "bad");
       }
     }
   };

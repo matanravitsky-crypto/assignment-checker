@@ -1,8 +1,10 @@
 """The site's upload with the script a person pastes into Moodle's console: the server gives the script, hands each
 ZIP of the confirmed batch to it and logs what Moodle answered. Claude opens nothing (actions.start_send by_script,
 dashboard/script_upload.py). The "browser" here is a thread that asks the server what the real script asks."""
+import csv
 import hashlib
 import http.client
+import io
 import json
 import re
 import threading
@@ -11,7 +13,7 @@ import time
 import pytest
 
 from dashboard import actions, script_upload, web_server
-from moodle import paths, upload_log
+from moodle import ingest, paths, send_grades, upload_log
 
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, MID, call, mark
 
@@ -29,7 +31,7 @@ def start(server, root, numbers=("0001", "0002"), **more):
     mark(root, *numbers)
     st, batch = call(server, "POST", "/api/upload/prepare", {**BODY, "byScript": True}, HDR)
     assert st == 200, batch
-    assert batch["by_script"] is True and batch["grades"] == 0
+    assert batch["by_script"] is True
     st, rep = call(server, "POST", "/api/upload/start", {**BODY, "batchId": batch["id"], "byScript": True, **more}, HDR)
     assert st == 202, rep
     return rep, re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
@@ -47,7 +49,27 @@ def ask(server, path, token, body=None, headers=MOODLE):
     return r.status, (json.loads(raw) if kind.startswith("application/json") else raw), dict(r.getheaders())
 
 
-def browser(server, token, answer):
+SHEET = ("Identifier,Full name,Grade,Feedback comments\r\nParticipant 1002,x,,\r\nParticipant 1001,y,,\r\n"
+         "Participant 1003,z,,\r\n").encode("utf-8-sig")
+IMPORTED = lambda job: {"status": "imported", "numbers": [job["expected"]]}
+CONFIRMED = lambda job: {"status": "dry_run_ok" if job["dry_run"] else "imported", "preview": job["expected"], "numbers": [job["expected"]]}
+
+
+def post_sheet(server, token, data, headers=MOODLE):
+    """The worksheet as the script hands it over: the file itself, as text/plain (no preflight from Moodle's page)."""
+    conn = http.client.HTTPConnection("127.0.0.1", server, timeout=30)
+    conn.request("POST", f"/api/upload/script/worksheet?token={token}", body=data,
+                 headers={"Host": f"localhost:{server}", "Content-Type": "text/plain", **headers})
+    r = conn.getresponse()
+    raw = r.read()
+    return r.status, (json.loads(raw) if r.getheader("Content-Type", "").startswith("application/json") else raw)
+
+
+def two_grades(root):
+    (root / COURSE / HW / paths.GRADES).write_text("number,grade,feedback\n0001,90,ok\n0002,75,\n", encoding="utf-8")
+
+
+def browser(server, token, answer, sheet=SHEET, grades=CONFIRMED):
     """The script's loop: take each ZIP, check it is the one promised, and report `answer(job)`. Returns the jobs."""
     jobs = []
     end = time.time() + 10
@@ -57,6 +79,20 @@ def browser(server, token, answer):
         if job["state"] == "done":
             jobs.append(job)
             break
+        if job["state"] == "worksheet":
+            jobs.append(job)
+            if isinstance(sheet, dict):  # Moodle gave no worksheet: the script says why
+                assert ask(server, "result", token, {"name": "worksheet", **sheet})[1] == {"ok": True}
+            else:
+                assert post_sheet(server, token, sheet) == (200, {"ok": True})
+            continue
+        if job["state"] == "grades":
+            st, data, _ = ask(server, f"zip?name={job['name'].replace(' ', '%20')}", token)
+            assert st == 200 and hashlib.sha256(data).hexdigest() == job["sha256"]
+            job["rows"] = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+            jobs.append(job)
+            assert ask(server, "result", token, {"name": job["name"], **grades(job)})[1] == {"ok": True}
+            continue
         if job["state"] != "zip":
             time.sleep(0.02)
             continue
@@ -95,7 +131,6 @@ def test_every_zip_goes_through_the_script_and_into_the_log(root, server):
     assert done["stopped"] is None and done["done"] == done["total"] == 1
     assert [j["state"] for j in jobs] == ["zip", "done"] and jobs[0]["expected"] == 2 and jobs[-1]["ok"] is True
     assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
-    assert "הציונים לא עולים בדרך הזו" in done["message"]  # the grades do not go up this way, and it says so
 
 
 def test_only_the_moodle_page_with_the_token_is_answered(root, server):
@@ -178,3 +213,86 @@ def test_the_message_is_read_by_its_numbers():
     assert script_upload.read_numbers([34], 35) == (34, False)
     assert script_upload.read_numbers([], 35) == (None, False)
     assert script_upload.read_numbers(["35", True, -1], 35) == (None, False)
+
+
+# ---------- the grades, after the files, through the same script ----------
+def test_the_grades_follow_the_files_through_the_same_script(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    jobs = browser(server, token, IMPORTED)
+    done = idle()
+    assert [j["state"] for j in jobs] == ["zip", "worksheet", "grades", "done"] and jobs[-1]["ok"] is True
+    assert (done["stopped"], done["phase"], done["grades_status"], done["grades_sent"]) == (None, "grades", "done", 2)
+    # filled by participant id, never by row order; the student with no grade here stays empty
+    assert {r[0]: r[2] for r in jobs[2]["rows"][1:]} == {"Participant 1001": "90", "Participant 1002": "75", "Participant 1003": ""}
+    assert jobs[2]["expected"] == 2 and jobs[2]["dry_run"] is False
+    assert [r["number"] for r in send_grades.read_log(root / COURSE / HW)] == ["0001", "0002"]
+    assert not list(ingest.downloads_dir().glob("*.csv"))  # Moodle's sheet (names) never lands in Downloads
+    assert actions._script._inbox is None  # and the run's own copy of it is gone
+
+
+def test_a_confirmation_page_that_does_not_match_changes_no_grade(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED, grades=lambda job: {"status": "mismatch", "preview": 1})
+    done = idle()
+    assert done["stopped"] == "mismatch" and "הקבצים עלו" in done["message"] and "שום ציון לא השתנה" in done["message"]
+    assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"] and not send_grades.read_log(root / COURSE / HW)
+
+
+def test_a_confirmation_the_script_sent_and_could_not_read_is_not_logged(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED, grades=lambda job: {"status": "unknown"})
+    done = idle()
+    assert done["stopped"] == "error" and "העלאה חוזרת של אותם ציונים בטוחה" in done["message"]
+    assert not send_grades.read_log(root / COURSE / HW)
+
+
+def test_an_assignment_without_the_grading_worksheet_says_so(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    jobs = browser(server, token, IMPORTED, sheet={"status": "not_enabled"})
+    done = idle()
+    assert [j["state"] for j in jobs] == ["zip", "worksheet", "done"] and jobs[-1]["ok"] is False
+    assert done["stopped"] == "not_enabled" and "Offline grading worksheet" in done["message"]
+    assert sorted(logged(root)) == ["0001.pdf", "0002.pdf"]
+
+
+def test_the_grades_button_alone_gives_the_script_too(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED, sheet={"status": "not_enabled"})  # the files went up, the grades did not
+    idle()
+    st, rep = call(server, "POST", "/api/grades/start", {**BODY, "byScript": True}, HDR)
+    assert st == 202 and rep["by_script"] is True and rep["script_state"] == "paste" and rep["phase"] == "grades"
+    token = re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
+    jobs = browser(server, token, IMPORTED)
+    done = idle()
+    assert [j["state"] for j in jobs] == ["worksheet", "grades", "done"]
+    assert (done["stopped"], done["grades_status"], done["grades_sent"]) == (None, "done", 2)
+
+
+def test_a_worksheet_is_taken_only_when_the_run_waits_for_one(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    assert post_sheet(server, "x" * 32, SHEET)[0] == 403
+    assert post_sheet(server, token, SHEET, headers={"Origin": "https://example.com"})[0] == 403
+    assert post_sheet(server, token, SHEET) == (200, {"ok": False})  # the run is at its ZIP, not at the worksheet
+    assert post_sheet(server, token, b"")[0] == 400
+    browser(server, token, IMPORTED)
+    assert idle()["stopped"] is None
+
+
+def test_a_dry_run_of_the_grades_stops_at_the_confirmation_page(root, server):
+    two_grades(root)
+    _, token = start(server, root)
+    browser(server, token, IMPORTED, sheet={"status": "not_enabled"})
+    idle()
+    st, rep = call(server, "POST", "/api/grades/start", {**BODY, "byScript": True, "dryRun": True}, HDR)
+    token = re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1)
+    jobs = browser(server, token, IMPORTED)
+    done = idle()
+    assert jobs[1]["state"] == "grades" and jobs[1]["dry_run"] is True
+    assert done["stopped"] is None and done["grades_status"] == "dry_run_ok"
+    assert not send_grades.read_log(root / COURSE / HW)
