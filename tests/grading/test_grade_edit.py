@@ -419,17 +419,21 @@ def test_a_note_can_get_a_new_deduction(root):
 def test_a_person_can_add_a_note_of_their_own(root):
     a = graded(root)
     before = len(grading.read_notes(a.dir, "0001")["marks"])
-    new = {"add": True, "page": 0, "x0": 100, "y0": 100, "x1": 300, "y1": 160, "text": "חסר נימוק", "part": "11", "deduct": 3}
+    new = {"add": True, "page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 160, "text": "הערה חדשה של אדם", "part": "11", "deduct": 3}
     grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[new])
     marks = grading.read_notes(a.dir, "0001")["marks"]
-    assert len(marks) == before + 1 and marks[-1]["text"] == "חסר נימוק" and marks[-1]["deduct"] == 3
+    assert len(marks) == before + 1 and marks[-1]["text"] == "הערה חדשה של אדם" and marks[-1]["deduct"] == 3
+    with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc:  # the redrawn marked PDF carries it on page 1 of the work
+        assert any("הערה חדשה של אדם" in text(p) for p in doc), "note not drawn"
     assert set(marks[-1]) == {"page", "x0", "y0", "x1", "y1", "text", "part", "deduct", "fixed"} and marks[-1]["fixed"] is True
 
 
-@pytest.mark.parametrize("bad", [{"add": True, "page": 0, "x0": 0, "y0": 0, "x1": 2, "y1": 2, "text": "x", "deduct": 1},
-                                 {"add": True, "page": 0, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": " ", "deduct": 1},
+@pytest.mark.parametrize("bad", [{"add": True, "page": 1, "x0": 0, "y0": 0, "x1": 2, "y1": 2, "text": "x", "deduct": 1},
+                                 {"add": True, "page": 0, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": 1},
+                                 {"add": True, "page": 99, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": 1},
+                                 {"add": True, "page": 1, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": " ", "deduct": 1},
                                  {"add": True, "page": -1, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": 1},
-                                 {"add": True, "page": 0, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": -1}])
+                                 {"add": True, "page": 1, "x0": 1, "y0": 1, "x1": 90, "y1": 90, "text": "x", "deduct": -1}])
 def test_a_bad_new_note_saves_nothing(root, bad):
     a = graded(root)
     with pytest.raises(grading.GradingError):

@@ -30,6 +30,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Protocol
 
+import pymupdf
+
 import activity_log
 from moodle import grades, paths
 
@@ -314,7 +316,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
         old = g_.read_grades(assignment_dir).get(n, {})
         kind = kind_of(old)
         note = g_.read_notes(assignment_dir, n)
-        note, moved = _move_marks(note, marks, names)
+        note, moved = _move_marks(note, marks, names, _pages_for(marks, files[n]))
         handed = _submitted(submitted, ctx, len(pts))
         if handed is not None:
             note = {**note, "submitted": handed}
@@ -391,12 +393,25 @@ def _submitted(submitted: list | None, ctx, count: int) -> list[bool] | None:
     return list(submitted)
 
 
-def _new_mark(item: dict, names: list[str] | tuple) -> dict:
+def _pages_for(marks: list | None, files: list[Path]) -> int | None:
+    """כמה עמודים יש לעבודה כמו שהצייר רואה אותה (אחרי חיתוך עמוד ארוך), כשיש הערה חדשה לבדוק מולם. None: אין צורך,
+    או שאי אפשר לפתוח את הקבצים (אז אין גבול עליון)."""
+    if not isinstance(marks, list) or not any(isinstance(m, dict) and m.get("add") is True for m in marks):
+        return None
+    try:
+        data, _ = g_.submission_pdf(files, guard=False)
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            return doc.page_count or None
+    except (RuntimeError, ValueError):
+        return None
+
+
+def _new_mark(item: dict, names: list[str] | tuple, pages: int | None = None) -> dict:
     """הערה חדשה שאדם הוסיף: עמוד, מלבן, טקסט, סעיף והנקודות שהיא לוקחת. לא תקין: GradingError."""
     bad = g_.GradingError("הסימונים שהוזזו לא תקינים.")
     page, text, part, deduct = item.get("page"), item.get("text"), item.get("part", ""), item.get("deduct")
     raw = [item.get(k) for k in ("x0", "y0", "x1", "y1")]
-    if isinstance(page, bool) or not isinstance(page, int) or page < 0 or not all(_number(v) for v in raw) \
+    if isinstance(page, bool) or not isinstance(page, int) or page < 1 or (pages is not None and page > pages) or not all(_number(v) for v in raw) \
             or not (isinstance(text, str) and text.strip()) or not isinstance(part, str) \
             or not (_number(deduct) and 0 <= deduct <= 100):
         raise bad
@@ -410,7 +425,7 @@ def _new_mark(item: dict, names: list[str] | tuple) -> dict:
             "text": said, "part": part, "deduct": deduct, "fixed": True}
 
 
-def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -> tuple[dict, int]:
+def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = (), pages: int | None = None) -> tuple[dict, int]:
     """ה-note עם הסימונים שאדם שינה, וכמה השתנו באמת: מלבן שהוזז (fixed), הערה שנכתבה מחדש (text) וסימון שנמחק
     (remove). קלט לא תקין: GradingError, ושום דבר לא נשמר."""
     if not marks:
@@ -429,7 +444,7 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -
         if not isinstance(item, dict):
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         if item.get("add") is True:
-            added.append(_new_mark(item, names))
+            added.append(_new_mark(item, names, pages))
             moved += 1
             continue
         deduct = item.get("deduct")
