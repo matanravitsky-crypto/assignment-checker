@@ -268,7 +268,7 @@ def main() -> None:
         print(f"{paths.MOODLE_TABLE}: {rep['rows']} ציונים, כל אחד ליד מזהה המשתתף שלו במודל"
               + ("" if rep["written"] else " (לא השתנה)"))
         why = {"no_participant": "אין להם מזהה משתתף בטבלת המפתח", "key_problem": "טבלת המפתח לא חד-משמעית לגביהם",
-               "invalid_grade": "הציון לא חוקי"}
+               "invalid_grade": "הציון לא חוקי", "before_share": moodle_table.BEFORE_SHARE}
         for kind, numbers in rep["left_out"].items():
             print(f"לא נכנסו ({why[kind]}): {', '.join(numbers[:30])}" + (" ועוד" if len(numbers) > 30 else ""))
         return

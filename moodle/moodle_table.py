@@ -40,6 +40,7 @@ COLUMNS = ["number", "participant_id", "moodle_identifier", "grade", "max_grade"
            "graded_at"]
 IDENTIFIER = "Participant {}"   # what Moodle's English worksheet writes; the Hebrew one writes "משתתף {}"
 DEFAULT_MAX = 100
+BEFORE_SHARE = "נבדקו לפני שהקורס עבר לציון לפי מה שהוגש: צריך לבדוק שוב או לערוך"  # the reason of "before_share"
 
 
 def path(assignment_dir: Path) -> Path:
@@ -59,7 +60,8 @@ def _pts(x: float) -> str:
 
 
 def compute(assignment_dir: Path) -> tuple[list[dict], dict[str, list[str]]]:
-    """The rows of the table, and what was left out: {"no_participant" | "key_problem" | "invalid_grade": numbers}."""
+    """The rows of the table, and what was left out: {"no_participant" | "key_problem" | "invalid_grade" | "before_share":
+    numbers} ("before_share": graded before the course moved to "by what was handed in", no course_grade yet)."""
     a = Path(assignment_dir)
     top = max_grade(a)
     results = grades.read(a)
@@ -68,14 +70,15 @@ def compute(assignment_dir: Path) -> tuple[list[dict], dict[str, list[str]]]:
     mapping = anonymize.read_mapping(a) if has_key else {}
     bad_key = {n for found in (anonymize.key_problems(a) if has_key else {}).values() for n in found}
     rows: list[dict] = []
-    left: dict[str, list[str]] = {"no_participant": [], "key_problem": [], "invalid_grade": []}
+    left: dict[str, list[str]] = {"no_participant": [], "key_problem": [], "invalid_grade": [], "before_share": []}
+    share = grades.course_share(a)  # the course says "by what was handed in": a row graded before has no course_grade
     for n in sorted(results):
         r = results[n]
         if not (r.get("grade") or "").strip():
             continue  # no grade yet (a failed grading): nothing to give
         g = schema.valid_grade(sent[n], top)
         if g is None:  # also a row graded before the policy, with no course_grade: never the rubric's grade instead
-            left["invalid_grade"].append(n)
+            left["before_share" if share and not (r.get("course_grade") or "").strip() else "invalid_grade"].append(n)
             continue
         if n in bad_key:
             left["key_problem"].append(n)

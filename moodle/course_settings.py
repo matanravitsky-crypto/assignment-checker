@@ -1,6 +1,9 @@
 """The course's settings, saved from the new interface: the grading level, what to ignore, what goes to Moodle,
-what the team taught the grader, and free text. They are read by grading (grading/course_rules.py) and by what goes
-to Moodle (grades.to_moodle and grades.course_policy, through moodle_grade below).
+what the team taught the grader, and free text. Who reads what:
+- grading (grading/course_rules.py) reads the level, ignore, learned and free text;
+- grades.course_policy reads the Moodle mode (mode() below) for "share": the policy by what was handed in, which grading
+  then writes as course_grade, like LA Assignment 0;
+- grades.to_moodle uses moodle_grade() below for "fixed" and "table", on the rubric's grade of each row.
 
 Every person who saves has one file in the course's "Course settings" folder, "<name>.json", written only by them
 (the same way as claims.py), and it holds the whole settings plus "at" and "by". Everyone reads all the files and the
@@ -70,6 +73,13 @@ def read(course_dir: Path) -> dict:
 
 def _num(v) -> bool:
     return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def mode(settings) -> str | None:
+    """The Moodle mode of a settings dict (read(), or an assignment's frozen copy), or None when it has none or is not
+    a dict. The one place that parses it: an unknown value is returned as it is, and every caller treats it as "grade"."""
+    m = settings.get("moodle") if isinstance(settings, dict) else None
+    return m.get("mode") if isinstance(m, dict) else None
 
 
 def moodle_grade(settings: dict, grade: float) -> float | None:

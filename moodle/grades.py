@@ -116,21 +116,9 @@ def course_policy(details: dict | None, settings: dict | None = None) -> dict | 
     policy = details.get("moodle_grade") if isinstance(details, dict) else None
     if isinstance(policy, dict) and str(policy.get("basis") or "").strip().lower() == "submission":
         return policy
-    if not policy and _mode(settings) == "share":
+    if not policy and course_settings.mode(settings) == "share":
         return {"basis": "submission"}
     return None
-
-
-def _settings(course_dir: Path) -> dict:
-    try:
-        return course_settings.read(course_dir)
-    except Exception:  # a broken settings folder never stops a grade: Moodle gets what it got before the settings
-        return {}
-
-
-def _mode(settings: dict | None) -> str | None:
-    m = settings.get("moodle") if isinstance(settings, dict) else None
-    return m.get("mode") if isinstance(m, dict) else None
 
 
 def question_of(label: str) -> str:
@@ -195,6 +183,21 @@ def _written(x: float) -> str:
     return f"{x:g}"
 
 
+def _max_grade(d: dict) -> float:
+    """The assignment's max_grade the way moodle_table reads it (100 when the details have none)."""
+    try:
+        return float(d.get("max_grade") or 100)
+    except (ValueError, TypeError):
+        return 100.0
+
+
+def course_share(assignment_dir: Path) -> bool:
+    """True when the assignment gets the by-what-was-submitted policy from its course's setting "share" (it has no
+    moodle_grade of its own)."""
+    return (not details(assignment_dir).get("moodle_grade")
+            and course_settings.mode(course_settings.read(Path(assignment_dir).resolve().parent)) == "share")
+
+
 def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     """`rows` (number -> row, as read() gives them) with each graded row's "grade" replaced by the one that goes to
     Moodle (for_moodle) when the assignment has a course_policy; unchanged without one. Every path to Moodle reads
@@ -202,26 +205,21 @@ def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     grade under the policy (until 2026-11-18 none of them called for_moodle). The grades files keep the rubric's grade.
 
     An assignment with no `moodle_grade` of its own follows the course's setting: "share" is the policy above (course_policy
-    reads it), "fixed" and "table" convert each grade (course_settings.moodle_grade). "grade", no settings or a broken
-    file: as before."""
+    reads it), "fixed" and "table" convert each grade (course_settings.moodle_grade), but only a grade Moodle would take
+    as it is (schema.valid_grade: a number from 0 to the assignment's max_grade): any other row stays as it is, so the
+    table still holds it back and reports it. "grade", no settings or a broken file: as before. Reading the settings
+    raises on an OS error rather than quietly sending the rubric's grade where the course says otherwise."""
     d = details(assignment_dir)
-    settings = _settings(Path(assignment_dir).resolve().parent)  # uploads never run from a skill package
+    settings = course_settings.read(Path(assignment_dir).resolve().parent)  # uploads never run from a skill package
     policy = course_policy(d, settings)
     if policy is None:
-        if d.get("moodle_grade"):  # the assignment's own word, even when it is not a policy: not converted
-            return rows
-        if _mode(settings) not in ("fixed", "table"):
-            return rows
+        if d.get("moodle_grade") or course_settings.mode(settings) not in ("fixed", "table"):
+            return rows  # the assignment's own word, even when it is not a policy, or a mode that converts nothing
+        top = _max_grade(d)
         out = {}
         for n, r in rows.items():
-            try:
-                g = float((r.get("grade") or "").strip())
-            except ValueError:
-                g = None
-            if g is None or not math.isfinite(g):  # not graded, or not a number: left as it is
-                out[n] = r
-                continue
-            got = course_settings.moodle_grade(settings, g)
+            g = schema.valid_grade(r, top)
+            got = None if g is None else course_settings.moodle_grade(settings, g)
             out[n] = r if got is None or got == g else {**r, "grade": _written(got)}  # an unchanged grade keeps its text
         return rows if all(out[n] is rows[n] for n in rows) else out
     copies = identical(assignment_dir)

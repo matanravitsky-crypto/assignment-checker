@@ -1,5 +1,6 @@
 """grades.to_moodle and grades.course_policy under the course's Moodle-grade setting (moodle/course_settings.py)."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -110,5 +111,48 @@ def test_course_policy_reads_a_settings_dict_and_tolerates_a_bad_one():
 def test_to_moodle_finds_the_course_from_a_relative_path(tmp_path, monkeypatch):
     a = make(tmp_path, {}, settings={"moodle": {"mode": "fixed", "fixed": 90}})
     monkeypatch.chdir(a)
-    out = grades.to_moodle(__import__("pathlib").Path("."), grades.read(__import__("pathlib").Path(".")))
+    out = grades.to_moodle(Path("."), grades.read(Path(".")))
     assert out["0002"]["grade"] == "90"
+
+
+@pytest.mark.parametrize("settings, expect", [
+    ({"moodle": {"mode": "fixed", "fixed": 90}}, "90"),
+    ({"moodle": {"mode": "table", "table": [{"from": 0, "to": 80}]}}, "80"),
+])
+def test_out_of_range_grades_are_not_converted(tmp_path, settings, expect):
+    a = make(tmp_path, {}, rows={"0001": "150", "0002": "-5", "0003": "70", "0004": "100.5"}, settings=settings)
+    assert sent(a) == {"0001": "150", "0002": "-5", "0003": expect, "0004": "100.5"}
+    # a smaller max_grade of the assignment is the limit
+    b = make(tmp_path / "b", {"max_grade": 50}, rows={"0001": "60", "0002": "40"}, settings=settings)
+    assert sent(b) == {"0001": "60", "0002": expect}
+
+
+def test_the_table_still_holds_back_an_out_of_range_grade_under_fixed(tmp_path):
+    from moodle import moodle_table
+    a = make(tmp_path, {}, rows={"0001": "150", "0002": "70"}, settings={"moodle": {"mode": "fixed", "fixed": 90}})
+    (a / paths.KEY).write_text("number,participant_id,original_folder\n0001,11,a_11_assignsubmission_file\n0002,12,b_12_assignsubmission_file\n",
+                               encoding="utf-8")
+    rows, left = moodle_table.compute(a)
+    assert [(r["number"], r["grade"]) for r in rows] == [("0002", "90")]
+    assert left == {"invalid_grade": ["0001"]}
+
+
+def test_a_row_graded_before_the_course_moved_to_share_has_its_own_reason(tmp_path):
+    from moodle import moodle_table
+    a = make(tmp_path, {}, settings={"moodle": {"mode": "share"}})
+    r = grades.read(a)
+    grades.write_file(a / paths.GRADES, {**r, "0002": {**r["0002"], "course_grade": ""}, "0003": {**r["0003"], "course_grade": "abc"}})
+    (a / paths.KEY).write_text("number,participant_id,original_folder\n" + "".join(
+        f"000{i},1{i},s_1{i}_assignsubmission_file\n" for i in range(1, 6)), encoding="utf-8")
+    rows, left = moodle_table.compute(a)
+    assert left == {"before_share": ["0002"], "invalid_grade": ["0003"]}
+    assert {r["number"] for r in rows} == {"0001", "0004", "0005"}
+
+
+def test_an_assignment_policy_of_its_own_keeps_invalid_grade_for_a_missing_course_grade(tmp_path):
+    from moodle import moodle_table
+    a = make(tmp_path, {"moodle_grade": SUBMISSION}, rows={"0002": "55"}, settings={"moodle": {"mode": "share"}})
+    r = grades.read(a)
+    grades.write_file(a / paths.GRADES, {**r, "0002": {**r["0002"], "course_grade": ""}})
+    (a / paths.KEY).write_text("number,participant_id,original_folder\n0002,12,b_12_assignsubmission_file\n", encoding="utf-8")
+    assert moodle_table.compute(a)[1] == {"invalid_grade": ["0002"]}
