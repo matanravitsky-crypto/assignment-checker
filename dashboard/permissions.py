@@ -90,6 +90,7 @@ POST = {
     "/api/upload/start": "can:return",
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
+    "/api/upload/verify/start": "can:return",  # the check against Moodle after an upload: reads only
     # הממשק החדש: "עברתי" הוא חלק מהבדיקה הידנית; הגדרות הקורס משנות איך כל הקורס נבדק, כמו מחוון
     "/api/new/reviewed": "can:review",
     "/api/new/course-settings": "can:rubric",

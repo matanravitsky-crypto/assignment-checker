@@ -21,11 +21,13 @@ INTERFACE = {
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],
     "return_check": ["check", "read", "ReturnCheckFailed"],
+    "moodle_verify": ["check", "write", "read", "summary", "mark_missing", "CannotVerify"],
     # the return
     "upload": ["prepare_upload", "find_worksheet", "INSTRUCTIONS_FILE"],
     "upload_log": ["read_log", "read_batch", "last_hashes", "file_hash", "log_conflicts"],
     "send": ["prepare_batch", "run_batch", "current_batch", "MoodleDriver", "UploadResult", "UPLOAD_LOCK"],
-    "send_grades": ["send_grades", "pending", "wait_for_worksheet", "WORKSHEET_WAIT_S"],
+    "send_grades": ["send_grades", "pending", "wait_for_worksheet", "WORKSHEET_WAIT_S", "WORKSHEET_NAME",
+                    "GradesResult"],
     "moodle_table": ["build", "save_worksheet"],
     # Claude Code and Chrome on this computer
     "claude_driver": ["ClaudeChromeDriver", "open_chrome", "find_claude", "auth_status", "NOT_INSTALLED",

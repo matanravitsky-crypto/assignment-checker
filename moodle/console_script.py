@@ -10,6 +10,7 @@ list from there, exactly as it took the site's.
     python -m moodle script <id> [--all] [--limit N]
 """
 
+import json
 import os
 import re
 import shutil
@@ -57,19 +58,21 @@ def build(assignment_id: str, since: int = 0, limit: int = 0) -> str:
     return watch.replace("__PARTS_SCRIPT__", parts.rstrip().rstrip(";")) + "\n"
 
 
-def build_upload(assignment_id: str, home: str, token: str) -> str:
+def build_upload(assignment_id: str, origins: list[str], token: str) -> str:
     """The text a person pastes to return a prepared batch (moodle/console_upload.js): it asks the system on this
-    computer, at `home` with the run's `token`, for each ZIP and puts it into Moodle's form with the person's own
+    computer for each ZIP, with the run's `token`, through the site's tab that opened Moodle (one of `origins`: Moodle's
+    page may not connect to this computer itself), and puts it into Moodle's form with the person's own
     session. It holds no file and no student; without a waiting upload on this computer it does nothing."""
     if not str(assignment_id).isdigit():
         raise ValueError(f"A Moodle assignment id is digits only, not {assignment_id!r}")
-    if not re.fullmatch(r"http://127\.0\.0\.1:\d{2,5}/[A-Za-z0-9/_-]+", home):
-        raise ValueError(f"The system's address must be on this computer, not {home!r}")
+    origins = list(origins) if isinstance(origins, (list, tuple)) else []
+    if not origins or not all(isinstance(o, str) and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{2,5})?", o) for o in origins):
+        raise ValueError(f"The site's addresses must be plain origins, not {origins!r}")
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,}", token):
         raise ValueError("The run's token is letters, digits, - and _ only")
     lines = UPLOAD.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
     text = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
-    return text.replace("__ASSIGNMENT_ID__", str(assignment_id)).replace("__HOME__", home).replace("__TOKEN__", token) + "\n"
+    return text.replace("__ASSIGNMENT_ID__", str(assignment_id)).replace("__ORIGINS__", json.dumps(origins)).replace("__TOKEN__", token) + "\n"
 
 
 def save(assignment_id: str, text: str, downloads: Path | None = None) -> Path:

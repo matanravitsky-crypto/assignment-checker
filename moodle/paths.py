@@ -126,6 +126,9 @@ PULL_REPORT = "Pull report.txt"      # the same, in Hebrew for a person: how man
 # grade (return_check.py), and the same in Hebrew
 RETURN_CHECK = "Return check.json"
 RETURN_REPORT = "Return check.txt"
+# The check after an upload: what Moodle holds per student against what was sent (moodle_verify.py), numbers only
+UPLOAD_VERIFICATION = "Upload verification.json"
+UPLOAD_VERIFICATION_REPORT = "Upload verification.txt"
 # Moodle's pages for one assignment (its cmid, the "id=" of the assignment's address), for the steps a person follows.
 # The upload page for feedback ZIPs takes a dragged file; the grades page needs "Offline grading worksheet" on
 MOODLE_ASSIGN = "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id={id}"

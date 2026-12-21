@@ -226,7 +226,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root)),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
-                               "pullByScript": True, "uploadByScript": True})
+                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN})
         if url.path == "/api/upload":
             return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":
@@ -455,14 +455,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.NOT_FOUND)
         return self.send_error(HTTPStatus.NOT_FOUND)
 
-    def _script_upload(self, url, body: dict | None = None) -> None:
+    def _script_upload(self, url, body: dict | None = None, sheet: bytes | None = None) -> None:
         """בשביל moodle/console_upload.js בלשונית של מודל: ה-ZIP הבא של ההעלאה שמחכה, הקובץ עצמו, ומה מודל ענה.
         רק עם האסימון של הריצה (נוצר ב"העלה למודל" ונכתב לסקריפט), ורק ה-ZIP שהסקריפט מחזיק עכשיו."""
         origin = self.headers.get("Origin")
         local = origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
         driver = actions.script_driver(parse_qs(url.query).get("token", [""])[0])
-        if driver is None or not (local or origin == MOODLE_ORIGIN):
+        if driver is None or not (local or origin == MOODLE_ORIGIN or origin in SITE_ORIGINS):
             return self.send_error(HTTPStatus.FORBIDDEN)
+        if sheet is not None:
+            return self._json({"ok": driver.worksheet(sheet)})
         if body is not None:
             if url.path != SCRIPT_PREFIX + "result":
                 return self.send_error(HTTPStatus.NOT_FOUND)
@@ -485,6 +487,16 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- POST ----------
     def do_POST(self):
+        if self._host_ok() and urlparse(self.path).path == SCRIPT_PREFIX + "worksheet":
+            # גיליון הציונים שהסקריפט הביא ממודל: הקובץ עצמו, לא JSON. נשמר רק בתיקייה של הריצה, מחוץ לתיקייה המשותפת
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if not 0 < n <= actions.script_upload.WORKSHEET_MAX_BYTES:
+                self.close_connection = True
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            return self._script_upload(urlparse(self.path), sheet=self.rfile.read(n))
         if self._host_ok() and urlparse(self.path).path == SCRIPT_PREFIX + "result":
             # מהסקריפט בלשונית של מודל: בלי הכותרת של האתר, עם האסימון של הריצה (נבדק ב-_script_upload)
             try:
@@ -594,7 +606,7 @@ class Handler(SimpleHTTPRequestHandler):
                         and not isinstance(body.get("limit"), bool) and body["limit"] > 0:
                     extra["limit"] = body["limit"]  # רק כמה הגשות (למשל לניסוי), לא את כולן
                 if url.path == "/api/upload/prepare" and body.get("byScript") is True:
-                    extra["by_script"] = True  # קובצי ZIP בגודל של העלאה בסקריפט, בלי ציונים אחריהם
+                    extra["by_script"] = True  # קובצי ZIP בגודל של העלאה בסקריפט
                 if url.path == "/api/pull" and body.get("byScript") is True:  # האדם מוריד בסקריפט, Claude לא פותח את מודל
                     extra["by_script"] = True
                 return self._json(getattr(actions, run)(root, course, assignment, **extra))
@@ -616,7 +628,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if body.get("byScript") is True:  # האדם מדביק סקריפט בעמוד של מודל; Claude לא פותח את מודל
                     port = self.server.server_address[1]
                     script = {"by_script": True, "dry_run": body.get("dryRun") is True,
-                              "home": f"http://127.0.0.1:{port}{SCRIPT_PREFIX.rstrip('/')}"}
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
                 return self._json(actions.start_send(root, course, assignment, batch_id, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:  # למשל התוסף בכרום או מודל לא מחוברים (actions.require_moodle)
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
@@ -628,13 +640,31 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except RuntimeError as e:
                 return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+        if url.path == "/api/upload/verify/start":
+            # רק הווידוא מול מודל (קריאה בלבד): הסקריפט קורא מה יש אצל כל סטודנט, והמערכת משווה למה שנשלח
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                port = self.server.server_address[1]
+                home = [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+                return self._json(actions.start_verify(root, course, assignment, home=home), HTTPStatus.ACCEPTED)
+            except LookupError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
         if url.path == "/api/grades/start":
             # הכפתור "העלה ציונים", אחרי "כן" של אדם. רץ ברקע, והאתר שואל על המצב ב-GET /api/upload
             course, assignment = body.get("course"), body.get("assignment")
             if not course or not assignment:
                 return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
             try:
-                return self._json(actions.start_grades(root, course, assignment), HTTPStatus.ACCEPTED)
+                script = {}
+                if body.get("byScript") is True:  # כמו בקבצים: האדם מדביק סקריפט בעמוד של מודל
+                    port = self.server.server_address[1]
+                    script = {"by_script": True, "dry_run": body.get("dryRun") is True,
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
+                return self._json(actions.start_grades(root, course, assignment, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except FileNotFoundError as e:
