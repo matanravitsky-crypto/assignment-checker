@@ -11,6 +11,9 @@
   פדגוגי/ (או Pedagogy/)                  חומר הבדיקה של המטלה: מחוון, פתרונות, דרכים מקובלות. כל קובץ .md או .txt
                                           בה נשלח ל-Claude. ניקוד לשאלה נלקח מטבלה שבה העמודה הראשונה היא שם
                                           השאלה והשנייה הניקוד ("| קבוצות 11 | 20 |"), אם אין ניקוד ב-rubric
+  ../Course settings/                     בתיקיית הקורס: ההגדרות שנשמרו באתר (רמת בדיקה, טעויות שלא מורידים עליהן,
+                                          כללים, טקסט חופשי). הן נוספות להנחיות (course_rules.py); קורס בלי הגדרות
+                                          נבדק בדיוק כמו קודם. בחבילה של סקיל: Course settings.json שהוקפא איתה
 
 פלט, בדיוק מה ששלב ההחזרה (moodle/upload.py של אורי) מצפה לו:
   Grades by <שם הבודק>.csv                number, grade, feedback, ועוד עמודות של המערכת (ראו moodle/grades.py).
@@ -58,7 +61,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, settings
 
-from . import damaged, inflate, mathtext, rescue
+from . import course_rules, damaged, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -417,7 +420,9 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
         rules=[str(r) for r in d.get("submission_rules") or []], rubric_text=_options.course_rules(rubric_text, opts),
-        instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""), instructions) if t and t.strip()),
+        instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""),
+                                                    course_rules.for_assignment(assignment_dir), instructions)
+                               if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
         no_rubric=no_rubric, policy=grades.course_policy(d), options=opts,
     )

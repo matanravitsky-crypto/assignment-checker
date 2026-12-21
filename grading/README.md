@@ -21,7 +21,7 @@ grading מכין את העמודים, נותן את הוראות הבדיקה, �
 
 | | |
 |---|---|
-| **נכנס** | `1 - Submissions to grade/`, `Assignment details.json` (שאלות, מחוון), `פדגוגי/` (`Rubric.md` ועוד), `Official key*`, `Official solution.pdf`; Claude דרך `ANTHROPIC_API_KEY` או Claude Code המחובר |
+| **נכנס** | `1 - Submissions to grade/`, `Assignment details.json` (שאלות, מחוון), `פדגוגי/` (`Rubric.md` ועוד), `Official key*`, `Official solution.pdf`, והגדרות הקורס מהאתר (`<course>/Course settings/`, `course_rules.py`); Claude דרך `ANTHROPIC_API_KEY` או Claude Code המחובר |
 | **יוצא** | `2 - Graded with comments/0001.pdf`, `Grades by <name>.csv`, `Grading notes/0001.json`, `Who grades what/<name>.json`, אירועי ציון ב-`Activity log/`, `Grades for Moodle.csv` (כשהוא מחובר, ראו למטה), `Grading usage.jsonl`. הסקיל (`prepare`/`mark`): רק תיקיית העבודה וקובץ הפלט שנותנים לו |
 | **פקודה** | `python -m grading <id> [--ids 0001 ...] [--model ...]` (ברירת המחדל של המודל: `GRADING_MODEL` ב-`.env`). הגשה אחת: `python -m grading prepare\|rules\|rubric\|mark ...` (הסקיל `exercise-grader`) |
 | **מפייתון** | רק מה שב-`INTERFACE` ב-`grading/__init__.py`: `grade_assignment`, `save_review`, `load_context`, `read_grades`, `read_notes`... |
@@ -40,6 +40,15 @@ grading מכין את העמודים, נותן את הוראות הבדיקה, �
   הניקוד לכל שאלה שהוזן בפאנל נשמר ב-`Assignment details.json` כ-`official_key_points` ודורס את הניקוד מהמחוון;
   שאלה בלי ניקוד גם במכוון וגם במחוון חוסמת את הבדיקה (`NoRubric`). מכוון שהוחלף או הוצא עובר ל-`Earlier official keys/<תאריך>/`
   (שום דבר לא נמחק), ואי אפשר להחליף מכוון בזמן שבדיקה של אותה מטלה רצה.
+
+**הגדרות הקורס** (תיקיית הקורס, `Course settings/`, נשמרות מהאתר החדש: `moodle/course_settings.py`): רמת הבדיקה (מקלה או
+מחמירה), טעויות שלא מורידים עליהן (חישוב, העתקה של נתון), כללים שהצוות קבע ("מה שנלמד") וטקסט חופשי. `course_rules.py`
+הופך אותן לגוש שורות בעברית (`course_rules.text`), ו-`load_context` מוסיף אותו להנחיות, אחרי `grading_instructions` של
+המטלה ולפני ההנחיות של הריצה, כך ש-Claude קורא אותו תחת "הנחיות מהמרצה". הגוש קובע מול המחוון בכמה מורידים. ערך שהבדיקה
+לא מכירה (קובץ שנערך ביד) נחשב לברירת המחדל שלו. **קורס בלי הגדרות, או רק עם ברירות המחדל, נבדק בדיוק כמו קודם**: הגוש
+ריק ולא מוסיף כלום, אותו `SYSTEM` ואותה בקשה, בייט בבייט. מה שהולך למודל (`moodle`) לא נוגע בבדיקה.
+חבילה של סקיל (`tools/assignment_skill.py`) מקפיאה את הגדרות הקורס כ-`Course settings.json` בתיקיית המטלה שלה, וההעתק הזה
+גובר: הסקיל בודק לפי ההגדרות שהיו כשנבנה, ו-`check` מראה שהחבילה מאחור כשההגדרות השתנו, כמו כשהמחוון השתנה.
 
 **הניקוד ניתן אך ורק לפי המחוון.** לכל שאלה הניקוד שלה במחוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה (אין חלוקה שווה),
 ובלי מחוון אין ציונים: הבדיקה עם Claude והאישור בבדיקה הידנית מסרבים (`NoRubric`), והאתר מראה למה.

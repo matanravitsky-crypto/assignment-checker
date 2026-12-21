@@ -224,6 +224,63 @@ def test_empty_options_keep_the_old_defaults_and_a_typo_stops_the_build(data, tm
         S.build("3438638", name="grade-linear-1-b", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts")
 
 
+# ---------- the course's settings from the new interface (grading/course_rules.py, 2026-12-21) ----------
+def test_build_freezes_the_settings_and_check_sees_a_change(data, tmp_path, monkeypatch, capsys):
+    from grading import course_rules, grade
+    from moodle import course_settings, shared_folder
+    monkeypatch.setattr(shared_folder, "use_for_commands", lambda: None)   # `check` stays in this test's data folder
+    course, skills = data / COURSE, tmp_path / "skills"
+    # a course with no settings: no file, so a package is what it was before the settings existed
+    package = Path(S.build("3438638", install_to=skills)["package"])
+    assert not (package / S.SNAPSHOT / course_rules.FROZEN).exists()
+    assert course_rules.FROZEN not in S._manifest(package)["files"] and S.stale(package) == []
+    # the team saves settings: the package is behind, exactly as when its rubric changes
+    course_settings.save(course, "נועה", {"level": "strict", "ignore": {"calc": True, "copy": False}})
+    assert S.stale(package) == [course_rules.FROZEN]
+    assert S.main(["check", "3438638"]) == 1
+    assert f"the rubric changed since: {course_rules.FROZEN}" in capsys.readouterr().out
+    (assignment(data) / "פדגוגי" / "Rubric.md").write_text("# מחוון\n\nשונה\n", encoding="utf-8")
+    assert S.stale(package) == [course_rules.FROZEN, "פדגוגי/Rubric.md"]
+    # built again: the copy carries the course's settings, so it grades like the assignment folder (build's own check)
+    out = S.build("3438638", install_to=skills)
+    assert out["version"] == 2 and out["course_settings"] is True and S.stale(package) == []
+    frozen = package / S.SNAPSHOT / course_rules.FROZEN
+    assert json.loads(frozen.read_text(encoding="utf-8")) == course_settings.read(course)
+    assert frozen.read_bytes() == (json.dumps(course_settings.read(course), ensure_ascii=False, indent=1) + "\n").encode()
+    here, there = grade.load_context(assignment(data)), grade.load_context(package / S.SNAPSHOT)
+    assert course_rules.text(course_settings.read(course)) in there.instructions
+    assert there.instructions == here.instructions
+    assert one_submission.rubric(package / S.SNAPSHOT)["context"] == one_submission.rubric(assignment(data))["context"]
+    # the skill on this computer has the same copy, and a teammate's computer takes it in as a new version
+    assert (skills / "grade-linear-1" / S.SNAPSHOT / course_rules.FROZEN).read_bytes() == frozen.read_bytes()
+    # the package keeps grading by the settings it was built with; a new save makes it behind again
+    course_settings.save(course, "נועה", {"level": "lenient"})
+    assert S.stale(package) == [course_rules.FROZEN]
+    assert grade.load_context(package / S.SNAPSHOT).instructions == there.instructions
+    assert S.main(["list"]) == 0 and "behind the rubric" in capsys.readouterr().out
+
+
+def test_a_brought_rubric_is_drafted_with_the_course_settings(data, tmp_path):
+    from grading import course_rules, grade
+    from moodle import course_settings
+    course_settings.save(data / COURSE, "נועה", {"ignore": {"calc": True, "copy": False}})
+    src = tmp_path / "from-pdf"
+    (src / "פדגוגי").mkdir(parents=True)
+    (src / "פדגוגי" / "Rubric.md").write_text("# מחוון מה-PDF\n", encoding="utf-8")
+    (src / paths.INFO).write_text(json.dumps({"title": "הגשה 1", "rubric": {"questions": [{"label": l, "points": 50} for l in LABELS]}},
+                                             ensure_ascii=False), encoding="utf-8")
+    out = S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=src)
+    block = course_rules.text(course_settings.read(data / COURSE))
+    assert block and block in grade.load_context(Path(out["package"]) / S.SNAPSHOT).instructions
+    assert block in grade.load_context(src).instructions     # the brought folder is graded in the assignment's course
+    # the course's settings are gone: the next draft has none, and neither has the brought folder
+    for f in (data / COURSE / paths.COURSE_SETTINGS).iterdir():
+        f.unlink()
+    out = S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=src)
+    assert not (Path(out["package"]) / S.SNAPSHOT / course_rules.FROZEN).exists()
+    assert course_rules.TITLE not in grade.load_context(src).instructions
+
+
 def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
     from grading import grade, options
     course = grade.universal_rules_text("")

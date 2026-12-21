@@ -13,14 +13,16 @@ word, so a lesson learned in grading reaches every rubric's skill.
 Two halves, kept apart on purpose:
   the rubric package   <course>/Grading skills/<name>/ in the shared folder: assignment/ (a frozen copy of exactly what
                        grading reads from the assignment folder: Assignment details.json, the פדגוגי files grading sends,
-                       the official key, Official solution.pdf) and MANIFEST.json (name, version, who, when, triggers,
-                       sha256 per file). Written only by `build`, after the TA's "מאושר" (the rubric-to-grader-factory skill)
+                       the official key, Official solution.pdf, and the course's settings from the site as
+                       Course settings.json when the course has any) and MANIFEST.json (name, version, who, when,
+                       triggers, sha256 per file). Written only by `build`, after the TA's "מאושר" (the
+                       rubric-to-grader-factory skill)
   the skill            ~/.claude/skills/<name>/ on each computer: assembled there from that computer's skeleton and the
                        package (`install`, also by the dashboard at every start). A newer skeleton (a fix in marking, a
                        new rule of the grader) reaches every rubric's skill by itself; the rubric changes only by `build`
 
     python tools/assignment_skill.py build <moodle id> [--draft] [--name grade-linear-1] [--by <who>] [--triggers "..."]
-    python tools/assignment_skill.py check <moodle id>     the rubric changed since the package was built?
+    python tools/assignment_skill.py check <moodle id>     the rubric (or the course's settings) changed since the build?
     python tools/assignment_skill.py list                  every package, its version, up to date or behind
     python tools/assignment_skill.py install               assemble every package into ~/.claude/skills (new or changed)
 
@@ -42,8 +44,8 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script: python tools/assignment_skill.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from grading import grade, one_submission, options  # noqa: E402
-from moodle import paths  # noqa: E402
+from grading import course_rules, grade, one_submission, options  # noqa: E402
+from moodle import course_settings, paths  # noqa: E402
 from tools import extract_skill  # noqa: E402
 
 KIND = "assignment-grading-skill"   # the MANIFEST mark: install and replace only what carries it
@@ -118,6 +120,24 @@ def sources(folder: Path) -> dict[str, Path]:
     return out
 
 
+_NO_SETTINGS = {**course_settings.DEFAULT, "at": None, "by": None}   # course_settings.read of a course that saved none
+
+
+def _settings_json(settings: dict) -> bytes:
+    """A course's settings as a package keeps them. Bytes, not text: the same on every computer (a Mac checks a
+    package built on Windows, where write_text would have written CRLF)."""
+    return (json.dumps(settings, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
+def frozen_settings(home: Path) -> bytes | None:
+    """What `build` freezes as assignment/Course settings.json (grading/course_rules.py FROZEN): the settings of the
+    assignment's course, saved from the site, as grading reads them now (course_settings.read, with "at" and "by").
+    None when the course has none saved: then the package has no such file, exactly as before the settings existed,
+    and grades with no course block (a package's own folder has no course above it)."""
+    s = course_settings.read(Path(home).parent)
+    return None if s == _NO_SETTINGS else _settings_json(s)
+
+
 def packages_dir_of(folder: Path) -> Path:
     return Path(folder).parent / paths.GRADING_SKILLS
 
@@ -186,6 +206,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         raise SystemExit("no points for: " + (", ".join(missing) or "any question") + " (fix the rubric first)")
     info = paths.read_info(folder)
     files = sources(folder)
+    # the course's settings go with the rubric: of the assignment's course, also for a brought rubric (supplement put
+    # them in its folder too, so it reads them the same way and the check below holds)
+    frozen = frozen_settings(home)
     dest = (Path(drafts) if drafts else DRAFTS) / name if draft else packages_dir_of(folder) / name
     old = _manifest(dest)
     if dest.exists() and any(dest.iterdir()) and old is None:
@@ -202,7 +225,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
                 "triggers": phrases, "version": (old or {}).get("version", 0) + 1,
                 "built_at": datetime.now().isoformat(timespec="seconds"),
                 "built_by": by or os.environ.get("GRADER_NAME") or os.environ.get("USERNAME") or os.environ.get("USER") or "?",
-                "approved": _approved(folder), "files": {rel: _sha(f) for rel, f in files.items()}}
+                "approved": _approved(folder),
+                "files": {**{rel: _sha(f) for rel, f in files.items()},
+                          **({course_rules.FROZEN: hashlib.sha256(frozen).hexdigest()} if frozen is not None else {})}}
     tmp = dest.with_name(dest.name + ".tmp")
     if tmp.exists():
         _rmtree(tmp)
@@ -210,6 +235,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         target = tmp / SNAPSHOT / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(f.read_bytes())
+    if frozen is not None:
+        (tmp / SNAPSHOT).mkdir(parents=True, exist_ok=True)
+        (tmp / SNAPSHOT / course_rules.FROZEN).write_bytes(frozen)
     # grading takes the title and the course from the folder names when the details have none (grade.load_context);
     # inside the skill the folder is "assignment", so the copy carries them
     snap_info = tmp / SNAPSHOT / paths.INFO
@@ -228,6 +256,7 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
     tmp.rename(dest)
     return {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
             "grading_options": d.get(options.KEY), "standard_options_written": standard,
+            "course_settings": frozen is not None,
             "questions": rubric["questions"], "total_points": rubric["total_points"],
             "approved": manifest["approved"], "draft": draft, "installed": install_one(dest, install_to)}
 
@@ -272,7 +301,9 @@ def supplement(source: Path, home: Path) -> list[str]:
     """A rubric brought from outside (a PDF made into a package) gets the assignment's own solutions from the shared
     folder: Solutions.md, Solution methods.md and Official solution.pdf, when the package has none of its own. The
     rubric stays the one that was brought; only what grading needs beside it is added (2026-11-28, Ori: "יש לך את כל
-    העבודה בוואן דרייב")."""
+    העבודה בוואן דרייב"). Also the course's settings from the site, as Course settings.json, always as they are now
+    (they are the course's, never the brought rubric's own): grading of the brought folder then reads the assignment's
+    course, as the package built from it does. A course with none: written only over an earlier copy, as none."""
     added = []
     ped_home = next((home / d for d in paths.PEDAGOGY if (home / d).is_dir()), None)
     ped_src = next((source / d for d in paths.PEDAGOGY if (source / d).is_dir()), source / paths.PEDAGOGY[1])
@@ -286,17 +317,28 @@ def supplement(source: Path, home: Path) -> list[str]:
     if sol.is_file() and not (source / grade.SOLUTION).exists():
         (source / grade.SOLUTION).write_bytes(sol.read_bytes())
         added.append(grade.SOLUTION)
+    frozen, there = frozen_settings(home), source / course_rules.FROZEN
+    if frozen is not None or there.exists():
+        new = frozen if frozen is not None else _settings_json(_NO_SETTINGS)
+        if not there.is_file() or there.read_bytes() != new:
+            there.write_bytes(new)
+            added.append(course_rules.FROZEN)
     return added
 
 
 def stale(package: Path) -> list[str]:
     """What changed in the assignment folder since the package was built: files whose bytes differ, are gone, or are
-    new (a new file in פדגוגי, a key uploaded since). Empty = the package grades like the system does today."""
+    new (a new file in פדגוגי, a key uploaded since), and Course settings.json when the course's settings are not the
+    ones the package froze (saved again, or saved for the first time since). Empty = the package grades like the
+    system does today."""
     m = _manifest(package)
     if m is None:
         raise SystemExit(f"{package} is not a rubric package")
     folder = Path(m["source"]) if m.get("source") else paths.assignment_dir(m["assignment_id"])
     now = {rel: _sha(f) for rel, f in sources(folder).items()}
+    frozen = frozen_settings(paths.assignment_dir(m["assignment_id"]) if m.get("source") else folder)
+    if frozen is not None:
+        now[course_rules.FROZEN] = hashlib.sha256(frozen).hexdigest()
     return sorted(rel for rel in set(now) | set(m["files"]) if now.get(rel) != m["files"].get(rel))
 
 
