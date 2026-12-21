@@ -102,6 +102,14 @@ SHARED_COURSE_FOLDER = "YallaLinearit"
 STATISTICS = "Statistics"
 STATS_FILE = "Assignment {}.json"
 STATS_EXPORT = "All assignments.csv"
+# The permissions list (moodle/access.py): in the data folder, next to the courses. Who may enter the system, in
+# which role and for which courses; only an admin changes it, and every change is one line in the log
+ACCESS = "Access"
+PERMISSIONS = "Permissions.json"
+PERMISSIONS_LOG = "Permissions log"
+SIGN_IN_LOG = "Sign-in log"                 # in Access: who signed in and when, a file per computer (dashboard/auth.py)
+COURSE_INFO = "Course details.json"         # in a course folder made from the site: its Hebrew title, who made it, when
+NOT_COURSES = (STATISTICS, ACCESS)            # folders of the data folder's top that are not a course
 FOR_BOT = "For bot"                           # next to the data folder in the lecturer's OneDrive: the exercise sheets with full solutions (NN-*-sheet.tex, the newer ones in "new/")
 REPORTS = "Reports"                         # in each assignment folder: the saved reports
 REPORT_PDF = "Lecturers report.pdf"         # in Reports/: the latest full report for the teaching staff
@@ -119,6 +127,9 @@ PULL_REPORT = "Pull report.txt"      # the same, in Hebrew for a person: how man
 # grade (return_check.py), and the same in Hebrew
 RETURN_CHECK = "Return check.json"
 RETURN_REPORT = "Return check.txt"
+# The check after an upload: what Moodle holds per student against what was sent (moodle_verify.py), numbers only
+UPLOAD_VERIFICATION = "Upload verification.json"
+UPLOAD_VERIFICATION_REPORT = "Upload verification.txt"
 # Moodle's pages for one assignment (its cmid, the "id=" of the assignment's address), for the steps a person follows.
 # The upload page for feedback ZIPs takes a dragged file; the grades page needs "Offline grading worksheet" on
 MOODLE_ASSIGN = "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id={id}"

@@ -265,6 +265,26 @@ def test_a_long_page_is_read_but_not_graded(tmp_path):
     assert g.not_graded == "" and g.grade == 96 and len(g.marks) == 1
 
 
+
+def test_a_long_page_split_is_graded_with_a_note_on_the_grade_page(tmp_path):
+    """Nadav, 18.12 (hw6): a work handed in as one long page (a OneNote export) is cut into pages and graded, and the
+    grade page asks for A4 pages next time, next to any technical note of Claude's."""
+    long = _pdf(tmp_path, "long.pdf", [(600, 7850)])
+    pdf, _ = grading.submission_pdf([long])
+    split = {**LA4, "long_page": "split", "one_page": False}
+
+    def ask(req):
+        return answer(points=[8, 5, *POINTS[2:]], technical_note=NOTE, not_graded=False,
+                      marks=[{"page": 1, "x0": 100, "y0": 100, "x1": 300, "y1": 130, "text": "שגוי", "part": "2ב", "deduct": 4}])
+
+    g, _ = grading.grade_one(pdf, ctx(split), ask, long_page=True)
+    assert g.not_graded == "" and g.grade == 96 and len(g.marks) == 1
+    assert g.technical_note.startswith(options.LONG_PAGE_SPLIT_NOTE) and NOTE in g.technical_note
+    g, _ = grading.grade_one(pdf, ctx(split), ask, long_page=False)  # pages as they should be: no note of ours
+    assert options.LONG_PAGE_SPLIT_NOTE not in g.technical_note
+    g, _ = grading.grade_one(pdf, ctx(), ask, long_page=True)  # an assignment without technical notes: as always
+    assert g.technical_note == ""
+
 def test_the_grade_page_is_drawn_with_the_note_and_without_the_exam():
     from grading import summary
     c = ctx(LA4, policy={"basis": "submission", "per_question": "any"})
@@ -878,3 +898,14 @@ def test_the_same_note_with_no_deduction_is_written_once_per_work():
 def test_a_fraction_ends_at_an_arrow():
     from grading import rtl
     assert [m.group(0) for m in rtl._FRACTION.finditer("R₂/3→R₂")] == ["R₂/3"]
+
+
+def test_a_number_over_a_number_before_a_letter_is_a_coefficient():
+    from grading import rtl
+    out = rtl._with_matrices("u₁=1/3w₁+2/3w₂")
+    fracs = [rtl._MAT[c] for c in out if c in rtl._MAT]
+    assert [(f.num, f.den) for f in fracs] == [("1", "3"), ("2", "3")]
+    assert "w₁" in out and "w₂" in out
+    # a letter over a group, and a bare number over a number, are as before
+    assert [(rtl._MAT[c].num, rtl._MAT[c].den) for c in rtl._with_matrices("α/(α-1)") if c in rtl._MAT] == [("α", "α-1")]
+    assert [(rtl._MAT[c].num, rtl._MAT[c].den) for c in rtl._with_matrices("x=1/3") if c in rtl._MAT] == [("1", "3")]

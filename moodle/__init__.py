@@ -2,7 +2,7 @@
 
 Two things live here (see moodle/README.md):
 - the core: the shared folder's names and rules, which every part uses and which uses nothing outside itself:
-  paths, settings, shared_folder, atomic, schema, grades, claims, lock, claude_code (tools/modules.py, CORE);
+  paths, settings, shared_folder, atomic, schema, grades, claims, lock, claude_code, access (tools/modules.py, CORE);
 - the Moodle steps: pull (ingest, anonymize, pull_check), return (upload, upload_log, send, send_grades,
   moodle_table) and the Claude-in-Chrome driver (claude_driver).
 """
@@ -12,18 +12,21 @@ Two things live here (see moodle/README.md):
 INTERFACE = {
     # the core
     "paths": "*", "settings": "*", "shared_folder": "*", "atomic": "*", "schema": "*",
-    "grades": "*", "claims": "*", "lock": "*", "claude_code": "*",
+    "grades": "*", "claims": "*", "lock": "*", "claude_code": "*", "access": "*",
     # the pull
-    "ingest": ["ingest", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
+    "console_script": ["build", "build_upload", "since_ms", "grading_url"],
+    "ingest": ["ingest", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
                "NO_FOLDERS"],
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],
     "return_check": ["check", "read", "ReturnCheckFailed"],
+    "moodle_verify": ["check", "write", "read", "summary", "mark_missing", "CannotVerify"],
     # the return
     "upload": ["prepare_upload", "find_worksheet", "INSTRUCTIONS_FILE"],
     "upload_log": ["read_log", "read_batch", "last_hashes", "file_hash", "log_conflicts"],
     "send": ["prepare_batch", "run_batch", "current_batch", "MoodleDriver", "UploadResult", "UPLOAD_LOCK"],
-    "send_grades": ["send_grades", "pending", "wait_for_worksheet", "WORKSHEET_WAIT_S"],
+    "send_grades": ["send_grades", "pending", "wait_for_worksheet", "WORKSHEET_WAIT_S", "WORKSHEET_NAME",
+                    "GradesResult"],
     "moodle_table": ["build", "save_worksheet"],
     # opening a course (with its year, semesters and assignment folders) from the site
     "new_folders": ["options", "add_course", "open_years", "hebrew_title", "NewFolderError", "MAX_ASSIGNMENTS"],

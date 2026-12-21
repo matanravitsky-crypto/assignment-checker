@@ -210,6 +210,9 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     if ctx.options["long_page"] == "not_graded" and (flattest > ctx.options["long_page_ratio"]
                                                      or (single and flattest > grade.LONG_SINGLE)):
         grade.set_not_graded(g, ctx, options.NOT_GRADED_LONG_PAGE)  # דף אחד ארוך: לא נבדקת, כמו במערכת (grade_one)
+    elif ctx.options["technical_note"] and (flattest > ctx.options["long_page_ratio"]
+                                            or (single and flattest > grade.LONG_SINGLE)):
+        grade.split_note(g)  # דף אחד ארוך שנחתך ונבדק: הערה בעמוד הציון, כמו במערכת (grade_one)
     elif ctx.options["one_page"] and len(images) == 1 and not g.not_graded and sum(map(bool, g.submitted)) > 1:
         grade.set_not_graded(g, ctx, options.NOT_GRADED_ONE_PAGE)  # כל העבודה בעמוד אחד, כמו במערכת (grade_one)
     if not g.not_graded:

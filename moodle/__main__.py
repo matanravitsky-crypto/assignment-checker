@@ -5,6 +5,11 @@
         waiting in Downloads: one "download all", or a ZIP per page of the grading table downloaded by hand.
         --course and --name (folder names) are needed the first time an assignment comes in.
 
+    python -m moodle script <assignment id> [--all] [--limit N]
+        The pull script a person pastes into the console of the assignment's grading page (F12 -> Console) in their own
+        browser: downloads the submissions in parts to Downloads, then `ingest` takes them. On the clipboard and in
+        Downloads. By default only what changed since the last complete pull; --all asks for everyone.
+
     python -m moodle status <assignment id>
         What's done for the assignment, and any file names OneDrive would refuse.
 
@@ -44,7 +49,7 @@ import re
 import sys
 from pathlib import Path
 
-from moodle import guide, ingest, lock, paths, send, send_grades, status, upload, upload_log
+from moodle import console_script, guide, ingest, lock, paths, send, send_grades, status, upload, upload_log
 
 
 def make_driver() -> send.MoodleDriver:
@@ -164,6 +169,11 @@ def main() -> None:
                             help="a ZIP downloaded by hand; repeat it for several. Default: every ZIP of the assignment "
                                  "waiting in Downloads (or the list of parts the site's download left there)")
 
+    script_cmd = commands.add_parser("script", help="the pull script a person pastes into the browser console")
+    script_cmd.add_argument("assignment_id")
+    script_cmd.add_argument("--all", action="store_true", help="everyone, not only what changed since the last pull")
+    script_cmd.add_argument("--limit", type=int, default=0, help="at most this many students (a partial pull)")
+
     status_cmd = commands.add_parser("status", help="show what's done for an assignment")
     status_cmd.add_argument("assignment_id")
 
@@ -223,6 +233,13 @@ def main() -> None:
 
     if args.command == "list":
         print_list(args.assignment_id)
+        return
+
+    if args.command == "script":  # also for an assignment with no folder yet: its first pull
+        since = 0 if args.all else console_script.since_ms(args.assignment_id)
+        text = console_script.build(args.assignment_id, since, args.limit)
+        path = console_script.save(args.assignment_id, text)
+        print(console_script.steps(args.assignment_id, since, args.limit, path, console_script.to_clipboard(text)))
         return
 
     target = paths.assignment_dir(args.assignment_id)

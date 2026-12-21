@@ -1128,6 +1128,13 @@ def draw_marked(pdf: bytes, g: Graded, ctx: Context, pages: int) -> bytes:
     return mark_pdf(pdf, g, ctx) if len(g.marks) > n else marked
 
 
+def split_note(g: Graded) -> None:
+    """long_page = "split": the work was one long page, cut into pages and graded. The grade page says so, with how to
+    hand in next time (Nadav, 18.12.2026, hw6: OneNote exports), next to any technical note Claude wrote."""
+    if _options.LONG_PAGE_SPLIT_NOTE not in g.technical_note:
+        g.technical_note = " ".join(filter(None, [_options.LONG_PAGE_SPLIT_NOTE, g.technical_note]))
+
+
 def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     """The work is not graded (one long page, or a scan too poor all through): 0 by the rubric, nothing drawn on the
     pages, and `why` on the grade page. What was handed in (`submitted`, `typed`) stays as read: the course grade
@@ -1844,8 +1851,9 @@ NOTE_COST = {"ink": 8, "over": 60, "zone": 1, "far": 1.0, "line": 2, "photo": 6,
 NOTE_SMALLER = (0.9, 0.8)
 NOTE_FLOOR = min(NOTE_SMALLER)
 NOTE_MIN_SIZE = 11  # points: never smaller than this by choice
-NOTE_SIZE = 16  # a note's size on a letter page (12 until 2026-12-08: on an A4 page the text was 1.3% of the page's
-#                height, against 1.8% on hw5 0250, whose notes read well beside the writing)
+NOTE_SIZE = 14  # a note's size on a letter page (12 until 2026-12-08: on an A4 page the text was 1.3% of the page's
+#                height, against 1.8% on hw5 0250, whose notes read well beside the writing; 16 until 2026-12-17:
+#                on hw6 0058 the notes crowded each other where the page had little room, and 14 read well there)
 # _write never shrinks a note below this part of its size (hw5 0900, 2026-12-08: rtl.fit went down to 4 points and a
 # note in a narrow place came out unreadable). The smallest size a place is measured for (NOTE_SMALLER) fits by it
 
@@ -3058,6 +3066,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
         set_not_graded(g, ctx, _options.NOT_GRADED_LONG_PAGE)
+    elif long_page and ctx.options["technical_note"]:
+        split_note(g)
     elif one_page and ctx.options["one_page"] and not g.not_graded and sum(map(bool, g.submitted)) > 1:
         set_not_graded(g, ctx, _options.NOT_GRADED_ONE_PAGE)  # הצוות, 7.12: כל העבודה בעמוד אחד, גם כשהוא לא ארוך
     g.marks = marks_to_page(g.marks, images)
@@ -3362,7 +3372,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
         try:
-            long_page = ctx.options["long_page"] == "not_graded" and one_long_page(files[n], ctx.options["long_page_ratio"])
+            long_page = one_long_page(files[n], ctx.options["long_page_ratio"])
             g, out = grade_one(pdf, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask, copies=copies.get(n),
                                long_page=long_page, one_page=page_count(files[n]) == 1)
         except Exception as e:
@@ -3487,13 +3497,14 @@ def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
 
 
 def save_review(assignment_dir: Path, number: str, points: list, comments: list, feedback: str, by: str,
-                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None,
+                submitted: list | None = None) -> dict:
     """מה שאדם החליט בבדיקה הידנית או בעריכת ציון: ניקוד והערה לכל שאלה, משוב, וסיבה (חובה כשמשנים ציון קיים).
     הכול עובר דרך grading/grade_edit.edit_grade: הציון מתעדכן בכל היעדים (PDF מסומן, Grading notes, קובץ הציונים
     של מי שבמחשב הזה כשורה מאושרת, ובעתיד מסד הנתונים), והשינוי נרשם ביומן. מחזיר את הציון."""
     from .grade_edit import edit_grade  # grade_edit מייבא את הקובץ הזה
     return edit_grade(assignment_dir, number, points, comments, feedback, by, reason=reason, mistakes=mistakes,
-                      marks=marks)
+                      marks=marks, submitted=submitted)
 
 
 def _ledger(assignment_dir: Path, action: str, by: str, **details) -> None:

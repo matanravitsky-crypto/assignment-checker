@@ -151,6 +151,13 @@ def test_the_opening_part_comes_first_and_the_cover_no_longer_repeats_its_number
     assert "0001" not in sum_part and "הגשה 0016" not in sum_part
 
 
+def test_the_main_problems_come_before_the_page_of_charts():
+    html = render.render(full_model(themed_summary()), katex=False).split("<body>")[1]
+    order = [html.index(x) for x in ("<h1>", "בעיות מרכזיות והמלצות", '<div class="p1 own-page">', "התפלגות הציונים",
+                                     "תמונה כללית", 'class="cover')]
+    assert order == sorted(order)
+
+
 def test_without_an_opening_part_the_report_is_as_before():
     html = render.render(full_model(None), katex=False)
     assert 'class="sum"' not in html and 'class="tiles"' in html

@@ -16,6 +16,8 @@ import base64
 import json
 import mimetypes
 import os
+import re
+import shutil
 import threading
 import webbrowser
 from http import HTTPStatus
@@ -26,9 +28,9 @@ from urllib.parse import parse_qs, urlparse
 import stats
 from datastore import ledger
 from grading import grade as grading, grade_edit
-from moodle import moodle_table, paths, settings as cfg
+from moodle import access, claims, moodle_table, paths, settings as cfg
 
-from . import actions, folder_view, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -38,7 +40,28 @@ SITE_ORIGINS = ("https://bodek-hacham.vercel.app",)
 # המקור הזה מקבל CORS רק לכתובות /api/sync/, ורק לקריאה
 SYNC_ORIGIN = "https://bgu365-my.sharepoint.com"
 SYNC_PREFIX = "/api/sync/"
+# מודל: הסקריפט שהאדם מדביק בעמוד ההגשות (moodle/console_upload.js) לוקח מכאן את קובצי ה-ZIP של ההעלאה ומדווח מה
+# מודל ענה. המקור הזה מקבל CORS רק לכתובות /api/upload/script/, וכל קריאה צריכה את האסימון של הריצה
+MOODLE_ORIGIN = "https://moodle.bgu.ac.il"
+SCRIPT_PREFIX = "/api/upload/script/"
 _lock = threading.Lock()  # משיכה אחת בכל פעם
+# התחברות והרשאות (dashboard/auth.py, permissions.py). רק כשיש רשימת הרשאות בתיקייה (moodle/access.py); בלעדיה
+# השרת עובד כמו תמיד. הכניסות בזיכרון של השרת הזה בלבד
+_sessions = auth.Sessions()
+_keys: auth.GoogleKeys | None = None
+_SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
+
+
+def _course_names(root) -> list[str]:
+    """הקורסים שאפשר לתת עליהם הרשאה: אלה שהאתר מציג."""
+    return [c.name for c in folder_view.courses(root) if folder_view.is_course(c)]
+
+
+def _google_keys() -> auth.GoogleKeys:
+    global _keys
+    if _keys is None:
+        _keys = auth.GoogleKeys()
+    return _keys
 FILE_TYPES = (".pdf", ".jpg", ".jpeg", ".png")  # מה אפשר להוריד מ-"1 - Submissions to grade"
 STALE_UPLOAD = "הקבצים השתנו מאז ההכנה. צריך ללחוץ שוב על 'העלה למודל'."
 # כתובת → (הפעולה ב-actions, איך קוראים לה בהודעת שגיאה). אלה רצות תחת _lock
@@ -58,6 +81,8 @@ class Handler(SimpleHTTPRequestHandler):
     def log_request(self, code="-", size="-"):  # שקט בקונסול, חוץ משגיאות
         try:
             if int(code) >= 400:
+                # המפתח של הכניסה, כשהוא בכתובת (תמונות וקבצים), לא נכתב ליומן
+                self.requestline = _SESSION_IN_URL.sub(r"\1...", getattr(self, "requestline", ""))
                 super().log_request(code, size)
         except (TypeError, ValueError):
             pass
@@ -77,7 +102,8 @@ class Handler(SimpleHTTPRequestHandler):
         # האתר הציבורי קורא את התשובות (CORS). אתרים אחרים לא
         headers = getattr(self, "headers", None)
         origin = headers.get("Origin") if headers else None
-        if origin in SITE_ORIGINS or (origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)):
+        if origin in SITE_ORIGINS or (origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)) \
+                or (origin == MOODLE_ORIGIN and self.path.startswith(SCRIPT_PREFIX)):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         if not urlparse(getattr(self, "path", "") or "").path.startswith("/api/"):
@@ -89,15 +115,56 @@ class Handler(SimpleHTTPRequestHandler):
         """בקשת ה-preflight של הדפדפן לפני שהאתר הציבורי פונה לשרת (כולל Private Network Access של Chrome)."""
         origin = self.headers.get("Origin")
         sync = origin == SYNC_ORIGIN and self.path.startswith(SYNC_PREFIX)
-        if not self._host_ok() or (origin not in SITE_ORIGINS and not sync):
+        script = origin == MOODLE_ORIGIN and self.path.startswith(SCRIPT_PREFIX)
+        if not self._host_ok() or (origin not in SITE_ORIGINS and not sync and not script):
             return self.send_error(HTTPStatus.FORBIDDEN)
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Methods", "GET" if sync else "GET, POST")
-        self.send_header("Access-Control-Allow-Headers", f"Content-Type, {HEADER}")
+        self.send_header("Access-Control-Allow-Headers", f"Content-Type, {HEADER}, {permissions.HEADER}")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    # ---------- הרשאות ----------
+    _person: dict | None = None  # מי מחובר בבקשה הזו (שורה מרשימת ההרשאות); None גם כשאין הרשאות בכלל
+
+    def _gate(self, method: str, path: str, params) -> bool:
+        """האם הבקשה ממשיכה. כשיש רשימת הרשאות: מזהה את מי שפונה לפי המפתח של הכניסה, ובודק מול הטבלה
+        ב-permissions.py. מי שלא עובר מקבל כאן תשובה (401 בלי התחברות, 403 בלי הרשאה) והבקשה נעצרת."""
+        self._person = None
+        root = actions.root_info()[0]
+        if not root or not access.enabled(root):
+            return True
+        params = params if isinstance(params, dict) else {}
+        what = permissions.need(method, path)
+        key = self.headers.get(permissions.HEADER) or (params.get(permissions.QUERY) if method == "GET" else None)
+        try:
+            self._person = auth.current(root, key, _sessions)
+        except access.Broken as e:
+            if what == permissions.OPEN:
+                return True  # האתר ומסך ההתחברות נטענים, ו-/api/auth אומר מה הבעיה
+            self._json({"error": str(e), "locked": True}, HTTPStatus.SERVICE_UNAVAILABLE)
+            return False
+        if permissions.allowed(self._person, what, permissions.course_of(path, params)):
+            return True
+        if self._person is None:
+            self._json({"error": permissions.NOT_SIGNED_IN, "signIn": True}, HTTPStatus.UNAUTHORIZED)
+        else:
+            self._json({"error": permissions.NOT_ALLOWED}, HTTPStatus.FORBIDDEN)
+        return False
+
+    def _auth_view(self) -> dict:
+        """למסך ההתחברות: האם יש הרשאות, מזהה האפליקציה ב-Google, ומי מחובר."""
+        root = actions.root_info()[0]
+        on, problem = bool(root and access.enabled(root)), None
+        if on:
+            try:
+                access.read(root)
+            except access.Broken as e:
+                problem = str(e)
+        return {"on": on, "clientId": auth.client_id(), "me": permissions.me(self._person), "problem": problem,
+                "conflicts": access.conflicts(root) if on else []}
 
     # ---------- תשובות ----------
     def _json(self, data, status=HTTPStatus.OK):
@@ -143,15 +210,25 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._host_ok():
             return self.send_error(HTTPStatus.FORBIDDEN)
         url = urlparse(self.path)
+        if not self._gate("GET", url.path, {k: v[0] for k, v in parse_qs(url.query).items()}):
+            return
+        if url.path == "/api/auth":
+            return self._json(self._auth_view())
+        if url.path == "/api/access":  # מסך "הרשאות": רק מנהל מגיע לכאן (permissions.GET)
+            root = self._root()
+            return root and self._json(permissions.access_view(root, _course_names(root), self._person))
         if url.path == "/api/health":
             # עונה מיד: מצב Claude Code נבדק ברקע (quick_status). checking=true עד שיש תשובה, והאתר שואל שוב
             root, err = actions.root_info()
             st, via = actions.quick_status(), actions.quick_via()
             return self._json({"ok": True, "root": str(root) if root else None, "error": err,
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
-                               "checking": st is None and via is None, "version": updater.version()})
+                               "checking": st is None and via is None, "version": updater.version(),
+                               "access": bool(root and access.enabled(root)),
+                               # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
+                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN})
         if url.path == "/api/upload":
-            return self._json(actions.send_status())
+            return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":
             # כמה ציונים יעלו בלחיצה על "העלה ציונים" (מספרים בלבד). לא נוגע במודל
             root = self._root()
@@ -184,7 +261,7 @@ class Handler(SimpleHTTPRequestHandler):
             # ?have=<id>:<sig>,...: המטלות שכבר יש לאתר. מטלה שלא השתנתה חוזרת בלי התוכן שלה ("same")
             root = self._root()
             have = dict(x.split(":", 1) for x in parse_qs(url.query).get("have", [""])[0].split(",") if ":" in x)
-            return root and self._json(actions.state(root, have))
+            return root and self._json(permissions.state(self._person, actions.state(root, have)))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
             # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
@@ -197,7 +274,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             try:
-                return self._json(actions.integrity_view(root, q.get("course"), q.get("assignment")))
+                return self._json(permissions.by_course(
+                    self._person, actions.integrity_view(root, q.get("course"), q.get("assignment")), permissions.STAFF))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/course/options":
@@ -211,7 +289,8 @@ class Handler(SimpleHTTPRequestHandler):
             root = self._root()
             if not root:
                 return
-            return self._json(actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]))
+            return self._json(permissions.by_course(
+                self._person, actions.stats_view(root, parse_qs(url.query).get("course", [None])[0]), "sees:stats"))
         if url.path in ("/api/report", "/api/report/file"):
             # הדוח המקצועי לסגל: מה לבחור בחלון (ועל הדוח השמור), או הדוח השמור עצמו להורדה
             root = self._root()
@@ -230,11 +309,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "אין דוח שמור למטלה הזו"}, HTTPStatus.NOT_FOUND)
             return self._pdf(*found)
         if url.path == "/api/grade":
-            return self._json(actions.grade_status())
+            return self._json(permissions.job(self._person, actions.grade_status()))
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
-            return self._json(actions.pull_status())
+            return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/copying":
-            return self._json(actions.copying_status())
+            return self._json(permissions.job(self._person, actions.copying_status()))
         if url.path == "/api/claims":
             # מי לקח איזו עבודה. האתר שואל כל כמה שניות, כדי לראות מה אחרים בצוות סימנו
             root = self._root()
@@ -249,7 +328,7 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path == "/api/pull":  # כמה התקדמה המשיכה, בזמן שה-POST שלה עוד רץ
-            return self._json(actions.pull_status())
+            return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/grade-log":
             # יומן העריכות של ציון עבודה אחת: מי, מתי, מאיזה ציון לאיזה ולמה (activity_log)
             root = self._root()
@@ -339,6 +418,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if url.path.startswith(SYNC_PREFIX):
             return self._sync(url)
+        if url.path.startswith(SCRIPT_PREFIX):
+            return self._script_upload(url)
         if url.path.startswith("/api/"):
             return self.send_error(HTTPStatus.NOT_FOUND)
         return super().do_GET()
@@ -378,13 +459,105 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.NOT_FOUND)
         return self.send_error(HTTPStatus.NOT_FOUND)
 
+    def _script_upload(self, url, body: dict | None = None, sheet: bytes | None = None) -> None:
+        """בשביל moodle/console_upload.js בלשונית של מודל: ה-ZIP הבא של ההעלאה שמחכה, הקובץ עצמו, ומה מודל ענה.
+        רק עם האסימון של הריצה (נוצר ב"העלה למודל" ונכתב לסקריפט), ורק ה-ZIP שהסקריפט מחזיק עכשיו."""
+        origin = self.headers.get("Origin")
+        local = origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
+        driver = actions.script_driver(parse_qs(url.query).get("token", [""])[0])
+        if driver is None or not (local or origin == MOODLE_ORIGIN or origin in SITE_ORIGINS):
+            return self.send_error(HTTPStatus.FORBIDDEN)
+        if sheet is not None:
+            return self._json({"ok": driver.worksheet(sheet)})
+        if body is not None:
+            if url.path != SCRIPT_PREFIX + "result":
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self._json({"ok": driver.result(body)})
+        if url.path == SCRIPT_PREFIX + "next":
+            return self._json(driver.next())
+        if url.path == SCRIPT_PREFIX + "zip":
+            path = driver.zip_path(parse_qs(url.query).get("name", [""])[0])
+            if path is None or not path.is_file():
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(path, "rb") as f:
+                shutil.copyfileobj(f, self.wfile, 1 << 20)
+            return
+        return self.send_error(HTTPStatus.NOT_FOUND)
+
     # ---------- POST ----------
     def do_POST(self):
+        if self._host_ok() and urlparse(self.path).path == SCRIPT_PREFIX + "worksheet":
+            # גיליון הציונים שהסקריפט הביא ממודל: הקובץ עצמו, לא JSON. נשמר רק בתיקייה של הריצה, מחוץ לתיקייה המשותפת
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if not 0 < n <= actions.script_upload.WORKSHEET_MAX_BYTES:
+                self.close_connection = True
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            return self._script_upload(urlparse(self.path), sheet=self.rfile.read(n))
+        if self._host_ok() and urlparse(self.path).path == SCRIPT_PREFIX + "result":
+            # מהסקריפט בלשונית של מודל: בלי הכותרת של האתר, עם האסימון של הריצה (נבדק ב-_script_upload)
+            try:
+                body = self._body()
+            except ValueError:
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            return self._script_upload(urlparse(self.path), body if isinstance(body, dict) else {})
         if not self._host_ok() or not self._write_ok():
             self._discard_body()  # else Windows may reset the connection before the client reads the 403
             return self.send_error(HTTPStatus.FORBIDDEN)
         url = urlparse(self.path)
         body = self._body()
+        if not self._gate("POST", url.path, body):
+            return
+        if url.path == "/api/auth/login":
+            # האישור החתום ש-Google נתן לדפדפן (credential) ← כניסה. dashboard/auth.py בודק אותו ואת רשימת ההרשאות
+            root = actions.root_info()[0]
+            if not root or not access.enabled(root):
+                return self._json({"error": "במערכת הזו אין הרשאות, ולכן אין צורך להתחבר."}, HTTPStatus.CONFLICT)
+            try:
+                got = auth.sign_in(root, body.get("credential") if isinstance(body, dict) else None, _google_keys(), _sessions)
+            except auth.AuthError as e:
+                return self._json({"error": str(e), "reason": e.reason}, HTTPStatus.UNAUTHORIZED)
+            if got["person"].get("name") and not claims.name_set():
+                # מחשב שעוד לא נקבע בו שם בצוות: השם מרשימת ההרשאות (מי בדק, מי לקח). שם שכבר נקבע לא משתנה
+                try:
+                    actions.set_my_name(root, got["person"]["name"])
+                except actions.UserError:
+                    pass
+            return self._json({"key": got["key"], "until": got["until"], "me": permissions.me(got["person"])})
+        if url.path == "/api/access":
+            root = actions.root_info()[0]
+            if not root or self._person is None:
+                return self._json({"error": "במערכת הזו עוד אין רשימת הרשאות."}, HTTPStatus.CONFLICT)
+            try:
+                permissions.access_change(root, self._person["email"], body)
+            except access.AccessError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except TypeError:
+                return self._json({"error": "בקשה לא תקינה."}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._json(permissions.access_view(root, _course_names(root), access.person(root, self._person["email"])))
+        if url.path == "/api/courses":  # קורס חדש: רק אדמין מגיע לכאן (permissions.POST), ורק כשיש רשימת הרשאות
+            root = actions.root_info()[0]
+            if not root or self._person is None:
+                return self._json({"error": "במערכת הזו עוד אין רשימת הרשאות."}, HTTPStatus.CONFLICT)
+            try:
+                if body.get("manager"):
+                    permissions.course_manager(root, self._person["email"], body["manager"], None)
+                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"])
+                if body.get("manager"):  # מי שינהל את הקורס: מתווסף כמנהל קורס, או שהקורס מתווסף למנהל קורס קיים
+                    permissions.course_manager(root, self._person["email"], body["manager"], made["folder"])
+            except (actions.UserError, access.AccessError) as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self._json(permissions.access_view(root, _course_names(root), self._person) | {"made": made})
+        if url.path == "/api/auth/logout":
+            _sessions.close(self.headers.get(permissions.HEADER))
+            return self._json({"ok": True})
         if url.path == "/api/claude/login":  # these two work on this computer, not on the shared folder: no root needed
             return self._json(actions.start_claude_login(restart=body.get("restart") is True))
         if url.path == "/api/claude/install":
@@ -407,9 +580,24 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/refresh":
             # הכפתור "סנכרון": קורא מחדש את כל התיקייה ובודק ש-OneDrive מסנכרן אותה (מפעיל אותו אם הוא לא רץ)
             try:
-                return self._json(actions.refresh(root))
+                got = actions.refresh(root)
+                return self._json({**got, "state": permissions.state(self._person, got["state"])} if "state" in got else got)
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
+        if url.path == "/api/pull" and body.get("cancel") is True:  # "ביטול" בזמן שהמשיכה מחכה לסקריפט
+            return self._json(actions.cancel_script_wait())
+        if url.path == "/api/pull" and body.get("script") is True:
+            # הסקריפט שהאדם מדביק ב-console של מודל, והכתובת של עמוד ההגשות. לא מתחיל משיכה (אותה כתובת: אותה הרשאה)
+            if not body.get("course") or not body.get("assignment"):
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self._json(actions.pull_script(
+                    root, body["course"], body["assignment"], str(body["moodleId"]) if body.get("moodleId") else None,
+                    body.get("full") is True, body["limit"] if type(body.get("limit")) is int and body["limit"] > 0 else 0))
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if url.path in _LOCKED_STEPS:
             # משיכה: moodle ingest. החזרה: moodle upload. הכנת העלאה: moodle send. אחת בכל פעם
             course, assignment = body.get("course"), body.get("assignment")
@@ -426,6 +614,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if url.path == "/api/pull" and not extra.get("full") and isinstance(body.get("limit"), int) \
                         and not isinstance(body.get("limit"), bool) and body["limit"] > 0:
                     extra["limit"] = body["limit"]  # רק כמה הגשות (למשל לניסוי), לא את כולן
+                if url.path == "/api/upload/prepare" and body.get("byScript") is True:
+                    extra["by_script"] = True  # קובצי ZIP בגודל של העלאה בסקריפט
+                if url.path == "/api/pull" and body.get("byScript") is True:  # האדם מוריד בסקריפט, Claude לא פותח את מודל
+                    extra["by_script"] = True
                 return self._json(getattr(actions, run)(root, course, assignment, **extra))
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
@@ -441,7 +633,12 @@ class Handler(SimpleHTTPRequestHandler):
             if not course or not assignment or not isinstance(batch_id, str) or not batch_id:
                 return self._json({"error": "חסרים קורס, מטלה ומזהה אצווה"}, HTTPStatus.BAD_REQUEST)
             try:
-                return self._json(actions.start_send(root, course, assignment, batch_id), HTTPStatus.ACCEPTED)
+                script = {}
+                if body.get("byScript") is True:  # האדם מדביק סקריפט בעמוד של מודל; Claude לא פותח את מודל
+                    port = self.server.server_address[1]
+                    script = {"by_script": True, "dry_run": body.get("dryRun") is True,
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
+                return self._json(actions.start_send(root, course, assignment, batch_id, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:  # למשל התוסף בכרום או מודל לא מחוברים (actions.require_moodle)
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except ValueError as e:
@@ -452,13 +649,31 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except RuntimeError as e:
                 return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+        if url.path == "/api/upload/verify/start":
+            # רק הווידוא מול מודל (קריאה בלבד): הסקריפט קורא מה יש אצל כל סטודנט, והמערכת משווה למה שנשלח
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            try:
+                port = self.server.server_address[1]
+                home = [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+                return self._json(actions.start_verify(root, course, assignment, home=home), HTTPStatus.ACCEPTED)
+            except LookupError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
         if url.path == "/api/grades/start":
             # הכפתור "העלה ציונים", אחרי "כן" של אדם. רץ ברקע, והאתר שואל על המצב ב-GET /api/upload
             course, assignment = body.get("course"), body.get("assignment")
             if not course or not assignment:
                 return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
             try:
-                return self._json(actions.start_grades(root, course, assignment), HTTPStatus.ACCEPTED)
+                script = {}
+                if body.get("byScript") is True:  # כמו בקבצים: האדם מדביק סקריפט בעמוד של מודל
+                    port = self.server.server_address[1]
+                    script = {"by_script": True, "dry_run": body.get("dryRun") is True,
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
+                return self._json(actions.start_grades(root, course, assignment, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except FileNotFoundError as e:
@@ -643,7 +858,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.save_review(root, course, assignment, number, points, body.get("comments") or [],
                                                       str(body.get("feedback") or ""), body.get("mistakes"),
-                                                      reason=str(body.get("reason") or ""), marks=body.get("marks")))
+                                                      reason=str(body.get("reason") or ""), marks=body.get("marks"),
+                                                      submitted=body.get("submitted")))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except grade_edit.ReasonRequired as e:
