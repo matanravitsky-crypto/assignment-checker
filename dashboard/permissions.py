@@ -87,6 +87,7 @@ POST = {
     "/api/upload/start": "can:return",
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
+    "/api/upload/verify/start": "can:return",  # the check against Moodle after an upload: reads only
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש
