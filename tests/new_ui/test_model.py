@@ -17,3 +17,9 @@ def test_model_js_passes_its_node_tests():
     r = subprocess.run([NODE, str(ROOT / "tests" / "new_ui" / "model_test.js")], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_api_js_passes_its_node_tests():
+    r = subprocess.run([NODE, str(ROOT / "tests" / "new_ui" / "api_test.js")], cwd=ROOT,
+                       capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
