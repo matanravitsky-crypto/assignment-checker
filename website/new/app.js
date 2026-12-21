@@ -108,10 +108,10 @@
     csScope: ["הגדרות הקורס", [
       "<b>מה נשמר כאן:</b> רמת הבדיקה, ממה להתעלם, הציון במודל, הכללים לקורס והמלל החופשי (בלשונית \"במילים שלי\"). הכול חל על כל ההגשות של הקורס.",
       `<b>"שמור"</b> כותב קובץ משלך בתיקיית הקורס בתיקייה המשותפת (Course settings/&lt;השם שלך&gt;.json). כל אחד בצוות כותב רק לקובץ שלו, וההגדרות שנשמרו אחרונות (לפי השעה) הן שבתוקף, בכל המחשבים.`,
-      "<b>הבדיקה</b> קוראת את הרמה, ממה להתעלם, הכללים והמלל החופשי בכל עבודה שהיא בודקת, ושולחת אותם ל-Claude יחד עם המחוון. עבודה שכבר נבדקה לא משתנה עד שבודקים אותה שוב.",
+      "<b>הבדיקה</b> קוראת את הרמה, ממה להתעלם, הכללים והמלל החופשי פעם אחת, כשהיא מתחילה, ושולחת אותם ל-Claude יחד עם המחוון בכל עבודה. בדיקה שכבר התחילה, במחשב הזה או אצל מישהו אחר בצוות, ממשיכה עד הסוף עם ההגדרות שהיו כשהתחילה, וההגדרות החדשות חלות מהבדיקה הבאה. עבודה שכבר נבדקה לא משתנה עד שבודקים אותה שוב.",
       "<b>הציון במודל</b> נקבע לפי ההגדרה כשמכינים את ההעלאה הבאה. הגשה שיש לה מדיניות ציון משלה (כמו הגשה 0 באלגברה לינארית) נשארת איתה.",
       "קורס שאף אחד לא שמר לו הגדרות נבדק ועולה למודל בדיוק כמו היום. סקיל בדיקה של מחוון (grade-&lt;קורס&gt;-&lt;מספר&gt;) שנבנה לפני השינוי בודק לפי ההגדרות שהיו כשנבנה, עד שבונים אותו מחדש.",
-      "לפני כל שמירה הדף בודק שאף אחד לא שמר בינתיים. אם מישהו שמר, שום דבר לא נשמר עד שבוחרים: לשמור את שלך מעל, או לטעון את מה שנשמר."]],
+      "לפני כל שמירה הדף בודק אם מישהו שמר מאז שהדף נפתח, מבין השמירות שכבר הגיעו למחשב הזה. אם כן, שום דבר לא נשמר עד שבוחרים: לשמור את שלך מעל, או לטעון את מה שנשמר. שמירה של מישהו אחר שעוד לא הגיעה לכאן דרך OneDrive לא נראית בבדיקה הזו, ובכל מקרה השמירה האחרונה (לפי השעה) היא שבתוקף."]],
     csLevel: ["רמת הבדיקה", [
       `<b>רגילה</b>: כל טעות מורידה את מה שכתוב בעמודת "רגיל" של המחוון. כך נבדק היום.`,
       `<b>מקלה</b>: כל ניכוי של "רגיל" פחות נקודה, ולא פחות מ-0. טעות שהניכוי שלה יורד ל-0 עדיין מסומנת במקומה עם הערה.`,
@@ -129,13 +129,13 @@
       "ציון קבוע וטבלת המרה חלים על כל עבודה שנבדקה, גם לפני השמירה, מההעלאה הבאה. ציון גבוה מהציון המרבי של ההגשה (בדרך כלל 100) לא עולה למודל.",
       "בקובצי הציונים וב-PDF שהסטודנט מקבל נשאר הציון של המחוון. הגשה עם מדיניות ציון משלה לא משתנה."]],
     csLearned: ["כללים לקורס", [
-      `כל כלל נשלח לבודק כמו שנכתב, תחת "כללים שהצוות קבע לקורס", בכל עבודה שנבדקת בקורס אחרי השמירה.`,
+      `כל כלל נשלח לבודק כמו שנכתב, תחת "כללים שהצוות קבע לקורס", בכל בדיקה שמתחילה בקורס אחרי השמירה.`,
       `<b>"הוספת הגדרה"</b> מוסיפה כלל לטופס, עם השם שלך והשעה. הוא בתוקף רק אחרי "שמור", וכך גם עריכה ומחיקה.`,
       "עד 200 כללים, כל אחד עד 500 תווים."]],
     csFree: ["במילים שלי", [
-      `הטקסט נשלח לבודק בדיוק כמו שנכתב, תחת "מה שהצוות כתב על הקורס במילים שלו", בכל עבודה שנבדקת בקורס אחרי השמירה. אין כאן תרגום לכללים.`,
-      `<b>"כך זה יגיע לבודק"</b> מפרק את הטקסט לשורות, כדי שתוכלו לבדוק כל אחת. שורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
-      `שורה שנגמרת ב-? או שכתוב בה "לא בטוח" נשמעת כמו שאלה. הבודק לא יענה עליה, ולכן כדאי לכתוב מה עושים.`,
+      `הטקסט נשלח לבודק בדיוק כמו שנכתב, כולו, תחת "מה שהצוות כתב על הקורס במילים שלו", בכל הגשה של הקורס, בכל בדיקה שמתחילה אחרי השמירה. אין כאן תרגום לכללים.`,
+      `<b>"הטקסט, שורה אחרי שורה"</b> רק עוזר לקרוא: הוא מפרק את הטקסט לשורות כדי שיהיה קל לבדוק כל אחת. הבודק מקבל את הטקסט כולו, ושורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
+      `שורה שנגמרת ב-? או שכתוב בה "לא בטוח" נשמעת כמו שאלה. הבודק מקבל אותה כמו שהיא, ולכן כדאי לכתוב מה עושים.`,
       `נשמר עם שאר ההגדרות ב"שמור". עד 5000 תווים.`]],
     notYet: ["עוד לא מחובר", [
       "המסך הזה עוד לא מחובר למערכת בממשק החדש, ולכן אין בו מספרים.",
@@ -1721,6 +1721,9 @@
   const CS_ROUTES = ["course-settings", "course-free"];
   const CS_FIRST = "קודם שומרים או מבטלים את השינויים בהגדרות הקורס.";
   const LEARN_FIRST = "קודם מוסיפים או מבטלים את הכלל הפתוח.";
+  // grading reads the course settings once, when a run starts (grading.load_context before its loop)
+  const SAVED_NEXT = "בדיקה שכבר רצה, כאן או אצל מישהו אחר בצוות, ממשיכה עם ההגדרות שהיו כשהתחילה. החדשות חלות מהבדיקה הבאה.";
+  const SAVED = `ההגדרות נשמרו. ${SAVED_NEXT}`;
   const courseFolder = () => { const c = course(); return c ? c.folder || ((c.assignments || [])[0] || {}).courseFolder || null : null; };
   const csOf = (folder = courseFolder()) => (folder ? S.csEdit[folder] || null : null);
   const csOpenRule = (E) => !!E && (E.adding || E.editI != null);
@@ -1747,16 +1750,25 @@
   function rangesHTML(table) {
     const R = NM.tableRanges(table);
     if (!R.rows.length) return "";
-    return `<span class="muted">כך יעלה למודל:</span><ul>${R.under != null ? `<li>מתחת ל-${nums(R.under)} ← הציון עצמו</li>` : ""}${R.rows.map((r) => `<li>${r.until == null ? `${nums(r.from)} ומעלה` : `${nums(r.from)} עד פחות מ-${nums(r.until)}`} ← <b>${nums(r.to)}</b></li>`).join("")}</ul>`;
+    return `<span class="muted">כך יעלה למודל:</span><ul>${R.under != null ? `<li>מתחת ל-${nums(R.under)} ← הציון עצמו</li>` : ""}${R.rows.map((r) => `<li>${r.until == null ? `${nums(r.from)} ומעלה` : `${nums(r.from)} עד פחות מ-${nums(r.until)}`} ← <b>${nums(NM.gNum(r.to))}</b></li>`).join("")}</ul>`;
+  }
+  // "נסו ציון": what Moodle gets for the grade typed, or that it doesn't go up (NM.moodleTry)
+  const tryOutHTML = (s, raw) => { const got = NM.moodleTry(s, raw); return got === null
+    ? `<b class="warn-text">לא עולה למודל</b> <span class="muted">(רק ציון מ-0 עד 100)</span>` : `<b>${nums(got)}</b> במודל`; };
+  // the assignments of the course that keep their own Moodle policy (NM.ownMoodlePolicy): no mode here touches them
+  function ownPolicyHTML(E) {
+    const own = NM.ownMoodlePolicy((course() || {}).assignments, NM.csDraft(E.base).moodle.mode);
+    if (!own.length) return "";
+    return `<p class="muted cs-own">לא חל על: ${own.map((a) => esc(shortTitle(a))).join(", ")} (${own.length === 1 ? "מדיניות ציון משלה במודל" : "לכל אחת מדיניות ציון משלה במודל"}).</p>`;
   }
   // a few grades and what Moodle gets for each under the form as it is; under share, what share does to works graded before
   function csPreviewHTML(E) {
-    const s = NM.csBody(E.draft), m = s.moodle;
-    if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>`;
-    if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>`;
-    if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>`;
+    const s = NM.csBody(E.draft), m = s.moodle, own = ownPolicyHTML(E);
+    if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>${own}`;
+    if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>${own}`;
+    if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>${own}`;
     return `<div class="cs-samples">${NM.moodleSamples(s).map((x) => `<span class="cs-sample">${nums(x.grade)} בבדיקה ← <b>${nums(x.moodle)}</b> במודל</span>`).join("")}</div>
-      <div class="example">נסו ציון: <input type="number" id="cs-try" value="${esc(S.csTry)}" min="0" max="100" step="any" aria-label="ציון לדוגמה"> בבדיקה ← <b id="cs-try-out">${esc(NM.moodleGrade(s, Number(S.csTry) || 0))}</b> במודל</div>`;
+      <div class="example">נסו ציון: <input type="number" id="cs-try" value="${esc(S.csTry)}" min="0" max="100" step="any" aria-label="ציון לדוגמה"> בבדיקה ← <span id="cs-try-out">${tryOutHTML(s, S.csTry)}</span></div>${own}`;
   }
 
   function csSettingsHTML(E) {
@@ -1806,14 +1818,14 @@
     return panel("כללים לקורס", `<div class="panel-body tight"><ul class="learned">${items}</ul>${add}</div>`, { lg: "csLearned", cls: "full", meta: `${inForce} בתוקף` });
   }
 
-  // "במילים שלי": the text, and its lines as the grader gets them (NM.freeLines)
+  // "במילים שלי": the text, and its lines one by one (NM.freeLines), only to read it: the grader gets the whole text
   const freeMeta = (lines) => { const qs = lines.filter((r) => r.kind === "question").length; return lines.length ? `${plural(lines.length - qs, "הגדרה אחת", "הגדרות")}${qs ? ` · ${plural(qs, "שאלה אחת", "שאלות")}` : ""}` : ""; };
   const freeRulesHTML = (lines) => (lines.length ? `<ul class="free-rules">${lines.map((r, i) => `<li class="${r.kind}">
       <span class="fr-n">${i + 1}</span>
       <div class="fr-t">${esc(r.text)}<small>${r.kind === "question"
-        ? `<span class="tag warn">${ICON.q}נשמע כמו שאלה</span>הבודק יקבל אותה כמו שהיא ולא יענה עליה. כדאי לכתוב מה עושים.`
+        ? `<span class="tag warn">${ICON.q}נשמע כמו שאלה</span>הבודק יקבל אותה כמו שהיא. כדאי לכתוב מה עושים.`
         : `<span class="tag ok">${ICON.check}הגדרה</span>חל על: ${esc(r.scope)}`}</small></div></li>`).join("")}</ul>`
-    : `<div class="empty slim">כשתכתבו, כאן תופיע כל שורה כמו שהבודק יקבל אותה, כדי שתוכלו לוודא שהיא ברורה.</div>`);
+    : `<div class="empty slim">כשתכתבו, כאן תופיע כל שורה לחוד, כדי שיהיה קל לוודא שהיא ברורה. הבודק מקבל את הטקסט כולו, כמו שנכתב.</div>`);
   const freeCountHTML = (text) => { const n = [...text].length, max = NM.CS_MAX.freeText; return `<span class="${n > max ? "warn-text" : "muted"}" id="cs-free-n">${n} / ${max} תווים</span>`; };
   function csFreeHTML(E, c) {
     const text = E.draft.free.text, lines = NM.freeLines(text);
@@ -1823,7 +1835,7 @@
           <textarea id="cs-free" class="free-text" rows="9" aria-label="המלל החופשי" ${E.busy ? "disabled" : ""} placeholder="למשל:&#10;מי שכתב את ההסבר במילים במקום בסימונים לא מאבד נקודות.&#10;בהגשה 3 לא להוריד על סדר השורות במטריצה.&#10;מה עושים עם מי שהגיש את הדף הלא נכון?">${esc(text)}</textarea>
           <div class="free-foot">${freeCountHTML(text)}</div>
         </div>`, { lg: "csFree", cls: "full" })}
-      ${panel("כך זה יגיע לבודק", `<div class="panel-body tight" id="cs-free-rules">${freeRulesHTML(lines)}</div>`, { cls: "full", meta: `<span id="cs-free-meta">${freeMeta(lines)}</span>` })}
+      ${panel("הטקסט, שורה אחרי שורה", `<div class="panel-body tight" id="cs-free-rules">${freeRulesHTML(lines)}</div>`, { cls: "full", meta: `<span id="cs-free-meta">${freeMeta(lines)}</span>` })}
     </div>`;
   }
 
@@ -1892,16 +1904,20 @@
     if (why) { E.error = why; render(); return; }
     E.busy = true; E.error = ""; E.notice = ""; render();
     try {
+      let mine = null;  // a newer save under my name (another tab, a save whose answer was lost): mine to replace
       if (!force) {
-        const now = await NA.courseSettings(folder);
-        if ((now.at || null) !== (E.base.at || null) || (now.by || null) !== (E.base.by || null)) { E.conflict = now; return; }
+        const now = await NA.courseSettings(folder), who = NM.csConflict(E.base, now, myName());
+        if (who === "theirs") { E.conflict = now; return; }
+        if (who === "mine") mine = now;
       }
       const saved = await NA.saveCourseSettings(folder, body);
       E.base = saved; E.draft = NM.csDraft(saved); E.conflict = null;
       S.cset[folder] = { data: saved };  // the grading page's line
       if (saved.by && saved.by !== myName()) {
         E.notice = `נשמר, אבל ההגדרות ש${saved.by} שמר/ה${saved.at ? ` ב-${whenLtr(saved.at)}` : ""} חדשות יותר, ולכן הן שבתוקף ומוצגות כאן.`;
-      } else toast("ההגדרות נשמרו. כל עבודה שנבדקת מעכשיו בקורס הולכת לפיהן.");
+      } else if (mine) {
+        E.notice = `ההגדרות נשמרו. שמרת אותן גם${mine.at ? ` ב-${whenLtr(mine.at)}` : ""} (בחלון אחר, או בשמירה שהתשובה עליה לא הגיעה), ועכשיו בתוקף מה שבטופס הזה. ${SAVED_NEXT}`;
+      } else toast(SAVED);
     } catch (e) {
       E.error = NA.describeError(e);
     } finally {
@@ -2290,7 +2306,11 @@
       csChanged(E); render();
       return;
     }
-    if (t.id === "course-select") { S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null; render(); return; }
+    if (t.id === "course-select") {
+      S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null;
+      if (CS_ROUTES.includes(route())) csForget();  // the other course's settings are read again, so its header is current
+      render(); return;
+    }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
     if (t.dataset && t.dataset.upPick) { S.up.scope = t.dataset.upPick; render(); return; }
     if (t.id === "ne-q" && S.work && S.work.edit) {
@@ -2326,7 +2346,7 @@
     if (t.id === "cs-try") {
       S.csTry = t.value;
       const E = csOf(), out = $("#cs-try-out");
-      if (E && E.draft && out) out.textContent = NM.moodleGrade(NM.csBody(E.draft), Number(t.value) || 0);
+      if (E && E.draft && out) out.innerHTML = tryOutHTML(NM.csBody(E.draft), t.value);
       return;
     }
     if (t.id === "cs-fixed" || t.dataset.map !== undefined || t.id === "cs-free" || t.id === "learn-new" || t.id === "learn-edit") {
@@ -2372,6 +2392,12 @@
   });
   document.addEventListener("visibilitychange", poll);
   // back, forward or a typed address: refused like the menu while a note or feedback is open on this work
+  // closing or reloading the tab with something not saved (dirtyDrafts): the browser asks in its own words
+  window.addEventListener("beforeunload", (e) => {
+    if (!dirtyDrafts()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
   let lastHash = location.hash;
   window.addEventListener("hashchange", () => {
     const why = openFirst(route());

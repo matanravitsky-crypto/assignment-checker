@@ -522,6 +522,8 @@ tr.slot-empty td b { font-weight: 500; }
 .map-ranges { font-size: 12.5px; }
 .map-ranges ul { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--ink-2); }
 .map-ranges b { display: inline; font-weight: 700; color: var(--ink); }  /* .rcard b is a block */
+.md-opts .rcard > .md-extra, .md-opts .rcard > .map-rows { flex: 1 1 100%; }  /* under the mode's title, not beside it (.md-opts .rcard > div is flex: 1) */
+.cs-own { margin: 10px 0 0; font-size: 13px; }
 .cs-bar { position: relative; z-index: 6; margin-top: 20px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: 0 -6px 18px rgba(16, 24, 40, .07); }
 .cs-bar.stick { position: sticky; bottom: 0; }  /* in view only while something waits to be saved, or a message about the save */
 .cs-bar.dirty { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }

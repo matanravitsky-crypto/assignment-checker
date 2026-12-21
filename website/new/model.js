@@ -376,9 +376,42 @@
       rows: one.map((r, i) => ({ from: r.from, until: i + 1 < one.length ? one[i + 1].from : null, to: r.to })) };
   }
 
-  // a few grades and what Moodle gets for each (moodleGrade); null under share: there the grade is by what was handed in
+  // a grade as the grades files write a converted one (grades._written, f"{x:g}": six significant digits, no ".0")
+  const gNum = (x) => (isNum(x) ? Number(x.toPrecision(6)) : x);
+
+  // a few grades and what Moodle gets for each (moodleGrade, as written); null under share: there the grade is by what
+  // was handed in
   const MOODLE_SAMPLES = [100, 85, 60, 30, 0];
-  const moodleSamples = (s) => (moodleGrade(s, 0) === null ? null : MOODLE_SAMPLES.map((grade) => ({ grade, moodle: moodleGrade(s, grade) })));
+  const moodleSamples = (s) => (moodleGrade(s, 0) === null ? null : MOODLE_SAMPLES.map((grade) => ({ grade, moodle: gNum(moodleGrade(s, grade)) })));
+
+  // a grade typed into the preview ("נסו ציון") and what Moodle gets for it, or null when nothing goes up: grades.to_moodle
+  // converts only a grade Moodle would take (schema.valid_grade: a number from 0 to the assignment's max), and a
+  // converted grade above the max is held back too; null under share as well (there it is by what was handed in)
+  function moodleTry(s, raw, max = 100) {
+    const t = String(raw ?? "").trim(), g = t === "" ? NaN : Number(t);
+    if (!Number.isFinite(g) || g < 0 || g > max) return null;
+    const got = moodleGrade(s, g);
+    return isNum(got) && got >= 0 && got <= max ? gNum(got) : null;
+  }
+
+  // The course's assignments whose Moodle grade keeps a policy of their own (moodle_grade in Assignment details.json):
+  // the course's setting does not touch them (grades.course_policy, to_moodle). /api/state shows the policy as
+  // `coursePolicy`, built with the course's settings of when the assignment's view was built: under the course's
+  // "share" (`courseMode`, the mode read now) every assignment without one of its own shows {perQuestion: "share"} too,
+  // so then only a policy that counts a question otherwise ("any") can be told apart. An own `moodle_grade` that is not
+  // a policy at all doesn't show in the state, so it is not listed
+  function ownMoodlePolicy(assignments, courseMode) {
+    return (Array.isArray(assignments) ? assignments : []).filter((a) => a && !a.empty && a.coursePolicy
+      && (courseMode !== "share" || (a.coursePolicy.perQuestion || "share") !== "share"));
+  }
+
+  // what the page finds when it reads the settings again before a save: "" nobody saved since `base` was read, "mine"
+  // a newer save under my name (another tab, or a save whose answer was lost), "theirs" someone else's (or no name)
+  function csConflict(base, now, me) {
+    const b = base || {}, n = now || {};
+    if ((n.at || null) === (b.at || null) && (n.by || null) === (b.by || null)) return "";
+    return me && n.by === me ? "mine" : "theirs";
+  }
 
   // a time as course_settings writes "at": local, to the second, with its offset ("2026-12-21T09:05:07+02:00")
   const pad2 = (n) => String(n).padStart(2, "0");
@@ -571,6 +604,7 @@
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
+    gNum, moodleTry, ownMoodlePolicy, csConflict,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
     gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,

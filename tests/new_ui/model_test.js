@@ -522,6 +522,53 @@ test("localIso: a time as course_settings writes it (local, with its offset)", (
   assert.strictEqual(NM.localIso(at(2026, 1, 2, 23, 59, 0, 330)), "2026-01-02T23:59:00-05:30");
   assert.strictEqual(NM.localIso(at(2026, 6, 1, 0, 0, 0, 0)), "2026-06-01T00:00:00+00:00");
 });
+test("gNum: a grade as the grades files write it (grades._written, f\"{x:g}\": six significant digits)", () => {
+  assert.strictEqual(NM.gNum(33.333333), 33.3333);
+  assert.strictEqual(NM.gNum(66.6666666), 66.6667);
+  assert.strictEqual(NM.gNum(0.1 + 0.2), 0.3);
+  assert.strictEqual(NM.gNum(100), 100);
+  assert.strictEqual(NM.gNum(0), 0);
+  assert.strictEqual(NM.gNum(null), null);
+});
+test("moodleSamples: what Moodle gets, written as the grades files write it", () => {
+  const t = { moodle: { mode: "table", table: [{ from: 0, to: 33.333333 }] } };
+  assert.deepStrictEqual(NM.moodleSamples(t).map((x) => x.moodle), [33.3333, 33.3333, 33.3333, 33.3333, 33.3333]);
+});
+test("moodleTry: a grade typed into the preview; one Moodle would not take does not go up (grades.to_moodle)", () => {
+  const s = (moodle) => ({ moodle });
+  const grade = s({ mode: "grade" }), table = s({ mode: "table", table: [{ from: 0, to: 0 }, { from: 60, to: 100 }] });
+  assert.strictEqual(NM.moodleTry(grade, "73"), 73);
+  assert.strictEqual(NM.moodleTry(table, "73"), 100);
+  assert.strictEqual(NM.moodleTry(table, "59.5"), 0);
+  assert.strictEqual(NM.moodleTry(s({ mode: "fixed", fixed: 1 }), "0"), 0);
+  for (const bad of ["120", "100.5", "-1", "", "abc", " "]) assert.strictEqual(NM.moodleTry(grade, bad), null, bad);
+  assert.strictEqual(NM.moodleTry(grade, "12", 10), null);  // above the assignment's max
+  assert.strictEqual(NM.moodleTry(table, "60", 50), null);  // a converted grade above the max is dropped too
+  assert.strictEqual(NM.moodleTry(s({ mode: "share" }), "73"), null);
+  assert.strictEqual(NM.moodleTry(s({ mode: "table", table: [{ from: 0, to: 33.333333 }] }), "50"), 33.3333);
+});
+test("ownMoodlePolicy: the course's assignments that keep a Moodle policy of their own (coursePolicy in /api/state)", () => {
+  const a0 = { id: "a0", coursePolicy: { perQuestion: "share", groups: [] } }, a1 = { id: "a1", coursePolicy: { perQuestion: "any", groups: [] } };
+  const a2 = { id: "a2", coursePolicy: null }, a3 = { id: "a3", empty: true, coursePolicy: null }, a4 = { id: "a4" };
+  const all = [a0, a1, a2, a3, a4], ids = (xs) => xs.map((a) => a.id);
+  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "table")), ["a0", "a1"]);
+  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "grade")), ["a0", "a1"]);
+  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "fixed")), ["a0", "a1"]);
+  // under the course's "share" every assignment without one of its own has {perQuestion: "share"} too: only one that
+  // counts a question otherwise can be told apart
+  assert.deepStrictEqual(ids(NM.ownMoodlePolicy(all, "share")), ["a1"]);
+  assert.deepStrictEqual(NM.ownMoodlePolicy(null, "table"), []);
+  assert.deepStrictEqual(ids(NM.ownMoodlePolicy([{ id: "x", empty: true, coursePolicy: { perQuestion: "any" } }], "table")), []);
+});
+test("csConflict: someone's save since the form was read, mine (another tab, a reply that was lost) or someone else's", () => {
+  const base = { at: "2026-12-21T10:00:00+02:00", by: "מתן" };
+  assert.strictEqual(NM.csConflict(base, { ...base }, "מתן"), "");
+  assert.strictEqual(NM.csConflict({}, {}, "מתן"), "");
+  assert.strictEqual(NM.csConflict(base, { at: "2026-12-21T10:05:00+02:00", by: "מתן" }, "מתן"), "mine");
+  assert.strictEqual(NM.csConflict(base, { at: "2026-12-21T10:05:00+02:00", by: "נועה" }, "מתן"), "theirs");
+  assert.strictEqual(NM.csConflict({}, { at: "2026-12-21T10:05:00+02:00", by: "נועה" }, "מתן"), "theirs");
+  assert.strictEqual(NM.csConflict(base, { at: "2026-12-21T10:05:00+02:00", by: "מתן" }, ""), "theirs");  // no name: not provably mine
+});
 
 
 // ---------- the grading page: what the grading reads, the team's split, the run ----------
