@@ -424,7 +424,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
                                                     course_rules.for_assignment(assignment_dir), instructions)
                                if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
-        no_rubric=no_rubric, policy=grades.course_policy(d), options=opts,
+        no_rubric=no_rubric, policy=grades.course_policy(d, course_rules.settings_for(assignment_dir)), options=opts,
     )
 
 

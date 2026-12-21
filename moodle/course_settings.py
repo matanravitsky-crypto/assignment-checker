@@ -1,5 +1,6 @@
 """The course's settings, saved from the new interface: the grading level, what to ignore, what goes to Moodle,
-what the team taught the grader, and free text. Stored and shown only: grading does not read them yet.
+what the team taught the grader, and free text. They are read by grading (grading/course_rules.py) and by what goes
+to Moodle (grades.to_moodle and grades.course_policy, through moodle_grade below).
 
 Every person who saves has one file in the course's "Course settings" folder, "<name>.json", written only by them
 (the same way as claims.py), and it holds the whole settings plus "at" and "by". Everyone reads all the files and the
@@ -7,6 +8,7 @@ newest one by "at" wins, laid over DEFAULT key by key (the nested dicts "ignore"
 """
 
 import copy
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -64,6 +66,32 @@ def read(course_dir: Path) -> dict:
         return {**copy.deepcopy(DEFAULT), "at": None, "by": None}
     data = newest[1]
     return {**_overlay(DEFAULT, data), "at": data.get("at") or None, "by": data.get("by") or None}
+
+
+def _num(v) -> bool:
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def moodle_grade(settings: dict, grade: float) -> float | None:
+    """What Moodle gets for a work graded `grade`, by the course's setting (settings["moodle"]): "grade" the grade itself;
+    "fixed" the fixed number for any grade above 0, else 0; "table" the "to" of the row with the largest "from" not above
+    the grade (the grade itself when no row fits); "share" None (the grade is by what was handed in, not computed here).
+    read() does not validate a file, so a bad one is tolerated: an unknown mode, or a fixed value that is not a number,
+    is "grade", and a table row that is not a dict with a numeric from and to is skipped."""
+    m = settings.get("moodle") if isinstance(settings, dict) else None
+    m = m if isinstance(m, dict) else {}
+    mode = m.get("mode")
+    if mode == "share":
+        return None
+    if mode == "fixed" and _num(m.get("fixed")):
+        return m["fixed"] if grade > 0 else 0
+    if mode == "table" and isinstance(m.get("table"), list):
+        rows = sorted((r["from"], r["to"]) for r in m["table"]
+                      if isinstance(r, dict) and _num(r.get("from")) and _num(r.get("to")))
+        fits = [to for frm, to in rows if frm <= grade]
+        if fits:
+            return fits[-1]
+    return grade
 
 
 def _number(v, what: str) -> None:

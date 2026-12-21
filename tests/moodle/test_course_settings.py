@@ -91,3 +91,55 @@ def test_a_bad_time_is_the_oldest_and_equal_times_go_by_name(tmp_path):
     assert cs.read(tmp_path)["by"] == "amy"
     _write(tmp_path, "bob", "normal", "2026-12-21T10:00:00")
     assert cs.read(tmp_path)["by"] == "bob"
+
+
+# ---- moodle_grade: what Moodle gets under the course's setting ----
+def _m(mode, fixed=None, table=()):
+    return {**cs.DEFAULT, "moodle": {"mode": mode, "fixed": fixed, "table": list(table)}}
+
+
+def test_moodle_grade_grade_mode_and_default_pass_the_grade_through():
+    assert cs.moodle_grade(_m("grade"), 77.5) == 77.5
+    assert cs.moodle_grade(cs.DEFAULT, 0) == 0
+
+
+def test_moodle_grade_fixed_gives_the_number_for_any_positive_grade_and_zero_for_zero():
+    s = _m("fixed", 90)
+    assert cs.moodle_grade(s, 0.5) == 90 and cs.moodle_grade(s, 100) == 90
+    assert cs.moodle_grade(s, 0) == 0
+
+
+def test_moodle_grade_table_takes_the_row_with_the_largest_from_not_above_the_grade():
+    s = _m("table", table=[{"from": 0, "to": 50}, {"from": 60, "to": 80}, {"from": 90, "to": 100}])
+    assert cs.moodle_grade(s, 0) == 50
+    assert cs.moodle_grade(s, 59.9) == 50
+    assert cs.moodle_grade(s, 60) == 80          # an edge belongs to the row that starts there
+    assert cs.moodle_grade(s, 89) == 80
+    assert cs.moodle_grade(s, 90) == 100 and cs.moodle_grade(s, 100) == 100
+
+
+def test_moodle_grade_table_with_no_row_that_fits_keeps_the_grade():
+    s = _m("table", table=[{"from": 50, "to": 70}])
+    assert cs.moodle_grade(s, 49) == 49
+    assert cs.moodle_grade(_m("table"), 33) == 33
+
+
+def test_moodle_grade_share_is_not_computed_here():
+    assert cs.moodle_grade(_m("share"), 80) is None
+
+
+@pytest.mark.parametrize("settings", [
+    None, {}, {"moodle": None}, {"moodle": {"mode": "bogus", "fixed": 50}}, {"moodle": {"mode": 7}},
+    {"moodle": {"mode": "fixed", "fixed": "90"}}, {"moodle": {"mode": "fixed", "fixed": None}},
+    {"moodle": {"mode": "fixed", "fixed": True}}, {"moodle": {"mode": "fixed", "fixed": float("nan")}},
+    {"moodle": {"mode": "table", "table": "x"}}, {"moodle": {"mode": "table", "table": None}},
+])
+def test_moodle_grade_tolerates_a_broken_file_by_keeping_the_grade(settings):
+    assert cs.moodle_grade(settings, 64) == 64
+
+
+def test_moodle_grade_skips_table_rows_that_are_not_numeric_pairs():
+    s = _m("table", table=["x", None, {"from": 0}, {"from": "a", "to": 5}, {"from": 0, "to": True},
+                           {"from": 10, "to": 20}])
+    assert cs.moodle_grade(s, 15) == 20
+    assert cs.moodle_grade(s, 5) == 5            # the only good row starts at 10
