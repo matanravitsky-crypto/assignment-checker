@@ -128,6 +128,37 @@ def test_serve_points_this_process_only_into_its_temp_dir(tmp_path, monkeypatch)
     assert os.environ["GRADER_NAME"] == "מתן"
 
 
+def test_serve_access_makes_a_made_up_list_and_a_session_with_no_google(tmp_path, monkeypatch):
+    """--access: the list in the temp data folder, made-up people only, and the session the browser gets from
+    /test-sign-in, kept as website/auth.js keeps one."""
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from dashboard import auth, permissions, web_server
+    from moodle import access
+    monkeypatch.setattr(web_server, "_sessions", auth.Sessions())
+    root = tmp_path / "data"
+    (root / fake_folder.LA).mkdir(parents=True)
+    key, until, email = serve.open_access(root, "editor", fake_folder.LA, ["grade", "review"])
+    assert access.enabled(root) and all(p["email"].endswith("@example.com") for p in access.read(root))
+    who = access.person(root, web_server._sessions.who(key))
+    assert who["email"] == email and who["role"] == "editor" and who["courses"] == [fake_folder.LA]
+    assert permissions.me(who)["can"] == ["grade", "review"]
+    assert not permissions.allowed(who, "can:rubric", fake_folder.LA) and permissions.allowed(who, "can:review", fake_folder.LA)
+    with pytest.raises(RuntimeError):
+        serve.open_access(Path(ROOT) / "nowhere", "admin", fake_folder.LA, None)  # never outside the temp dir
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), serve.handler_with_sign_in(key, until))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}{serve.SIGN_IN_PATH}", timeout=30) as r:
+            page = r.read().decode("utf-8")
+    finally:
+        httpd.shutdown()
+    saved = json.loads(json.loads(re.search(r'setItem\("ac:session", ("(?:[^"\\]|\\.)*")\)', page).group(1)))
+    assert saved == {"key": key, "until": until} and 'location.replace("/new/")' in page
+
+
 def test_the_fake_claude_of_the_server_answers_by_the_assignments_rubric():
     req = {"system": [{"text": f"... {fake_folder.RUBRIC1[0]['label']} ..."}],
            "messages": [{"content": [{"type": "image", "source": {"data": "AAAA"}}]}]}

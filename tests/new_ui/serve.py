@@ -1,6 +1,6 @@
 """Try the new interface (website/new) against the real server, on a made-up folder (tests/new_ui/fake_folder.py).
 
-    python -m tests.new_ui.serve [--port 8766] [--no-name]
+    python -m tests.new_ui.serve [--port 8766] [--no-name] [--access ROLE [--course NAME] [--can a,b]]
 
 Builds the folder in a temp dir (about a minute: the 24 works are graded by the real grading code with a fake Claude),
 points this process only at it, and serves the real dashboard.web_server.Handler at http://localhost:8766/new/ (the
@@ -14,6 +14,12 @@ Moodle, OneDrive, the desktop or the repo's .env:
     99000002) can't be real ones;
   - no process is started and nothing is opened on the desktop (POST /api/open);
   - "my name" (POST /api/me) is saved to a .env in the temp dir. --no-name starts with no name, to see that panel.
+--access ROLE puts the interface behind the sign-in and permissions (dashboard/permissions.py), with no Google: a
+made-up permissions list in the temp data folder (an admin, lecturer@example.com), a made-up person of ROLE (admin,
+manager, editor or viewer; of --course only, default Linear Algebra; an editor's actions narrowed with --can, e.g.
+grade,review), and a session for that person in the server's own sessions. Opening
+http://localhost:8766/test-sign-in puts that session in the browser (as auth.js keeps it) and goes on to /new/;
+without it, /new/ shows the sign-in screen.
 Removes the temp dir when it ends with Ctrl+C or an error (a killed process leaves it in %TEMP%).
 For trying screens by hand only: product code never imports it.
 """
@@ -29,6 +35,11 @@ from pathlib import Path
 
 PORT, REAL_PORT = 8766, 8765
 NAME = "מתן"
+# --access: made-up people only (example.com is reserved for examples), one per role
+ADMIN = ("lecturer@example.com", "מרצה לדוגמה")
+PEOPLE = {"admin": ADMIN, "manager": ("manager@example.com", "מנהלת קורס לדוגמה"),
+          "editor": ("grader@example.com", "בודקת לדוגמה"), "viewer": ("viewer@example.com", "צופה לדוגמה")}
+SIGN_IN_PATH = "/test-sign-in"
 
 
 def isolate(tmp: Path, name: str | None) -> None:
@@ -123,23 +134,69 @@ def inside(path: Path, tmp: Path) -> bool:
         return False
 
 
+def open_access(root: Path, role: str, course: str, can: list[str] | None) -> tuple[str, float, str]:
+    """--access: a made-up permissions list in the temp data folder and a session, in the server's own sessions, for a
+    made-up person of `role` (of `course` only, unless an admin). Returns (key, until, email). No Google, no network."""
+    from dashboard import web_server
+    from moodle import access
+    if not inside(root, Path(tempfile.gettempdir())):
+        raise RuntimeError(f"לא כותבים רשימת הרשאות מחוץ לתיקייה הזמנית: {root}")
+    access.init(root, ADMIN[0], ADMIN[1])
+    email, name = PEOPLE[role]
+    if role != "admin":
+        access.add(root, ADMIN[0], email, name, role, courses=[course], can=can)
+    key, until = web_server._sessions.open(email)
+    return key, until, email
+
+
+def handler_with_sign_in(key: str, until: float):
+    """The real Handler, and one more address on this test server only: SIGN_IN_PATH keeps the session in the browser
+    exactly as website/auth.js keeps it after a Google sign-in (localStorage "ac:session"), then opens /new/."""
+    import json
+    from urllib.parse import urlparse
+
+    from dashboard import web_server
+
+    page = ("<!doctype html><meta charset=\"utf-8\"><title>test sign-in</title><script>"
+            f"localStorage.setItem(\"ac:session\", {json.dumps(json.dumps({'key': key, 'until': until}))});"
+            "location.replace(\"/new/\");</script>").encode("utf-8")
+
+    class TestHandler(web_server.Handler):
+        def do_GET(self):
+            if self._host_ok() and urlparse(self.path).path == SIGN_IN_PATH:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            super().do_GET()
+
+    return TestHandler
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tests.new_ui.serve", description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--no-name", action="store_true", help="start with no GRADER_NAME (the name panel)")
+    ap.add_argument("--access", choices=sorted(PEOPLE), help="behind the sign-in, as a made-up person of this role")
+    ap.add_argument("--course", default="Linear Algebra", help="--access: the course of a manager, editor or viewer")
+    ap.add_argument("--can", default=None, help="--access editor: only these actions, e.g. grade,review")
     args = ap.parse_args(argv)
     if args.port == REAL_PORT:
         print(f"פורט {REAL_PORT} שמור למערכת האמיתית במחשב הזה. אפשר כל פורט אחר, למשל {PORT}.", file=sys.stderr)
         return 2
+    can = [c.strip() for c in args.can.split(",") if c.strip()] if args.can is not None else None
 
     tmp = Path(tempfile.mkdtemp(prefix="bodek-new-ui-"))
     try:
-        return _serve(tmp, args.port, None if args.no_name else NAME)
+        return _serve(tmp, args.port, None if args.no_name else NAME, args.access and (args.access, args.course, can))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # Ctrl+C or an error; a process that is killed leaves it in %TEMP%
 
 
-def _serve(tmp: Path, port: int, name: str | None) -> int:
+def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None) -> int:
     isolate(tmp, name)
 
     from http.server import ThreadingHTTPServer
@@ -160,7 +217,12 @@ def _serve(tmp: Path, port: int, name: str | None) -> int:
         return 1
     web_server.connect_stores()
     actions._use_root(root)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), web_server.Handler)
+    handler = web_server.Handler
+    if who:
+        key, until, email = open_access(root, *who)
+        handler = handler_with_sign_in(key, until)
+        print(f"הרשאות: {email} ({who[0]}). כניסה בלי Google: http://localhost:{port}{SIGN_IN_PATH}", flush=True)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     print(f"http://localhost:{port}/new/", flush=True)
     print(f"(האתר הנוכחי: http://localhost:{port}/ · pid {os.getpid()} · Ctrl+C לעצירה)", flush=True)
     try:
