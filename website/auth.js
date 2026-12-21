@@ -2,7 +2,7 @@
 
    בלי רשימת הרשאות הקובץ הזה לא עושה דבר והאתר עובד כמו תמיד. כשיש רשימה:
    - האתר שואל את המערכת שבמחשב מי מחובר (api/auth). אם אף אחד, מסך הכניסה מכסה את הכול.
-   - "התחברות עם חשבון האוניברסיטה" הוא הכפתור של Google עצמו (Google Identity Services). הסיסמה מוקלדת רק אצל
+   - "כניסה באמצעות Google" הוא הכפתור של Google עצמו (Google Identity Services). הסיסמה מוקלדת רק אצל
      Google. האתר מקבל ממנו אישור חתום, ומעביר אותו כמו שהוא למערכת שבמחשב, שבודקת אותו ואת רשימת ההרשאות.
    - המערכת מחזירה מפתח זמני (24 שעות). הוא נשמר בדפדפן הזה, ומצורף לכל בקשה (headers, withKey).
    האתר לא מחליט מי נכנס: כל ההחלטות בשרת. כאן רק מציגים. */
@@ -79,7 +79,7 @@
     gate.innerHTML = `<div class="auth-card">
       <div class="auth-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7"/><path d="M9 17l5 5 9-12"/></svg></div>
       <h1 id="auth-title">בודק חכם</h1>
-      <p class="auth-lead">כדי להמשיך מתחברים עם חשבון האוניברסיטה.</p>
+      <p class="auth-lead">כדי להמשיך מתחברים עם חשבון Google שנוסף לרשימת ההרשאות.</p>
       ${body()}
     </div>`;
     const slot = gate.querySelector("#auth-google");

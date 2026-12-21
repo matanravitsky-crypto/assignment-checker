@@ -149,13 +149,16 @@ def test_an_unverified_address_is_refused():
     refused(token(sub=""), "unverified")
 
 
-def test_only_university_accounts():
-    refused(token(hd=...), "other_account")                # a private Google account has no organisation
-    refused(token(hd="gmail.com"), "other_account")
-    refused(token(hd="post.bgu.ac.il.evil.example"), "other_account")
+UNI = ("post.bgu.ac.il", "bgu.ac.il")
+
+
+def test_any_google_account_unless_the_setting_names_organisations():
+    assert check(token(hd=...))                            # a private Google account (part of the team is on Gmail)
     assert check(token(hd="bgu.ac.il"))
-    assert check(token(hd="POST.bgu.ac.il"))
-    assert check(token(hd=...), allowed_domains=("*",))    # when the setting allows any account
+    refused(token(hd=...), "other_account", allowed_domains=UNI)
+    refused(token(hd="gmail.com"), "other_account", allowed_domains=UNI)
+    refused(token(hd="post.bgu.ac.il.evil.example"), "other_account", allowed_domains=UNI)
+    assert check(token(hd="POST.bgu.ac.il"), allowed_domains=UNI)
     refused(token(hd="bgu.ac.il"), "other_account", allowed_domains=("post.bgu.ac.il",))
 
 
@@ -285,11 +288,11 @@ def test_a_real_google_account_that_is_not_on_the_list_stays_out(team, google):
 def test_knowing_the_address_is_not_enough(team, google):
     s = auth.Sessions()
     for attempt in [ADMIN, json.dumps({"email": ADMIN}), token(d=K.D ^ 2), token(aud="another-app"), token(exp=NOW - 100),
-                    token(email_verified=False), token(hd=...)]:
+                    token(email_verified=False)]:
         with pytest.raises(auth.AuthError):
             auth.sign_in(team, attempt, google, s, now=NOW)
     assert s._open == {} and "sub" not in access.person(team, ADMIN)
-    assert all(e["action"] == "refused" for e in log(team)) and len(log(team)) == 7
+    assert all(e["action"] == "refused" for e in log(team)) and len(log(team)) == 6
 
 
 def test_the_same_address_on_another_google_account_stays_out(team, google):

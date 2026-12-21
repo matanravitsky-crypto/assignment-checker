@@ -36,7 +36,7 @@ from pathlib import Path
 from moodle import access, atomic, paths
 
 # מזהה האפליקציה שנרשמה ב-Google (לא סוד: הדפדפן של כל מי שנכנס רואה אותו). הפרויקט bodek-hacham בארגון
-# post.bgu.ac.il, פנימי לארגון; נרשם 2026-12-18. GOOGLE_CLIENT_ID ב-.env גובר (לניסוי, או לרישום אחר).
+# post.bgu.ac.il; נרשם 2026-12-18. GOOGLE_CLIENT_ID ב-.env גובר (לניסוי, או לרישום אחר).
 # המזהה לבדו לא מפעיל דבר: כל עוד אין רשימת הרשאות (moodle/access.py) אין התחברות.
 CLIENT_ID = "485909408216-7k6uunkrojbrsqutoedtuccufrgamp2f.apps.googleusercontent.com"
 ISSUERS = ("accounts.google.com", "https://accounts.google.com")
@@ -44,7 +44,8 @@ KEYS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 KEYS_FILE = "Google sign-in keys.json"   # בתיקיית העבודה המקומית
 KEYS_MAX_AGE_S = 24 * 3600
 KEYS_RETRY_S = 300                        # מפתח לא מוכר: לא שואלים את Google שוב לפני שעברו 5 דקות
-DOMAINS = ("post.bgu.ac.il", "bgu.ac.il")  # הארגונים שמהם מותר להתחבר; SIGN_IN_DOMAINS ב-.env גובר, "*" = כל חשבון
+DOMAINS = ("*",)  # כל חשבון Google שכתובתו ברשימת ההרשאות (אורי, 2026-12-21: חלק מהצוות ב-Gmail). SIGN_IN_DOMAINS ב-.env מגביל
+                  # לארגונים, למשל "post.bgu.ac.il,bgu.ac.il"; הרישום ב-Google צריך להיות External כדי ש-Gmail ייכנס
 CLOCK_SKEW_S = 60
 MIN_KEY_BITS = 2048
 SESSION_HOURS = 24
@@ -130,7 +131,7 @@ def verify(token: str, keys: dict, *, audience: str, allowed_domains: tuple[str,
         raise AuthError("unverified", "Google לא אישר את כתובת המייל של החשבון הזה.") from None
     hd = claims.get("hd")
     if "*" not in allowed_domains and (not isinstance(hd, str) or hd.lower() not in allowed_domains):
-        raise AuthError("other_account", "צריך להתחבר עם חשבון האוניברסיטה, לא עם חשבון Google פרטי.")
+        raise AuthError("other_account", "החשבון הזה לא שייך לארגון שמותר להתחבר ממנו.")
     return {"email": email, "sub": sub, "name": str(claims.get("name") or "")[:80], "hd": hd if isinstance(hd, str) else ""}
 
 

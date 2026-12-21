@@ -303,7 +303,8 @@ def test_sign_in_with_googles_token_then_work(team, server, google):
 @pytest.mark.parametrize("claims,reason", [({"email": "student@post.bgu.ac.il", "sub": "9"}, "not_listed"),
                                            ({"aud": "another-app"}, "not_for_us"), ({"exp": 5}, "expired"),
                                            ({"hd": "gmail.com"}, "other_account"), ({"d": K.D ^ 2}, "bad_token")])
-def test_sign_in_that_is_refused(team, server, google, claims, reason):
+def test_sign_in_that_is_refused(team, server, google, claims, reason, monkeypatch):
+    monkeypatch.setenv("SIGN_IN_DOMAINS", "post.bgu.ac.il,bgu.ac.il")   # the setting that keeps private accounts out
     status, got = post(server, "/api/auth/login", {"credential": google(**claims)})
     assert status == 401 and got["reason"] == reason and "key" not in got
     assert web_server._sessions._open == {}

@@ -150,8 +150,8 @@
     const full = S.data.full, order = { admin: 0, manager: 1, editor: 2, viewer: 3 };
     const people = [...S.data.people].sort((a, b) => order[a.role] - order[b.role]);
     return `<div class="page-head"><div><h1>הרשאות</h1>
-        <p>${full ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון האוניברסיטה שלו. לוחצים על תפקיד או קורס כדי לשנות, והשינוי נשמר מיד."
-                 : `הבודקים של ${S.data.courses.map((c) => esc(title(c))).join(", ")}. רק מי שמופיע כאן נכנס לקורס, עם חשבון האוניברסיטה שלו.`}</p></div></div>
+        <p>${full ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של הכתובת הזאת. לוחצים על תפקיד או קורס כדי לשנות, והשינוי נשמר מיד."
+                 : `הבודקים של ${S.data.courses.map((c) => esc(title(c))).join(", ")}. רק מי שמופיע כאן נכנס לקורס, עם חשבון Google של הכתובת הזאת.`}</p></div></div>
       ${S.error ? `<p class="auth-note bad" role="alert">${esc(S.error)}</p>` : ""}
       ${addBox()}
       ${full ? courseBox() : ""}
