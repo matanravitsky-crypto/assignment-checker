@@ -1,4 +1,5 @@
-// Node tests for website/new/api.js: the pure parts only (baseFor, describeError, mergeState); the rest is network.
+// Node tests for website/new/api.js: the pure parts (baseFor, describeError, mergeState), the calls with fetch replaced,
+// and the sign-in of website/auth.js (the session key in every call and in every address the browser asks by itself).
 const assert = require("assert");
 const path = require("path");
 const NA = require(path.join(__dirname, "..", "..", "website", "new", "api.js"));
@@ -161,6 +162,79 @@ testAsync("task: taking over the return, the current site's body (website/app.js
   const seen = await asked(async () => { await NA.task(body); });
   assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method]), [["/api/tasks", "POST"]]);
   assert.deepStrictEqual(JSON.parse(seen[0].opts.body), body);
+});
+
+// ---------- sign-in: website/auth.js (window.BodekAuth), loaded before api.js on the page ----------
+// The real auth.js, in Node: window is the global object, and localStorage holds the session ("ac:session") or not.
+const AUTH_JS = path.join(__dirname, "..", "..", "website", "auth.js");
+function withAuth(session, fn) {
+  const store = session ? { "ac:session": JSON.stringify(session) } : {};
+  const had = { window: global.window, localStorage: global.localStorage };
+  global.window = global;
+  global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  delete require.cache[require.resolve(AUTH_JS)];
+  require(AUTH_JS);
+  const done = () => { delete global.BodekAuth; global.window = had.window; global.localStorage = had.localStorage; };
+  let out;
+  try { out = fn(global.BodekAuth); } catch (e) { done(); throw e; }
+  return out && out.then ? out.finally(done) : (done(), out);
+}
+const KEY = "k3y-Ab_c", soon = () => Date.now() / 1000 + 3600;
+
+test("sign-in: without auth.js (Node, or an old page) the calls and the addresses are as before", () => {
+  assert.strictEqual(global.BodekAuth, undefined);
+  assert.ok(!NA.pageUrl({ course: "c", assignment: "a", number: "0001", page: 1 }).includes("s="));
+  assert.strictEqual(NA.fileUrl("c/a/x.pdf"), "/api/file?path=c%2Fa%2Fx.pdf");
+});
+test("sign-in: a page image and a file carry the session key in the address (BodekAuth.withKey), as the current site's", () => {
+  withAuth({ key: KEY, until: soon() }, (A) => {
+    assert.ok(A && typeof A.withKey === "function");
+    assert.strictEqual(NA.pageUrl({ course: "Linear Algebra", assignment: "Assignment 0", number: "0001", page: 2, v: "x1" }),
+      `/api/page?course=Linear%20Algebra&assignment=Assignment%200&number=0001&page=2&v=x1&s=${KEY}`);
+    assert.strictEqual(NA.fileUrl("Linear Algebra/Assignment 0/Official key/key.pdf"),
+      `/api/file?path=Linear%20Algebra%2FAssignment%200%2FOfficial%20key%2Fkey.pdf&s=${KEY}`);
+  });
+});
+test("sign-in: no session, or one that ended, adds nothing (a system with no permissions list never makes one)", () => {
+  for (const session of [null, { key: KEY, until: Date.now() / 1000 - 5 }]) {
+    withAuth(session, () => {
+      assert.strictEqual(NA.fileUrl("c/a/x.pdf"), "/api/file?path=c%2Fa%2Fx.pdf");
+      assert.ok(!NA.pageUrl({ course: "c", assignment: "a", number: "0001", page: 1 }).includes("s="));
+    });
+  }
+});
+testAsync("sign-in: every call carries the session key in its header (X-Session), GET and POST alike", async () => {
+  await withAuth({ key: KEY, until: soon() }, async () => {
+    const seen = await asked(async () => {
+      await NA.state(); await NA.changes(); await NA.pages({ course: "c", assignment: "a", number: "0001" });
+      await NA.review({}); await NA.setReviewed({}); await NA.courseSettings("c"); await NA.saveCourseSettings("c", {});
+    });
+    assert.strictEqual(seen.length, 7);
+    assert.ok(seen.every((x) => x.opts.headers["X-Session"] === KEY && x.opts.headers["X-Assignment-Checker"] === "1"));
+    assert.ok(seen.every((x) => !x.url.includes("s=")), "the key of a call is in its header, not its address");
+  });
+  await withAuth(null, async () => {
+    const [x] = await asked(() => NA.state());
+    assert.strictEqual(x.opts.headers["X-Session"], undefined);
+  });
+});
+testAsync("sign-in: a 401 with signIn brings back the sign-in screen (BodekAuth.expired); other refusals do not", async () => {
+  const real = global.fetch;
+  let expired = 0;
+  global.BodekAuth = { headers: () => ({ "X-Session": "old" }), withKey: (u) => u, expired: () => { expired++; } };
+  try {
+    global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: "צריך להתחבר כדי להמשיך.", signIn: true }) });
+    await assert.rejects(NA.state(), (e) => e.status === 401 && NA.describeError(e) === "צריך להתחבר כדי להמשיך.");
+    assert.strictEqual(expired, 1);
+    global.fetch = async () => ({ ok: false, status: 403, json: async () => ({ error: "אין לך הרשאה לפעולה הזו. אפשר לפנות למנהל." }) });
+    await assert.rejects(NA.saveCourseSettings("c", {}), (e) => e.status === 403 && /הרשאה/.test(NA.describeError(e)));
+    global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: "x" }) });
+    await assert.rejects(NA.state(), (e) => e.status === 401);
+    // a damaged permissions list locks everyone: the server's own words, as the current site shows them
+    global.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: "רשימת ההרשאות לא תקינה", locked: true }) });
+    await assert.rejects(NA.state(), (e) => e.status === 503 && e.data.locked === true && NA.describeError(e) === "רשימת ההרשאות לא תקינה");
+    assert.strictEqual(expired, 1);
+  } finally { global.fetch = real; delete global.BodekAuth; }
 });
 
 chain.then(() => {

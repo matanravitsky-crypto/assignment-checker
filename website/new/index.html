@@ -78,6 +78,9 @@
   <div class="modal-wrap" id="modal" hidden></div>
   <div class="toast-wrap" id="toasts" role="status" aria-live="polite"></div>
 
+  <!-- the sign-in of the current site (window.BodekAuth): on a system with a permissions list, the sign-in screen and the
+       session key that /new/api.js adds to every call. Without a list it does nothing -->
+  <script src="/auth.js"></script>
   <script src="/new/model.js"></script>
   <script src="/new/api.js"></script>
   <script src="/new/app.js"></script>

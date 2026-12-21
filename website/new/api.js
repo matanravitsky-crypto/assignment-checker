@@ -21,17 +21,28 @@
     return base;
   };
 
+  // Sign-in (website/auth.js, window.BodekAuth, loaded before this file): every call carries the session key in its
+  // header, and every URL the browser fetches by itself (a page image, a file) carries it in its address, as the current
+  // site does (website/app.js api, fileUrl, pageUrl). A 401 with signIn (the session ended, or the person was taken
+  // off the list) brings back the sign-in screen. Without auth.js (Node), or on a system with no permissions list,
+  // nothing is added. Read at each use, never kept
+  const auth = () => (typeof globalThis === "object" && globalThis.BodekAuth) || root.BodekAuth || null;
+  const authHeaders = () => { const a = auth(); return (a && a.headers && a.headers()) || {}; };
+  const withKey = (url) => { const a = auth(); return a && a.withKey ? a.withKey(url) : url; };
+
   function failure(message, status, error, path, data) {
     return Object.assign(new Error(message), { status, error, path, data: data || {} });
   }
 
-  // Every call: X-Assignment-Checker + no-store, like app.js api(). A failure throws an Error with {status, error, path,
-  // data}: status 0 = the local system did not answer; error = the server's Hebrew text ("" if none); data = its whole
-  // answer (a 409 of api/review says which places were written: updated, failed).
+  // Every call: X-Assignment-Checker + no-store + the session key, like app.js api(). A failure throws an Error with
+  // {status, error, path, data}: status 0 = the local system did not answer; error = the server's Hebrew text ("" if
+  // none); data = its whole answer (a 409 of api/review says which places were written: updated, failed; a 503 of a
+  // damaged permissions list has locked, and its text says so).
   function call(path, opts = {}) {
-    const headers = { "Content-Type": "application/json", "X-Assignment-Checker": "1" };
+    const headers = { "Content-Type": "application/json", "X-Assignment-Checker": "1", ...authHeaders() };
     return fetch(baseUrl() + path, { cache: "no-store", ...opts, headers }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
+      if (r.status === 401 && data && data.signIn) { const a = auth(); if (a && a.expired) a.expired(); }
       if (!r.ok) throw failure((data && data.error) || `המערכת במחשב החזירה שגיאה ${r.status}`, r.status, (data && data.error) || "", path, data);
       return data;
     }, () => { throw failure("אין חיבור למערכת במחשב", 0, "", path); });
@@ -69,12 +80,13 @@
     setMe: (name) => post("api/me", { name }),
     // ahead: a work warmed up before it is opened (the next ones in the list): the server draws its pages after the shown one's
     pages: (o) => call(`api/pages?${pagesQuery(o)}${o.ahead ? "&ahead=1" : ""}`),
+    // an <img> asks for it by itself: the session key goes in the address (BodekAuth.withKey)
     pageUrl: ({ course, assignment, number, page, v }) =>
-      `${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`,
+      withKey(`${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`),
     review: (body) => post("api/review", body),
     // a file of the shared folder by its path from the data root (a rubric PDF, a file of the official key), as the
-    // current site links it (website/app.js rubricFilePanel, officialKeyPanel)
-    fileUrl: (p) => `${baseUrl()}api/file?path=${enc(p)}`,
+    // current site links it (website/app.js rubricFilePanel, officialKeyPanel), with the session key in the address
+    fileUrl: (p) => withKey(`${baseUrl()}api/file?path=${enc(p)}`),
     // the lecturer's official key: {course, assignment, remove} or {..., fileName, data (base64), text, points}
     officialKey: (body) => post("api/official-key", body),
     gradeLog: (o) => call(`api/grade-log?${gradeLogQuery(o)}`),
