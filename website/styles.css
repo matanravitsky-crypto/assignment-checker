@@ -1203,7 +1203,7 @@ span.rv-arrow { visibility: hidden; }
 .rv-qgo:hover { border-color: var(--blue); }
 .rv-fb, .rv-hist { padding-top: 14px; border-top: 1px solid var(--rule); font-size: 13px; }
 
-@media (min-width: 1101px) and (min-height: 600px) {
+@media (min-width: 1101px) and (min-height: 460px) {
   /* מצב עבודה: התפריט הצדדי נכנס מאחורי הכפתור שלמעלה, והמסך כולו לשלוש העמודות */
   body.rv-on .shell { grid-template-columns: minmax(0, 1fr); }
   body.rv-on .sidebar { position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 60; width: 272px; transform: translateX(105%); transition: transform .25s; box-shadow: 20px 0 50px -20px rgba(0,0,0,.4); }
@@ -1214,10 +1214,10 @@ span.rv-arrow { visibility: hidden; }
   body.rv-on main > * { flex: none; }
   body.rv-on .rv-app, body.rv-on .rv-cols { flex: 1; }
 }
-@media (min-width: 1101px) and (max-width: 1320px) and (min-height: 600px) {
+@media (min-width: 1101px) and (max-width: 1320px) and (min-height: 460px) {
   .rv-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, .95fr) 340px; gap: 10px; }
 }
-@media (max-width: 1100px), (max-height: 599px) {
+@media (max-width: 1100px), (max-height: 459px) {
   /* מסך צר או נמוך: העמודות זו מתחת לזו והדף נגלל כרגיל; כפתור האישור נשאר בתחתית */
   .rv-cols { grid-template-columns: minmax(0, 1fr); }
   .rv-col { overflow: visible; }
@@ -1267,7 +1267,7 @@ span.rv-arrow { visibility: hidden; }
 .rv-rail-none { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 13px; color: var(--ink-3); }
 .rv-rail-none svg { width: 15px; height: 15px; color: var(--ok); }
 .rv-mark.hot { background: rgba(200, 16, 46, .16); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 0 0 5px rgba(200, 16, 46, .28); }
-@media (max-width: 1100px), (max-height: 599px) {
+@media (max-width: 1100px), (max-height: 459px) {
   /* מסך צר: ההערות של העמוד ברשימה מעליו */
   .rv-page.railed { grid-template-columns: minmax(0, 1fr); }
   .rv-page.railed figcaption { grid-column: 1; }
@@ -1292,11 +1292,59 @@ span.rv-arrow { visibility: hidden; }
 .rv-allmarks > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); list-style-position: inside; }
 .rv-allmarks[open] > summary { margin-bottom: 8px; }
 .rv-allmarks summary .num, .rv-allmarks h4 .num { padding: 0 7px; border-radius: 99px; background: var(--sheet-2); font-size: 12px; }
-@media (min-width: 1101px) and (min-height: 600px) {
+@media (min-width: 1101px) and (min-height: 460px) {
   /* "הגדל את העבודה": העבודה על רוב המסך, לידה רק הניקוד */
   .rv-cols.wide { grid-template-columns: minmax(0, 2.4fr) minmax(330px, 1fr); }
   .rv-cols.wide .rv-col-ref { display: none; }
 }
+
+/* מה שמעל העבודה נשאר נמוך, כדי שהעבודה תתחיל גבוה במסך (נועה, 2026-12-20: "הקובץ מוצג ממש בחלק התחתון"):
+   הודעה ארוכה בשתי שורות עם "הצג הכול", ומפת הסעיפים בשורה אחת שנגללת לצדדים */
+.rv-issue { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px 14px; max-height: 40vh; }
+.rv-issue-text { flex: 1 1 320px; min-width: 0; display: grid; gap: 4px; }
+.rv-issue.long:not(.open) { overflow: hidden; }
+.rv-issue.long:not(.open) .rv-issue-text { max-height: 46px; overflow: hidden; }
+.rv-issue-more { flex: none; font-size: 13px; line-height: 23px; }
+.rv-issue p.rv-origin { font-size: 14px; color: var(--ink-2); }
+.rv-issue p.rv-origin a { color: var(--blue); font-weight: 600; }
+.rv-issue.at-side { display: none; }
+/* בלי הפס של שלמות הנתונים במסך הזה (הוא בכל שאר המסכים), והמפה בשורה אחת. שלוש העמודות נשארות גם במסך נמוך
+   (מ-460 פיקסלים ולא מ-600): מחשב נייד בהגדלה של 150% נפל למצב "עמודה אחת", שבו העבודה התחילה בתחתית המסך */
+body.rv-on main > .banner.integrity { display: none; }
+.rv-map { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+@media (min-width: 1101px) and (min-height: 460px) {
+  /* מסך רחב: ההודעה בראש עמודת הניקוד */
+  .rv-issue.at-top { display: none; }
+  .rv-issue.at-side { display: flex; padding: 8px 12px; }
+  .rv-map { padding: 3px; }
+  .rv-map .qm { padding-block: 4px; }
+  .rv-col-head { min-height: 46px; padding-block: 5px; }
+}
+/* ההערה של סימון: עריכה ומחיקה */
+.rv-co-edit { display: grid; gap: 8px; padding: 10px 12px; }
+.rv-co-edit textarea { display: block; width: 100%; padding: 9px 11px; border: 1px solid var(--rule-strong); border-radius: var(--r-md); background: var(--sheet); color: var(--ink); font: 400 15px/1.65 var(--font-ui); resize: vertical; unicode-bidi: plaintext; }
+.rv-co-edit textarea:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.rv-co-edit .rq-preview { margin: 0; }
+.rv-co-acts { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rv-co-foot .link-btn { font-size: 13px; }
+.link-btn.danger { color: var(--red); }
+.rv-note.edited { border-inline-start-color: var(--blue); }
+/* מה הוגש: קובע את הציון במודל במטלה שהוא נקבע בה לפי ההגשה */
+.rv-handed { padding-top: 14px; border-top: 1px solid var(--rule); }
+.rv-handed h4 small { margin-inline-start: 6px; font-weight: 500; color: var(--ink-3); }
+.rv-handed-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hc { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--rule-strong); border-radius: 99px; background: var(--sheet); color: var(--ink-3); font: 600 13px var(--font-ui); cursor: pointer; }
+.hc svg { width: 14px; height: 14px; }
+.hc[aria-pressed="true"] { border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, var(--sheet)); color: var(--ink); }
+.hc[aria-pressed="true"] svg { color: var(--ok); }
+.hc[aria-pressed="false"] span { text-decoration: line-through; }
+.hc:hover { border-color: var(--blue); }
+.rv-handed-sum { margin: 10px 0 0; font-size: 14px; }
+.rv-handed-sum b { font-size: 18px; }
+.rv-handed-help { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+.rv-handed-acts { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+.rv-bar .rv-total .rv-course { margin-inline-start: 12px; padding-inline-start: 12px; border-inline-start: 1px solid var(--rule-strong); font-size: 13px; color: var(--ink-2); }
+.rv-bar .rv-total .rv-course b { font-size: 20px; color: var(--ink); }
 
 /* מעבר לעבודה הבאה בבדיקה הידנית: נכנסת ברכות במקום לקפוץ */
 .rv-app.rv-enter .rv-cols, .rv-app.rv-enter .rv-map { animation: rv-enter .18s ease-out; }
@@ -1373,3 +1421,7 @@ span.rv-arrow { visibility: hidden; }
 .acc-panel summary { cursor: pointer; font-weight: 600; }
 .acc-panel[open] summary { margin-bottom: 10px; }
 @media (max-width: 640px) { .acc-line { grid-template-columns: 1fr; } }
+/* "משוך" בסקריפט שמדביקים ב-console של מודל: הצעדים */
+.paste-steps { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.5; }
+.paste-steps kbd { font: 600 13px ui-monospace, Consolas, monospace; padding: 1px 6px; border: 1px solid var(--rule-strong); border-radius: 5px; background: var(--paper, #fff); }
+.paste-steps .ltr { direction: ltr; unicode-bidi: isolate; font: 600 13px ui-monospace, Consolas, monospace; }

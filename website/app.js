@@ -73,6 +73,7 @@
     instr: { grade: store.get("instr.grade", DEFAULT_GRADE_INSTR) },  // נשלחות ל-Claude עם כל בדיקה
     claude: store.get("claude", { model: "claude-opus-5-5", parallel: 5, sendSolution: true }),
     loading: false,
+    pullScript: null,  // הסקריפט להדבקה ב-console של מודל, אחרי "משוך": { assignmentId, script, url, full, limit, started }
     pullPick: null,  // מזהה המטלה שחלונית "כמה הגשות למשוך" פתוחה בה
     pullLimit: 0,  // כמה הגשות למשוך (0 = את כולן). לא נשמר בין ביקורים: הגבלה ששכחו הייתה מפתיעה את המשיכה הבאה
     teamCount: store.get("teamCount", 20),  // כמה עבודות פנויות לוקחים בלחיצה אחת
@@ -84,7 +85,7 @@
     mistakeOpen: null,
     // הבדיקה הידנית: העבודה שפתוחה, סינון לפי סוג הבעיה, מה מוצג (מסומנת/מקורית) והטיוטה של כל עבודה עד השמירה
     review: { id: null, edits: {}, pages: {}, marks: true, fbOpen: false, log: {}, wide: true,
-      sel: null, shown: null, ref: {}, qi: null, refEdit: null, editing: new Set() },  // sel: הסימון שנבחר בעבודה; ref: השאלות והפתרונות לכל מטלה; qi: הסעיף שפתוח עכשיו (השאלה, הפתרון והניקוד שלו)
+      sel: null, shown: null, ref: {}, qi: null, refEdit: null, editing: new Set(), noteEdit: null, issueOpen: false },  // sel: הסימון שנבחר בעבודה; ref: השאלות והפתרונות לכל מטלה; qi: הסעיף שפתוח עכשיו (השאלה, הפתרון והניקוד שלו)
     // חלונות מתקפלים: מה פתוח (מפתח → true/false). בלי מפתח: ברירת המחדל של החלון
     fold: store.get("fold", {}),
   };
@@ -93,8 +94,8 @@
   const STAGES = {
     pull: {
       no: 1, route: "/pull", name: "משיכת הגשות",
-      desc: "Claude בכרום מוריד ממודל את קובץ ה-ZIP עם כל ההגשות של המטלה, והמערכת קולטת אותו: שומרת אותו רק במחשב שמשך, נותנת לכל סטודנט מספר קבוע ומעתיקה את ההגשות הממוספרות לתיקיית OneDrive, בלי שמות.",
-      steps: ["הורדת ה-ZIP ממודל (Claude בכרום)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"],
+      desc: "מדביקים סקריפט בעמוד ההגשות במודל, בדפדפן שלך, והוא מוריד את ההגשות של המטלה בחלקים. המערכת קולטת אותן: שומרת אותן רק במחשב שמשך, נותנת לכל סטודנט מספר קבוע ומעתיקה את ההגשות הממוספרות לתיקיית OneDrive, בלי שמות.",
+      steps: ["הורדה ממודל (סקריפט בדפדפן שלך)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"],
       tabs: [["list", "ההגשות שנמשכו"], ["instr", "מה קורה במשיכה"], ["conn", "חיבור למודל"]],
     },
     grade: {
@@ -105,8 +106,8 @@
     },
     ret: {
       no: 3, route: "/return", name: "החזרה לאוניברסיטה",
-      desc: "העבודות המסומנות עולות למודל כקובצי משוב. המערכת אורזת רק מה שחדש או השתנה מאז ההעלאה הקודמת, בודקת שהמחשב מוכן, ואחרי אישור שלך Claude בכרום מעלה כל קובץ ZIP לעמוד \"העלאת מספר קובצי משוב\" במודל. אחרי כל קובץ המערכת בודקת שמודל קלט בדיוק את מספר העבודות שבו, ורושמת אותן ביומן ההעלאה.",
-      steps: ["הכנת קובצי ZIP", "העלאה למודל דרך Claude בכרום", "אימות מול מודל"],
+      desc: "העבודות המסומנות עולות למודל כקובצי משוב. המערכת אורזת רק מה שחדש או השתנה מאז ההעלאה הקודמת, ואחרי אישור שלך נותנת סקריפט שמדביקים בעמוד ההגשות במודל, בדפדפן שלך: הוא מעלה כל קובץ ZIP לטופס \"העלאת מספר קובצי משוב\". אחרי כל קובץ המערכת בודקת שמודל קלט בדיוק את מספר העבודות שבו, ורושמת אותן ביומן ההעלאה.",
+      steps: ["הכנת קובצי ZIP", "העלאה למודל (סקריפט בדפדפן שלך)", "אימות מול מודל"],
       tabs: [["list", "העבודות להעלאה"], ["instr", "מה עולה למודל"], ["conn", "חיבור למודל"]],
     },
   };
@@ -598,6 +599,7 @@
     // האחוז מבודד גם הוא: אחרי "ZIP" הדפדפן היה מצמיד אותו למילה האנגלית ומזיז אותו
     const f = p.total ? Math.min(p.done / p.total, 1) : 0, pct = `⁦${Math.round(100 * f)}%⁩`;
     switch (p.phase) {
+      case "paste": return { step: 0, pct: null, short: "מחכה להדבקה במודל…", text: "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל", hint: "ההורדה מתחילה ברגע שמדביקים, והחלקים נספרים כאן לבד. אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." };
       case "connect": return { step: 0, pct: null, short: "בודק חיבור למודל…", text: "בודק שהתוסף של Claude בכרום מחובר ושכרום מחובר למודל (בדרך כלל עד דקה)…", hint: LONG_WAIT };
       case "claude": return { step: 0, pct: null, short: "Claude פותח את מודל…", text: "Claude פותח את מודל בכרום ומכין את ההורדה (בדרך כלל עד דקה)…", hint: LONG_WAIT };
       case "download": return {
@@ -630,10 +632,40 @@
     run.notes = ["הורד ממודל"];
     run.progress = [v.short, v.pct == null ? "" : `${v.pct}%`, v.soon ? `· ${v.soon}` : ""].filter(Boolean).join(" ");
   }
+  // "משוך" בסקריפט: מה עושים בעמוד של מודל, צעד אחרי צעד. הלחיצה על הכפתור מעתיקה, פותחת את העמוד ומתחילה לחכות
+  const PASTE_STEPS = `<ol class="paste-steps">
+      <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
+      <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+      <li>אם Chrome שואל אם לאפשר לאתר להוריד כמה קבצים: מאשרים.</li>
+      <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
+    </ol>`;
+  function pullScriptHTML() {
+    const A = cur(), s = state.pullScript;
+    if (!A || !s || s.assignmentId !== A.id || s.started) return "";
+    const what = s.since ? "רק הגשות שהשתנו מאז המשיכה הקודמת" : "את כל ההגשות";
+    return `<section class="panel report send-panel pull-script" aria-live="polite">
+      <div class="panel-head"><h3>משיכה ממודל: הסקריפט מוכן</h3><span class="meta">יוריד ${what}${s.limit ? `, עד ${s.limit} סטודנטים` : ""}</span></div>
+      <div class="panel-body">
+        <p class="send-line"><b>לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:</b></p>
+        ${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn primary" data-act="pull-script-go">${ICON.pull}העתק את הסקריפט ופתח את מודל</button>
+          <button class="btn ghost" data-act="pull-script-close">ביטול</button>
+        </div>
+        <p class="hint">הסקריפט רק מוריד, בחיבור שלך למודל. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.</p>
+      </div>
+    </section>`;
+  }
   function pullBarHTML(compact = false) {
     const A = cur(), run = A && state.run[A.id];
-    if (run?.stage !== "pull") return "";
+    if (run?.stage !== "pull") return compact ? "" : pullScriptHTML();
     const v = pullView(run.pull), known = v.pct != null;
+    const paste = run.pull?.phase === "paste" && state.pullScript?.assignmentId === A.id ? `${PASTE_STEPS}
+        <div class="gp-act">
+          <button class="btn small" data-act="pull-script-copy">העתק שוב</button>
+          <a class="btn small" href="${esc(state.pullScript.url)}" target="_blank" rel="noopener">פתח שוב את מודל</a>
+          <button class="btn ghost small" data-act="pull-script-cancel">ביטול</button>
+        </div>` : "";
     const bar = `<div class="send-bar ${known ? "" : "indet"}" role="progressbar" aria-label="התקדמות המשיכה" aria-valuemin="0" aria-valuemax="100"
       ${known ? `aria-valuenow="${v.pct}"` : ""}><i style="width:${known ? v.pct : 30}%"></i></div>`;
     if (compact) return `<div class="pull-progress compact">${bar}<p>${known ? `<b class="num">${v.pct}%</b>` : ""}${esc(v.text)}</p></div>`;
@@ -642,6 +674,7 @@
       <div class="panel-body">
         <p class="send-line">${ICON.spin}<b>${esc(v.text)}</b></p>
         ${bar}
+        ${paste}
         <p class="hint">${esc(v.hint)}</p>
       </div>
     </section>`;
@@ -815,11 +848,28 @@
     if (S?.running) {
       if (!sendHere()) return `<div class="banner">${ICON.spin}<div>העלאה למודל רצה עכשיו במטלה אחרת. אפשר להכין העלאה חדשה כשהיא תסתיים.</div></div>`;
       const pct = S.total ? Math.round((100 * (S.done || 0)) / S.total) : 0;
+      if (S.by_script && S.script_state === "paste") {
+        const sc = LOCAL.sendScript?.batchId === S.batch_id ? LOCAL.sendScript : null;
+        return `<section class="panel report send-panel" aria-live="polite">
+        <div class="panel-head"><h3>${S.dry_run ? "בדיקה יבשה מול מודל" : "העלאה למודל"}: הסקריפט מוכן</h3><span class="end tag warn">מחכה שתדביקו</span></div>
+        <div class="panel-body">
+          <p class="send-line">${ICON.spin}<b>${sc ? "לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:" : "ההעלאה מחכה לסקריפט, אבל העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה."}</b></p>
+          ${sc ? UPLOAD_PASTE_STEPS : ""}
+          <div class="gp-act">
+            ${sc ? `<button class="btn primary" data-act="send-script-go">${ICON.upload}העתק את הסקריפט ופתח את מודל</button>
+            <button class="btn small" data-act="send-script-copy">העתק שוב</button>` : ""}
+            <button class="btn ghost" data-act="send-stop" ${LOCAL.stopping ? "disabled" : ""}>ביטול</button>
+          </div>
+          <p class="hint">${S.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את קובצי ה-ZIP שאישרת, למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה ציון או הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>
+        </div>
+      </section>`;
+      }
       return `<section class="panel report send-panel" aria-live="polite">
         <div class="panel-head"><h3>${S.phase === "grades" ? "העלאת ציונים למודל" : "העלאה למודל"}</h3>${S.phase === "grades" ? "" : `<span class="end tag">${S.done || 0} מתוך ${S.total} הועלו</span>`}</div>
         <div class="panel-body">
           <p class="send-line">${ICON.spin}<b>${sendProgressText()}</b></p>
           <div class="send-bar" role="progressbar" aria-label="התקדמות ההעלאה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+          ${S.by_script ? `<p class="hint">הסקריפט רץ בלשונית של מודל: לא סוגרים אותה עד שהפס שבראשה ירוק.</p>` : ""}
           ${LOCAL.stopping ? `<p class="hint">ביקשת לעצור: ההעלאה תיעצר אחרי הקובץ הנוכחי.</p>` : ""}
           ${S.phase === "grades" ? "" : `<div class="send-actions"><button class="btn secondary" data-act="send-stop" ${LOCAL.stopping ? "disabled" : ""}>עצור אחרי הקובץ הנוכחי</button></div>`}
         </div>
@@ -844,10 +894,12 @@
           <p class="send-line"><b>${esc(b.summary)}</b></p>
           <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span>${z.count} files, ${z.mb} MB</span></li>`).join("")}</ul>
           ${noteList}
+          ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך. הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}
           ${b.grades ? `<p class="hint">אחרי הקבצים עולים גם ${b.grades} ציונים: Claude מוריד ממודל גיליון ציונים טרי, המערכת ממלאת אותו לפי מזהה המשתתף מאותם ציונים שב-"Grades for Moodle.csv", ומודל שומר אותם רק אם רשימת השינויים שלו תואמת בדיוק. אחרת שום ציון לא משתנה.</p>` : ""}
-          <p class="send-warn">${ICON.warn}<span>אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף.</span></p>
+          <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>
           <div class="send-actions">
             <button class="btn primary" data-act="send-confirm" ${LOCAL.starting ? "disabled" : ""}>${LOCAL.starting ? ICON.spin : ICON.upload}העלה למודל</button>
+            ${b.by_script ? `<button class="btn secondary" data-act="send-dry" ${LOCAL.starting ? "disabled" : ""}>בדיקה יבשה</button>` : ""}
             <button class="btn secondary" data-act="send-cancel" ${LOCAL.starting ? "disabled" : ""}>ביטול</button>
           </div>
         </div>
@@ -888,6 +940,26 @@
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // העלאה בסקריפט שהאדם מדביק בעמוד של מודל (Claude לא פותח את מודל). מערכת ישנה שעוד לא יודעת מעלה כמו קודם
+  const byScriptUpload = () => !!LOCAL.health?.uploadByScript;
+  const UPLOAD_PASTE_STEPS = `<ol class="paste-steps">
+      <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
+      <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+      <li>אם Chrome שואל אם לאפשר למודל גישה לרשת המקומית או לאפליקציות במחשב הזה: מאשרים. כך הסקריפט מקבל את הקבצים מהמערכת שבמחשב.</li>
+      <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
+    </ol>`;
+  async function sendScriptCopy() {
+    const sc = LOCAL.sendScript;
+    if (!sc) return false;
+    const ok = await copyText(sc.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה נכשלה. לוחצים שוב על הכפתור.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  async function sendScriptGo() {
+    const sc = LOCAL.sendScript;
+    if (!sc || !(await sendScriptCopy())) return;
+    window.open(sc.url, "_blank", "noopener");
+  }
 
   // "העלה N למודל": רק מכינים אצווה ומראים חלון אישור. שום דבר לא עולה לפני ה"כן"
   async function prepareLocalSend() {
@@ -898,7 +970,7 @@
     LOCAL.batch = null;
     render();
     try {
-      const rep = await api("api/upload/prepare", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder }) });
+      const rep = await api("api/upload/prepare", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, byScript: byScriptUpload() }) });
       if (!rep.zips?.length && rep.grades) LOCAL.gradesAsk = { count: rep.grades, assignmentId: A.id, summary: `כל העבודות הבדוקות כבר במודל. ${rep.grades} ציונים יעלו עכשיו.` };
       else LOCAL.batch = { ...rep, assignmentId: A.id };
       delete state.run[A.id];
@@ -944,14 +1016,18 @@
   }
 
   // אחרי ה"כן" (או "המשך"): מתחילים, ושואלים את השרת על המצב כל 2 שניות, כמו בבדיקה
-  async function startLocalSend(batchId) {
+  async function startLocalSend(batchId, dryRun = false) {
     const A = cur();
     if (!A || !batchId || LOCAL.starting || LOCAL.sending?.running) return;
     LOCAL.starting = true;
     render();
     try {
-      LOCAL.sending = await api("api/upload/start", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, batchId }) });
-      LOCAL.batch = null;
+      const byScript = byScriptUpload();
+      const rep = await api("api/upload/start", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, batchId, byScript, dryRun: byScript && dryRun }) });
+      LOCAL.sendScript = rep.script ? { script: rep.script, url: rep.url, batchId } : null;
+      delete rep.script;
+      LOCAL.sending = rep;
+      if (!dryRun) LOCAL.batch = null;  // אחרי בדיקה יבשה חלון האישור נשאר, להעלאה עצמה
       LOCAL.stopping = false;
       render();
       followSend();
@@ -1019,6 +1095,7 @@
     if (!A || state.run[A.id] || LOCAL.sending?.running || LOCAL.starting || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     LOCAL.batch = null;
     LOCAL.gradesAsk = null;
+    if (then === "send" && byScriptUpload()) { prepareLocalSend(); return; }  // בסקריפט אין מה לבדוק ב-Claude ובכרום
     const rd = (LOCAL.rd = newReady(A, true, then));
     // הציונים: כפתור משלהם מראה "בודק שהמחשב מוכן…", וכפתור הקבצים לא מסתובב
     if (then === "send") state.run[A.id] = { stage: "ret", steps: RET_LOCAL_STEPS.map(() => "pending"), progress: "בודק שהמחשב מוכן…" };
@@ -1135,7 +1212,66 @@
   // והתוסף Claude in Chrome בכרום שלו. מה שחסר מותקן או מתחבר כאן (התחברות נפתחת לבד; התקנה רק אחרי "כן"),
   // וכשהכול ✓ המשיכה מתחילה בלי לחיצה נוספת. בדיקה מ-30 הדקות האחרונות מספיקה, אז במחשב מחובר זה מיידי.
   // הגשה שעוד אין לה תיקייה (הגשה ריקה, משיכה ראשונה) הולכת ישר לשרת, וגם שם require_moodle בודק את כרום ומודל
+  // "משוך" (אורי, 2026-12-18): Claude לא פותח את מודל. השרת נותן את הסקריפט של המטלה ואת הכתובת של עמוד ההגשות,
+  // האדם מדביק אותו ב-console שם, והמשיכה (runLocalPull, byScript) מחכה לחלקים בתיקיית ההורדות וקולטת אותם.
+  // מערכת ישנה שעוד לא יודעת (אין pullByScript ב-/api/health) מושכת כמו קודם, דרך Claude בכרום
+  function draftMoodleId(A) {
+    const moodleId = A.empty ? parseMoodleId(state.moodleDraft[A.id]) : null;
+    if (A.empty && !moodleId) {
+      toast("קודם מדביקים את הקישור למטלה במודל (או את המספר שאחרי id=), ואז מושכים.", ICON.warn);
+      if (route() !== "/pull") location.hash = "#/pull";  // השדה נמצא בעמוד המשיכה
+      setTimeout(() => $("#moodle-id")?.focus(), 50);
+      return undefined;
+    }
+    return moodleId;
+  }
   async function startPullFlow({ full = false, limit = 0 } = {}) {
+    const A = cur();
+    if (!A || state.run[A.id] || !LOCAL.health?.root) return;
+    if (!LOCAL.health.pullByScript) { startClaudePullFlow({ full, limit }); return; }
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
+    try {
+      const s = await api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, script: true, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }) }) });
+      if (!s.script) throw new Error("המערכת במחשב הזה לא החזירה סקריפט. כדאי לרענן את הדף.");
+      state.pullScript = { ...s, assignmentId: A.id, full, limit, started: false };
+      if (route() !== "/pull") location.hash = "#/pull";
+      render();
+    } catch (e) {
+      toast(e.message, ICON.warn);
+    }
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {  // בלי הרשאת לוח: הדרך הישנה
+      const t = document.createElement("textarea");
+      t.value = text;
+      t.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(t);
+      t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      return ok;
+    }
+  }
+  async function pullScriptCopy() {
+    const ok = state.pullScript && await copyText(state.pullScript.script);
+    toast(ok ? "הסקריפט הועתק. מדביקים ב-Console של מודל." : "ההעתקה לא הצליחה. כדאי לאשר ל-Chrome גישה ללוח ולנסות שוב.", ok ? ICON.check : ICON.warn);
+    return ok;
+  }
+  async function pullScriptGo() {
+    const A = cur(), s = state.pullScript;
+    if (!A || !s || s.assignmentId !== A.id || s.started || state.run[A.id]) return;
+    if (!(await pullScriptCopy())) return;
+    window.open(s.url, "_blank", "noopener");
+    s.started = true;
+    await runLocalPull(s.full, s.limit, true);
+    if (state.pullScript === s) state.pullScript = null;
+    render();
+  }
+  async function startClaudePullFlow({ full = false, limit = 0 } = {}) {
     const A = cur();
     if (!A || state.run[A.id] || !LOCAL.health?.root || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     if (A.empty) { runLocalPull(full, limit); return; }
@@ -1434,10 +1570,10 @@
         <div class="panel-head"><h2>מה קורה כשמושכים הגשות</h2></div>
         <div class="panel-body">
           <ol class="todo">
-            <li><b>Claude בכרום מוריד ממודל.</b> בכרום שלך, עם ההתחברות שלך: עמוד ההגשות של המטלה ← "הורדת כל ההגשות", כש"הורדת הגשות בתיקיות" מסומן. הוא לא מקליד כלום ולא משנה שום הגדרה של המטלה. ה-ZIP נשמר בתיקיית ההורדות, והמערכת מחכה עד שההורדה מסתיימת.</li>
-            <li><b>משיכה חוזרת מורידה רק מה שהשתנה.</b> אחרי המשיכה הראשונה, Claude מבקש ממודל רק את מי שהגיש או החליף קובץ מאז המשיכה הקודמת: כמה דקות במקום כמה GB. כל השאר נשארים כמו שהם. "משוך הכול מחדש" מוריד את כולם.</li>
+            <li><b>סקריפט מוריד ממודל, בדפדפן שלך.</b> הכפתור מעתיק את הסקריפט ופותח את עמוד ההגשות של המטלה. שם לוחצים <kbd>F12</kbd>, בוחרים Console, מדביקים ולוחצים <kbd>Enter</kbd>. הסקריפט רק מוריד, עם ההתחברות שלך: הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל. ההגשות יורדות בחלקים לתיקיית ההורדות, והמערכת סופרת אותם ומחכה עד שכולם הגיעו.</li>
+            <li><b>משיכה חוזרת מורידה רק מה שהשתנה.</b> אחרי המשיכה הראשונה, הסקריפט מבקש ממודל רק את מי שהגיש או החליף קובץ מאז המשיכה הקודמת: כמה דקות במקום כמה GB. כל השאר נשארים כמו שהם. "משוך הכול מחדש" מוריד את כולם.</li>
             <li><b>בלילה זה קורה לבד.</b> מועד ההגשה נקרא ממודל בכל משיכה. בלילה שאחריו (00:05), ובכל לילה בשבוע שאחריו (הגשות מאוחרות והארכות), המחשב של מי שלקח את "משיכה" מושך בעצמו: פותח את כרום אם הוא סגור, ומנסה שוב אחרי חצי שעה אם מודל לא ענה. רק המחשב שלו, כדי ששני מחשבים לא ימשכו יחד.</li>
-            <li><b>רק ממודל האמיתי.</b> לפני כל משיכה המערכת בודקת שהתוסף של Claude בכרום מחובר ושכרום מחובר למודל. אם משהו לא מחובר, לא מושכים כלום ומקבלים הודעה מה לתקן. ZIP שכבר נמצא בתיקיית ההורדות לא נקלט: כל משיכה מורידה ממודל מחדש.</li>
+            <li><b>רק ממודל האמיתי.</b> צריך להיות מחוברים למודל בדפדפן. אם הסקריפט הודבק בעמוד אחר או שמודל לא ענה, פס אדום בראש העמוד אומר מה לתקן ושום דבר לא נקלט. קבצים שכבר היו בתיקיית ההורדות לא נקלטים: כל משיכה מורידה ממודל מחדש.</li>
             <li><b>שומרת אותו רק במחשב הזה</b>, בתיקייה <code dir="ltr">Moodle originals/Backup - Moodle downloads</code>, ולא ב-OneDrive (יש בו שמות, וכמה GB בכל משיכה). כל הורדה נשמרת, כך שהורדה מאוחרת לא מוחקת את הקודמת. בתיקיית המטלה נרשמת שורה ב-<code dir="ltr">Pull log.csv</code>: מתי, מי וכמה.</li>
             <li><b>אפשר למשוך רק חלק.</b> בשדה "כמה הגשות?" ליד הכפתור כותבים מספר (למשל 30, לניסוי): נמשכות ההגשות הראשונות בטבלת ההגשות במודל. משיכה בלי מספר מביאה אחר כך את כל השאר, ומי שכבר נמשך שומר על המספר שלו.</li>
             <li><b>מחלצת אותו עם 7-Zip במחשב שלך בלבד.</b> התיקיות עם שמות הסטודנטים לא עולות ל-OneDrive.</li>
@@ -1472,7 +1608,7 @@
       <div class="panel-head"><h2>חיבור למודל</h2>${allReady(rd.data) ? `<span class="end tag ok">מחובר</span>` : ""}</div>
       <div class="panel-body">
         <p class="lead">למודל של האוניברסיטה אין API, ולכן המערכת לא מתחברת אליו עם מפתח. מודל נפתח בכרום שלך, עם החשבון שלך, ו-Claude in Chrome עובד בו. אף סיסמה לא נכנסת למערכת.</p>
-        <p class="lead">במשיכה Claude בכרום מוריד את ה-ZIP של כל ההגשות, והמערכת קולטת אותו מתיקיית ההורדות. בהחזרה Claude בכרום מעלה את העבודות המסומנות. בשני המקרים צריך את אותה רשימת מוכנות שלמטה.</p>
+        <p class="lead">במשיכה מדביקים סקריפט בעמוד ההגשות במודל, והמערכת קולטת מתיקיית ההורדות את מה שהוא הוריד; לזה מספיק להיות מחוברים למודל בדפדפן. בהחזרה Claude בכרום מעלה את העבודות המסומנות, ולזה צריך את רשימת המוכנות שלמטה.</p>
         <div class="row-start" style="margin:0 0 16px">
           ${moodleLink(A, "small")}
         </div>
@@ -2119,11 +2255,12 @@
     const key = dkey(s), sig = workSig(s), qs = rubric().questions;
     let d = state.review.edits[key];
     const boxes = () => (s.marks || []).map((m) => ({ x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1 }));
+    const texts = () => (s.marks || []).map((m) => String(m.text ?? ""));
     // העבודה השתנתה מאז שהטיוטה נוצרה (נבדקה מחדש, מישהו אחר שמר, או שמירה שלי): טיוטה שלא נגעו בה מתחילה מחדש
     if (d && (d.points.length !== qs.length || (d.sig !== sig && !d.changed))) d = null;
     if (d && d.sig !== sig) {
       // נגעו בה: מה שנכתב כאן נשאר, אבל הסימונים נלקחים מהמצב החדש, כי המקומות הישנים כבר לא שייכים לסימונים האלה
-      d.marks = boxes(); d.sig = sig;
+      d.marks = boxes(); d.notes = texts(); d.gone = d.notes.map(() => false); d.sig = sig;
       setTimeout(() => toast(`עבודה ${s.id} השתנתה בינתיים במקום אחר. הסימונים חזרו למקום השמור, וכדאי לבדוק את הניקוד לפני השמירה.`, ICON.warn), 0);
     }
     if (d) return d;
@@ -2137,6 +2274,11 @@
       reason: "",
       changed: false,
       marks: boxes(),   // איפה כל סימון עכשיו (אלפיות של העמוד): מה שהוזז נשלח בשמירה
+      notes: texts(),   // מה כתוב בכל סימון עכשיו: אדם יכול לכתוב את ההערה מחדש
+      gone: (s.marks || []).map(() => false),   // סימונים שהאדם מחק
+      // מה הוגש, לכל סעיף במחוון (רק במטלה שהציון שלה במודל נקבע לפי זה). עבודה בלי הנתון (נכשלה): הכול הוגש, עד שאומרים אחרת
+      handed: cur()?.coursePolicy ? qs.map((q, i) => (s.submitted?.length === qs.length ? !!s.submitted[i] : true)) : null,
+      handedChanged: false,
     };
     return d;
   }
@@ -2144,6 +2286,33 @@
     const qs = rubric().questions, full = qs.reduce((a, q) => a + q.pts, 0), max = cur().maxGrade || 100;
     return full ? Math.floor((d.points.reduce((a, b) => a + b, 0) / full) * max + 0.5) : 0;
   };
+
+  // ציון הקורס (מה שעולה למודל) במטלה שהוא נקבע בה לפי מה שהוגש, כמו moodle/grades.course_grade: לכל שאלה חלק שווה,
+  // כולו כשהוגש ממנה סעיף אחד לפחות ("any") או לפי חלק הסעיפים שהוגשו ("share"). null: למודל עולה ציון המחוון
+  const courseGroups = (A) => { const out = []; (A.coursePolicy?.groups || []).forEach((g, i) => { let x = out.find((y) => y.name === g); if (!x) out.push(x = { name: g, at: [] }); x.at.push(i); }); return out; };
+  function courseOf(A, s, d) {
+    if (!A.coursePolicy || !d.handed) return null;
+    if (!d.handedChanged && s.courseGrade != null) return s.courseGrade;   // כמו שנשמר (גם 0 על עבודה מוקלדת או זהה לאחרת)
+    if (s.courseWhy) return 0;
+    const groups = courseGroups(A), any = A.coursePolicy.perQuestion === "any", max = A.maxGrade || 100;
+    if (!groups.length) return 0;
+    const total = groups.reduce((a, g) => { const n = g.at.filter((i) => d.handed[i]).length; return a + (max / groups.length) * (any ? (n ? 1 : 0) : n / g.at.length); }, 0);
+    return Math.floor(total + 0.5 + 1e-9);
+  }
+  // "מה הוגש": כל שאלה ככפתור, ומתחתיה הציון שיעלה למודל. "הגשה לא תקינה" מאפס הכול
+  function handedHTML(A, s, d) {
+    const zeroAll = `<button type="button" class="link-btn" data-rv-zero-all title="0 בכל הסעיפים${A.coursePolicy ? ", ושום שאלה לא נחשבת כמוגשת" : ""}">הגשה לא תקינה: ציון 0</button>`;
+    if (!A.coursePolicy || !d.handed) return `<div class="rq-block rv-handed"><h4>כל העבודה</h4><div class="rv-handed-acts">${zeroAll}</div></div>`;
+    const groups = courseGroups(A);
+    return `<div class="rq-block rv-handed"><h4>מה הוגש <small>קובע את הציון במודל</small></h4>
+      <div class="rv-handed-chips" role="group" aria-label="אילו שאלות הוגשו">${groups.map((g, gi) => {
+        const n = g.at.filter((i) => d.handed[i]).length;
+        return `<button type="button" class="hc ${n && n < g.at.length ? "part" : ""}" data-rv-handed="${gi}" aria-pressed="${n > 0}" title="${n ? "הוגשה. לחיצה מסמנת שלא הוגשה" : "לא הוגשה. לחיצה מסמנת שהוגשה"}">${n ? ICON.check : ICON.close}<span>${esc(/^\d+$/.test(g.name) ? `שאלה ${g.name}` : g.name)}</span></button>`;
+      }).join("")}</div>
+      <p class="rv-handed-sum">הציון שיעלה למודל: <b class="num" id="rv-course">${fmt(courseOf(A, s, d))}</b> מתוך ${A.maxGrade || 100}${s.courseWhy && !d.handedChanged ? ` · ${esc(s.courseWhy)}` : ""}</p>
+      <p class="rv-handed-help">במטלה הזו הציון במודל נקבע לפי השאלות שהוגשו, לא לפי הניקוד שלמעלה. הניקוד מופיע לסטודנט בעבודה הבדוקה.</p>
+      <div class="rv-handed-acts">${zeroAll}<button type="button" class="link-btn" data-rv-handed="all">הכול הוגש</button></div></div>`;
+  }
 
   // בחירה של הערה מוכנה: מסמנת אותה, מחשבת מחדש את הניקוד של השאלה וכותבת את ההערה
   function togglePick(s, qi, text) {
@@ -2267,46 +2436,61 @@
   // הסימונים על העבודה: לאיזו שאלה כל אחד שייך, ואיפה הוא עכשיו בטיוטה (אדם יכול להזיז ולשנות גודל)
   const normLabel = (t) => String(t || "").replace(/\s+/g, "");
   const markQuestion = (m) => { const want = normLabel(m.part); return want ? rubric().questions.findIndex((q) => normLabel(q.req) === want) : -1; };
-  const marksOfQuestion = (s, qi) => (s.marks || []).map((m, i) => i).filter((i) => markQuestion(s.marks[i]) === qi);
+  const marksOfQuestion = (s, qi) => (s.marks || []).map((m, i) => i).filter((i) => !markGone(s, i) && markQuestion(s.marks[i]) === qi);
+  // ההערה של סימון כמו שהיא עכשיו (אדם יכול לכתוב אותה מחדש), והאם הוא נמחק. הכול בטיוטה עד השמירה
+  const noteOf = (s, i) => draft(s).notes?.[i] ?? String(s.marks[i].text ?? "");
+  const markGone = (s, i) => !!draft(s).gone?.[i];
+  const noteEdited = (s, d, i) => !!d.notes && d.notes[i].trim() !== "" && d.notes[i].trim() !== String(s.marks[i].text ?? "").trim();
   const BOX = ["x0", "y0", "x1", "y1"];
   const markMoved = (s, d, i) => !!d.marks[i] && BOX.some((k) => Math.abs(s.marks[i][k] - d.marks[i][k]) >= 0.5);
   const MIN_BOX = 5;   // כמו grade_edit._move_marks: סימון דק מדי מורחב סביב האמצע שלו, כדי שהשמירה לא תיכשל בגללו
   const wide = (lo, hi) => { if (hi - lo >= MIN_BOX) return [lo, hi]; const a = Math.min(1000 - MIN_BOX, Math.max(0, (lo + hi - MIN_BOX) / 2)); return [a, a + MIN_BOX]; };
   const sendBox = (b) => { const [x0, x1] = wide(b.x0, b.x1), [y0, y1] = wide(b.y0, b.y1); return { x0, y0, x1, y1 }; };
   // was: איפה הסימון היה כשהדף הוצג. המערכת מסרבת להזיז סימון שהשתנה בינתיים
-  const movedMarks = (s, d) => (s.marks || []).map((m, i) => i).filter((i) => markMoved(s, d, i))
-    .map((i) => ({ i, ...sendBox(d.marks[i]), was: BOX.map((k) => s.marks[i][k]) }));
+  // כל סימון שהאדם שינה: הזיז, כתב לו הערה אחרת, או מחק
+  const movedMarks = (s, d) => (s.marks || []).map((m, i) => i).filter((i) => d.gone?.[i] || markMoved(s, d, i) || noteEdited(s, d, i))
+    .map((i) => ({ i, ...sendBox(d.gone?.[i] ? s.marks[i] : d.marks[i]), was: BOX.map((k) => s.marks[i][k]),
+      ...(d.gone?.[i] ? { remove: true } : noteEdited(s, d, i) ? { text: d.notes[i].trim() } : {}) }));
   const boxArea = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
   const boxStyle = (b) => `left:${b.x0 / 10}%;top:${b.y0 / 10}%;width:${(b.x1 - b.x0) / 10}%;height:${(b.y1 - b.y0) / 10}%`;
   const dedHTML = (m) => (m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : "");
 
   function markHTML(s, d, i) {
-    const m = s.marks[i], sel = state.review.sel === i;
+    const m = { ...s.marks[i], text: noteOf(s, i) }, sel = state.review.sel === i;
     // סימון קטן מעל סימון גדול, כדי שגדול לא יבלע את הלחיצות על מה שבתוכו; הנבחר מעל כולם
     const z = sel ? 55 : 1 + d.marks.filter((b) => boxArea(b) > boxArea(d.marks[i])).length;
-    return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])};z-index:${sel ? 55 : Math.min(50, z)}"
+    return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) || noteEdited(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])};z-index:${sel ? 55 : Math.min(50, z)}"
       tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}" title="${esc(window.PlainMath.plain(m.text))}${m.deduct > 0 ? ` (−${fmt(m.deduct)})` : ""}">
       <b class="rv-n num">${i + 1}${m.deduct > 0 ? `<i>−${fmt(m.deduct)}</i>` : ""}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
   }
 
   // ההערה המלאה של סימון שנבחר, צמודה אליו: מה כתוב, לאיזה סעיף, כמה ירד, וקישור לשאלה ולפתרון
   function calloutHTML(s, d, i) {
-    const m = s.marks[i], b = d.marks[i], qi = markQuestion(m), q = rubric().questions[qi];
+    const m = { ...s.marks[i], text: noteOf(s, i) }, b = d.marks[i], qi = markQuestion(m), q = rubric().questions[qi];
+    const editing = state.review.noteEdit === i;
     const pos = `${b.y1 < 760 ? `top:calc(${b.y1 / 10}% + 10px)` : b.y0 > 240 ? `bottom:calc(${100 - b.y0 / 10}% + 10px)` : `top:calc(${b.y0 / 10}% + 14px)`};left:clamp(8px, calc(${(b.x0 + b.x1) / 20}% - 190px), calc(100% - 388px))`;
     return `<div class="rv-callout" style="${pos}">
       <div class="rv-co-head"><b class="rv-n num">${i + 1}</b><span>${esc(q?.req || m.part || "הערה")}</span>
         ${m.deduct > 0 ? dedHTML(m) : `<em class="rv-ded zero">בלי הורדה</em>`}
         <button type="button" class="rv-x" data-rv-unsel aria-label="סגור את ההערה">${ICON.close}</button></div>
-      <div class="rv-co-text">${mtNote(m.text)}</div>
+      ${editing ? `<div class="rv-co-edit">
+          <textarea id="rv-note-ta" data-rv-note-text="${i}" rows="4" maxlength="500" dir="auto" aria-label="ההערה של סימון ${i + 1}">${esc(d.notes[i])}</textarea>
+          <p class="rq-preview" id="rv-note-prev" ${hasMath(d.notes[i]) ? "" : "hidden"}>${mtNote(d.notes[i])}</p>
+          <div class="rv-co-acts"><button type="button" class="btn primary small" data-rv-note-done>${ICON.check}סיום</button>
+            ${noteEdited(s, d, i) ? `<button type="button" class="link-btn" data-rv-note-back="${i}">החזר לנוסח של Claude</button>` : ""}</div>
+        </div>` : `<div class="rv-co-text">${mtNote(m.text)}</div>`}
       <div class="rv-co-foot">
-        ${markMoved(s, d, i) ? `<button type="button" class="link-btn" data-rv-reset="${i}">החזר למקום</button>` : `<span>גוררים כדי להזיז · הפינה משנה גודל</span>`}
+        ${editing ? `<span>ההערה נשמרת עם הציון, ומופיעה כך בעבודה שהסטודנט מקבל</span>` : `<span class="rv-co-acts">
+          <button type="button" class="link-btn" data-rv-note-edit="${i}">${noteEdited(s, d, i) ? "ערוך שוב" : "ערוך הערה"}</button>
+          <button type="button" class="link-btn danger" data-rv-note-del="${i}">מחק הערה</button></span>
+        ${markMoved(s, d, i) ? `<button type="button" class="link-btn" data-rv-reset="${i}">החזר למקום</button>` : `<span>גוררים כדי להזיז · הפינה משנה גודל</span>`}`}
       </div></div>`;
   }
 
   // הערה בשוליים, ליד העמוד ובגובה של הסימון שלה: המספר, כמה ירד, באיזה סעיף ולמה. לחיצה בוחרת את הסימון
   function noteHTML(s, d, i) {
-    const m = s.marks[i], qi = markQuestion(m);
-    return `<button type="button" class="rv-note ${state.review.sel === i ? "on" : ""}" data-rv-goto="${i}" data-y="${d.marks[i].y0}" data-note="${i}">
+    const m = { ...s.marks[i], text: noteOf(s, i) }, qi = markQuestion(m);
+    return `<button type="button" class="rv-note ${state.review.sel === i ? "on" : ""} ${noteEdited(s, d, i) ? "edited" : ""}" data-rv-goto="${i}" data-y="${d.marks[i].y0}" data-note="${i}">
       <span class="rv-note-h"><b class="rv-n num">${i + 1}</b><span class="rv-note-q">${esc(qi >= 0 ? qLabel(qi) : m.part || "")}</span>
         ${m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : `<em class="rv-ded zero">בלי הורדה</em>`}</span>
       <span class="rv-note-t">${mtNote(m.text)}</span></button>`;
@@ -2342,8 +2526,8 @@
     const pg = pagesOf(A, s), orig = origFiles(s)[0], marked = markedFiles(s)[0];
     const has = s.marks?.length, show = state.review.marks && has, nMoved = movedMarks(s, d).length;
     const tools = `<header class="rv-col-head rv-doc-tools"><h2>העבודה</h2>
-      ${has ? `<button type="button" class="rv-toggle" data-rv-marks aria-pressed="${!!state.review.marks}">${ICON.eye}${state.review.marks ? "הסימונים מוצגים" : "הסימונים מוסתרים"}<span class="num">${s.marks.length}</span></button>` : `<span class="muted">אין סימונים על העבודה</span>`}
-      ${nMoved ? `<span class="rv-moved">${plural(nMoved, "סימון אחד הוזז", "סימונים הוזזו")} · <button type="button" class="link-btn" data-rv-reset="all">בטל</button></span>`
+      ${has ? `<button type="button" class="rv-toggle" data-rv-marks aria-pressed="${!!state.review.marks}">${ICON.eye}${state.review.marks ? "הסימונים מוצגים" : "הסימונים מוסתרים"}<span class="num">${s.marks.filter((m, i) => !d.gone?.[i]).length}</span></button>` : `<span class="muted">אין סימונים על העבודה</span>`}
+      ${nMoved ? `<span class="rv-moved">${plural(nMoved, "סימון אחד שונה", "סימונים שונו")} · <button type="button" class="link-btn" data-rv-reset="all">בטל</button></span>`
         : ""}
       ${pg && pg.n > 1 ? `<span class="rv-pnav" role="group" aria-label="דפדוף בעמודי העבודה">
         <button type="button" data-rv-page="-1" aria-label="העמוד הקודם" title="העמוד הקודם">↑</button>
@@ -2359,7 +2543,7 @@
     if (pg === null) return `${tools}${pane}<div class="rv-page loading">${ICON.spin}טוען את העבודה…</div></div>`;
     if (!pg.n) return `${tools}${pane}<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.${orig ? ` אפשר להוריד את הקובץ.` : ""}</div></div>`;
     return `${tools}${pane}${Array.from({ length: pg.n }, (_, i) => i + 1).map((p) => {
-      const size = pg.sizes[p - 1], on = (i) => Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
+      const size = pg.sizes[p - 1], on = (i) => !d.gone?.[i] && Number(s.marks[i].page) === p && s.marks[i].x1 > s.marks[i].x0;
       const here = show ? s.marks.map((m, i) => i).filter(on).sort((a, b) => d.marks[a].y0 - d.marks[b].y0) : [];
       return `<figure class="rv-page ${show ? "railed" : ""}" id="rv-pg-${p}" data-page="${p}">
         ${show ? `<aside class="rv-rail" aria-label="הטעויות בעמוד ${p}">${here.length ? here.map((i) => noteHTML(s, d, i)).join("")
@@ -2405,7 +2589,7 @@
 
   // שורה של סימון ברשימה: לחיצה מביאה אליו בעבודה ופותחת את ההערה שלו
   const markRowHTML = (s, i, withQ) => `<button type="button" class="rv-mrow ${state.review.sel === i ? "on" : ""}" data-rv-goto="${i}" title="הצג בעבודה (עמוד ${esc(s.marks[i].page)})">
-      <b class="rv-n num">${i + 1}</b><span class="rv-mtext">${mtNote(s.marks[i].text)}<small>${withQ && markQuestion(s.marks[i]) >= 0 ? `${esc(qLabel(markQuestion(s.marks[i])))} · ` : ""}עמוד ${esc(s.marks[i].page)}</small></span>${dedHTML(s.marks[i])}</button>`;
+      <b class="rv-n num">${i + 1}</b><span class="rv-mtext">${mtNote(noteOf(s, i))}<small>${withQ && markQuestion(s.marks[i]) >= 0 ? `${esc(qLabel(markQuestion(s.marks[i])))} · ` : ""}עמוד ${esc(s.marks[i].page)}</small></span>${dedHTML(s.marks[i])}</button>`;
 
   // הסעיף שפתוח עכשיו: זה שנבחר במפה. עד שנבחר: הראשון ש-Claude לא בטוח בו, ואחריו הראשון שירדו בו נקודות
   function curQ(s) {
@@ -2529,7 +2713,7 @@
   function gradeHTML(s, d, qi) {
     const qs = rubric().questions, q = qs[qi], pts = d.points[qi], mine = marksOfQuestion(s, qi), opts = readyComments(qi, s);
     const go = (to, text, cls) => (qs[to] ? `<button type="button" class="rv-qgo ${cls}" data-rv-q="${to}">${cls ? "" : ICON.chev}<span><small>${text}</small>${esc(qLabel(to))}</span>${cls ? ICON.chev : ""}</button>` : `<span></span>`);
-    const others = (s.marks || []).map((m, i) => i).filter((i) => !mine.includes(i));
+    const others = (s.marks || []).map((m, i) => i).filter((i) => !mine.includes(i) && !markGone(s, i));
     return `<div class="rq-block"><h4>מה Claude סימן בסעיף הזה</h4>
         ${mine.length ? `<div class="rv-mrows">${mine.map((i) => markRowHTML(s, i)).join("")}</div>` : `<p class="rv-nomarks">אין סימונים בעבודה בסעיף הזה.</p>`}</div>
       <div class="rq-block"><h4>ניקוד</h4>
@@ -2573,7 +2757,7 @@
     state.review.id = s?.id || null;
     const shown = s ? `${A.id}:${s.id}` : null;
     if (state.review.shown !== shown) {   // עבודה אחרת: אין סימון נבחר, והסעיף הפתוח נבחר מחדש לפיה
-      state.review.shown = shown; state.review.sel = null; state.review.qi = null;
+      state.review.shown = shown; state.review.sel = null; state.review.qi = null; state.review.noteEdit = null; state.review.issueOpen = false;
       state.review.warm = null;
     }
     const total = queue.length + done.length;
@@ -2610,9 +2794,23 @@
     const sum = noRubric() ? "" : [
       lost.length ? `ירדו נקודות ${lost.length === 1 ? "בסעיף אחד" : `ב-${lost.length} סעיפים`}: ${lost.slice(0, 5).map((i) => esc(qs[i].req || i + 1)).join(", ")}${lost.length > 5 ? ` ועוד ${lost.length - 5}` : ""}` : "ניקוד מלא בכל הסעיפים",
       changedQs ? `שינית ניקוד ${changedQs === 1 ? "בסעיף אחד" : `ב-${changedQs} סעיפים`}` : s.q ? "הניקוד כמו ש-Claude נתן" : "",
-      nMoved ? plural(nMoved, "סימון אחד הוזז", "סימונים הוזזו") : "",
+      nMoved ? plural(nMoved, "סימון אחד שונה", "סימונים שונו") : "",
     ].filter(Boolean).join(" · ");
     const qi = noRubric() || !qs.length ? -1 : curQ(s), q = qs[qi], pts = q ? d.points[qi] : 0;
+    // הודעה ארוכה מוצגת בשתי שורות עם "הצג הכול", כדי שהעבודה עצמה תתחיל גבוה במסך
+    const issueLong = k === "unreadable_file" || String(s.failed || s.review || "").length + String(s.missing || "").length > 150;
+    // למה העבודה כאן. במסך רחב ההודעה בראש עמודת הניקוד, כדי שהעבודה תתחיל גבוה במסך; במסך צר, מעל הכול
+    const issue = (where) => (flagged ? `<div class="rv-issue at-${where} k-${k} ${issueLong ? "long" : ""} ${state.review.issueOpen ? "open" : ""}">
+          <div class="rv-issue-text">
+          ${s.missing ? `<p class="rv-missing">חסר: <b>${esc(s.missing)}</b></p>` : ""}
+          <p>${s.failed ? esc(s.failed) : mt(s.review || "Claude ביקש שאדם יבדוק את העבודה.")}</p>
+          ${k === "unreadable_file" ? `<p class="rv-origin"><b>הנזק נמצא בקובץ כמו שהוא שמור במודל, לא נוצר במערכת.</b> המערכת לא משנה קובצי הגשה: הקובץ כאן זהה בית בבית למה שהורד ממודל (נבדק בכל משיכה), והנזק מתגלה בבדיקת השלמות של הקובץ עצמו. העמודים שמוצגים כאן מצוירים מאותו קובץ, אחרי שחזור של מה שאפשר.
+            ${origFiles(s)[0] ? `<a href="${fileUrl(origFiles(s)[0])}" target="_blank" rel="noopener">פתיחת הקובץ המקורי של הסטודנט</a> להשוואה.` : ""}</p>` : ""}
+          ${s.failed && /דיו/.test(s.failed) ? `<p class="rv-origin">המערכת לא הצליחה לצייר עמוד בלי לאבד חלק מהכתב, ולכן לא נתנה ציון. אפשר לתת ציון כאן לפי <a href="${origFiles(s)[0] ? fileUrl(origFiles(s)[0]) : "#"}" target="_blank" rel="noopener">הקובץ המקורי של הסטודנט</a>.</p>` : ""}
+          </div>
+          ${issueLong ? `<button type="button" class="link-btn rv-issue-more" data-rv-issue aria-expanded="${!!state.review.issueOpen}">${state.review.issueOpen ? "הצג פחות" : "הצג הכול"}</button>` : ""}
+          ${s.failed && LOCAL.health?.claude ? `<button class="btn secondary small" data-act="grade-one" data-id="${s.id}" ${state.run[A.id] ? "disabled" : ""}>${ICON.redo}לבדוק שוב עם Claude</button>` : ""}
+        </div>` : "");
     return `<div class="rv-app">
       <header class="rv-head">
         <h1>בדיקה ידנית</h1>
@@ -2626,11 +2824,7 @@
         </nav>` : ""}
         <span class="rv-queue">${queue.length ? plural(queue.length, "עבודה אחת מחכה לבדיקה ידנית", "עבודות מחכות לבדיקה ידנית") : "אין עבודות שמחכות לבדיקה ידנית"}${done.length ? ` · ${done.length} נבדקו` : ""}</span>
       </header>
-      ${flagged ? `<div class="rv-issue k-${k}">
-          ${s.missing ? `<p class="rv-missing">חסר: <b>${esc(s.missing)}</b></p>` : ""}
-          <p>${s.failed ? esc(s.failed) : mt(s.review || "Claude ביקש שאדם יבדוק את העבודה.")}</p>
-          ${s.failed && LOCAL.health?.claude ? `<button class="btn secondary small" data-act="grade-one" data-id="${s.id}" ${state.run[A.id] ? "disabled" : ""}>${ICON.redo}לבדוק שוב עם Claude</button>` : ""}
-        </div>` : ""}
+      ${issue("top")}
       ${rule}
       ${q ? mapHTML(s, d, qi) : ""}
       <div class="rv-cols ${q ? "" : "one"} ${q && state.review.wide ? "wide" : ""}">
@@ -2640,8 +2834,10 @@
           <header class="rv-col-head"><div class="rv-col-t"><small>ניקוד והערות</small><h2>${esc(qLabel(qi))}${s.unsure?.[qi] ? `<em class="rq-flag">Claude לא בטוח</em>` : ""}</h2></div>
             <span class="rq-pts num ${pts > q.pts ? "over" : pts < q.pts ? "lost" : ""}"><i data-rv-qpts="${qi}">${fmt(pts)}</i><small>/${q.pts}</small></span></header>
           <div class="rv-pane" data-scroll="grade-${qi}">
+            ${issue("side")}
             ${unsure.length > (s.unsure?.[qi] ? 1 : 0) ? `<p class="rv-unsure">Claude לא בטוח גם ב${unsure.filter((i) => i !== qi).map((i) => `<button type="button" class="link-btn" data-rv-q="${i}">${esc(qLabel(i))}</button>`).join(", ")}</p>` : ""}
             ${gradeHTML(s, d, qi)}
+            ${handedHTML(A, s, d)}
             <details class="rv-fb" ${state.review.fbOpen ? "open" : ""}><summary>משוב כללי לסטודנט על כל העבודה</summary>
               <textarea id="rv-fb" data-rv-feedback rows="4" dir="auto" aria-label="משוב לסטודנט">${esc(d.feedback)}</textarea></details>
             ${historyHTML(A, s)}
@@ -2650,7 +2846,7 @@
           <div class="rv-bar">
             ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>
               <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea></div>` : ""}
-            <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span></div>
+            <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span>${A.coursePolicy && d.handed ? `<span class="rv-course" title="במטלה הזו הציון שעולה למודל נקבע לפי השאלות שהוגשו">במודל <b class="num" id="rv-course-bar">${fmt(courseOf(A, s, d))}</b></span>` : ""}</div>
             <button type="submit" class="btn primary" ${savingNow.has(`${A.id}:${s.id}`) || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${savingNow.has(`${A.id}:${s.id}`) ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
@@ -2674,6 +2870,8 @@
       course: A.courseFolder, assignment: A.folder, number: id,
       points: d.points, comments: d.comments, feedback: d.feedback, mistakes: d.picks, reason: d.reason,
       marks: moved,
+      // מה הוגש נשלח כשהאדם שינה אותו, או כשלעבודה עוד אין ציון קורס (הבדיקה נכשלה, והציון הראשון הוא של אדם)
+      ...(A.coursePolicy && d.handed && (d.handedChanged || s.courseGrade == null) ? { submitted: d.handed } : {}),
     });
     savingNow.add(key);
     const was = { approved: s.approved };
@@ -2683,7 +2881,8 @@
     try {
       const r = await api("api/review", { method: "POST", body });
       // מערכת ישנה במחשב (לפני הזזת הסימונים) שומרת את הציון ומתעלמת מהסימונים: אומרים את זה
-      if (moved.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את הסימונים שהוזזו. היא מתעדכנת לבד תוך שעה.", ICON.warn);
+      if (moved.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בסימונים. היא מתעדכנת לבד תוך שעה.", ICON.warn);
+      else if (moved.some((m) => m.text || m.remove) && r.marks_moved < moved.length) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה הערות שנערכו או נמחקו. היא מתעדכנת לבד תוך שעה.", ICON.warn);
       delete state.review.edits[key];
       delete state.review.log[key];
       toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
@@ -3176,7 +3375,7 @@
     // הסימונים על העבודה: בחירה (ההערה המלאה נפתחת), מעבר לסימון מהרשימה, והחזרה למקום המקורי
     const goTo = t.closest("[data-rv-goto]");
     if (goTo && rvs) {
-      state.review.sel = Number(goTo.dataset.rvGoto); state.review.marks = true;
+      state.review.sel = Number(goTo.dataset.rvGoto); state.review.marks = true; state.review.noteEdit = null;
       const itsQ = markQuestion(rvs.marks[state.review.sel]);
       if (itsQ >= 0) state.review.qi = itsQ;   // סימון מסעיף אחר: הסעיף שלו נפתח, כמו בלחיצה על הסימון בעבודה
       render();
@@ -3186,15 +3385,55 @@
     const back = t.closest("[data-rv-reset]");
     if (back && rvs) {
       const d = draft(rvs), which = back.dataset.rvReset;
-      (which === "all" ? rvs.marks.map((m, i) => i) : [Number(which)]).forEach((i) => { const m = rvs.marks[i]; d.marks[i] = { x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1 }; });
+      (which === "all" ? rvs.marks.map((m, i) => i) : [Number(which)]).forEach((i) => { const m = rvs.marks[i]; d.marks[i] = { x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1 }; if (which === "all") { d.notes[i] = String(m.text ?? ""); d.gone[i] = false; } });
+      if (which === "all") state.review.noteEdit = null;
       render(); return;
     }
-    if (t.closest("[data-rv-unsel]")) { state.review.sel = null; render(); return; }
+    // ההערה של סימון: כתיבה מחדש, חזרה לנוסח של Claude, ומחיקה. הכול בטיוטה, ונשמר עם הציון
+    const noteEd = t.closest("[data-rv-note-edit]");
+    if (noteEd && rvs) { state.review.noteEdit = Number(noteEd.dataset.rvNoteEdit); render(); const ta = $("#rv-note-ta"); ta?.focus({ preventScroll: true }); ta?.setSelectionRange(ta.value.length, ta.value.length); return; }
+    if (t.closest("[data-rv-note-done]") && rvs) {
+      const d = draft(rvs), i = state.review.noteEdit;
+      if (i != null && !d.notes[i].trim()) d.notes[i] = String(rvs.marks[i].text ?? "");   // הערה ריקה: חוזרים לנוסח הקודם. למחיקה יש כפתור
+      state.review.noteEdit = null; render(); return;
+    }
+    const noteBack = t.closest("[data-rv-note-back]");
+    if (noteBack && rvs) { const i = Number(noteBack.dataset.rvNoteBack); draft(rvs).notes[i] = String(rvs.marks[i].text ?? ""); render(); $("#rv-note-ta")?.focus({ preventScroll: true }); return; }
+    const noteDel = t.closest("[data-rv-note-del]");
+    if (noteDel && rvs) {
+      const d = draft(rvs), i = Number(noteDel.dataset.rvNoteDel);
+      d.gone[i] = true; d.changed = true; state.review.sel = null; state.review.noteEdit = null;
+      render();
+      toast(`הסימון יימחק מהעבודה בשמירה${rvs.marks[i].deduct > 0 ? `. הניקוד של הסעיף לא השתנה: אם צריך, מעדכנים אותו בעמודת הניקוד` : ""}`, ICON.check);
+      return;
+    }
+    if (t.closest("[data-rv-issue]")) { state.review.issueOpen = !state.review.issueOpen; render(); return; }
+    // מה הוגש (קובע את הציון במודל), ו"הגשה לא תקינה": 0 בכל הסעיפים ושום שאלה לא מוגשת
+    const handed = t.closest("[data-rv-handed]");
+    if (handed && rvs) {
+      const A = cur(), d = draft(rvs), which = handed.dataset.rvHanded;
+      if (!d.handed) return;
+      if (which === "all") d.handed = d.handed.map(() => true);
+      else { const g = courseGroups(A)[Number(which)], to = !g.at.some((i) => d.handed[i]); g.at.forEach((i) => { d.handed[i] = to; }); }
+      d.handedChanged = true; d.changed = true;
+      render(); return;
+    }
+    if (t.closest("[data-rv-zero-all]") && rvs) {
+      const d = draft(rvs);
+      d.points = d.points.map(() => 0); d.picks = d.picks.map(() => []);
+      if (d.handed) { d.handed = d.handed.map(() => false); d.handedChanged = true; }
+      d.changed = true; state.review.fbOpen = true;
+      render();
+      toast("הציון אופס. כדאי לכתוב במשוב הכללי למה ההגשה לא תקינה, ואז לשמור", ICON.check);
+      $("#rv-fb")?.focus({ preventScroll: true });
+      return;
+    }
+    if (t.closest("[data-rv-unsel]")) { state.review.sel = null; state.review.noteEdit = null; render(); return; }
     const onMark = t.closest("[data-rv-mark]");
     if (onMark && rvs) {
       if (rvDragged) return;   // סוף גרירה, לא לחיצה
       const i = Number(onMark.dataset.rvMark), qi = markQuestion(rvs.marks[i]);
-      state.review.sel = state.review.sel === i ? null : i;
+      state.review.sel = state.review.sel === i ? null : i; state.review.noteEdit = null;
       if (state.review.sel != null && qi >= 0) state.review.qi = qi;   // הסעיף של הסימון נפתח לידו: השאלה, הפתרון והניקוד
       render(); return;
     }
@@ -3213,6 +3452,10 @@
       if (a === "pull-full") startPullFlow({ full: true });
       if (a === "pull-pick-go") { state.pullPick = null; startPullFlow({ limit: state.pullLimit }); state.pullLimit = 0; }  // כמה למשוך נשמר בזרימה
       if (a === "pull-pick-close") { state.pullPick = null; render(); }
+      if (a === "pull-script-go") pullScriptGo();
+      if (a === "pull-script-copy") pullScriptCopy();
+      if (a === "pull-script-close") { state.pullScript = null; render(); }
+      if (a === "pull-script-cancel") api("api/pull", { method: "POST", body: JSON.stringify({ cancel: true }) }).catch(() => {});
       if (a === "open-upload") openFolder("upload");
       if (a === "recheck") { if (LOCAL.on) location.reload(); else connect(true); }
       if (a === "copy-connect") {
@@ -3231,6 +3474,9 @@
           .catch(() => toast(`לא הצלחתי להעתיק. מסמנים את השורה ומעתיקים ביד (${IS_MAC ? "Cmd+C" : "Ctrl+C"}).`, ICON.warn));
       }
       if (a === "send-confirm" && LOCAL.batch?.assignmentId === cur().id) startLocalSend(LOCAL.batch.id);
+      if (a === "send-dry" && LOCAL.batch?.assignmentId === cur().id) startLocalSend(LOCAL.batch.id, true);
+      if (a === "send-script-go") sendScriptGo();
+      if (a === "send-script-copy") sendScriptCopy();
       if (a === "send-cancel") { LOCAL.batch = null; render(); }
       if (a === "grades-flow") startSendFlow("grades");
       if (a === "grades-confirm" && LOCAL.gradesAsk?.assignmentId === cur().id) startLocalGrades();
@@ -3310,7 +3556,7 @@
     if (dot) { e.preventDefault(); downloadDot(dot); }
   });
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const colsMode = () => window.matchMedia("(min-width: 1101px) and (min-height: 600px)").matches;   // כמו ב-styles.css: שלוש עמודות שנגללות לבד
+  const colsMode = () => window.matchMedia("(min-width: 1101px) and (min-height: 460px)").matches;   // כמו ב-styles.css: שלוש עמודות שנגללות לבד
   const reviewSub = () => (route() === "/review" && cur()?.subs.find((x) => x.id === state.review.id)) || null;
 
   // גרירה של סימון בבדיקה הידנית: הזזה (גוררים את המלבן) או שינוי גודל (גוררים את הפינה). בזמן הגרירה רק הסגנון של
@@ -3418,6 +3664,13 @@
       state.review.refEdit.text = t.value;
       const prev = $("#rf-prev");
       if (prev) prev.innerHTML = editHTML(t.value);
+      return;
+    }
+    if (rvs && t.dataset.rvNoteText != null) {   // ההערה של סימון נכתבת: התצוגה מתעדכנת, בלי ציור מחדש (הסמן נשאר בשדה)
+      const d = draft(rvs);
+      d.notes[t.dataset.rvNoteText] = t.value; d.changed = true;
+      const prev = $("#rv-note-prev");
+      if (prev) { prev.hidden = !hasMath(t.value); prev.innerHTML = mtNote(t.value); }
       return;
     }
     if (rvs && t.matches("[data-rv-reason]")) {
@@ -3687,23 +3940,18 @@
   // "משוך הגשות" אמיתי: השרת מושך ממודל (אם יש טוקן) ומקובצי ZIP בקליטה, ישר לתיקיית OneDrive
   // full: את כל ההגשות ממודל. בלי: אחרי משיכה ראשונה, רק מי שההגשה שלו השתנתה מאז המשיכה הקודמת. limit: כמה למשוך (0 = הכול).
   // הכפתורים קוראים ל-startPullFlow, שבודק קודם שהמחשב מחובר ל-Claude
-  async function runLocalPull(full = false, limit = 0) {
+  async function runLocalPull(full = false, limit = 0, byScript = false) {
     const A = cur();
     if (!A || state.run[A.id] || !LOCAL.health?.root) return;
     // הגשה שעוד לא נמשכה: המשיכה הראשונה שומרת את מזהה המטלה במודל (dashboard/actions.py new_assignment)
-    const moodleId = A.empty ? parseMoodleId(state.moodleDraft[A.id]) : null;
-    if (A.empty && !moodleId) {
-      toast("קודם מדביקים את הקישור למטלה במודל (או את המספר שאחרי id=), ואז מושכים.", ICON.warn);
-      if (route() !== "/pull") location.hash = "#/pull";  // השדה נמצא בעמוד המשיכה
-      setTimeout(() => $("#moodle-id")?.focus(), 50);
-      return;
-    }
+    const moodleId = draftMoodleId(A);
+    if (moodleId === undefined) return;
     const run = (state.run[A.id] = { stage: "pull", startedAt: Date.now() });
-    showPull(run, { phase: "find" });
+    showPull(run, { phase: byScript ? "paste" : "find" });
     render();
     // השרת עונה רק בסוף המשיכה (הורדה של ZIP גדול: כמה דקות). בינתיים שואלים אותו כל שנייה כמה התקדמה
     let settled = false;
-    const post = api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }) }) })
+    const post = api("api/pull", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, ...(moodleId && { moodleId }), ...(full && { full: true }), ...(!full && limit > 0 && { limit }), ...(byScript && { byScript: true }) }) })
       .finally(() => { settled = true; });
     followPull(A, run, () => settled);
     try {
@@ -4076,7 +4324,7 @@
       $(".dot", el).className = `dot ${ok ? "ok" : "warn"}`;
       $("em", el).textContent = text;
     };
-    set("#conn-moodle", !!LOCAL.health?.moodle, LOCAL.health?.moodle ? "דרך Claude בכרום" : LOCAL.on ? "צריך להתחבר" : "לא מחובר");
+    set("#conn-moodle", !!LOCAL.health?.moodle, LOCAL.health?.moodle ? "מחובר" : LOCAL.on ? "צריך להתחבר" : "לא מחובר");
     set("#conn-claude", !!LOCAL.health?.claude, LOCAL.health?.claude ? "מחובר" : LOCAL.on ? "עוד לא מחובר" : "לא מחובר");
     set("#conn-drive", live, live ? "מחובר" : "לא מחובר");
     renderSyncBtn();

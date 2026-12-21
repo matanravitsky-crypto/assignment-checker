@@ -450,14 +450,25 @@ first time on an assignment with real students.
 
 **Claude never touches Moodle (Ori, 2026-11-16).** A person downloads and uploads in their own browser; the code checks,
 numbers, prepares, verifies and records. `python -m moodle list` (which data folder, which assignment is which id),
-`ingest [--expected N]` (every ZIP of the assignment waiting in Downloads, a page of the grading table each, numbered
+`script` (Ori, 2026-12-18: the pull script, `download_parts.js` inside `console_watch.js`, on the clipboard; the person pastes it into the Console of the grading page, F12, and it downloads in parts with their own session; `moodle/console_script.py`; the site's "משוך" does the same with two clicks: `POST /api/pull` `{script: true}` gives the script and the page, the button copies it and opens Moodle's grading page, and `{byScript: true}` waits for the parts in Downloads and takes them, `actions._list_from_script`, with no Claude and no Chrome check; a server without `pullByScript` in `/api/health` still pulls the old way), `ingest [--expected N]` (every ZIP of the assignment waiting in Downloads, a page of the grading table each, numbered
 once; `Pull report.txt`), `upload` (a batch of new or changed marked work in ZIPs of Moodle's size, the grades filled
 into a hand-downloaded worksheet by participant id, then `moodle/return_check.py` re-reads every ZIP from the disk and
 checks every file against the key, the marked file and the grade, or removes the batch; `Return check.txt`,
 `Upload steps.txt`), `grades` (Moodle's worksheet a person downloaded, filled on its own without touching the ZIPs, in
 the one format BGU Moodle read, checked again, written to Downloads because it has names; Moodle's form needs "update grades
 even if more recent" ticked, since Hebrew Moodle cannot read its own dates; `--done` deletes the sheets; LA5, 2026-12-13),
-`record` after each ZIP a person uploaded. The skill `.claude/skills/moodle-manual` runs it, the
+`record` after each ZIP a person uploaded. **The site's "העלה למודל" uploads by a pasted script too** (Ori, 2026-12-21;
+`moodle/console_upload.js`, `dashboard/script_upload.py`): prepare (`{byScript: true}`: ZIPs of 50 MB, no grades), the
+person's yes, then `POST /api/upload/start` `{byScript: true}` gives the script and waits; the person pastes it into
+the Console of the grading page. The script asks the system on this computer (`/api/upload/script/next|zip|result`,
+CORS for Moodle's origin only, every call with the run's token) for each ZIP, checks its sha256, puts it into Moodle's
+feedback-ZIP form with the person's own session and reports the numbers in Moodle's answer; `run_batch` checks and logs
+as with any driver (`ScriptDriver`). A ZIP is given out once; a form it does not know, or a confirm step, uploads
+nothing; an answer it cannot read is a "mismatch" for a person. `{dryRun: true}` ("בדיקה יבשה") attaches the first ZIP
+and imports nothing. Grades are not sent this way (`grades`, by hand). Tried only against a pretend Moodle: **the first
+real run is a dry run on a test assignment**, since the field names of BGU's form and the wording of its result
+message were never seen. A server without `uploadByScript` in `/api/health` still uploads the old way.
+The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.
 
@@ -542,7 +553,8 @@ comments (the rubric's `deductions`, the assignment's common mistakes, Claude's 
 `grading.save_review`: it writes `approved = "<user> (<PC>) <time>"` in `Grades.csv` and redraws the marked PDF's summary page.
 
 **Editing a grade** ("ערוך ציון", Matan 2026-11-07): the same page, with an optional "סיבה לשינוי" (required until
-2026-12-16; Ori: "אל תעשה חובה"), logged when written. Next to every page of the work, on its right, each mark's note
+2026-12-16; Ori: "אל תעשה חובה"), logged when written. A mark's note can be rewritten or deleted there (`marks` with `text` / `remove`), and in an assignment whose Moodle grade
+is by submission the reviewer sets what was handed in (`submitted`; all off = 0, "הגשה לא תקינה"), since the points do not change that grade (Noa, 2026-12-20). Next to every page of the work, on its right, each mark's note
 (section, points, why) at the mark's height, so the mistakes are found by scrolling down. Every save goes through one function,
 `grading/grade_edit.edit_grade`, which updates each place in `TARGETS` in order (the event ledger, the marked PDF's summary
 page, `Grading notes`, the editor's `Grades by <name>.csv` as an approved row, which wins the merge and is what goes to

@@ -38,13 +38,13 @@ import pymupdf
 
 from copying import check as copying
 from grading import grade as grading, grade_edit
-from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, grades as moodle_grades, pull_check,
+from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
 import report
 
-from . import folder_view, onedrive_check, usage as grading_usage
+from . import folder_view, onedrive_check, script_upload, usage as grading_usage
 
 
 def root_info() -> tuple[Path | None, str | None]:
@@ -305,8 +305,10 @@ def _backup_dir(a: folder_view.Assignment) -> Path | None:
 
 
 def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None, full: bool = False,
-         limit: int = 0) -> dict:
-    """`full`: ask Moodle for everyone. Otherwise, after a first pull, only for students whose submission changed since
+         limit: int = 0, by_script: bool = False) -> dict:
+    """`by_script`: the person downloads, with the script they pasted into the grading page's console (pull_script);
+    this waits for its list in Downloads and takes it. Claude does not open Moodle.
+    `full`: ask Moodle for everyone. Otherwise, after a first pull, only for students whose submission changed since
     the last one (minutes instead of GBs); the others keep what they have. `limit`: at most that many students (the
     first in Moodle's grading table that have a submission); a later pull without it brings the rest."""
     global _pull
@@ -315,7 +317,8 @@ def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None,
                              started_at=datetime.now().isoformat(timespec="seconds"))
         job = _pull
     try:
-        rep = _do_pull(root, course, assignment, moodle_id, full, limit)
+        _script_wait.clear()
+        rep = _do_pull(root, course, assignment, moodle_id, full, limit, by_script)
         job.summary = rep["summary"]
         # the copying check no longer starts after a pull: the site dropped its page (Matan, 2026-11-10)
         return rep
@@ -328,7 +331,7 @@ def pull(root: Path, course: str, assignment: str, moodle_id: str | None = None,
 
 
 def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, full: bool = False,
-             limit: int = 0) -> dict:
+             limit: int = 0, by_script: bool = False) -> dict:
     # Any computer may pull, a local data folder too (Ori, the pull owner, 2026-10-29): the key table of the folder it
     # pulls into is the one that counts, and anonymize.prepare keeps every number in it
     a = new_assignment(root, course, assignment, moodle_id) if moodle_id else find_assignment(root, course, assignment)
@@ -350,17 +353,18 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
         raise UserError(_hebrew_error(e, mid)) from e
     if target is None or target.resolve() != a.dir.resolve():
         raise UserError(f"מזהה המודל {mid} לא מוביל לתיקייה של {a.title}, ולכן לא משכתי. כדאי לרענן את הדף.")
-    _pull_report("connect")
-    try:
-        require_moodle(root, a.dir.parent.name, a.dir.name, "משכתי")
-    except RuntimeError as e:  # an upload or another check is using Chrome right now
-        raise UserError(str(e)) from e
+    if not by_script:
+        _pull_report("connect")
+        try:
+            require_moodle(root, a.dir.parent.name, a.dir.name, "משכתי")
+        except RuntimeError as e:  # an upload or another check is using Chrome right now
+            raise UserError(str(e)) from e
     old_rows = a.key_rows()
     before = {r["number"] for r in old_rows}
     lock = _take_lock(a)
     _pull_lock_state.update(path=lock, at=time.monotonic())
     try:
-        zip_path = _zip_from_moodle(a, mid, 0 if full else _since(a), limit)
+        zip_path = _list_from_script(mid) if by_script else _zip_from_moodle(a, mid, 0 if full else _since(a), limit)
         _title_from_zip(a, zip_path, mid)
         listing = _listing(zip_path)
         _due_from_moodle(a, listing)
@@ -379,7 +383,7 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
         lock.unlink(missing_ok=True)
     numbers = {r["number"] for r in rows}
     new = sorted(numbers - before)
-    worksheet_notes = _worksheet_with_pull(a, mid)
+    worksheet_notes = [] if by_script else _worksheet_with_pull(a, mid)  # the worksheet came through Claude in Chrome
     return {
         "course": course, "assignment": assignment,
         "result": {"total": len(numbers), "new": len(new), "files": len(rows)},
@@ -400,6 +404,62 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
                     if listed and listed < (known := len({r["participant_id"] for r in old_rows})) else []),
         "pulled_at": datetime.now().isoformat(timespec="seconds"),
     }
+
+
+# ---------- משיכה בסקריפט שהאדם מדביק (אורי, 2026-12-18) ----------
+# Claude לא פותח את מודל. האתר נותן לאדם את הסקריפט (moodle/console_script.py) ופותח לו את עמוד ההגשות; הוא מדביק
+# ב-console (F12), הסקריפט מוריד בחלקים לתיקיית ההורדות בחיבור שלו, והמשיכה כאן מחכה לרשימת החלקים וקולטת אותה
+SCRIPT_PASTE_WAIT_S = 10 * 60  # כמה מחכים שהחלק הראשון יגיע (האדם עוד לא הדביק); בינתיים שאר הכפתורים נעולים
+SCRIPT_PART_WAIT_S = 10 * 60  # כמה מחכים בין חלק לחלק לפני שמוותרים (הלשונית נסגרה)
+_script_wait = threading.Event()  # "ביטול" באתר בזמן ההמתנה
+
+
+def pull_script(root: Path, course: str, assignment: str, moodle_id: str | None = None, full: bool = False,
+                limit: int = 0) -> dict:
+    """הסקריפט של המטלה והכתובת של עמוד ההגשות שלה, לכפתור "משוך" באתר. לא מתחיל משיכה ולא נוגע במודל.
+    הגשה שעוד לא נמשכה (`moodle_id` מהשדה בעמוד המשיכה): את כולם."""
+    _use_root(root)
+    mid = str(moodle_id) if moodle_id else _moodle_id(find_assignment(root, course, assignment))
+    try:
+        since = 0 if full or moodle_id else console_script.since_ms(mid)
+        text = console_script.build(mid, since, limit)
+    except ValueError as e:
+        raise UserError(_hebrew_error(e, mid)) from e
+    return {"id": mid, "url": console_script.grading_url(mid), "script": text, "since": since, "limit": limit}
+
+
+def cancel_script_wait() -> dict:
+    """"ביטול" בזמן שהמשיכה מחכה לסקריפט: ההמתנה נגמרת, ושום דבר לא נקלט."""
+    _script_wait.set()
+    return {"ok": True}
+
+
+def _list_from_script(mid: str) -> Path:
+    """מחכה לרשימת החלקים שהסקריפט שומר אחרון בתיקיית ההורדות, ומחזיר אותה. עד שמגיע חלק ראשון השלב הוא "paste"."""
+    started = moved = time.time()
+    seen = 0
+    _pull_report("paste")
+    while True:
+        try:
+            newest = moodle_ingest.find_download(mid)
+        except FileNotFoundError:
+            newest = None
+        if newest is not None and newest.suffix.lower() == moodle_ingest.LIST and newest.stat().st_mtime >= started - 2:
+            return newest
+        arrived, planned = moodle_ingest.parts_progress(mid, started)
+        if arrived > seen:
+            seen, moved = arrived, time.time()
+        _pull_report("parts", arrived, planned) if arrived else _pull_report("paste")
+        if _script_wait.is_set():
+            raise UserError("המשיכה בוטלה. שום דבר לא נקלט ושום מספר לא השתנה."
+                            + (" הסקריפט עוד רץ בלשונית של מודל: סוגרים אותה." if seen else ""))
+        if not seen and time.time() - started > SCRIPT_PASTE_WAIT_S:
+            raise UserError("שום חלק לא הגיע לתיקיית ההורדות תוך 10 דקות, אז הפסקתי לחכות. לוחצים שוב \"משוך\", "
+                            "ומדביקים את הסקריפט ב-console של עמוד ההגשות (F12 ← Console ← Ctrl+V ← Enter).")
+        if seen and time.time() - moved > SCRIPT_PART_WAIT_S:
+            raise UserError(f"הגיעו {seen} חלקים ואז ההורדה נעצרה (10 דקות בלי חלק חדש ובלי רשימת החלקים). "
+                            "כנראה הלשונית של מודל נסגרה או שהפס שם אדום. שום דבר לא נקלט: לוחצים שוב \"משוך\".")
+        _script_wait.wait(DOWNLOAD_POLL_S)
 
 
 def _worksheet_with_pull(a: folder_view.Assignment, mid: str, downloader=None, downloads: Path | None = None,
@@ -1075,16 +1135,30 @@ class SendJob:
     grades_sent: int = 0
     started_at: str = ""
     finished_at: str = ""
+    by_script: bool = False  # האדם מדביק סקריפט בעמוד של מודל (dashboard/script_upload.py); Claude לא פותח את מודל
+    script_state: str = ""  # paste: מחכים שידביק. running: הסקריפט רץ בלשונית שלו
 
 
 _send = SendJob()
+_script: script_upload.ScriptDriver | None = None  # הנהג של ההעלאה בסקריפט שרצה עכשיו (או האחרונה)
+# קובצי ה-ZIP של העלאה בסקריפט: בלי המגבלה של Claude בכרום (9MB), אבל קטנים מספיק כדי שייבוא אחד במודל יהיה קל
+SCRIPT_MAX_ZIP_BYTES = 50_000_000
+SCRIPT_GRADES = "הציונים לא עולים בדרך הזו: ממלאים את גיליון הציונים של מודל ומעלים אותו ביד."
 _send_lock = threading.Lock()
 _stop = threading.Event()  # "עצור" של ההעלאה: ה-ZIP הבא לא מתחיל (לבדיקה יש _grade_stop משלה)
 
 
 def send_status() -> dict:
     with _send_lock:
+        if _send.by_script and _script is not None:
+            _send.script_state = ("running" if _script.connected else "paste") if _send.running else ""
         return asdict(_send)
+
+
+def script_driver(token: str) -> script_upload.ScriptDriver | None:
+    """הנהג של ההעלאה בסקריפט, רק למי שמחזיק את האסימון של הריצה הזו (הסקריפט שהאדם הדביק). אחרת None."""
+    driver = _script
+    return driver if driver is not None and driver.allows(token) else None
 
 
 def stop_send() -> dict:
@@ -1095,7 +1169,7 @@ def stop_send() -> dict:
         return asdict(_send)
 
 
-def prepare_send(root: Path, course: str, assignment: str) -> dict:
+def prepare_send(root: Path, course: str, assignment: str, by_script: bool = False) -> dict:
     a = find_assignment(root, course, assignment)
     who = _upload_lock_holder(a)
     with _send_lock:
@@ -1104,7 +1178,7 @@ def prepare_send(root: Path, course: str, assignment: str) -> dict:
     if who:  # הכנה חדשה באמצע העלאה הייתה הופכת את האצווה שרצה לישנה
         raise UserError(f"{who} מעלה את המטלה הזו עכשיו. אפשר להכין העלאה חדשה כשהיא תסתיים.")
     try:
-        summary = moodle_send.prepare_batch(a.dir)
+        summary = moodle_send.prepare_batch(a.dir, **({"max_bytes": SCRIPT_MAX_ZIP_BYTES} if by_script else {}))
     except FileNotFoundError as e:  # למשל אין טבלת מפתח
         raise UserError(f"חסר קובץ במטלה: {Path(e.filename).name if e.filename else e}") from e
     except ValueError as e:  # כולל BatchBlocked: ההודעה כבר בעברית
@@ -1112,7 +1186,8 @@ def prepare_send(root: Path, course: str, assignment: str) -> dict:
     rep = asdict(summary)
     in_batch = {f["number"] for z in (upload_log.read_batch(a.dir) or {}).get("zips", []) for f in z.get("files", [])}
     returned = returned_numbers(a.dir, grading.marked_files(a.dir))
-    rep["grades"] = _grades_to_send(a.dir, returned | in_batch)
+    rep["grades"] = 0 if by_script else _grades_to_send(a.dir, returned | in_batch)
+    rep["by_script"] = by_script
     rep["summary"] = (f'מטלה "{summary.title}" (מודל {summary.assignment_id}): '
                       f"{summary.files} קבצים של {summary.students} סטודנטים, ב-{len(summary.zips)} קובצי ZIP"
                       + (f", ואחריהם {rep['grades']} ציונים." if rep["grades"] else "."))
@@ -1221,17 +1296,28 @@ class _Tracking:
 
 def start_send(root: Path, course: str, assignment: str, batch_id: str,
                driver: moodle_send.MoodleDriver | None = None, wait: bool = False,
-               dry_run: bool = False) -> dict:
+               dry_run: bool = False, by_script: bool = False, home: str = "") -> dict:
     """מתחיל להעלות ברקע את האצווה `batch_id`. זורק RuntimeError אם כבר רצה העלאה,
-    ו-ValueError("stale") אם האצווה כבר לא זו שבקובץ Upload batch.json (הוכנה אחרת מאז)."""
-    global _send
+    ו-ValueError("stale") אם האצווה כבר לא זו שבקובץ Upload batch.json (הוכנה אחרת מאז).
+
+    `by_script`: האדם מעלה בסקריפט שהוא מדביק בעמוד ההגשות במודל (moodle/console_upload.js), ו-Claude לא פותח
+    את מודל ולא נבדק. התשובה מביאה אז גם את הסקריפט (`script`, עם האסימון של הריצה והכתובת `home` של המערכת
+    במחשב הזה) ואת הכתובת של העמוד (`url`). ההעלאה מחכה שידביק, והציונים לא עולים אחריה."""
+    global _send, _script
     a = find_assignment(root, course, assignment)
-    require_moodle(root, course, assignment, "העליתי")
-    base_driver = driver if driver is not None else _make_driver()
+    if not by_script:
+        require_moodle(root, course, assignment, "העליתי")
+    base_driver = driver if driver is not None else script_upload.ScriptDriver(should_stop=_stop.is_set) \
+        if by_script else _make_driver()
+    script = {}
+    if by_script:  # לפני שמשהו מתחיל: כתובת או אסימון לא תקינים לא משאירים העלאה שמחכה לסקריפט שלא קיים
+        mid, token = _moodle_id(a), getattr(base_driver, "token", "")
+        script = {"url": console_script.grading_url(mid),
+                  "script": console_script.build_upload(mid, home, token) if home and token else ""}
     with _send_lock:
         if _send.running:
             raise RuntimeError("העלאה אחרת כבר רצה.")
-        if _checking:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
+        if _checking and not by_script:  # הבדיקה וההעלאה היו מפעילות את אותו כרום
             raise RuntimeError("בדיקת החיבור למודל רצה עכשיו. אפשר להתחיל בעוד רגע.")
         batch = moodle_send.current_batch(a.dir, batch_id)
         if batch is None:
@@ -1239,8 +1325,13 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
         uploaded = upload_log.last_hashes(a.dir)
         already = sum(all(uploaded.get(f["file"]) == f["sha256"] for f in z["files"]) for z in batch["zips"])
         _send = job = SendJob(course, assignment, batch_id, dry_run, running=True, total=len(batch["zips"]),
-                              done=already, started_at=datetime.now().isoformat(timespec="seconds"))
+                              done=already, started_at=datetime.now().isoformat(timespec="seconds"),
+                              by_script=by_script, script_state="paste" if by_script else "")
         _stop.clear()
+        if by_script:
+            _script = base_driver
+            if isinstance(base_driver, script_upload.ScriptDriver):
+                base_driver.total, base_driver.index = len(batch["zips"]), already
     _take_task_if_free(a.dir.parent, assignment, "return")
     tracked = _Tracking(base_driver, job)
 
@@ -1256,7 +1347,11 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
                 job.done = len(rep.done_zips)
                 job.total = rep.total_zips or job.total
                 job.stopped, job.message = rep.stopped, rep.message
-            if rep.stopped is None and not _stop.is_set():
+                if by_script and rep.stopped == "error" and _stop.is_set():
+                    job.stopped = "user"  # "ביטול" בזמן ההמתנה לסקריפט: שום דבר לא נשלח, ואפשר להמשיך
+                if by_script and rep.stopped is None and not dry_run and rep.recorded:
+                    job.message = f"{rep.message} {SCRIPT_GRADES}"
+            if rep.stopped is None and not _stop.is_set() and not by_script:
                 _grades_after_files(a, base_driver, job, dry_run)
         except Exception as e:  # השגיאה מוצגת באתר במקום שההעלאה תיראה כרצה לנצח
             with _send_lock:
@@ -1265,6 +1360,9 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
             with _send_lock:
                 job.running, job.current = False, ""
                 job.finished_at = datetime.now().isoformat(timespec="seconds")
+                if by_script and hasattr(base_driver, "finish"):  # הפס בעמוד של מודל: ירוק או אדום, עם אותה הודעה
+                    base_driver.finish(job.stopped is None, job.message or ("ההעלאה הסתיימה." if job.stopped is None
+                                                                             else "ההעלאה נעצרה. הפרטים באתר."))
 
     t = threading.Thread(target=run, daemon=True)
     try:
@@ -1275,7 +1373,7 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
         raise
     if wait:
         t.join()
-    return send_status()
+    return {**send_status(), **script}
 
 
 # ---------- התחברות למודל, ומוכנות המחשב להעלאה ----------
@@ -1613,12 +1711,14 @@ def returned_numbers(assignment_dir: Path, marked: dict[str, list[Path]],
 
 # ---------- בדיקה ידנית ----------
 def save_review(root: Path, course: str, assignment: str, number: str, points: list, comments: list, feedback: str,
-                mistakes: list | None = None, reason: str = "", marks: list | None = None) -> dict:
+                mistakes: list | None = None, reason: str = "", marks: list | None = None,
+                submitted: list | None = None) -> dict:
     """אדם אישר עבודה בתור הבדיקה הידנית או ערך ציון (עם סיבה): grading.save_review, עם מי שאישר.
-    marks: המלבנים שהוא הזיז על העבודה (grade_edit.edit_grade)."""
+    marks: הסימונים שהוא שינה על העבודה (הזיז, כתב מחדש, מחק); submitted: מה הוגש, כשציון הקורס נקבע לפי זה
+    (grade_edit.edit_grade)."""
     a = find_assignment(root, course, assignment)
     out = grading.save_review(a.dir, number, points, comments, feedback, by=moodle_lock.me(), mistakes=mistakes,
-                              reason=reason, marks=marks)
+                              reason=reason, marks=marks, submitted=submitted)
     # השורה של העבודה כמו שהיא עכשיו בתיקייה: האתר מעדכן רק אותה ועובר מיד לעבודה הבאה, בלי לחכות למצב המלא
     try:
         sub = sub_view(root, course, assignment, number)
@@ -1899,6 +1999,10 @@ def _note_fields(note: dict, res: dict) -> dict:
         "gradedWith": {"model": str(note.get("model") or ""), "via": str(note.get("via") or ""),
                        "effort": str(note.get("effort") or ""), "at": str(note.get("graded_at") or "")} if note.get("model") else None,
         "missing": str(res.get("missing") or "") if review else "",
+        # ציון הקורס (מה שעולה למודל כשהוא נקבע לפי מה שהוגש), ומה הוגש לכל סעיף במחוון. None: לא ידוע
+        "courseGrade": _score(res.get("course_grade")),
+        "submitted": [x is True for x in note["submitted"]] if isinstance(note.get("submitted"), list) and note["submitted"] else None,
+        "courseWhy": str(note.get("course_why") or ""),
     }
 
 
@@ -2014,6 +2118,15 @@ def sub_view(root: Path, course: str, assignment: str, number: str) -> dict | No
     return subs[0] if subs else None
 
 
+def _course_policy(ctx) -> dict | None:
+    """מטלה שהציון שלה במודל נקבע לפי מה שהוגש (grades.course_policy): איך סופרים שאלה, ולאיזו שאלה כל סעיף במחוון
+    שייך. בבדיקה הידנית אדם מסמן מה הוגש, והאתר מראה את הציון שיעלה. None: למודל עולה ציון המחוון."""
+    if ctx.policy is None:
+        return None
+    return {"perQuestion": str(ctx.policy.get("per_question") or "share"),
+            "groups": [moodle_grades.question_of(q.label) for q in ctx.questions]}
+
+
 def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_view.Assignment, owners: dict,
                      grading_now: set) -> dict:
     """מטלה אחת כמו שהאתר מציג אותה."""
@@ -2033,7 +2146,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
         "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                    for q in ctx.questions],
-        "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "solution": (a.dir / grading.SOLUTION).is_file(),
+        "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "coursePolicy": _course_policy(ctx), "solution": (a.dir / grading.SOLUTION).is_file(),
         "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
         "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
         "warnings": [f"עותק כפול של טבלת המפתח: {c}" for c in key_conflicts(a)]

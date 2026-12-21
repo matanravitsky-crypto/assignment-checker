@@ -14,7 +14,8 @@ INTERFACE = {
     "paths": "*", "settings": "*", "shared_folder": "*", "atomic": "*", "schema": "*",
     "grades": "*", "claims": "*", "lock": "*", "claude_code": "*", "access": "*",
     # the pull
-    "ingest": ["ingest", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
+    "console_script": ["build", "build_upload", "since_ms", "grading_url"],
+    "ingest": ["ingest", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
                "NO_FOLDERS"],
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],

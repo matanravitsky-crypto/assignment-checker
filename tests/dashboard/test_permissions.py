@@ -59,7 +59,7 @@ def test_without_a_list_the_server_works_as_before(root, server):
     status, st = get(server, "/api/state")
     assert status == 200 and hw(st)["subs"]
     assert get(server, "/api/file?path=" + LA_FILE.replace(" ", "%20"))[0] == 200
-    assert get(server, "/api/auth")[1] == {"on": False, "clientId": "", "me": None, "problem": None, "conflicts": []}
+    assert get(server, "/api/auth")[1] == {"on": False, "clientId": auth.client_id(), "me": None, "problem": None, "conflicts": []}
     assert post(server, "/api/auth/login", {"credential": token()})[0] == 409
 
 

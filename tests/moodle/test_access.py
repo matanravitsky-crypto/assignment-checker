@@ -50,8 +50,8 @@ def test_an_invalid_email_is_refused(root, bad):
 
 
 # ---------- only an admin changes the list ----------
-@pytest.mark.parametrize("by", [EDITOR, VIEWER, STRANGER, "", None, access.SETUP])
-def test_only_an_admin_changes_the_list(team, by):
+@pytest.mark.parametrize("by", [EDITOR, VIEWER, STRANGER, "", None, "setup"])
+def test_only_an_admin_changes_the_list(team, by):  # "setup" as text is nobody; only the constant itself is the command line
     before = access.read(team)
     for attempt in (lambda: access.add(team, by, "new@post.bgu.ac.il", role="editor"),
                     lambda: access.change(team, by, VIEWER, role="admin"),

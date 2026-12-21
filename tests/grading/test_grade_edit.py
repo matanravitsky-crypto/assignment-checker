@@ -288,3 +288,118 @@ def test_a_mark_is_moved_when_the_page_showed_it_where_it_is(root):
     out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", reason="הסימון לא במקום",
                               marks=[{"i": 0, "x0": 200, "y0": 400, "x1": 600, "y1": 470, "was": list(box)}])
     assert out["marks_moved"] == 1 and boxes(a) == [[200, 400, 600, 470]]
+
+
+# ---------- a person rewrote or deleted a note on the page (Noa, 2026-12-20) ----------
+def test_a_note_a_person_rewrote_is_saved_and_drawn_in_the_marked_pdf(root):
+    a = graded(root)
+    (box,) = boxes(a)
+    place = dict(zip(("x0", "y0", "x1", "y1"), box))
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)",
+                              marks=[{"i": 0, **place, "was": list(box), "text": "  הנימוק נמצא,\nחסרה רק המסקנה "}])
+    assert out["marks_moved"] == 1
+    (now,) = grading.read_notes(a.dir, "0001")["marks"]
+    assert now["text"] == "הנימוק נמצא, חסרה רק המסקנה" and "fixed" not in now      # the words changed, not the place
+    assert boxes(a) == [box]
+    with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc:
+        assert "המסקנה" in text(doc[now["page"]]) and "חסר נימוק" not in text(doc[now["page"]])
+    # the same words sent again are not a change
+    again = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)",
+                                marks=[{"i": 0, **place, "text": "הנימוק נמצא, חסרה רק המסקנה"}])
+    assert again["marks_moved"] == 0
+
+
+def test_a_note_a_person_deleted_leaves_the_work(root):
+    two = [{"page": 1, "x0": 100, "y0": 100, "x1": 900, "y1": 160, "text": "חסר נימוק"},
+           {"page": 1, "x0": 100, "y0": 300, "x1": 900, "y1": 360, "text": "טעות חישוב"}]
+    a = graded(root, marks=two)
+    first, second = boxes(a)
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)",
+                              marks=[{"i": 0, **dict(zip(("x0", "y0", "x1", "y1"), first)), "remove": True}])
+    assert out["marks_moved"] == 1
+    (left,) = grading.read_notes(a.dir, "0001")["marks"]
+    assert left["text"] == "טעות חישוב" and boxes(a) == [second]
+    with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc:
+        assert "חסר נימוק" not in text(doc[1]) and "טעות חישוב" in text(doc[1])
+
+
+@pytest.mark.parametrize("extra", [{"text": ""}, {"text": "   "}, {"text": 7}, {"remove": "yes"}])
+def test_a_note_edit_that_is_not_one_is_refused_and_nothing_is_saved(root, extra):
+    a = graded(root)
+    (box,) = boxes(a)
+    with pytest.raises(grading.GradingError):
+        grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)",
+                            marks=[{"i": 0, **dict(zip(("x0", "y0", "x1", "y1"), box)), **extra}])
+    assert grading.read_notes(a.dir, "0001")["marks"][0]["text"] == "חסר נימוק"
+    assert activity_log.read(a.dir, "grade_edit") == []
+
+
+# ---------- a grade from a person for a work the ink guard would not grade ----------
+def test_a_person_can_grade_a_work_whose_ink_the_guard_could_not_keep(root, monkeypatch):
+    """LA6 0053 and 0697, 2026-12-20: "דיו שלא ניתן לשמר" sent the work to a person, and then the save of the person's
+    grade failed on the same guard, so the work could never get a grade (not even 0)."""
+    a = asg(root)
+    real, guards = grading.submission_pdf, []
+
+    def guarded(files, guard=False):
+        guards.append(guard)
+        if len(guards) == 1:
+            raise grading.InkLost("דיו שלא ניתן לשמר (page 1)")
+        return real(files, guard=guard)
+    monkeypatch.setattr(grading, "submission_pdf", guarded)
+    out = grading.save_review(a.dir, "0002", [0] * 5, [], "ההגשה לא תקינה", by="noa (PC)")
+    assert out["grade"] == 0 and guards[-1] is False and len(guards) == 2      # drawn again, without the guard
+    assert grading.read_grades(a.dir)["0002"]["grade"] == "0"
+    assert (a.dir / paths.MARKED / "0002.pdf").is_file()
+
+
+# ---------- what was handed in: the course grade of an assignment graded by submission ----------
+def by_submission(a):
+    import json
+    d = json.loads((a.dir / paths.INFO).read_text(encoding="utf-8"))
+    (a.dir / paths.INFO).write_text(json.dumps({**d, "moodle_grade": {"basis": "submission", "per_question": "any"}},
+                                               ensure_ascii=False), encoding="utf-8")
+
+
+def test_a_person_says_what_was_handed_in_and_the_course_grade_follows(root):
+    a = asg(root)
+    by_submission(a)
+    graded(root)
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="noa (PC)", submitted=[True, True, False, False, False])
+    assert out["course_grade"] == 40                                           # 2 of 5 questions, 100 / 5 each
+    assert grading.read_grades(a.dir)["0001"]["course_grade"] == "40"
+    note = grading.read_notes(a.dir, "0001")
+    assert note["submitted"] == [True, True, False, False, False] and note["course_grade"] == 40
+    assert activity_log.read(a.dir, "grade_edit")[-1]["course_to"] == 40
+    assert grades.to_moodle(a.dir, grades.read(a.dir))["0001"]["grade"] == "40"  # this is what Moodle gets
+    # an edit that says nothing about it keeps the person's course grade
+    grading.save_review(a.dir, "0001", [20, 20, 20, 20, 10], [], "", by="noa (PC)")
+    assert grading.read_grades(a.dir)["0001"]["course_grade"] == "40"
+    # a submission that is not one: nothing handed in, 0 in Moodle
+    zero = grading.save_review(a.dir, "0001", [0] * 5, [], "ההגשה לא תקינה", by="noa (PC)", submitted=[False] * 5)
+    assert zero["course_grade"] == 0 and zero["grade"] == 0
+    assert grades.to_moodle(a.dir, grades.read(a.dir))["0001"]["grade"] == "0"
+
+
+def test_a_first_grade_from_a_person_gets_a_course_grade_too(root):
+    """A work whose grading failed had no course grade, so under this policy its grade never reached Moodle."""
+    a = asg(root)
+    by_submission(a)
+    out = grading.save_review(a.dir, "0002", FULL, [], "", by="noa (PC)", submitted=[True] * 5)
+    assert out["course_grade"] == 100 and grading.read_grades(a.dir)["0002"]["course_grade"] == "100"
+
+
+@pytest.mark.parametrize("bad", [[True, True], [1, 1, 1, 1, 1], "all", [True, True, True, True, None]])
+def test_a_handed_in_list_that_does_not_fit_the_rubric_is_refused(root, bad):
+    a = asg(root)
+    by_submission(a)
+    graded(root)
+    with pytest.raises(grading.GradingError):
+        grading.save_review(a.dir, "0001", FULL, [], "", by="noa (PC)", submitted=bad)
+    assert activity_log.read(a.dir, "grade_edit") == []
+
+
+def test_without_the_policy_what_was_handed_in_changes_nothing(root):
+    a = graded(root)
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="noa (PC)", submitted=[False] * 5)
+    assert "course_grade" not in out and not grading.read_grades(a.dir)["0001"].get("course_grade")
