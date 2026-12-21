@@ -234,20 +234,202 @@
     return Math.floor((sum / full) * (Number(a.maxGrade) || 100) + 0.5);
   }
 
-  // why this work can't be saved from here ("" = it can): no rubric, no points to start from, being graded, over the rubric
-  function saveBlock(a, sub, pts) {
+  // why nothing of this work can be saved from here ("" = something can): no rubric, being graded
+  function baseBlock(a, sub) {
     const rubric = (a && a.rubric) || [];
     if (a && a.noRubric) return `אין ציונים בלי מחוון: ${a.noRubric}`;
     if (!rubric.length) return "למטלה אין מחוון עם ניקוד לכל סעיף, ולכן אין כאן ניקוד לשמור.";
     if (sub.status === "grading") return "העבודה נבדקת עכשיו במחשב הזה. אפשר לשמור אחרי שהבדיקה שלה מסתיימת.";
+    return "";
+  }
+  // the work has no points per question yet: its grading failed or never finished ("המערכת התלבטה")
+  const noPoints = (a, sub) => {
     const q = sub.q || [];
-    if (sub.score == null || q.length !== rubric.length || q.some((x) => !Number.isFinite(Number(x)))) {
-      return "לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה). ציון ראשון נותנים בבדיקה הידנית באתר הנוכחי.";
-    }
+    return sub.score == null || q.length !== ((a && a.rubric) || []).length || q.some((x) => !Number.isFinite(Number(x)));
+  };
+  const FIRST_FIRST = "לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה): קודם נותנים לה ציון ראשון, בטופס שבצד.";
+  // why a note's change can't be saved from here ("" = it can): the blocks above, no points to start from, over the rubric
+  function saveBlock(a, sub, pts) {
+    const rubric = (a && a.rubric) || [];
+    const base = baseBlock(a, sub);
+    if (base) return base;
+    if (noPoints(a, sub)) return FIRST_FIRST;
     const over = rubric.map((r, i) => ({ r, p: Number((pts || [])[i]) || 0 })).filter((x) => x.p > Number(x.r.points));
     return over.length ? `הניקוד עובר את המחוון: ${over.map((x) => `הניקוד של ${x.r.label} (${x.p}) עובר את המחוון (${x.r.points})`).join("; ")}. `
       + "כנראה העבודה נבדקה לפי חלוקה אחרת של הניקוד; נותנים לה ניקוד מחדש בבדיקה הידנית באתר הנוכחי." : "";
   }
+
+  // ---------- a first grade: a work with no points per question yet (website/app.js draft() and saveReview) ----------
+  // the first-grade form shows: a rubric with points, the work not being graded now, and no points per question yet
+  const firstGrade = (a, sub) => !!a && !!sub && !baseBlock(a, sub) && noPoints(a, sub);
+  // the form as website/app.js draft() starts it: a work with no grade starts from the rubric's points (the person takes
+  // off), one with a grade from its own points (0 where it has none); its comments, mistakes and feedback; what was
+  // handed in under a course policy (handedOf). base: the work it was made on (subSig)
+  function firstDraft(a, sub) {
+    const rubric = (a && a.rubric) || [], fresh = sub.score == null, q = sub.q || [];
+    return {
+      base: subSig(sub),
+      points: rubric.map((r, i) => (fresh ? Number(r.points) || 0 : Number.isFinite(Number(q[i])) && q[i] != null ? Number(q[i]) : 0)),
+      comments: rubric.map((_, i) => String((sub.comments || [])[i] || "")),
+      mistakes: rubric.map((_, i) => (Array.isArray((sub.mistakes || [])[i]) ? [...sub.mistakes[i]] : [])),
+      feedback: String(sub.feedback || ""),
+      handed: handedOf(a, sub),
+      handedChanged: false,
+    };
+  }
+  // a number typed for a question: half points, from 0 to its points (the stepper of website/app.js); "" or not a number: null
+  function halfPoint(v, max) {
+    const t = String(v ?? "").trim(), x = t === "" ? NaN : Number(t);
+    if (!Number.isFinite(x)) return null;
+    return Math.min(Number(max) || 0, Math.max(0, Math.round(x * 2) / 2));
+  }
+  // why the form can't be sent ("" = it can): a question with no number, or one outside 0 to its points
+  function firstCheck(a, d) {
+    for (const [i, q] of ((a && a.rubric) || []).entries()) {
+      const p = d.points[i];
+      if (typeof p !== "number" || !Number.isFinite(p)) return `חסר ניקוד ל${q.label}.`;
+      if (p < 0 || p > Number(q.points)) return `הניקוד של ${q.label} צריך להיות בין 0 ל-${q.points}.`;
+    }
+    return "";
+  }
+  // the body of POST api/review for a first grade, as website/app.js saveReview sends it: points, comments, feedback,
+  // mistakes, reason, marks (none moved), and `submitted` when the person changed what was handed in or the work has no
+  // course grade yet (a failed work: the first grade is a person's)
+  function firstBody(a, sub, d) {
+    return {
+      course: a.courseFolder, assignment: a.folder, number: sub.id,
+      points: d.points.map(Number), comments: d.comments.slice(), feedback: d.feedback,
+      mistakes: d.mistakes.map((m) => m.slice()), reason: "", marks: [],
+      ...(a.coursePolicy && d.handed && (d.handedChanged || sub.courseGrade == null) ? { submitted: d.handed.slice() } : {}),
+    };
+  }
+  // the form differs from how it started on this work
+  const firstDirty = (a, sub, d) => {
+    if (!d) return false;
+    const pick = (x) => JSON.stringify([x.points, x.comments, x.feedback, x.handed]);
+    return pick(d) !== pick(firstDraft(a, sub));
+  };
+  // "הגשה לא תקינה: ציון 0" (website/app.js data-rv-zero-all): 0 in every question, no mistakes, nothing handed in
+  const firstZero = (d) => ({ ...d, points: d.points.map(() => 0), mistakes: d.mistakes.map(() => []),
+    ...(d.handed ? { handed: d.handed.map(() => false), handedChanged: true } : {}) });
+  // the questions of a course policy, grouped (website/app.js courseGroups): {name, at: indexes of the rubric}
+  const courseGroups = (a) => {
+    const out = [];
+    ((a && a.coursePolicy && a.coursePolicy.groups) || []).forEach((g, i) => {
+      let x = out.find((y) => y.name === g);
+      if (!x) out.push(x = { name: g, at: [] });
+      x.at.push(i);
+    });
+    return out;
+  };
+  // a question pressed in "מה הוגש" (website/app.js data-rv-handed): "all" hands in everything, a group index flips it
+  function handedSet(a, d, which) {
+    if (!d.handed) return d;
+    let handed;
+    if (which === "all") handed = d.handed.map(() => true);
+    else {
+      const g = courseGroups(a)[Number(which)];
+      if (!g) return d;
+      const to = !g.at.some((i) => d.handed[i]);
+      handed = d.handed.slice();
+      g.at.forEach((i) => { handed[i] = to; });
+    }
+    return { ...d, handed, handedChanged: true };
+  }
+  // the grade that goes to Moodle under a course policy, as website/app.js courseOf (moodle/grades.course_grade): each
+  // question an equal part, whole when any of its parts was handed in ("any") or by the share handed in ("share").
+  // null: Moodle gets the rubric's grade
+  function courseOf(a, sub, d) {
+    if (!(a && a.coursePolicy) || !d.handed) return null;
+    if (!d.handedChanged && sub.courseGrade != null) return sub.courseGrade;
+    if (sub.courseWhy) return 0;
+    const groups = courseGroups(a), any = a.coursePolicy.perQuestion === "any", max = a.maxGrade || 100;
+    if (!groups.length) return 0;
+    const total = groups.reduce((acc, g) => {
+      const n = g.at.filter((i) => d.handed[i]).length;
+      return acc + (max / groups.length) * (any ? (n ? 1 : 0) : n / g.at.length);
+    }, 0);
+    return Math.floor(total + 0.5 + 1e-9);
+  }
+
+  // A save the server wrote only partly (409, grade_edit.EditIncomplete): `updated` names the places written, in order
+  // (database, marked_pdf, notes, grades_csv, moodle_table, stats_db). With grades_csv among them the grade that goes
+  // to Moodle is saved: Grades by <name>.csv, from which the table for Moodle is built again at the latest by the upload
+  const GRADE_TARGET = "grades_csv";
+  const partialSaved = (data) => !!data && Array.isArray(data.updated) && data.updated.includes(GRADE_TARGET);
+  const partialTitle = (saved) => (saved ? "נשמר חלקית: הציון נשמר, וממנו הוא יעלה למודל. חלק מהמקומות האחרים עוד לא עודכנו."
+    : "נשמר חלקית: הציון עוד לא נשמר.");
+
+  // The keys "<assignment id>:<work id>" of `obj` whose work is no longer in the state (it left the folder, or its
+  // assignment did): a draft or a retry of it can never be saved, and would hold the page as "not saved" for ever
+  function goneKeys(state, obj) {
+    const live = new Set();
+    ((state && state.assignments) || []).forEach((a) => subsOf(a).forEach((s) => live.add(`${a.id}:${s.id}`)));
+    return Object.keys(obj || {}).filter((k) => !live.has(k));
+  }
+  // the same for what is kept per assignment (a key draft)
+  const goneAssignments = (state, obj) => {
+    const live = new Set(((state && state.assignments) || []).map((a) => String(a.id)));
+    return Object.keys(obj || {}).filter((k) => !live.has(k));
+  };
+
+  // ---------- the rubric page: the lecturer's official key (website/app.js keyDraft, officialKeyPanel, saveOfficialKey) ----------
+  const KEY_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.txt,.md";
+  const KEY_REMOVE_CONFIRM = "להוציא את המכוון מהבדיקה? הקבצים לא נמחקים: הם עוברים לתיקייה Earlier official keys.";
+  // the questions the key gives points to: the rubric's, else the assignment's question labels with no points
+  const keyQuestions = (a) => (a && Array.isArray(a.rubric) && a.rubric.length ? a.rubric
+    : ((a && a.questionLabels) || []).map((l) => ({ label: l, points: 0 })));
+  // a draft of the key from the one the system has: no file, its text, its points
+  const keyDraft = (a) => {
+    const k = a && a.officialKey;
+    return { file: null, text: (k && k.text) || "", points: { ...((k && k.points) || {}) } };
+  };
+  // the questions with points from neither the key nor the rubric: no grades without them
+  const keyMissing = (a, d) => keyQuestions(a).filter((q) => !(Number(d.points[q.label]) > 0) && !(q.points > 0));
+  const keyHint = (a, d) => {
+    const m = keyMissing(a, d);
+    return m.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${m.map((q) => q.label).join(", ")}.` : "ריק = הניקוד מהמחוון.";
+  };
+  // a file's bytes as base64, in chunks of 0x8000 (String.fromCharCode.apply takes only so many arguments), as app.js
+  function b64(bytes, toB64) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return (toB64 || ((s) => btoa(s)))(bin);
+  }
+  // the points typed, as the server takes them: an empty one is left out, the rest are numbers
+  const keyPoints = (points) => Object.fromEntries(Object.entries(points || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, Number(v)]));
+  // the body of POST api/official-key (website/app.js saveOfficialKey): {remove}, or the file (its name and base64),
+  // the text and the points. file: {name, data} with data already base64, or null
+  function keyBody(a, d, { remove = false, file = null } = {}) {
+    const body = { course: a.courseFolder, assignment: a.folder };
+    if (remove) { body.remove = true; return body; }
+    if (file) Object.assign(body, { fileName: file.name, data: file.data });
+    body.text = d.text;
+    body.points = keyPoints(d.points);
+    return body;
+  }
+  // the draft differs from the key the system has: a file chosen, another text, other points
+  const keyDirty = (a, d) => {
+    if (!d) return false;
+    const pts = (p) => JSON.stringify(Object.entries(keyPoints(p)).sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)));
+    const was = keyDraft(a);
+    return !!d.file || d.text !== was.text || pts(d.points) !== pts(was.points);
+  };
+
+  // ---------- the grading instructions and Claude, saved in this browser as the current site saves them ----------
+  // website/app.js: localStorage "ac:instr.grade" is the text (a string); "ac:claude" the whole object {model, parallel,
+  // sendSolution} (state.claude, written whole by setPath/persistSetting on every change). The two sites read each other's
+  const GRADE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  const claudeOf = (saved) => (saved && typeof saved === "object" && !Array.isArray(saved) ? saved : GRADE_CLAUDE);
+  // one setting changed: the same object with that key (as the current site's setPath does)
+  const claudeWith = (saved, key, value) => ({ ...claudeOf(saved), [key]: value });
+  // how many in parallel, as the field allows: a whole number from 1 to 20
+  const parallelOf = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 1; };
+
+  // A text with commands, file names and keys in it (the server's NO_KEY): its parts, each command or key marked ltr,
+  // so that inside a Hebrew line "ANTHROPIC_API_KEY=..." does not show as "...=ANTHROPIC_API_KEY"
+  const LTR_RE = /(claude auth login|ANTHROPIC_API_KEY=\S*|\.env\b|start\.(?:bat|sh)\b)/;
+  const ltrParts = (text) => String(text ?? "").split(LTR_RE).map((t, i) => ({ t, ltr: i % 2 === 1 })).filter((p) => p.t);
 
   function uploadNumbers(subs, scope, seen, sel) {
     seen = seen || new Set(); sel = sel || new Set();
@@ -608,6 +790,9 @@
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
     gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
-    subSig, gradeFor, saveBlock };
+    subSig, gradeFor, saveBlock, FIRST_FIRST, firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero,
+    courseGroups, handedSet, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
+    KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
+    GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

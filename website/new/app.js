@@ -3,21 +3,27 @@
 // return HTML, one state object S, one delegated listener per event. model.js (NM) holds the logic, api.js (NA) the
 // talk to the server. So far: the shell, my name, my courses, a course's assignments and an assignment's dashboard, the
 // review (all works of an assignment and one work with its pages and notes), and the stages the current site runs:
-// the pull, the grading and the return, the same way it does them (website/app.js: the same calls, bodies and checks).
+// the pull, the rubric page (what the grading reads), the grading and the return, the same way it does them
+// (website/app.js: the same calls, bodies and checks).
 // What is written: my name (POST api/me), a note's text and points and a note of my own (POST api/review, as "ערוך ציון"
-// in website/app.js: every save is an approval), "עברתי" (POST api/new/reviewed), claims (POST api/claims), a grading
-// run (POST api/grade), a pull by a pasted script (POST api/pull), an upload by a pasted script, only after a
-// person's yes on the prepared batch (POST api/upload/prepare, then api/upload/start), and the course settings with
-// their free text, after "שמור" (POST api/new/course-settings: my own file in the course folder, the newest wins).
-// The rubric page says it is not connected yet.
+// in website/app.js: every save is an approval), a first grade for a work with no points yet (POST api/review, as the
+// manual review of website/app.js), "עברתי" (POST api/new/reviewed), claims (POST api/claims), the lecturer's official
+// key (POST api/official-key), a grading run (POST api/grade), a pull by a pasted script (POST api/pull), an upload by a
+// pasted script, only after a person's yes on the prepared batch (POST api/upload/prepare, then api/upload/start), and
+// the course settings with their free text, after "שמור" (POST api/new/course-settings: my own file in the course
+// folder, the newest wins). The grading instructions and the model are kept in this browser, in the same localStorage
+// keys as the current site's. Building a rubric stays in the current site (the design's part 6, a plan of its own).
 (() => {
   const NM = window.NM, NA = window.NA;
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+  // a text with commands and keys in it (the server's NO_KEY): escaped, each command or key kept left to right
+  const ltrHTML = (text) => NM.ltrParts(text).map((p) => (p.ltr ? `<bdi dir="ltr">${esc(p.t)}</bdi>` : esc(p.t))).join("");
 
-  const PROTO = "https://raw.githack.com/matanravitsky-crypto/assignment-checker/prototype-all-tas/website/prototype/index.html";
   const SETUP = "https://bodek-hacham.vercel.app/";
+  // grading/grade.py RUBRIC_RULE, as the current site says it (website/app.js RUBRIC_RULE)
+  const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המחוון של המטלה: לכל שאלה הניקוד שלה במחוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מחוון אין ציונים.";
   const POLL_MS = 5000;        // like CHANGES_POLL_MS in website/app.js
   const FIELD_IDLE_MS = 15000; // a focused field holds the reload only this long after it was last touched
 
@@ -77,7 +83,7 @@
       "ארבעה שלבים לפי הסדר: <b>משיכה ← מחוון ← בדיקה ← סקירה והעלאה למודל</b>.",
       "שלב מקבל ✓ כשהוא גמור: יש עבודות בתיקייה; יש מחוון (או המכוון של המרצה); כל מה שנמשך נבדק; כל מה שנבדק הוחזר ואף עבודה לא מחכה לאדם.",
       "כל ריבוע הוא עבודה. הממוצע והחציון לפי הציון של המחוון, לא לפי מה שיעלה למודל.",
-      "הכפתור בתחתית כל שלב פותח את העמוד שלו. המשיכה, הבדיקה וההחזרה עובדות כאן כמו באתר הנוכחי; עמוד המחוון עוד לא מחובר בממשק החדש."]],
+      "הכפתור בתחתית כל שלב פותח את העמוד שלו. המשיכה, המחוון (המכוון של המרצה וההנחיות לבדיקה), הבדיקה וההחזרה עובדות כאן כמו באתר הנוכחי. מחוון חדש עדיין בונים כמו היום."]],
     pull: ["משיכת הגשות", [
       `<b>"משוך הגשות"</b> → בוחרים כמה (או הכול), והמערכת במחשב הזה נותנת סקריפט. לחיצה אחת מעתיקה אותו ופותחת את עמוד ההגשות של המטלה במודל, ושם מדביקים אותו ב-Console (F12). כמו "משוך" באתר הנוכחי.`,
       "הסקריפט רק מוריד, בחיבור שלך למודל, בחלקים לתיקיית ההורדות. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.",
@@ -86,7 +92,7 @@
       "כל משיכה נרשמת ב-Pull log.csv של המטלה (מתי, מי וכמה), וכך כל הצוות רואה אותה כאן. מי שמשך ראשון נרשם כאחראי/ת על המשיכה, והמחשב שלו/ה מושך בלילה."]],
     grade: ["בדיקה וציון", [
       `<b>"בדוק עבודות"</b> → שואל כמה לבדוק עכשיו, משלים מהעבודות הפנויות (באקראי), והמערכת מסמנת אותן עליך כשהבדיקה מתחילה. עבודה שמישהו אחר לקח בינתיים נשארת שלו. אם הבדיקה לא מתחילה (אין Claude, אין מחוון), שום דבר לא מסומן.`,
-      "הבדיקה רצה במחשב הזה, דרך Claude שמחובר בו (Claude Code או מפתח API), עם מה ששמור במחשב הזה באתר הנוכחי: המודל, כמה במקביל, הפתרון הרשמי וההנחיות לבדיקה.",
+      "הבדיקה רצה במחשב הזה, דרך Claude שמחובר בו (Claude Code או מפתח API), עם מה ששמור בדפדפן הזה (בעמוד המחוון כאן, או באתר הנוכחי: אותו מקום): המודל, כמה במקביל, הפתרון הרשמי וההנחיות לבדיקה.",
       `כל עבודה מקבלת ציון, הערה במקום של כל טעות ומשוב קצר, ונשמרת מיד: ה-PDF המסומן ב-"2 - Graded with comments" והציון ב-Grades by &lt;השם שלך&gt;.csv.`,
       `<b>"עצור"</b> → העבודות שכבר נשלחו ל-Claude מסתיימות ונשמרות. השאר נשארות "ממתינות לבדיקה", ועדיין עליך.`,
       "בלי מחוון (או המכוון של המרצה) אין ציונים, ולכן אין בדיקה."]],
@@ -97,8 +103,13 @@
       `מה שאחרים לקחו מגיע לכאן דרך OneDrive תוך כמה שניות עד דקה, ו"בדוק" אף פעם לא בודק עבודה של מישהו אחר.`]],
     gradeBasis: ["לפי מה הבדיקה הולכת", [
       "<b>המחוון</b> של ההגשה, ו<b>המכוון של המרצה</b> כשהוא הועלה: הוא גובר על כל מחוון אחר.",
-      "<b>הגדרות הקורס</b>: רמת הבדיקה, ממה מתעלמים, הכללים שהצוות קבע והגדרות במילים שלך. הבדיקה קוראת אותן בכל עבודה, ושינוי בהן חל על העבודות שנבדקות אחריו.",
-      `<b>ההנחיות והמודל</b>: מה ששמור במחשב הזה באתר הנוכחי ("הנחיות לבדיקה"). אם לא נשמר שם כלום, ברירת המחדל שלו.`]],
+      "<b>הגדרות הקורס</b>: רמת הבדיקה, ממה מתעלמים, הכללים שהצוות קבע והגדרות במילים שלך. הבדיקה קוראת אותן פעם אחת, כשריצת בדיקה מתחילה, ושולחת אותן עם כל עבודה בריצה. ריצה שכבר התחילה ממשיכה עם מה שהיה כשהתחילה, ושינוי חל מהריצה הבאה.",
+      `<b>ההנחיות והמודל</b>: מה ששמור בדפדפן הזה, בעמוד המחוון כאן או באתר הנוכחי ("הנחיות לבדיקה"): אותו מקום, ושניהם קוראים אותו. אם לא נשמר כלום, ברירת המחדל.`]],
+    rubric: ["מחוון והנחיות לבדיקה", [
+      "<b>המחוון</b> נקרא מהקובץ Assignment details.json שבתיקיית המטלה, כמו בבדיקה עצמה. כאן רק רואים אותו.",
+      `<b>המכוון של המרצה</b>: "שמור" כותב אותו לתיקיית המטלה (Official key), וכל הצוות רואה אותו. מאותו רגע כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון. "הוצא את המכוון מהבדיקה" מעביר אותו ל-Earlier official keys: שום קובץ לא נמחק.`,
+      `<b>ההנחיות לבדיקה, המודל וכמה במקביל</b> נשמרים בדפדפן הזה בלבד, באותו מקום שהאתר הנוכחי שומר אותם: מה שנכתב כאן נשלח גם מ"בדוק" באתר הנוכחי, ולהפך. הם נשלחים עם כל לחיצה על "בדוק".`,
+      "<b>מחוון חדש</b> עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), ולא מכאן. כשהוא נבנה, הוא מופיע כאן."]],
     upload: ["העלאה למודל", [
       `<b>"הכנת הקבצים"</b> → המערכת בונה במחשב הזה קובצי ZIP של כל ה-PDF המסומנים שחדשים או השתנו מאז ההעלאה האחרונה שלהם, ומראה בדיוק מה יעלה: המטלה, כמה קובצי ZIP וכמה סטודנטים. עוד לא עולה כלום.`,
       `<b>"כן, להעלות"</b> → מקבלים סקריפט. כפתור אחד מעתיק אותו ופותח את עמוד ההגשות במודל, ושם מדביקים אותו ב-Console (F12). הוא מעלה רק את ה-ZIP-ים שאישרת, למטלה הזו בלבד, בחיבור שלך, כמו באתר הנוכחי. Claude לא פותח את מודל.`,
@@ -137,9 +148,6 @@
       `<b>"הטקסט, שורה אחרי שורה"</b> רק עוזר לקרוא: הוא מפרק את הטקסט לשורות כדי שיהיה קל לבדוק כל אחת. הבודק מקבל את הטקסט כולו, ושורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
       `שורה שנגמרת ב-? או שכתוב בה "לא בטוח" נשמעת כמו שאלה. הבודק מקבל אותה כמו שהיא, ולכן כדאי לכתוב מה עושים.`,
       `נשמר עם שאר ההגדרות ב"שמור". עד 5000 תווים.`]],
-    notYet: ["עוד לא מחובר", [
-      "המסך הזה עוד לא מחובר למערכת בממשק החדש, ולכן אין בו מספרים.",
-      "באב-טיפוס רואים איך הוא ייראה, עם נתוני דוגמה. בינתיים עושים את זה באתר הנוכחי."]],
     rvStats: ["ממוצע וחציון", [
       "לפי הציון של המחוון (הציון שבטבלה), לא לפי הציון שיופיע במודל.",
       "מתעדכנים אחרי כל שמירה בעבודה, ולבד כשמישהו אחר בצוות משנה ציון.",
@@ -159,7 +167,8 @@
       "כשההורדות של ההערות בסעיף מצטברות ליותר מהנקודות שלו, הסעיף נשאר על 0, עד שהן שוב פחות מהנקודות שלו.",
       `<b>"שמור"</b> שומר מיד במערכת, כמו "ערוך ציון" באתר הנוכחי: הציון, ההערות וה-PDF המסומן שהסטודנט יקבל מתעדכנים, והציון נרשם כמאושר בשמך (Grades by &lt;שם&gt;.csv).`,
       "אם העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), שום דבר לא נשמר: הדף אומר את זה וטוען את העבודה כמו שהיא עכשיו.",
-      `<b>"נשמר חלקית"</b>: חלק מהמקומות נכתבו (למשל ההערות) והציון עוד לא. <b>"שמור שוב"</b> שולח שוב את אותו ניקוד ומשלים, בלי להוסיף הערה פעמיים.`]],
+      `<b>"נשמר חלקית"</b>: חלק מהמקומות נכתבו (למשל ההערות) ואחרים לא. הדף אומר אם הציון עצמו כבר נשמר (בקובץ הציונים, שממנו הוא עולה למודל). <b>"שמור שוב"</b> שולח שוב את אותו ניקוד ומשלים, בלי להוסיף הערה פעמיים.`,
+      `<b>ציון ראשון</b>: עבודה שעוד אין לה ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה) מקבלת כאן ציון מאדם, כמו בבדיקה הידנית באתר הנוכחי: ניקוד לכל סעיף, הערה לכל סעיף ומשוב. אחרי השמירה אפשר לערוך בה הערות כמו בכל עבודה.`]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -176,7 +185,11 @@
     courseId: null, assignmentId: null,
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
     rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
-    retry: {},  // per work: a save that was written only partly (409), {body, before, why}, to save again
+    retry: {},  // per work: a save that was written only partly (409), {body, before, why, updated}, to save again
+    first: {},  // per work ("<assignment id>:<work id>"): the first-grade form of a work with no points yet (NM.firstDraft), and firstBusy
+    firstBusy: null,
+    key: {},  // per assignment: the official key not saved yet (NM.keyDraft, and file: the File chosen); keyBusy while it saves
+    keyBusy: null,
     newApi: null, oldSaid: false,  // the system here has /api/new/ (and so knows `deduct` and notes of my own): true / false / not known yet
     logicAll: false, logicOpen: {},
     naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
@@ -360,14 +373,123 @@
         <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}`;
   }
 
-  // ---------- עמודים שעוד לא מחוברים ----------
-  function notYetView(title, desc) {
-    return `<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div></div>
-      ${panel(title, `<div class="panel-body"><div class="same-note">${ICON.link}<div><b>עוד לא מחובר</b><br>
-        <span class="muted">המסך הזה עוד לא מחובר למערכת בממשק החדש. איך הוא ייראה, עם נתוני דוגמה:
-        <a href="${PROTO}" target="_blank" rel="noopener">באב-טיפוס</a>. בינתיים הוא עובד <a href="../">באתר הנוכחי</a>.</span></div></div></div>`, { lg: "notYet" })}`;
+  // ---------- שלב 2: המחוון, המכוון של המרצה וההנחיות לבדיקה (website/app.js gradeInstr) ----------
+  // what the grading of this assignment reads: the rubric (read only, from Assignment details.json), its PDF, the
+  // lecturer's official key (saved here for the whole team), and the instructions and Claude settings kept in this
+  // browser in the current site's keys. Building a rubric stays in the current site's way (the design's part 6)
+  function rubricView() {
+    const A = cur();
+    if (!A) return coursesView();
+    const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
+    const kind = A.noRubric || (!rubric.length && !k) ? "todo" : "done";
+    const status = A.noRubric ? "אין מחוון" : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
+    const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
+    return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
+      <div class="split wide-first">
+        <div class="stack">${rubricPanel(A)}${keyPanel(A)}${instrPanel()}</div>
+        <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
+      </div>`;
   }
-  const stagePage = (no, title, desc) => () => notYetView(title, `שלב ${no} מתוך 4${cur() ? ` · ${esc(cur().title)}` : ""}. ${desc}`);
+  function rubricPanel(A) {
+    const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0);
+    const rows = rubric.map((q) => `<div class="rubric-row">
+        <span class="rq">${esc(q.label)}</span>
+        <span class="rpts"><b class="num">${esc(q.points)}</b><span>נק׳</span></span>
+        <span>${q.criteria ? esc(q.criteria) : ""}</span></div>`).join("");
+    const body = A.noRubric ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אין ציונים.</b> ${esc(A.noRubric)}</div></div>`
+      : rubric.length ? `${rows}<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>`
+      : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
+    return panel("המחוון", `<div class="panel-body">${body}
+        <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
+        <p class="hint">מחוון חדש עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), לא מכאן. כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p></div>`,
+      { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
+  }
+  function rubricFileHTML(A) {
+    const r = A.rubricFile || {};
+    if (!r.pdf) return panel("המחוון (PDF)", `<div class="panel-body"><p class="lead-line" style="margin:0">עוד אין PDF של מחוון למטלה הזו.${r.md === "council" ? ` יש בתיקייה "פדגוגי" Rubric.md ישן, והבדיקה עובדת לפיו בינתיים.` : ""}</p></div>`,
+      { end: `<span class="tag warn">אין PDF</span>` });
+    const url = NA.fileUrl(r.path);
+    const bot = r.md === "rendered" ? "הבדיקה הולכת לפי אותו מחוון (Rubric.md מיוצר מאותו מקור)."
+      : r.md === "council" ? "שימו לב: Rubric.md של הבדיקה ישן ולא מאותו מקור." : "אין Rubric.md לבדיקה.";
+    return panel("המחוון (PDF)", `<div class="panel-body">
+        <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? `, ${esc(r.rounds)} סבבי ועדה` : ""}. ${bot}</p>
+        <a class="btn secondary small" href="${esc(url)}" target="_blank" rel="noopener">${ICON.link}פתח את ה-PDF</a></div>`,
+      { end: `<span class="tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span>` });
+  }
+  // the official key's draft of an assignment: kept in S.key until saved or removed (a draft counts in dirtyDrafts)
+  // (one never touched follows the key the system has, which someone else may change meanwhile)
+  const keyDraftOf = (A) => (S.key[A.id] && S.key[A.id].changed ? S.key[A.id] : (S.key[A.id] = NM.keyDraft(A)));
+  function keyPanel(A) {
+    const k = A.officialKey, d = keyDraftOf(A), qs = NM.keyQuestions(A), busy = S.keyBusy === A.id;
+    const files = ((k && k.files) || []).map((f) => (f.path
+      ? `<a class="btn secondary small" href="${esc(NA.fileUrl(f.path))}" target="_blank" rel="noopener">${ICON.link}${esc(f.name)}</a>`
+      : `<span class="tag">${esc(f.name)}</span>`)).join(" ");
+    return panel("המכוון של המרצה", `<div class="panel-body" id="official-key">
+        <p class="lead-line" style="margin:0 0 10px">${k
+          ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון.`
+          : "כשהמכוון מגיע מהמרצה, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
+        ${files ? `<div class="row-start" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">${files}</div>` : ""}
+        <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ המכוון"}</label>
+          <input id="ok-file" type="file" accept="${NM.KEY_ACCEPT}" data-key-file>
+          ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB). יישמר בלחיצה על "שמור".</p>` : ""}
+          <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
+        <div class="field"><label for="ok-text">טקסט המכוון${k && k.files && k.files.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
+          <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את המכוון, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
+        <div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
+          ${qs.length ? qs.map((q) => `<div class="rubric-row">
+              <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${esc(q.points)} נק׳</small>` : ""}</span>
+              <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" aria-label="ניקוד ל${esc(q.label)}" value="${esc(d.points[q.label] ?? "")}" placeholder="${esc(q.points || "")}"><span>נק׳</span></span>
+            </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
+          <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>
+        <div class="row-start" style="gap:8px">
+          <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
+          ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את המכוון מהבדיקה</button>` : ""}
+        </div></div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
+  }
+  // the grading instructions, in this browser under the current site's key (ac:instr.grade): the two sites read each other's
+  function instrPanel() {
+    const saved = store.get("instr.grade", null), text = saved != null ? saved : NM.GRADE_INSTR;
+    return panel("הנחיות לבדיקה", `<div class="panel-body">
+        <p class="lead-line">ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המחוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותן, ונשלחות בכל לחיצה על "בדוק".</p>
+        <label class="sr" for="instr-grade">הנחיות לבדיקה</label>
+        <textarea id="instr-grade" data-instr="grade" rows="9" class="instr-text" style="width:100%;box-sizing:border-box">${esc(text)}</textarea>
+        <div class="row-end"><button class="btn ghost small" data-act="instr-reset">החזר לברירת המחדל</button></div></div>`,
+      { end: `<span class="muted" id="saved-grade">${saved != null ? "נשמר בדפדפן הזה" : "ברירת המחדל"}</span>` });
+  }
+  // the model, how many in parallel and the official solution, in this browser under the current site's key (ac:claude)
+  function claudePanel(A) {
+    const c = NM.claudeOf(store.get("claude", null));
+    return panel("Claude", `<div class="panel-body">
+        <div class="field"><label for="c-model">מודל</label>
+          <select id="c-model" dir="ltr" data-claude="model">${NM.GRADE_MODELS.map((m) => `<option ${c.model === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+          <p class="hint">Opus לבדיקה מעמיקה של הוכחות. Haiku לבדיקות מהירות וזולות.</p></div>
+        <div class="field"><label for="c-par">עבודות במקביל</label><input id="c-par" type="number" min="1" max="20" value="${esc(c.parallel)}" data-claude="parallel"></div>
+        <div class="switch-row"><div><b id="c-sol-l">לצרף את הפתרון הרשמי</b><small>Claude משווה כל עבודה ל-Official solution.pdf של המטלה, אם יש. ${A.solution ? "למטלה הזו יש." : "למטלה הזו עוד אין."}</small></div>
+          <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></div>
+        <p class="hint">נשמר בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותו ("חיבור ל-Claude"), ונשלח בכל לחיצה על "בדוק".</p></div>`);
+  }
+  // "שמור מכוון" / "הוצא את המכוון מהבדיקה": POST api/official-key, as website/app.js saveOfficialKey (the same body,
+  // the same question before a removal, the same words after)
+  async function saveKey(remove) {
+    const A = cur();
+    if (!A || S.keyBusy) return;
+    const d = keyDraftOf(A);
+    if (remove && !confirm(NM.KEY_REMOVE_CONFIRM)) return;
+    S.keyBusy = A.id;
+    render();
+    try {
+      const file = !remove && d.file ? { name: d.file.name, data: NM.b64(new Uint8Array(await d.file.arrayBuffer())) } : null;
+      await NA.officialKey(NM.keyBody(A, d, { remove, file }));
+      delete S.key[A.id];
+      await loadFresh();
+      toast(remove ? "המכוון הוצא מהבדיקה." : "המכוון נשמר. מעכשיו כל בדיקה הולכת לפיו.");
+    } catch (e) {
+      toast(`${remove ? "המכוון לא הוצא" : "המכוון לא נשמר"}: ${NA.describeError(e)}`, ICON.warn);
+    } finally {
+      S.keyBusy = null;
+      render();
+    }
+  }
 
   function toast(msg, icon = ICON.check) {
     const el = document.createElement("div");
@@ -549,9 +671,9 @@
     const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}` : esc(NM.settingsLine(cs.data));
     return panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv basis">
         <div><dt>המחוון</dt><dd>${rubricText}</dd></div>
-        <div><dt>המכוון של המרצה</dt><dd>${keyText}</dd></div>
+        <div><dt>המכוון של המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">${key ? "לשנות" : "להעלות"}</a></dd></div>
         <div><dt>הגדרות הקורס</dt><dd><span class="cs-line">${csText}</span> · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
-        <div><dt>ההנחיות לבדיקה</dt><dd>${saved.instr != null ? `${plural(lines, "שורה אחת", "שורות")}, כמו שנשמרו באתר הנוכחי` : `ברירת המחדל של האתר הנוכחי (${plural(lines, "שורה אחת", "שורות")})`}</dd></div>
+        <div><dt>ההנחיות לבדיקה</dt><dd>${saved.instr != null ? `${plural(lines, "שורה אחת", "שורות")}, כמו שנשמרו בדפדפן הזה` : `ברירת המחדל (${plural(lines, "שורה אחת", "שורות")})`} · <a class="link" href="#rubric">לשנות</a></dd></div>
         <div><dt>Claude</dt><dd><span dir="ltr">${esc(body.model)}</span> · ${esc(body.parallel)} במקביל${body.sendSolution === false ? "" : " · עם הפתרון הרשמי"}</dd></div>
       </dl></div>`, { lg: "gradeBasis" });
   }
@@ -575,8 +697,8 @@
       A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
       other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
       // what the server answered when "בדוק" did not start (its NO_KEY has lines), or the same text before any click
-      G.error && G.error.aid === A.id ? `<div class="banner warn" role="alert">${ICON.warn}<div class="pre-line">${esc(G.error.text)}</div><button class="icon-act" data-act="grade-error-close" aria-label="סגירה">${ICON.close}</button></div>`
-        : off && !job && I.toGrade ? `<div class="banner warn">${ICON.warn}<div class="pre-line">${esc(NM.GRADE_NO_KEY)}</div></div>` : "",
+      G.error && G.error.aid === A.id ? `<div class="banner warn" role="alert">${ICON.warn}<div class="pre-line">${ltrHTML(G.error.text)}</div><button class="icon-act" data-act="grade-error-close" aria-label="סגירה">${ICON.close}</button></div>`
+        : off && !job && I.toGrade ? `<div class="banner warn">${ICON.warn}<div class="pre-line">${ltrHTML(NM.GRADE_NO_KEY)}</div></div>` : "",
       !job && !other ? blockBanner(block) : "",
     ].join("");
     // after a run (here or on another computer): what was graded so far, of all the works pulled
@@ -1239,7 +1361,7 @@
               <td class="num">${(s.marks || []).length}</td>
               <td>${NM.needsPerson(s) ? `<span class="flag-i" title="${esc(s.failed || s.review || "")}">${ICON.flag}${esc(kindTitle(s))}</span>`
                 : NM.flagged(s) ? `<span class="kind-was" title="${esc(s.failed || s.review || "")}">סומנה: ${esc(kindTitle(s))}</span>` : ""}</td>
-              <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}${S.retry[workKey(A.id, s.id)] ? ` <span class="tag warn" title="הציון עוד לא נשמר: בעבודה לוחצים &quot;שמור שוב&quot;">נשמרה חלקית</span>` : ""}</td></tr>`;
+              <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}${S.retry[workKey(A.id, s.id)] ? ` <span class="tag warn" title="${esc(NM.partialTitle(NM.partialSaved(S.retry[workKey(A.id, s.id)])))} בעבודה לוחצים &quot;שמור שוב&quot;">נשמרה חלקית</span>` : ""}</td></tr>`;
           }).join("") || `<tr><td colspan="7"><div class="empty slim">אין עבודות שמתאימות לסינון.</div></td></tr>`}
         </tbody></table></div>
         ${list.length > shown.length ? `<div class="more-rows"><button class="btn secondary small" data-act="more">הצג עוד ${Math.min(30, list.length - shown.length)} (מוצגות ${shown.length} מתוך ${list.length})</button></div>` : ""}
@@ -1392,7 +1514,9 @@
     const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
     const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s), pg = pagesFor(A, s.id);
     const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
-    const block = NM.saveBlock(A, s, q), canEdit = !block && !W.busy && !R;
+    // no points per question yet (failed, never finished): a first grade from the form; the notes wait for it
+    const first = !R && NM.firstGrade(A, s);
+    const block = first || (R && NM.firstGrade(A, s)) ? "" : NM.saveBlock(A, s, q), canEdit = !block && !first && !W.busy && !R;
     const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
     const qName = (part) => { const i = NM.questionOf(A, part); return i >= 0 ? rubric[i].label : (part || "בלי סעיף"); };
     const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
@@ -1431,7 +1555,7 @@
           <span class="muted" style="font-size:13px">${at >= 0 ? `${at + 1} מתוך ${W.ids.length}` : ""}</span>
           ${next ? `<button type="button" class="rv-arrow next" data-goto="${esc(next)}" aria-label="העבודה הבאה">${ICON.chev}</button>` : `<span class="rv-arrow"></span>`}</div>
       </div>
-      ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>נשמר חלקית: הציון עוד לא נשמר.</b> ${esc(R.why)}
+      ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>${esc(NM.partialTitle(NM.partialSaved(R)))}</b> ${esc(R.why)}
         <div class="row" style="margin-top:8px"><button type="button" class="btn primary small" data-act="resave" ${W.busy ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}שמור שוב</button>
         <span class="muted" style="font-size:13px">נשלח שוב אותו ניקוד, אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
       ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
@@ -1457,17 +1581,17 @@
           <div class="rv-col-head"><div class="rv-col-t"><small>ציון</small><h2>הציון של העבודה</h2></div><span style="margin-inline-start:auto">${lgBtn("wkGrade")}</span></div>
           ${lgBox("wkGrade")}
           <div class="rv-pane">
-            <div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>
+            ${first ? firstGradeHTML(A, s) : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>
             ${rubric.length ? `<ul class="q-rows real">${rubric.map((r, i) => {
               const v = Number(q[i]), has = q[i] != null && Number.isFinite(v), lost = has && v < Number(r.points);
               return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
             }).join("")}</ul>` : ""}
             ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
             <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy ? "disabled" : ""}>${esc(fb)}</textarea>
-              ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>
+              ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
             <div class="wk-done">
-              <button class="btn primary" data-act="wk-done" ${W.busy || W.edit || W.placing || R ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-              <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
+              <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
+              <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. הציון נשמר ב"שמור ציון" שלמעלה.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
             </div>
           </div>
         </aside>
@@ -1531,7 +1655,7 @@
       if (e.status === 409 && body && s) {
         // grade_edit.EditIncomplete: the places before the failed one were written (the notes come before the grade).
         // What was sent is kept, to save again (NM.resendBody); nothing else changes on this work until then
-        S.retry[key] = { body, before: s, why: `${why}${dot}` };
+        S.retry[key] = { body, before: s, why: `${why}${dot}`, updated: (e.data && e.data.updated) || [] };
         if (S.fb[key] === body.feedback) delete S.fb[key];
         delete S.logs[key];
         W.edit = null; W.placing = false; W.base = null;
@@ -1590,9 +1714,94 @@
     } catch (e) {
       const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
       if (e.status === 0) { W.error = `לא נשמר: ${why}${dot} לוחצים "שמור שוב" כשהמערכת עונה.`; return; }
-      if (e.status === 409) { R.why = `${why}${dot}`; delete S.logs[key]; await loadFresh(); return; }  // still partly: again
+      if (e.status === 409) {  // still partly: again. A place written by the first try still holds what this one sent
+        R.why = `${why}${dot}`; R.updated = [...new Set([...(R.updated || []), ...((e.data && e.data.updated) || [])])];
+        delete S.logs[key]; await loadFresh(); return;
+      }
       delete S.retry[key]; delete S.logs[key];
       W.error = `עבודה ${id} לא נשמרה: ${why}${dot} העבודה נטענה מחדש, כמו שהיא עכשיו.`;
+      await loadFresh();
+    } finally {
+      W.busy = false;
+      render();
+    }
+  }
+
+  // ---------- ציון ראשון: עבודה שעוד אין לה ניקוד לכל סעיף (website/app.js: הבדיקה הידנית, saveReview) ----------
+  // the form of a work, kept in S.first until saved: made from the work as it is (NM.firstDraft); one made on an older
+  // version of the work and never touched is made again
+  function firstOf(A, s) {
+    const key = workKey(A.id, s.id), d = S.first[key];
+    if (d && (d.changed || d.base === NM.subSig(s))) return d;
+    return (S.first[key] = NM.firstDraft(A, s));
+  }
+  function firstGradeHTML(A, s) {
+    const d = firstOf(A, s), rubric = A.rubric || [], busy = S.work.busy, max = maxOf(A);
+    const course = NM.courseOf(A, s, d), groups = NM.courseGroups(A);
+    const ready = !NM.firstCheck(A, d);
+    const handed = A.coursePolicy && d.handed ? `<div class="fg-handed"><b>מה הוגש</b> <small class="muted">קובע את הציון במודל</small>
+        <div class="row-start" role="group" aria-label="אילו שאלות הוגשו" style="margin-top:6px;gap:6px">${groups.map((g, gi) => {
+          const n = g.at.filter((i) => d.handed[i]).length;
+          return `<button type="button" class="btn ${n ? "secondary" : "ghost"} small" data-act="fg-handed" data-g="${gi}" aria-pressed="${n > 0}" title="${n ? "הוגשה. לחיצה מסמנת שלא הוגשה" : "לא הוגשה. לחיצה מסמנת שהוגשה"}" ${busy ? "disabled" : ""}>${n ? ICON.check : ICON.close}${esc(/^\d+$/.test(g.name) ? `שאלה ${g.name}` : g.name)}${n && n < g.at.length ? " (חלקית)" : ""}</button>`;
+        }).join("")}<button type="button" class="link" data-act="fg-handed" data-g="all" style="background:none;border:0;padding:0" ${busy ? "disabled" : ""}>הכול הוגש</button></div>
+        <p class="hint">הציון שיעלה למודל: <b class="num" id="fg-course">${course == null ? "—" : num(course)}</b> מתוך ${esc(max)}${s.courseWhy && !d.handedChanged ? ` · ${esc(s.courseWhy)}` : ""}. במטלה הזו הציון במודל נקבע לפי השאלות שהוגשו, לא לפי הניקוד.</p></div>` : "";
+    return `<div class="first-grade" id="first-grade">
+        <div class="banner wk-msg" style="margin:0 0 10px">${ICON.warn}<div><b>ציון ראשון.</b> לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה). הציון ניתן כאן, כמו בבדיקה הידנית באתר הנוכחי: ניקוד לכל סעיף, הערה לכל סעיף ומשוב.</div></div>
+        <div class="wk-grade"><span class="big num" id="fg-total">${ready ? num(NM.gradeFor(A, d.points)) : "—"}</span><span class="of">/ ${max}</span></div>
+        ${rubric.map((r, i) => `<div class="fg-q" style="padding:8px 0;border-bottom:1px solid var(--rule)">
+          <div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${esc(r.label)}</b>
+            <span class="rpts"><input type="number" min="0" max="${esc(r.points)}" step="0.5" style="width:80px" data-fg-pt="${i}" aria-label="ניקוד ל${esc(r.label)}, מ-0 עד ${esc(r.points)}" value="${d.points[i] == null ? "" : esc(d.points[i])}" ${busy ? "disabled" : ""}><span>/ ${num(r.points)}</span></span></div>
+          <textarea rows="2" data-fg-comment="${i}" aria-label="הערה ל${esc(r.label)}" placeholder="הערה לסעיף (לא חובה)" style="margin-top:6px;width:100%;box-sizing:border-box" ${busy ? "disabled" : ""}>${esc(d.comments[i])}</textarea></div>`).join("")}
+        ${handed}
+        <div class="wk-fb"><label for="fg-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="fg-fb" rows="3" data-fg-fb ${busy ? "disabled" : ""}>${esc(d.feedback)}</textarea></div>
+        <div class="row-start" style="gap:8px">
+          <button type="button" class="btn primary" data-act="fg-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : "שמור ציון"}</button>
+          <button type="button" class="link" data-act="fg-zero" style="background:none;border:0;padding:0" title="0 בכל הסעיפים${A.coursePolicy ? ", ושום שאלה לא נחשבת כמוגשת" : ""}" ${busy ? "disabled" : ""}>הגשה לא תקינה: ציון 0</button></div>
+        <p class="hint" id="fg-check">${esc(NM.firstCheck(A, d) || `"שמור ציון" שומר מיד במערכת, כמו "שמור" בבדיקה הידנית באתר הנוכחי: הציון, ה-PDF המסומן והמשוב מתעדכנים, והציון נרשם כמאושר בשמך.`)}</p>
+      </div>`;
+  }
+  // the parts of the form that follow a number typed, without drawing the page again (the field keeps its caret)
+  function firstLive(A, s, d) {
+    const bad = NM.firstCheck(A, d), tot = $("#fg-total"), chk = $("#fg-check");
+    if (tot) tot.textContent = bad ? "—" : num(NM.gradeFor(A, d.points));
+    if (chk) chk.textContent = bad || `"שמור ציון" שומר מיד במערכת, כמו "שמור" בבדיקה הידנית באתר הנוכחי: הציון, ה-PDF המסומן והמשוב מתעדכנים, והציון נרשם כמאושר בשמך.`;
+  }
+  // "שמור ציון": POST api/review with the form (NM.firstBody), on the work as the system has it now
+  async function saveFirst() {
+    const W = S.work;
+    if (!W || W.busy) return;
+    const aid = W.aid, id = W.id, key = workKey(aid, id), d = S.first[key];
+    let A = asg(aid), s = A && (A.subs || []).find((x) => x.id === id);
+    if (!d || !A || !s) return;
+    const bad = NM.firstCheck(A, d);
+    if (bad) { W.error = `לא נשמר: ${bad}`; render(); return; }
+    W.busy = true; W.error = ""; W.notice = "";
+    render();
+    let body = null;
+    try {
+      await freshState();
+      A = asg(aid); s = A && (A.subs || []).find((x) => x.id === id);
+      if (!s) { W.error = `עבודה ${id} כבר לא בתיקייה, ולכן שום דבר לא נשמר.`; delete S.first[key]; return; }
+      if (NM.subSig(s) !== d.base || !NM.firstGrade(A, s)) {
+        W.error = "העבודה השתנתה מאז שהתחלת לתת לה ציון (נבדקה, או נשמרה במחשב אחר), ולכן שום דבר לא נשמר. זו העבודה כמו שהיא עכשיו.";
+        delete S.first[key];
+        return;
+      }
+      body = NM.firstBody(A, s, d);
+      const r = await NA.review(body);
+      delete S.first[key];
+      await saved(aid, id, body, r, "", false);
+    } catch (e) {
+      const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
+      if (e.status === 0) { W.error = `לא נשמר: ${why}${dot} מה שכתבת נשאר כאן; שומרים שוב כשהמערכת עונה.`; return; }
+      if (e.status === 409 && body && s) {  // written only partly: kept to save again, as a note's save
+        S.retry[key] = { body, before: s, why: `${why}${dot}`, updated: (e.data && e.data.updated) || [] };
+        delete S.first[key]; delete S.logs[key];
+        await loadFresh();
+        return;
+      }
+      W.error = `עבודה ${id} לא נשמרה: ${why}${dot} מה שכתבת נשאר פתוח.`;
+      delete S.logs[key];
       await loadFresh();
     } finally {
       W.busy = false;
@@ -1977,7 +2186,7 @@
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
     pull: pullView,
-    rubric: stagePage(2, "יצירת מחוון", "המחוון שלפיו נבדקות כל העבודות של ההגשה."),
+    rubric: rubricView,
     grade: gradeView,
     review: reviewView,
     "course-settings": courseSettingsView, "course-free": courseSettingsView,
@@ -2006,7 +2215,7 @@
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
       ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה")}
       <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
-      <p class="proto-note">ממשק חדש, בבנייה: המספרים אמיתיים, ומה שעוד לא מחובר פתוח באב-טיפוס.</p>`;
+      <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. מחוון חדש עדיין בונים כמו היום, ואת השאר אפשר גם <a href="../">באתר הנוכחי</a>.</p>`;
   }
   // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
   function menu(open) {
@@ -2059,6 +2268,7 @@
       try {
         const next = await NA.state(NA.haveOf(S.state));
         S.state = NA.mergeState(S.state, next);
+        dropGone();
         if (gen === meGen) S.me = next.me || S.me;  // a name saved while this load ran stays (loadFresh brings it)
         S.error = null;
         changesFailed = 0;
@@ -2081,14 +2291,25 @@
     })();
     return loadP;
   }
+  // a retry, feedback or a first grade kept for a work that left the state (and a key draft for an assignment that
+  // did) can never be saved: dropped, so the page does not stay "not saved" for ever
+  function dropGone() {
+    for (const k of NM.goneKeys(S.state, S.retry)) delete S.retry[k];
+    for (const k of NM.goneKeys(S.state, S.fb)) delete S.fb[k];
+    for (const k of NM.goneKeys(S.state, S.first)) delete S.first[k];
+    for (const k of NM.goneAssignments(S.state, S.key)) delete S.key[k];
+  }
   // every 5 s while the page is visible: NA.changes() gives {sig, version}; a new sig reloads the state, a new version the page
   const editing = () => {
     const el = document.activeElement;
     return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && Date.now() - touchedAt < FIELD_IDLE_MS;
   };
   // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
-  // a note being edited or placed, a save under way, feedback not saved, the course settings form not saved
-  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny()
+  // a note being edited or placed, a save under way, feedback not saved, the course settings form not saved, the
+  // official key changed and not saved, a first grade being given
+  const keyDirtyAny = () => Object.entries(S.key).some(([aid, d]) => d.changed && NM.keyDirty(asg(aid), d)) || !!S.keyBusy;
+  const firstDirtyAny = () => Object.keys(S.first).some((k) => S.first[k].changed);
+  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny() || keyDirtyAny() || firstDirtyAny()
     || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length
     || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
@@ -2254,6 +2475,21 @@
         return;
       case "wk-done": workDone(); return;
       case "resave": resave(); return;
+      // a first grade (a work with no points yet)
+      case "fg-save": saveFirst(); return;
+      case "fg-zero": case "fg-handed": {
+        const A2 = W && asg(W.aid), s = W && curSub(), key = A2 && s && workKey(A2.id, s.id);
+        if (!key || W.busy || !S.first[key]) return;
+        const d = S.first[key];
+        S.first[key] = { ...(btn.dataset.act === "fg-zero" ? NM.firstZero(d) : NM.handedSet(A2, d, btn.dataset.g)), changed: true };
+        render();
+        if (btn.dataset.act === "fg-zero") { toast("הציון אופס. כדאי לכתוב במשוב הכללי למה ההגשה לא תקינה, ואז לשמור"); $("#fg-fb")?.focus({ preventScroll: true }); }
+        return;
+      }
+      // the rubric page
+      case "key-save": saveKey(false); return;
+      case "key-remove": saveKey(true); return;
+      case "instr-reset": store.set("instr.grade", NM.GRADE_INSTR); render(); toast("ההנחיות חזרו לברירת המחדל"); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
       case "pages-retry": if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } return;
       case "place": if (W && !W.busy && !W.edit) { W.placing = !W.placing; if (W.placing) touchBase(); else releaseBase(); render(); } return;
@@ -2318,6 +2554,25 @@
     }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
     if (t.dataset && t.dataset.upPick) { S.up.scope = t.dataset.upPick; render(); return; }
+    if (t.matches && t.matches("[data-key-file]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.file = (t.files && t.files[0]) || null; d.changed = true; render(); } return; }
+    if (t.dataset && t.dataset.keyPt != null) {  // "חסר ניקוד" follows when the field is left (not drawn again: the next field keeps its click)
+      const A = cur(), h = $("#key-hint");
+      if (A && h) h.textContent = NM.keyHint(A, keyDraftOf(A));
+      return;
+    }
+    if (t.dataset && t.dataset.claude && (t.type === "checkbox" || t.tagName === "SELECT")) {
+      store.set("claude", NM.claudeWith(store.get("claude", null), t.dataset.claude, t.type === "checkbox" ? t.checked : t.value));
+      return;
+    }
+    if (t.dataset && t.dataset.fgPt != null && S.work) {  // a number left: to half points within the question's points
+      const A = asg(S.work.aid), s = curSub(), d = A && s && S.first[workKey(A.id, s.id)], i = Number(t.dataset.fgPt);
+      if (d && A.rubric[i]) {  // the field shows the number kept; nothing is drawn again, so the next field keeps its click
+        d.points[i] = NM.halfPoint(t.value, A.rubric[i].points); d.changed = true;
+        t.value = d.points[i] == null ? "" : String(d.points[i]);
+        firstLive(A, s, d);
+      }
+      return;
+    }
     if (t.id === "ne-q" && S.work && S.work.edit) {
       const e = S.work.edit, A = asg(S.work.aid), q = (A.rubric || [])[Number(t.value)];
       e.qi = q ? Number(t.value) : -1;
@@ -2346,6 +2601,32 @@
     if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
+    // the rubric page: the key's draft, and what the current site keeps in this browser (the same keys, website/app.js)
+    if (t.matches && t.matches("[data-key-text]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.text = t.value; d.changed = true; } return; }
+    if (t.dataset && t.dataset.keyPt != null) { const A = cur(); if (A) { const d = keyDraftOf(A); d.points[t.dataset.keyPt] = t.value; d.changed = true; } return; }
+    if (t.dataset && t.dataset.instr === "grade") {
+      store.set("instr.grade", t.value);
+      const lbl = $("#saved-grade");
+      if (lbl) lbl.textContent = "נשמר בדפדפן הזה";
+      return;
+    }
+    if (t.dataset && t.dataset.claude === "parallel") {
+      if (t.value.trim() !== "") store.set("claude", NM.claudeWith(store.get("claude", null), "parallel", NM.parallelOf(t.value)));
+      return;
+    }
+    // the first-grade form: kept as typed; the total and the check follow without drawing the form again
+    if (t.dataset && (t.dataset.fgPt != null || t.dataset.fgComment != null || t.dataset.fgFb != null) && S.work) {
+      const A = asg(S.work.aid), s = curSub(), d = A && s && S.first[workKey(A.id, s.id)];
+      if (!d) return;
+      if (t.dataset.fgPt != null) {
+        const i = Number(t.dataset.fgPt), v = t.value.trim() === "" ? null : Number(t.value);
+        d.points[i] = v != null && Number.isFinite(v) ? v : null;
+      } else if (t.dataset.fgComment != null) d.comments[Number(t.dataset.fgComment)] = t.value;
+      else d.feedback = t.value;
+      d.changed = true;
+      firstLive(A, s, d);
+      return;
+    }
     // the course settings: the numbers, the free text and a rule being written go into the form; the rest of the page
     // that depends on them is drawn again, not the field (csRefresh)
     if (t.id === "cs-try") {

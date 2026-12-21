@@ -271,8 +271,10 @@ test("saveBlock: what stops a save before it reaches the server", () => {
   assert.strictEqual(NM.saveBlock(A8, S8, [20, 25, 35]), "");
   assert.match(NM.saveBlock({ ...A8, noRubric: "אין מחוון" }, S8, [20, 25, 35]), /מחוון/);
   assert.match(NM.saveBlock({ ...A8, rubric: [] }, S8, []), /מחוון/);
-  assert.match(NM.saveBlock(A8, { ...S8, score: null, q: [] }, [0, 0, 0]), /באתר הנוכחי/);
-  assert.match(NM.saveBlock(A8, { ...S8, q: [20, 25] }, [20, 25, 0]), /באתר הנוכחי/);
+  // no points per question yet: a note can't change them; the work gets a first grade from the form (NM.firstGrade)
+  assert.strictEqual(NM.saveBlock(A8, { ...S8, score: null, q: [] }, [0, 0, 0]), NM.FIRST_FIRST);
+  assert.strictEqual(NM.saveBlock(A8, { ...S8, q: [20, 25] }, [20, 25, 0]), NM.FIRST_FIRST);
+  assert.doesNotMatch(NM.FIRST_FIRST, /באתר הנוכחי/);
   assert.match(NM.saveBlock(A8, { ...S8, status: "grading" }, [20, 25, 35]), /נבדקת עכשיו/);
   assert.match(NM.saveBlock(A8, S8, [20, 26, 35]), /12.*26.*25/);
 });
@@ -768,6 +770,174 @@ test("pullManualCmd: an empty slot's first ingest names its folders (CLAUDE.md, 
     "python -m moodle ingest 3438636");
   assert.strictEqual(NM.pullManualCmd({ moodleId: null, empty: true, courseFolder: "Linear Algebra", folder: "Assignment 2", slot: 2 }),
     'python -m moodle ingest <מזהה> --course "Linear Algebra" --name "Assignment 2"');
+});
+
+// ---------- the final review's fixes (2026-12-21) ----------
+const FAILED = { id: "0009", status: "pulled", score: null, q: [], approved: false, feedback: "", comments: [], marks: [],
+  reviewKind: "failed", failed: "Claude לא ענה" };
+const POL = { ...A8, rubric: [{ label: "1א", points: 25 }, { label: "1ב", points: 25 }, { label: "2", points: 50 }],
+  coursePolicy: { perQuestion: "share", groups: ["1", "1", "2"] } };
+
+test("firstGrade: the form shows for a work with no points per question, and only where a grade can be saved", () => {
+  assert.strictEqual(NM.firstGrade(A8, FAILED), true);
+  assert.strictEqual(NM.firstGrade(A8, { ...S8, q: [20, 25] }), true);  // points that do not fit the rubric
+  assert.strictEqual(NM.firstGrade(A8, { ...S8, q: [20, "x", 35] }), true);
+  assert.strictEqual(NM.firstGrade(A8, S8), false);  // graded: notes are edited, as before
+  assert.strictEqual(NM.firstGrade({ ...A8, noRubric: "אין מחוון" }, FAILED), false);
+  assert.strictEqual(NM.firstGrade({ ...A8, rubric: [] }, FAILED), false);
+  assert.strictEqual(NM.firstGrade(A8, { ...FAILED, status: "grading" }), false);
+  assert.strictEqual(NM.firstGrade(null, FAILED), false);
+});
+test("firstDraft: as website/app.js draft() starts it (no grade: the rubric's points; a grade: its own points, else 0)", () => {
+  const d = NM.firstDraft(A8, FAILED);
+  assert.deepStrictEqual(d.points, [25, 25, 50]);
+  assert.deepStrictEqual(d.comments, ["", "", ""]);
+  assert.deepStrictEqual(d.mistakes, [[], [], []]);
+  assert.strictEqual(d.feedback, "");
+  assert.strictEqual(d.handed, null);  // no course policy
+  assert.strictEqual(d.base, NM.subSig(FAILED));
+  const half = NM.firstDraft(A8, { ...S8, q: [20, 25], comments: ["x"], mistakes: [["m"]] });
+  assert.deepStrictEqual(half.points, [20, 25, 0]);
+  assert.deepStrictEqual(half.comments, ["x", "", ""]);
+  assert.deepStrictEqual(half.mistakes, [["m"], [], []]);
+  assert.strictEqual(half.feedback, "עבודה טובה.");
+  assert.deepStrictEqual(NM.firstDraft(POL, FAILED).handed, [true, true, true]);
+  assert.deepStrictEqual(NM.firstDraft(POL, { ...FAILED, submitted: [true, false, true] }).handed, [true, false, true]);
+});
+test("halfPoint and firstCheck: half points from 0 to the question's points; a question with no number stops the save", () => {
+  assert.strictEqual(NM.halfPoint("7.3", 10), 7.5);
+  assert.strictEqual(NM.halfPoint("7.2", 10), 7);
+  assert.strictEqual(NM.halfPoint("12", 10), 10);
+  assert.strictEqual(NM.halfPoint("-1", 10), 0);
+  assert.strictEqual(NM.halfPoint("", 10), null);
+  assert.strictEqual(NM.halfPoint("abc", 10), null);
+  const d = NM.firstDraft(A8, FAILED);
+  assert.strictEqual(NM.firstCheck(A8, d), "");
+  assert.match(NM.firstCheck(A8, { ...d, points: [25, null, 50] }), /חסר ניקוד ל12/);
+  assert.match(NM.firstCheck(A8, { ...d, points: [26, 25, 50] }), /11.*בין 0 ל-25/);
+  assert.match(NM.firstCheck(A8, { ...d, points: [-1, 25, 50] }), /בין 0/);
+});
+test("firstBody: the body website/app.js saveReview sends; `submitted` when changed or when the work has no course grade", () => {
+  const d = { ...NM.firstDraft(A8, FAILED), points: [20, 25, 40], comments: ["חסר נימוק", "", ""], feedback: "טוב." };
+  assert.deepStrictEqual(NM.firstBody(A8, FAILED, d), {
+    course: "Linear Algebra", assignment: "Assignment 0", number: "0009", points: [20, 25, 40],
+    comments: ["חסר נימוק", "", ""], feedback: "טוב.", mistakes: [[], [], []], reason: "", marks: [] });
+  // by submission: a failed work has no course grade, so what was handed in is sent
+  const p = NM.firstDraft(POL, FAILED);
+  assert.deepStrictEqual(NM.firstBody(POL, FAILED, p).submitted, [true, true, true]);
+  // a work that has a course grade: only when the person changed what was handed in
+  const graded = { ...FAILED, courseGrade: 50, submitted: [true, true, false] };
+  assert.strictEqual("submitted" in NM.firstBody(POL, graded, NM.firstDraft(POL, graded)), false);
+  const changed = NM.handedSet(POL, NM.firstDraft(POL, graded), "1");
+  assert.deepStrictEqual(NM.firstBody(POL, graded, changed).submitted, [true, true, true]);
+  // the body is a copy: changing it does not change the form
+  const b = NM.firstBody(A8, FAILED, d); b.points[0] = 0; b.comments[0] = "";
+  assert.strictEqual(d.points[0], 20); assert.strictEqual(d.comments[0], "חסר נימוק");
+});
+test("firstZero, handedSet and courseOf: as website/app.js (zero-all, the chips, moodle/grades.course_grade)", () => {
+  const p = NM.firstDraft(POL, FAILED);
+  const z = NM.firstZero(p);
+  assert.deepStrictEqual(z.points, [0, 0, 0]);
+  assert.deepStrictEqual(z.handed, [false, false, false]);
+  assert.strictEqual(z.handedChanged, true);
+  assert.deepStrictEqual(NM.firstZero(NM.firstDraft(A8, FAILED)).handed, null);
+  assert.deepStrictEqual(NM.courseGroups(POL), [{ name: "1", at: [0, 1] }, { name: "2", at: [2] }]);
+  const off1 = NM.handedSet(POL, p, "0");  // question 1 (both parts) off
+  assert.deepStrictEqual(off1.handed, [false, false, true]);
+  assert.deepStrictEqual(NM.handedSet(POL, off1, "0").handed, [true, true, true]);
+  assert.deepStrictEqual(NM.handedSet(POL, z, "all").handed, [true, true, true]);
+  assert.strictEqual(NM.courseOf(POL, FAILED, p), 100);
+  assert.strictEqual(NM.courseOf(POL, FAILED, off1), 50);
+  assert.strictEqual(NM.courseOf(POL, FAILED, { ...p, handed: [true, false, false], handedChanged: true }), 25);  // share
+  const any = { ...POL, coursePolicy: { perQuestion: "any", groups: ["1", "1", "2"] } };
+  assert.strictEqual(NM.courseOf(any, FAILED, { ...p, handed: [true, false, false], handedChanged: true }), 50);
+  assert.strictEqual(NM.courseOf(POL, { ...FAILED, courseGrade: 70 }, p), 70);  // as saved, until changed
+  assert.strictEqual(NM.courseOf(POL, { ...FAILED, courseWhy: "העבודה מוקלדת" }, p), 0);
+  assert.strictEqual(NM.courseOf(A8, FAILED, NM.firstDraft(A8, FAILED)), null);
+});
+test("firstDirty: the form differs from how it started on this work", () => {
+  const d = NM.firstDraft(A8, FAILED);
+  assert.strictEqual(NM.firstDirty(A8, FAILED, d), false);
+  assert.strictEqual(NM.firstDirty(A8, FAILED, { ...d, feedback: "x" }), true);
+  assert.strictEqual(NM.firstDirty(A8, FAILED, { ...d, points: [25, 25, 49] }), true);
+  assert.strictEqual(NM.firstDirty(A8, FAILED, null), false);
+});
+test("a partial save (409): the banner says whether the grade itself was saved, by what `updated` holds", () => {
+  assert.strictEqual(NM.partialSaved({ updated: ["database", "marked_pdf", "notes"] }), false);
+  assert.strictEqual(NM.partialSaved({ updated: ["database", "marked_pdf", "notes", "grades_csv"] }), true);
+  assert.strictEqual(NM.partialSaved({}), false);
+  assert.strictEqual(NM.partialSaved(null), false);
+  assert.match(NM.partialTitle(false), /הציון עוד לא נשמר/);
+  assert.match(NM.partialTitle(true), /הציון נשמר/);
+  assert.doesNotMatch(NM.partialTitle(true), /עוד לא נשמר/);
+});
+test("goneKeys: a retry or a draft of a work no longer in the state is dropped; of a live work it stays", () => {
+  const st = { assignments: [{ id: "a1", subs: [{ id: "0001" }, { id: "0002" }] }, { id: "a2", subs: [] }] };
+  assert.deepStrictEqual(NM.goneKeys(st, { "a1:0001": 1, "a1:0003": 1, "a9:0001": 1 }).sort(), ["a1:0003", "a9:0001"]);
+  assert.deepStrictEqual(NM.goneKeys(st, {}), []);
+  assert.deepStrictEqual(NM.goneKeys(null, { "a1:0001": 1 }), ["a1:0001"]);
+  assert.deepStrictEqual(NM.goneAssignments(st, { a1: 1, a2: 1, a3: 1 }), ["a3"]);
+});
+test("the official key: its questions, draft, missing points, body (website/app.js keyDraft, officialKeyPanel, saveOfficialKey)", () => {
+  const A = { ...A8, officialKey: { files: [], text: "פתרון", points: { 11: 30 } } };
+  assert.deepStrictEqual(NM.keyQuestions(A).map((q) => q.label), ["11", "12", "6"]);
+  assert.deepStrictEqual(NM.keyQuestions({ rubric: [], questionLabels: ["1", "2"] }), [{ label: "1", points: 0 }, { label: "2", points: 0 }]);
+  const d = NM.keyDraft(A);
+  assert.deepStrictEqual(d, { file: null, text: "פתרון", points: { 11: 30 } });
+  d.points[11] = 31;
+  assert.strictEqual(A.officialKey.points[11], 30);  // a copy
+  assert.strictEqual(NM.keyHint(A, d), "ריק = הניקוד מהמחוון.");
+  const noRubric = { rubric: [], questionLabels: ["1", "2"] }, nd = { file: null, text: "", points: { 1: "10", 2: "" } };
+  assert.deepStrictEqual(NM.keyMissing(noRubric, nd).map((q) => q.label), ["2"]);
+  assert.strictEqual(NM.keyHint(noRubric, nd), "אין ציונים בלי ניקוד לכל שאלה: חסר ל2.");
+  assert.deepStrictEqual(NM.keyBody(A, { text: "t", points: { 11: "30", 12: "", 6: null } }),
+    { course: "Linear Algebra", assignment: "Assignment 0", text: "t", points: { 11: 30 } });
+  assert.deepStrictEqual(NM.keyBody(A, d, { file: { name: "k.pdf", data: "QUJD" } }),
+    { course: "Linear Algebra", assignment: "Assignment 0", fileName: "k.pdf", data: "QUJD", text: "פתרון", points: { 11: 31 } });
+  assert.deepStrictEqual(NM.keyBody(A, d, { remove: true }), { course: "Linear Algebra", assignment: "Assignment 0", remove: true });
+  assert.match(NM.KEY_REMOVE_CONFIRM, /Earlier official keys/);
+});
+test("b64: in chunks of 0x8000, the same as one btoa of the whole file", () => {
+  const toB64 = (bin) => Buffer.from(bin, "latin1").toString("base64");
+  const big = new Uint8Array(0x8000 * 2 + 17).map((_, i) => (i * 7) % 256);
+  assert.strictEqual(NM.b64(big, toB64), Buffer.from(big).toString("base64"));
+  assert.strictEqual(NM.b64(new Uint8Array([65, 66, 67]), toB64), "QUJD");
+  assert.strictEqual(NM.b64(new Uint8Array(0), toB64), "");
+});
+test("keyDirty: a file chosen, another text or other points; not the same points typed as strings", () => {
+  const A = { ...A8, officialKey: { text: "x", points: { 11: 30 } } };
+  assert.strictEqual(NM.keyDirty(A, NM.keyDraft(A)), false);
+  assert.strictEqual(NM.keyDirty(A, { file: null, text: "x", points: { 11: "30" } }), false);
+  assert.strictEqual(NM.keyDirty(A, { file: null, text: "y", points: { 11: 30 } }), true);
+  assert.strictEqual(NM.keyDirty(A, { file: null, text: "x", points: { 11: 30, 12: 5 } }), true);
+  assert.strictEqual(NM.keyDirty(A, { file: { name: "k.pdf" }, text: "x", points: { 11: 30 } }), true);
+  assert.strictEqual(NM.keyDirty(A8, NM.keyDraft(A8)), false);  // no key yet, nothing typed
+});
+test("the instructions and Claude: the shapes website/app.js keeps (ac:instr.grade a string, ac:claude the whole object)", () => {
+  assert.deepStrictEqual(NM.claudeOf(null), { model: "claude-opus-5-5", parallel: 5, sendSolution: true });
+  const saved = { model: "claude-sonnet-5-5", parallel: 3, sendSolution: false };
+  assert.deepStrictEqual(NM.claudeWith(saved, "parallel", 8), { model: "claude-sonnet-5-5", parallel: 8, sendSolution: false });
+  assert.deepStrictEqual(NM.claudeWith(null, "model", "claude-haiku-5-5"), { model: "claude-haiku-5-5", parallel: 5, sendSolution: true });
+  assert.deepStrictEqual(NM.claudeWith(saved, "sendSolution", true), { ...saved, sendSolution: true });
+  assert.deepStrictEqual(Object.keys(NM.claudeWith(null, "parallel", 2)).sort(), ["model", "parallel", "sendSolution"]);
+  assert.strictEqual(NM.parallelOf("7"), 7);
+  assert.strictEqual(NM.parallelOf("0"), 1);
+  assert.strictEqual(NM.parallelOf("50"), 20);
+  assert.deepStrictEqual(NM.GRADE_MODELS, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  // what "בדוק" sends from them (gradeBody): the same keys, read the same way
+  const b = NM.gradeBody(A8, ["0001"], { claude: NM.claudeWith(null, "parallel", 2), instr: "הנחיה" });
+  assert.deepStrictEqual([b.model, b.parallel, b.sendSolution, b.instructions], ["claude-opus-5-5", 2, true, "הנחיה"]);
+});
+test("ltrParts: the commands and the key of NO_KEY are kept left to right; the text is the same text", () => {
+  const parts = NM.ltrParts(NM.GRADE_NO_KEY);
+  assert.strictEqual(parts.map((p) => p.t).join(""), NM.GRADE_NO_KEY);
+  const ltr = parts.filter((p) => p.ltr).map((p) => p.t);
+  assert.ok(ltr.some((t) => t.startsWith("ANTHROPIC_API_KEY=")), ltr.join(" | "));
+  assert.ok(ltr.includes("claude auth login"), ltr.join(" | "));
+  assert.ok(ltr.includes(".env"), ltr.join(" | "));
+  assert.ok(parts.filter((p) => !p.ltr).every((p) => !/ANTHROPIC_API_KEY/.test(p.t)));
+  assert.deepStrictEqual(NM.ltrParts("שלום"), [{ t: "שלום", ltr: false }]);
+  assert.deepStrictEqual(NM.ltrParts(""), []);
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
