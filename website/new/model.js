@@ -71,6 +71,7 @@
     return subs.filter(test).filter((s) => !q || String(s.id).includes(q));
   }
 
+  const deductOf = (m) => Number(m && m.deduct) || 0;
   // a mark's part is its question's label; spaces don't count (the current site's normLabel)
   const normLabel = (t) => String(t ?? "").replace(/\s+/g, "");
   const questionOf = (a, part) => {
@@ -78,24 +79,29 @@
     return want ? ((a && a.rubric) || []).findIndex((q) => normLabel(q.label) === want) : -1;
   };
 
-  // new points per question after the editor's changes; edits: {i, deduct} | {i, remove:true} | {add:true, part, deduct}
+  // new points per question after the editor's changes; edits: {i, deduct} | {i, remove:true} | {add:true, part, deduct}.
+  // A question moves by what its notes take now against what they took (points the notes don't explain stay). A question
+  // at 0 whose notes take more than its points was cut at 0: it stays at 0 until they take less, then it is its points
+  // minus them. A question no edit touches keeps its points.
   function pointsAfterEdits(a, sub, edits) {
     const rubric = (a && a.rubric) || [];
-    const pts = rubric.map((_, i) => Number((sub.q || [])[i]) || 0);
+    const q = rubric.map((_, i) => Number((sub.q || [])[i]) || 0);
     const marks = sub.marks || [];
-    const qOf = (part) => questionOf(a, part);
-    const move = (qi, by) => {
-      if (qi < 0) return;
-      pts[qi] = Math.min(rubric[qi].points, Math.max(0, pts[qi] + by));
-    };
+    const taken = rubric.map(() => 0);  // what the notes take from each question before the edits
+    marks.forEach((m) => { const qi = questionOf(a, m.part); if (qi >= 0) taken[qi] += deductOf(m); });
+    const after = [...taken], touched = new Set();
+    const move = (qi, by) => { if (qi >= 0) { after[qi] += by; touched.add(qi); } };
     for (const e of edits || []) {
-      if (e.add) { move(qOf(e.part), -(Number(e.deduct) || 0)); continue; }
+      if (e.add) { move(questionOf(a, e.part), Number(e.deduct) || 0); continue; }
       const m = marks[e.i];
       if (!m) continue;
-      const old = Number(m.deduct) || 0;
-      move(qOf(m.part), old - (e.remove ? 0 : Number(e.deduct) || 0));
+      move(questionOf(a, m.part), (e.remove ? 0 : Number(e.deduct) || 0) - deductOf(m));
     }
-    return pts.map((x) => round(x, 2));
+    return q.map((p, i) => {
+      if (!touched.has(i)) return round(p, 2);
+      const full = Number(rubric[i].points) || 0, start = p === 0 && taken[i] > full ? full : p + taken[i];
+      return round(Math.min(full, Math.max(0, start - after[i])), 2);
+    });
   }
 
   // ---------- the review of one work: a draft of the person's changes, and the body of POST api/review ----------
@@ -120,9 +126,17 @@
     return { x0, y0, x1: x0 + NEW_W, y1: y0 + NEW_H };
   }
 
+  // a click at (cx, cy) of a page whose box is r (getBoundingClientRect): its place in thousandths, inside the page
+  function pointAt(r, cx, cy) {
+    if (!r || !r.width || !r.height) return null;
+    const at = (v) => round(Math.min(1000, Math.max(0, v)), 1);
+    return { x: at((1000 * (cx - r.left)) / r.width), y: at((1000 * (cy - r.top)) / r.height) };
+  }
+  // the points a note takes, one step of the stepper: half points, from 0 to the question's points
+  const stepDeduct = (cur, by, max) => Math.min(Number(max) || 0, Math.max(0, Math.round(((Number(cur) || 0) + by) * 2) / 2));
+
   // the same note text with other spaces is the same note (the server compares " ".join(text.split()))
   const noteText = (t) => String(t ?? "").split(/\s+/).filter(Boolean).join(" ");
-  const deductOf = (m) => Number(m && m.deduct) || 0;
 
   // A draft: {base: subSig(sub) when the editing began, edits: {i: {text?, deduct?, remove?}}, adds: [{page, x0..y1, text,
   // part, deduct}], feedback?}. What changed in an edit of mark i (nothing: null).
@@ -160,12 +174,53 @@
   const feedbackOf = (sub, d) => (d && typeof d.feedback === "string" ? d.feedback : (sub.feedback ?? "") || "");
   const isChanged = (sub, d) => !!d && (markItems(sub, d).length > 0 || feedbackOf(sub, d) !== ((sub.feedback ?? "") || ""));
 
-  // the body of POST api/review: the points after the changes, the work's own comments, the feedback and the marks
-  const reviewBody = (a, sub, d) => ({
-    course: a.courseFolder, assignment: a.folder, number: sub.id,
-    points: pointsAfterEdits(a, sub, draftEdits(sub, d)), comments: sub.comments || [], feedback: feedbackOf(sub, d),
-    marks: markItems(sub, d),
-  });
+  // An assignment whose Moodle grade is by what was handed in (coursePolicy): which questions of the rubric were, as
+  // website/app.js draft().handed has it (a work without the data: all of them). Any other assignment: null
+  function handedOf(a, sub) {
+    const rubric = (a && a.rubric) || [], got = sub && sub.submitted;
+    if (!(a && a.coursePolicy)) return null;
+    return rubric.map((_, i) => (Array.isArray(got) && got.length === rubric.length ? !!got[i] : true));
+  }
+
+  // the body of POST api/review: the points after the changes, the work's own comments, the feedback and the marks.
+  // `submitted` as website/app.js sends it: by submission, while the work has no course grade yet (nobody here changes it)
+  function reviewBody(a, sub, d) {
+    const handed = handedOf(a, sub);
+    return {
+      course: a.courseFolder, assignment: a.folder, number: sub.id,
+      points: pointsAfterEdits(a, sub, draftEdits(sub, d)), comments: sub.comments || [], feedback: feedbackOf(sub, d),
+      marks: markItems(sub, d),
+      ...(handed && sub.courseGrade == null ? { submitted: handed } : {}),
+    };
+  }
+
+  // the answer saved fewer of the notes sent than it was sent: "old" (a server with no marks_moved), "short", or ""
+  const marksShort = (sent, r) => (!sent ? "" : !r || r.marks_moved == null ? "old" : r.marks_moved < sent ? "short" : "");
+
+  // After a partial save (409, grade_edit.EditIncomplete: the places before the failed one were written): the body to
+  // save again, or null. `before` is the work the body was made from, `now` the work as the system has it now.
+  // The notes file is written at once, so its marks are either as they were (the same body again) or as this save
+  // left them (the same points, comments and feedback, and no marks: sending them again would add a note twice, and a
+  // removed note's place in the list now holds another one). Anything else (regraded, saved elsewhere): null.
+  const near = (m, b) => BOX.every((k) => Math.abs(Number(m[k]) - Number(b[k])) < 0.5);
+  const sameNums = (xs, ys) => xs.length === ys.length && xs.every((x, k) => Math.abs((Number(x) || 0) - (Number(ys[k]) || 0)) < 0.01);
+  function resendBody(sent, before, now) {
+    if (!sent || !before || !now) return null;
+    const q = now.q || [];
+    if (!sameNums(q, before.q || []) && !sameNums(q, sent.points || [])) return null;
+    const old = before.marks || [], cur = now.marks || [], items = sent.marks || [];
+    const same = (list) => list.length === cur.length
+      && list.every((m, j) => Number(cur[j].page) === Number(m.page) && near(cur[j], m) && deductOf(cur[j]) === deductOf(m));
+    if (same(old)) return sent;
+    const byI = new Map(items.filter((x) => !x.add).map((x) => [x.i, x])), after = [];
+    old.forEach((m, i) => {
+      const it = byI.get(i);
+      if (it && it.remove) return;
+      after.push(it ? { page: m.page, x0: it.x0, y0: it.y0, x1: it.x1, y1: it.y1, deduct: it.deduct !== undefined ? it.deduct : m.deduct } : m);
+    });
+    items.filter((x) => x.add).forEach((x) => after.push(x));
+    return same(after) ? { ...sent, marks: [] } : null;
+  }
 
   // what a draft was made on: a work whose marks, points, grade, feedback or comments changed since is another work
   const subSig = (sub) => JSON.stringify([sub.q || [], sub.marks || [], sub.score ?? null, sub.feedback ?? null, sub.comments || []]);
@@ -231,7 +286,7 @@
 
   const NM = { coursesOf, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
-    needsPerson: hasKind, normLabel, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
+    needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

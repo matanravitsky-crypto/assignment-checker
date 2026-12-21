@@ -467,3 +467,6 @@ tr.slot-empty td b { font-weight: 500; }
 .wk-hist p.muted svg { width: 16px; height: 16px; flex: none; }
 .rv-table .st + .st { margin-inline-start: 4px; }
 @media (max-width: 760px) { .wk-head h1 { font-size: 21px; } .wk-head .rv-steps { margin-inline-start: 0; } }
+/* why a person was asked, on a work someone already saved: kept, muted */
+.kind-was { font-size: 12.5px; color: var(--ink-3); }
+.rv-table tr[data-open]:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }

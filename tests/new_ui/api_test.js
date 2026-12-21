@@ -98,6 +98,15 @@ testAsync("a refusal carries the server's status and Hebrew error", async () => 
   } finally { global.fetch = real; }
 });
 
+testAsync("a partial save (409) carries the server's whole answer: which places were written, which failed", async () => {
+  const real = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 409, json: async () => ({ error: "הציון לא עודכן. אפשר לשמור שוב.", updated: ["database", "notes"], failed: "grades" }) });
+  try {
+    await assert.rejects(NA.review({}), (e) => e.status === 409 && e.data.failed === "grades"
+      && e.data.updated.join() === "database,notes" && NA.describeError(e) === "הציון לא עודכן. אפשר לשמור שוב.");
+  } finally { global.fetch = real; }
+});
+
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

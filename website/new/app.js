@@ -85,8 +85,10 @@
     wkNotes: ["ההערות על העבודה", [
       "<b>+ ליד הערה</b> → עורכים את הטקסט ואת הנקודות שירדו בגללה, או מוחקים אותה (הנקודות חוזרות לסעיף).",
       `<b>"הערה משלי"</b> → לוחצים על המקום בדף, כותבים, ובוחרים סעיף ונקודות (0 = הערה בלי הורדה).`,
+      "כשההורדות של ההערות בסעיף מצטברות ליותר מהנקודות שלו, הסעיף נשאר על 0, עד שהן שוב פחות מהנקודות שלו.",
       `<b>"שמור"</b> שומר מיד במערכת, כמו "ערוך ציון" באתר הנוכחי: הציון, ההערות וה-PDF המסומן שהסטודנט יקבל מתעדכנים, והציון נרשם כמאושר בשמך (Grades by &lt;שם&gt;.csv).`,
-      "אם העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), שום דבר לא נשמר: הדף אומר את זה וטוען את העבודה כמו שהיא עכשיו."]],
+      "אם העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), שום דבר לא נשמר: הדף אומר את זה וטוען את העבודה כמו שהיא עכשיו.",
+      `<b>"נשמר חלקית"</b>: חלק מהמקומות נכתבו (למשל ההערות) והציון עוד לא. <b>"שמור שוב"</b> שולח שוב את אותו ניקוד ומשלים, בלי להוסיף הערה פעמיים.`]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -103,6 +105,8 @@
     courseId: null, assignmentId: null,
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
     rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
+    retry: {},  // per work: a save that was written only partly (409), {body, before, why}, to save again
+    newApi: null, oldSaid: false,  // the system here has /api/new/ (and so knows `deduct` and notes of my own): true / false / not known yet
     logicAll: false, logicOpen: {},
     naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
   };
@@ -317,14 +321,25 @@
     const aid = A.id;
     S.reviewed = { aid, mine: new Set(), loading: true, error: "" };
     NA.reviewed({ course: A.courseFolder, assignment: A.folder }).then(
-      (r) => { if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(r.mine || []), loading: false, error: "" }; },
-      (e) => { if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(), loading: false, error: NA.describeError(e) }; },
+      (r) => { S.newApi = true; if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(r.mine || []), loading: false, error: "" }; },
+      (e) => {
+        // a system without /api/new/ is main's, which saves the points of a note but not its `deduct`: no points here
+        if (e.status === 404) {
+          S.newApi = false;
+          if (!S.oldSaid) { S.oldSaid = true; toast("צריך עדכון של המערכת במחשב הזה כדי לשנות נקודות של הערה. בינתיים אפשר לשנות כאן את הטקסט של הערה או למחוק אותה.", ICON.warn); }
+        }
+        if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(), loading: false, error: NA.describeError(e) };
+      },
     ).then(() => { if (route() === "review") render(); });
   }
+
+  // notes' points (a deduct, a note of my own) only where the system knows them (see loadReviewed)
+  const canPoints = () => S.newApi === true;
 
   function reviewView() {
     const A = cur();
     if (!A) return coursesView();
+    loadReviewed(A);
     if (S.work && S.work.aid === A.id && (A.subs || []).some((s) => s.id === S.work.id)) return workView();
     const W = NM.reviewable(A), n = NM.countsOf(A);
     if (!W.length) return `<div class="page-head"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div></div>
@@ -364,14 +379,15 @@
           ${shown.map((s) => {
             const lost = rubric.filter((q, i) => s.q && Number(s.q[i]) < Number(q.points)).map((q) => q.label);
             const low = s.score != null && Number(s.score) < 0.6 * max;
-            return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}">
+            return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="פתיחת עבודה ${esc(s.id)}">
               <td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></td>
               <td class="wn">${esc(s.id)}</td>
               <td class="gr ${low ? "low" : ""} num">${s.score != null ? `${esc(s.score)}<small>/${max}</small>` : `<span class="muted">—</span>`}</td>
               <td><div class="lost-qs">${lost.map((x) => `<span>${esc(x)}</span>`).join("") || `<span class="muted" style="background:none;color:var(--ink-3)">—</span>`}</div></td>
               <td class="num">${(s.marks || []).length}</td>
-              <td>${NM.needsPerson(s) ? `<span class="flag-i" title="${esc(s.failed || s.review || "")}">${ICON.flag}${esc(kindTitle(s))}</span>` : ""}</td>
-              <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}</td></tr>`;
+              <td>${NM.needsPerson(s) ? `<span class="flag-i" title="${esc(s.failed || s.review || "")}">${ICON.flag}${esc(kindTitle(s))}</span>`
+                : NM.flagged(s) ? `<span class="kind-was" title="${esc(s.failed || s.review || "")}">סומנה: ${esc(kindTitle(s))}</span>` : ""}</td>
+              <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}${S.retry[workKey(A.id, s.id)] ? ` <span class="tag warn" title="הציון עוד לא נשמר: בעבודה לוחצים &quot;שמור שוב&quot;">נשמרה חלקית</span>` : ""}</td></tr>`;
           }).join("") || `<tr><td colspan="7"><div class="empty slim">אין עבודות שמתאימות לסינון.</div></td></tr>`}
         </tbody></table></div>
         ${list.length > shown.length ? `<div class="more-rows"><button class="btn secondary small" data-act="more">הצג עוד ${Math.min(30, list.length - shown.length)} (מוצגות ${shown.length} מתוך ${list.length})</button></div>` : ""}
@@ -507,7 +523,8 @@
       <textarea id="ne-text" rows="3" placeholder="מה הסטודנט צריך לדעת" ${busy ? "disabled" : ""}>${esc(e.text)}</textarea>
       ${e.add ? `<label for="ne-q">סעיף</label><select id="ne-q" ${busy ? "disabled" : ""}>${qi < 0 ? `<option value="-1" selected>בחרו סעיף</option>` : ""}${rubric.map((r, i) => `<option value="${i}" ${i === qi ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select>` : ""}
       <label>נקודות שירדו בגלל ההערה</label>
-      ${q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
+      ${q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
+        : q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
         <small>מתוך ${num(q.points)} בסעיף. 0 = הערה בלי הורדה</small></div>`
         : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
         : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.</p>`}
@@ -522,7 +539,8 @@
     const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], max = maxOf(A);
     const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
     const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s), pg = pagesFor(A, s.id);
-    const block = NM.saveBlock(A, s, q), canEdit = !block && !W.busy;
+    const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
+    const block = NM.saveBlock(A, s, q), canEdit = !block && !W.busy && !R;
     const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
     const qName = (part) => { const i = NM.questionOf(A, part); return i >= 0 ? rubric[i].label : (part || "בלי סעיף"); };
     const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
@@ -561,10 +579,14 @@
           <span class="muted" style="font-size:13px">${at >= 0 ? `${at + 1} מתוך ${W.ids.length}` : ""}</span>
           ${next ? `<button type="button" class="rv-arrow next" data-goto="${esc(next)}" aria-label="העבודה הבאה">${ICON.chev}</button>` : `<span class="rv-arrow"></span>`}</div>
       </div>
+      ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>נשמר חלקית: הציון עוד לא נשמר.</b> ${esc(R.why)}
+        <div class="row" style="margin-top:8px"><button type="button" class="btn primary small" data-act="resave" ${W.busy ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}שמור שוב</button>
+        <span class="muted" style="font-size:13px">נשלח שוב אותו ניקוד, אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
       ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
       ${W.notice ? `<div class="banner wk-msg" role="status">${ICON.warn}<div>${esc(W.notice)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
       ${block ? `<div class="banner warn wk-msg">${ICON.warn}<div><b>את העבודה הזו לא משנים מכאן.</b> ${esc(block)} <a href="../">לאתר הנוכחי</a></div></div>` : ""}
-      ${NM.needsPerson(s) ? `<div class="rv-issue ${s.reviewKind === "failed" ? "k-failed" : ""}" style="margin-bottom:10px"><span class="rv-kind ${s.reviewKind === "failed" ? "k-failed" : ""}">⚑ ${esc(kindTitle(s))}</span>${s.failed || s.review ? `<p>${esc(s.failed || s.review)}</p>` : ""}</div>` : ""}
+      ${NM.needsPerson(s) ? `<div class="rv-issue ${s.reviewKind === "failed" ? "k-failed" : ""}" style="margin-bottom:10px"><span class="rv-kind ${s.reviewKind === "failed" ? "k-failed" : ""}">⚑ ${esc(kindTitle(s))}</span>${s.failed || s.review ? `<p>${esc(s.failed || s.review)}</p>` : ""}</div>`
+        : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
       ${rubric.length ? `<div class="rv-map" style="margin-bottom:10px"><span class="rv-map-t">סעיפים</span>${rubric.map((r, i) => {
         const c = notes.filter((x) => NM.questionOf(A, x.m.part) === i).length, lost = q[i] != null && Number(q[i]) < Number(r.points);
         return `<span class="qm ${lost ? "lost" : "full"}"><b>${esc(r.label)}</b><span class="num">${num(q[i])}/${num(r.points)}</span>${c ? `<em>${c}</em>` : ""}</span>`;
@@ -573,7 +595,7 @@
         <section class="rv-col wk-main">
           <div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${pg && pg.n ? `${plural(pg.n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
             <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${lgBtn("wkNotes")}
-            <button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && !W.edit && pg && pg.n ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button></span></div>
+            ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && !W.edit && pg && pg.n ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
           ${lgBox("wkNotes")}
           <div class="wk-pages">${pagesHTML}
             ${stray.length ? `<div class="wk-page"><div class="notes-empty">${plural(stray.length, "הערה אחת שאין לה מקום", "הערות שאין להן מקום")} בעמודים שמוצגים</div><div class="notes">${stray.map(noteCard).join("")}</div></div>` : ""}
@@ -592,8 +614,8 @@
             <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy ? "disabled" : ""}>${esc(fb)}</textarea>
               ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>
             <div class="wk-done">
-              <button class="btn primary" data-act="wk-done" ${W.busy || W.edit || W.placing ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-              <p class="hint" style="margin:0">${W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
+              <button class="btn primary" data-act="wk-done" ${W.busy || W.edit || W.placing || R ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
+              <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
             </div>
           </div>
         </aside>
@@ -617,16 +639,22 @@
   // The work right now, as the system has it: this page may show an older one (the state reloads every few seconds).
   // A change made on another work (regraded, saved somewhere else) is refused here, and the server refuses a mark that
   // moved since (`was`, website/app.js movedMarks). Returns true when saved.
+  // the state as the system has it now: a round of the poll that began before this save first, then this save's own ask
+  async function freshState() {
+    await pollP;
+    await settle();
+    const c = await askChanges();
+    if (!c || c.sig !== lastSig) { await loadFresh(); if (c) lastSig = c.sig; }
+  }
   async function saveWork(d, okMsg) {
     const W = S.work, aid = W.aid, id = W.id, key = workKey(aid, id);
     W.busy = true; W.error = ""; W.notice = "";
     render();
+    let body = null, s = null;
     try {
-      await pollP;  // a round of the poll that began before this save: its answer first, then this save's own
-      await settle();
-      const c = await askChanges();
-      if (!c || c.sig !== lastSig) { await loadFresh(); if (c) lastSig = c.sig; }
-      const A = asg(aid), s = A && (A.subs || []).find((x) => x.id === id);
+      await freshState();
+      const A = asg(aid);
+      s = A && (A.subs || []).find((x) => x.id === id);
       if (!s) { W.error = `עבודה ${id} כבר לא בתיקייה, ולכן שום דבר לא נשמר.`; W.edit = null; W.placing = false; W.base = null; return false; }
       if (W.base != null && NM.subSig(s) !== W.base) {
         W.error = "העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), ולכן שום דבר לא נשמר: "
@@ -634,27 +662,35 @@
         W.edit = null; W.placing = false; W.base = null;
         return false;
       }
-      const body = NM.reviewBody(A, s, d), block = NM.saveBlock(A, s, body.points);
+      body = NM.reviewBody(A, s, d);
+      const block = NM.saveBlock(A, s, body.points);
       if (block) { W.error = block; return false; }
+      if (!canPoints() && body.marks.some((m) => m.add || m.deduct !== undefined)) {
+        W.error = "צריך עדכון של המערכת במחשב הזה כדי לשנות נקודות של הערה, ולכן שום דבר לא נשמר.";
+        return false;
+      }
       const r = await NA.review(body);
-      if (body.marks.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בהערות. היא מתעדכנת לבד תוך שעה.", ICON.warn);
-      toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}.` : `עבודה ${id} נשמרה: ${r.grade}.`)
-        + (okMsg ? ` ${okMsg}` : "") + (r.not_updated && r.not_updated.length ? ` לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה).` : ""));
-      // the server answers with the work's row as it is now: only it is replaced (website/app.js saveReview)
-      const A2 = asg(aid);
-      if (r.sub && A2) A2.subs = A2.subs.map((x) => (x.id === id ? r.sub : x)); else await load();
-      if (S.fb[key] === body.feedback) delete S.fb[key];
-      delete S.logs[key];
+      await saved(aid, id, body, r, okMsg, false);
       W.edit = null; W.placing = false; W.base = null;
       return true;
     } catch (e) {
       const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
       if (e.status === 0) { W.error = `לא נשמר: ${why}${dot} מה שכתבת נשאר כאן; שומרים שוב כשהמערכת עונה.`; return false; }
+      if (e.status === 409 && body && s) {
+        // grade_edit.EditIncomplete: the places before the failed one were written (the notes come before the grade).
+        // What was sent is kept, to save again (NM.resendBody); nothing else changes on this work until then
+        S.retry[key] = { body, before: s, why: `${why}${dot}` };
+        if (S.fb[key] === body.feedback) delete S.fb[key];
+        delete S.logs[key];
+        W.edit = null; W.placing = false; W.base = null;
+        await loadFresh();
+        return false;
+      }
       W.error = `עבודה ${id} לא נשמרה: ${why}${dot}`;
       delete S.logs[key];  // a failed edit is in the log too
       await loadFresh();
-      const s = (asg(aid) && asg(aid).subs.find((x) => x.id === id)) || null;
-      if (!s || W.base == null || NM.subSig(s) !== W.base) {
+      const now = (asg(aid) && asg(aid).subs.find((x) => x.id === id)) || null;
+      if (!now || W.base == null || NM.subSig(now) !== W.base) {
         W.edit = null; W.placing = false; W.base = null;
         W.error += " העבודה נטענה מחדש, כמו שהיא עכשיו.";
       } else W.error += " מה שכתבת נשאר פתוח.";
@@ -665,10 +701,58 @@
     }
   }
 
+  // a save the system answered: the toasts, and the work's row from the answer (website/app.js saveReview)
+  async function saved(aid, id, body, r, okMsg, again) {
+    const A = asg(aid), key = workKey(aid, id);
+    const short = again ? "" : NM.marksShort(body.marks.length, r);
+    if (short === "old") toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בהערות. היא מתעדכנת לבד תוך שעה.", ICON.warn);
+    else if (short) toast(`הציון נשמר, אבל המערכת במחשב הזה שמרה רק ${r.marks_moved} מתוך ${body.marks.length} השינויים בהערות (אולי היא ישנה; היא מתעדכנת לבד תוך שעה). כדאי לפתוח את העבודה ולבדוק את ההערות.`, ICON.warn);
+    // by submission: the grade that goes to Moodle is the course grade, not the rubric's
+    const course = A && A.coursePolicy ? (r.course_grade ?? (r.sub ? r.sub.courseGrade : null)) : null;
+    toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}.` : `עבודה ${id} נשמרה: ${r.grade}.`)
+      + (course != null ? ` למודל עולה ${num(course)}.` : "")
+      + (okMsg ? ` ${okMsg}` : "") + (r.not_updated && r.not_updated.length ? ` לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה).` : ""));
+    if (r.sub && A) A.subs = A.subs.map((x) => (x.id === id ? r.sub : x)); else await load();
+    if (S.fb[key] === body.feedback) delete S.fb[key];
+    delete S.logs[key];
+    delete S.retry[key];
+  }
+
+  // "שמור שוב" after a partial save: what was sent, as NM.resendBody makes it from the work as it is now
+  async function resave() {
+    const W = S.work, key = W && workKey(W.aid, W.id), R = W && S.retry[key];
+    if (!R || W.busy) return;
+    const aid = W.aid, id = W.id;
+    W.busy = true; W.error = ""; W.notice = "";
+    render();
+    try {
+      await freshState();
+      const A = asg(aid), now = A && (A.subs || []).find((x) => x.id === id), body = NM.resendBody(R.body, R.before, now);
+      if (!body) {
+        delete S.retry[key];
+        W.error = `עבודה ${id} לא נשמרה שוב: היא השתנתה מאז השמירה החלקית (נבדקה מחדש, או נשמרה במחשב אחר), ולכן שום דבר לא נשלח. זו העבודה כמו שהיא עכשיו; כדאי לבדוק את הציון ואת ההערות שלה.`;
+        return;
+      }
+      const r = await NA.review(body);
+      await saved(aid, id, body, r, "נשמר הכול.", true);
+    } catch (e) {
+      const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
+      if (e.status === 0) { W.error = `לא נשמר: ${why}${dot} לוחצים "שמור שוב" כשהמערכת עונה.`; return; }
+      if (e.status === 409) { R.why = `${why}${dot}`; delete S.logs[key]; await loadFresh(); return; }  // still partly: again
+      delete S.retry[key]; delete S.logs[key];
+      W.error = `עבודה ${id} לא נשמרה: ${why}${dot} העבודה נטענה מחדש, כמו שהיא עכשיו.`;
+      await loadFresh();
+    } finally {
+      W.busy = false;
+      render();
+    }
+  }
+
   // "סיימתי עם העבודה": the feedback first (when it changed), then "עברתי" (POST api/new/reviewed), then the next work
   async function workDone() {
     const W = S.work, A = asg(W.aid), s = curSub();
     if (!A || !s || workBusy()) return;
+    if (S.retry[workKey(A.id, s.id)]) { toast(`קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.`, ICON.warn); return; }
     const fb = S.fb[workKey(A.id, s.id)];
     if (fb !== undefined && fb !== (s.feedback ?? "")) {
       if (W.base == null) W.base = NM.subSig(s);
@@ -697,7 +781,12 @@
     if (!W || W.busy || W.base == null) return;
     const s = curSub();
     if (s && NM.subSig(s) === W.base) return;
-    if (W.edit || W.placing) W.notice = "העבודה השתנתה במערכת בזמן שערכת אותה (נבדקה מחדש, או נשמרה במחשב אחר), ולכן מה שהיה פתוח נסגר בלי לשמור. זו העבודה כמו שהיא עכשיו.";
+    const key = workKey(W.aid, W.id), fb = S.fb[key];
+    if (W.edit || W.placing || fb !== undefined) {
+      W.notice = "העבודה השתנתה במערכת בזמן ששינית אותה (נבדקה מחדש, או נשמרה במחשב אחר), ולכן מה שהיה פתוח נסגר בלי לשמור. זו העבודה כמו שהיא עכשיו."
+        + (fb !== undefined ? ` המשוב שכתבת ולא נשמר: "${fb}"` : "");
+    }
+    delete S.fb[key];
     W.edit = null; W.placing = false; W.base = null;
   }
   // nothing open and no unsaved feedback: the next change begins from the work as it is then
@@ -706,6 +795,13 @@
     if (W && !W.edit && !W.placing && !(A && s && fbOf(A, s) !== (s.feedback ?? ""))) W.base = null;
   };
   const OPEN_FIRST = "קודם שומרים או מבטלים את ההערה הפתוחה.";
+  // what holds the page on this work: a note open or being placed, or feedback not saved ("" = nothing)
+  const openFirst = () => {
+    const W = S.work;
+    if (!W) return "";
+    if (W.edit || W.placing) return OPEN_FIRST;
+    return S.fb[workKey(W.aid, W.id)] !== undefined ? "קודם שומרים או מבטלים את המשוב שכתבת." : "";
+  };
 
   function openEdit(key) {
     const W = S.work, s = curSub(), i = Number(String(key).slice(1)), m = s && (s.marks || [])[i];
@@ -718,9 +814,9 @@
   }
   // "הערה משלי": the click's place in thousandths of the page; the question of the nearest note on that page, if any
   function placeNote(paper, ev) {
-    const W = S.work, A = asg(W.aid), s = curSub(), r = paper.getBoundingClientRect();
-    if (!s || !r.width || !r.height) return;
-    const x = (1000 * (ev.clientX - r.left)) / r.width, y = (1000 * (ev.clientY - r.top)) / r.height, page = Number(paper.dataset.paper);
+    const W = S.work, A = asg(W.aid), s = curSub(), at = NM.pointAt(paper.getBoundingClientRect(), ev.clientX, ev.clientY);
+    if (!s || !at || !canPoints()) return;
+    const { x, y } = at, page = Number(paper.dataset.paper);
     const mid = (m) => (Number(m.y0) + Number(m.y1)) / 2;
     const near = (s.marks || []).filter((m) => Number(m.page) === page).sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y))[0];
     W.edit = { key: "new", add: { page, ...NM.newBox(x, y) }, text: "", qi: near ? NM.questionOf(A, near.part) : -1, deduct: 0 };
@@ -730,10 +826,10 @@
   }
   function stepPoints(by) {
     const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
-    if (!e || W.busy || !s) return;
+    if (!e || W.busy || !s || !canPoints()) return;
     const q = (A.rubric || [])[questionOfEdit(A, s, e)];
     if (!q) return;
-    e.deduct = Math.min(Number(q.points), Math.max(0, Math.round((e.deduct + by) * 2) / 2));
+    e.deduct = NM.stepDeduct(e.deduct, by, q.points);
     render();
   }
   function saveNote() {
@@ -872,7 +968,7 @@
   // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
   // a note being edited or placed, a save under way, feedback not saved
   const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim())
-    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length);
+    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
   // (which waits for this one first) all ask. pollP: the round in flight
   let pollP = null, changesFailed = 0, reloading = false;
@@ -944,7 +1040,11 @@
     if (cc) { S.courseId = cc.dataset.course; S.assignmentId = (currentOf(S.courseId) || {}).id || null; S.work = null; }
     const ar = t.closest("[data-asg]");
     if (ar) { S.assignmentId = ar.dataset.asg; S.work = null; location.hash = "#home"; return; }
-    if (t.closest("#nav a")) S.work = null;
+    if (t.closest("#nav a")) {
+      const why = openFirst();
+      if (why) { e.preventDefault(); toast(why, ICON.warn); return; }
+      S.work = null;
+    }
     if (t.closest("#sidebar a, #sidebar [data-act]")) menu(false);
 
     // the review: choosing, filtering, opening a work
@@ -960,7 +1060,8 @@
     const go = t.closest("[data-goto]");
     if (go && W) {
       if (W.busy) return;
-      if (W.edit || W.placing) { toast(OPEN_FIRST, ICON.warn); return; }
+      const why = openFirst();
+      if (why) { toast(why, ICON.warn); return; }
       S.work = { ...W, id: go.dataset.goto, ...FRESH() };
       render();
       warmAround(asg(W.aid), W.ids, W.ids.indexOf(go.dataset.goto));
@@ -985,10 +1086,11 @@
         return;
       case "wk-back":
         if (!W || W.busy) return;
-        if (W.edit || W.placing) { toast(OPEN_FIRST, ICON.warn); return; }
+        if (openFirst()) { toast(openFirst(), ICON.warn); return; }
         S.work = null; render();
         return;
       case "wk-done": workDone(); return;
+      case "resave": resave(); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
       case "pages-retry": if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } return;
       case "place": if (W && !W.busy && !W.edit) { W.placing = !W.placing; if (W.placing) touchBase(); else releaseBase(); render(); } return;
@@ -1004,6 +1106,7 @@
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if ((t.id === "course-select" || t.id === "assignment-select") && openFirst()) { toast(openFirst(), ICON.warn); renderPickers(); return; }
     if (t.id === "course-select") { S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null; render(); return; }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
     if (t.id === "ne-q" && S.work && S.work.edit) {
@@ -1036,11 +1139,25 @@
   });
   document.addEventListener("keydown", (e) => {
     touched(e);
+    // a row of the table opens from the keyboard too
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr[data-open]")) {
+      e.preventDefault();
+      const A = cur();
+      if (A) openWork(A, e.target.dataset.open);
+      return;
+    }
     if (e.key === "Escape" && $("#sidebar").classList.contains("open")) menu(false);
     else if (e.key === "Escape" && S.work && S.work.placing) { S.work.placing = false; releaseBase(); render(); }
   });
   document.addEventListener("visibilitychange", poll);
-  window.addEventListener("hashchange", () => { S.work = null; render(); });
+  // back, forward or a typed address: refused like the menu while a note or feedback is open on this work
+  let lastHash = location.hash;
+  window.addEventListener("hashchange", () => {
+    const why = openFirst();
+    if (why) { history.replaceState(null, "", lastHash || location.pathname + location.search); toast(why, ICON.warn); return; }
+    lastHash = location.hash;
+    S.work = null; render();
+  });
 
   render();
   load();

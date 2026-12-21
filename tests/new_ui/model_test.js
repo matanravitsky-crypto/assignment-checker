@@ -276,6 +276,91 @@ test("saveBlock: what stops a save before it reaches the server", () => {
   assert.match(NM.saveBlock(A8, S8, [20, 26, 35]), /12.*26.*25/);
 });
 
+// ---------- Task 8, fix round 1 ----------
+test("pointsAfterEdits: a question whose notes take more than its points stays at 0 until they take less", () => {
+  const a = { rubric: [{ label: "1", points: 10 }] };
+  const over = { q: [0], marks: [{ part: "1", deduct: 6 }, { part: "1", deduct: 7 }] };  // 13 of 10
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, over, [{ i: 0, deduct: 4 }]), [0]);   // 11: still over
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, over, [{ i: 0, remove: true }]), [3]); // 7: 3 left
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, over, [{ i: 1, deduct: 2 }]), [2]);   // 8: 2 left
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, over, []), [0]);
+  // reached in two saves: 8 with a -2, then a note of -9 (0 saved, 11 of 10), then that note removed again: 8
+  const one = { q: [8], marks: [{ part: "1", deduct: 2 }] };
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, one, [{ add: true, part: "1", deduct: 9 }]), [0]);
+  const two = { q: [0], marks: [{ part: "1", deduct: 2 }, { part: "1", deduct: 9 }] };
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, two, [{ i: 1, remove: true }]), [8]);
+  // points the notes don't explain (8 with a -5 of 10): an edit moves them by its difference, as before
+  const odd = { q: [8], marks: [{ part: "1", deduct: 5 }] };
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, odd, [{ i: 0, deduct: 4 }]), [9]);
+  assert.deepStrictEqual(NM.pointsAfterEdits(a, odd, [{ i: 0, remove: true }]), [10]);
+  // a question nobody touched keeps its points, whatever its notes say
+  const two2 = { q: [0, 7], marks: [{ part: "1", deduct: 13 }] };
+  assert.deepStrictEqual(NM.pointsAfterEdits({ rubric: [{ label: "1", points: 10 }, { label: "2", points: 5 }] }, two2, []), [0, 7]);
+});
+
+test("pointAt: a click's place in thousandths of the page, kept inside it", () => {
+  const r = { left: 100, top: 50, width: 400, height: 800 };
+  assert.deepStrictEqual(NM.pointAt(r, 300, 450), { x: 500, y: 500 });
+  assert.deepStrictEqual(NM.pointAt(r, 100, 50), { x: 0, y: 0 });
+  assert.deepStrictEqual(NM.pointAt(r, 90, 900), { x: 0, y: 1000 });
+  assert.deepStrictEqual(NM.pointAt(r, 201, 51), { x: 252.5, y: 1.3 });
+  assert.strictEqual(NM.pointAt({ left: 0, top: 0, width: 0, height: 10 }, 1, 1), null);
+});
+
+test("stepDeduct: half points, between 0 and the question's points", () => {
+  assert.strictEqual(NM.stepDeduct(2, 0.5, 25), 2.5);
+  assert.strictEqual(NM.stepDeduct(0, -0.5, 25), 0);
+  assert.strictEqual(NM.stepDeduct(25, 0.5, 25), 25);
+  assert.strictEqual(NM.stepDeduct(24.8, 0.5, 25), 25);
+  assert.strictEqual(NM.stepDeduct(1.3, 0.5, 25), 2);
+  assert.strictEqual(NM.stepDeduct(3, 0.5, 2.5), 2.5);   // a question changed under it: never over its points
+});
+
+test("handedOf and reviewBody: a work graded by submission sends `submitted` as website/app.js does", () => {
+  const P = { ...A8, coursePolicy: { perQuestion: "share", groups: ["11", "12", "6"] } };
+  assert.strictEqual(NM.handedOf(A8, S8), null);
+  assert.deepStrictEqual(NM.handedOf(P, S8), [true, true, true]);  // no data: everything was handed in
+  assert.deepStrictEqual(NM.handedOf(P, { ...S8, submitted: [true, false, true] }), [true, false, true]);
+  assert.deepStrictEqual(NM.handedOf(P, { ...S8, submitted: [false] }), [true, true, true]);  // other length: as no data
+  // sent only while the work has no course grade yet (its first grade is a person's); never on a plain assignment
+  assert.strictEqual("submitted" in NM.reviewBody(A8, S8, D({})), false);
+  assert.strictEqual("submitted" in NM.reviewBody(P, { ...S8, courseGrade: 80 }, D({})), false);
+  assert.deepStrictEqual(NM.reviewBody(P, { ...S8, courseGrade: null, submitted: [true, false, true] }, D({})).submitted, [true, false, true]);
+});
+
+test("marksShort: the answer saved fewer notes than were sent", () => {
+  assert.strictEqual(NM.marksShort(0, {}), "");
+  assert.strictEqual(NM.marksShort(2, { grade: 80 }), "old");      // a server that knows no marks_moved
+  assert.strictEqual(NM.marksShort(2, { marks_moved: 1 }), "short");
+  assert.strictEqual(NM.marksShort(2, { marks_moved: 2 }), "");
+});
+
+test("resendBody: after a partial save (409), the body that saves again", () => {
+  const d = D({ edits: { 1: { deduct: 4 }, 2: { remove: true } }, adds: [{ page: 1, x0: 400, y0: 300, x1: 620, y1: 348, text: "שלי", part: "12", deduct: 2 }] });
+  const sent = NM.reviewBody(A8, S8, d);
+  assert.deepStrictEqual(sent.points, [20, 23, 46]);
+  // nothing written yet (failed before the notes): the same body
+  assert.deepStrictEqual(NM.resendBody(sent, S8, { ...S8 }), sent);
+  // the notes were written, the grade not: the same points, comments and feedback, and no marks (sending them again
+  // would add the note twice, and the removed note's place now holds another one)
+  const saved = { ...S8, marks: [S8.marks[0], { ...S8.marks[1], deduct: 4 }, S8.marks[3],
+    { page: 1, x0: 400, y0: 300, x1: 620, y1: 348, text: "שלי", part: "12", deduct: 2, fixed: true }] };
+  assert.deepStrictEqual(NM.resendBody(sent, S8, saved), { ...sent, marks: [] });
+  // the grade was written too (a later place failed): still the same body without marks
+  assert.deepStrictEqual(NM.resendBody(sent, S8, { ...saved, q: [20, 23, 46] }), { ...sent, marks: [] });
+  // the thin mark sent wider: written means the wider box
+  const thin = D({ edits: { 3: { text: "צר מאוד" } } }), sentThin = NM.reviewBody(A8, S8, thin);
+  const savedThin = { ...S8, marks: [S8.marks[0], S8.marks[1], S8.marks[2], { ...S8.marks[3], x0: 8.5, x1: 13.5, text: "צר מאוד" }] };
+  assert.deepStrictEqual(NM.resendBody(sentThin, S8, savedThin), { ...sentThin, marks: [] });
+  // anything else changed it (regraded, saved elsewhere): nothing is sent again
+  assert.strictEqual(NM.resendBody(sent, S8, { ...S8, q: [25, 25, 50] }), null);
+  assert.strictEqual(NM.resendBody(sent, S8, { ...S8, marks: S8.marks.slice(1) }), null);
+  assert.strictEqual(NM.resendBody(sent, S8, { ...saved, marks: saved.marks.slice(0, 3) }), null);
+  assert.strictEqual(NM.resendBody(sent, S8, { ...S8, marks: [{ ...S8.marks[0], deduct: 3 }, ...S8.marks.slice(1)] }), null);
+  assert.strictEqual(NM.resendBody(null, S8, S8), null);
+  assert.strictEqual(NM.resendBody(sent, S8, null), null);
+});
+
 test("greeting", () => {
   assert.strictEqual(NM.greeting("דנה"), "ברוך הבא, דנה");
   NM.FEMALE.add("דנה");

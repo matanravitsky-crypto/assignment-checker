@@ -17,17 +17,18 @@
     return base;
   };
 
-  function failure(message, status, error, path) {
-    return Object.assign(new Error(message), { status, error, path });
+  function failure(message, status, error, path, data) {
+    return Object.assign(new Error(message), { status, error, path, data: data || {} });
   }
 
-  // Every call: X-Assignment-Checker + no-store, like app.js api(). A failure throws an Error with {status, error, path}:
-  // status 0 = the local system did not answer; error = the server's Hebrew text ("" if none).
+  // Every call: X-Assignment-Checker + no-store, like app.js api(). A failure throws an Error with {status, error, path,
+  // data}: status 0 = the local system did not answer; error = the server's Hebrew text ("" if none); data = its whole
+  // answer (a 409 of api/review says which places were written: updated, failed).
   function call(path, opts = {}) {
     const headers = { "Content-Type": "application/json", "X-Assignment-Checker": "1" };
     return fetch(baseUrl() + path, { cache: "no-store", ...opts, headers }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw failure((data && data.error) || `המערכת במחשב החזירה שגיאה ${r.status}`, r.status, (data && data.error) || "", path);
+      if (!r.ok) throw failure((data && data.error) || `המערכת במחשב החזירה שגיאה ${r.status}`, r.status, (data && data.error) || "", path, data);
       return data;
     }, () => { throw failure("אין חיבור למערכת במחשב", 0, "", path); });
   }
