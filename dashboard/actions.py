@@ -1183,7 +1183,7 @@ def grades_summary(root: Path, course: str, assignment: str) -> dict:
 
 
 def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bool = False,
-                 dry_run: bool = False, by_script: bool = False, home: str = "") -> dict:
+                 dry_run: bool = False, by_script: bool = False, home=None) -> dict:
     """הכפתור "העלה ציונים", אחרי "כן" של אדם: מעלה ברקע את הציונים שמחכים (moodle/send_grades.py), באותו מקום
     של ההעלאה (העלאה אחת בכל פעם). האתר שואל על המצב ב-GET /api/upload, כמו בקבצים. זורק RuntimeError אם משהו רץ."""
     global _send, _script
@@ -1291,7 +1291,7 @@ class _Tracking:
 
 def start_send(root: Path, course: str, assignment: str, batch_id: str,
                driver: moodle_send.MoodleDriver | None = None, wait: bool = False,
-               dry_run: bool = False, by_script: bool = False, home: str = "") -> dict:
+               dry_run: bool = False, by_script: bool = False, home=None) -> dict:
     """מתחיל להעלות ברקע את האצווה `batch_id`. זורק RuntimeError אם כבר רצה העלאה,
     ו-ValueError("stale") אם האצווה כבר לא זו שבקובץ Upload batch.json (הוכנה אחרת מאז).
 

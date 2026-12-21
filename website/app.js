@@ -955,8 +955,26 @@
   async function sendScriptGo() {
     const sc = LOCAL.sendScript;
     if (!sc || !(await sendScriptCopy())) return;
-    window.open(sc.url, "_blank", "noopener");
+    window.open(sc.url, "_blank");  // בלי noopener: הסקריפט במודל שואל את המערכת דרך הלשונית הזו
   }
+  // מודל לא מרשה לעמוד שלו להתחבר למחשב (Content-Security-Policy), אז הסקריפט שם שואל דרך הלשונית הזו:
+  // רק מהעמוד של מודל, רק ארבע הכתובות של ההעלאה בסקריפט, והשרת בודק את האסימון של הריצה
+  window.addEventListener("message", async (e) => {
+    const d = e.data;
+    if (!d || typeof d.bodekAsk !== "number" || typeof d.path !== "string" || !e.source) return;
+    if (e.origin !== (LOCAL.health?.moodleOrigin || "https://moodle.bgu.ac.il")) return;
+    if (!/^(next|zip|result|worksheet)\?[\w%.=&~+()-]*$/.test(d.path)) return;
+    const out = { bodekReply: d.bodekAsk, ok: false, status: 0 };
+    try {
+      const post = d.method === "POST";
+      const r = await fetch(BASE + "api/upload/script/" + d.path, { method: post ? "POST" : "GET", cache: "no-store",
+        ...(post ? { body: d.body, headers: { "Content-Type": "text/plain" } } : {}) });
+      out.ok = r.ok;
+      out.status = r.status;
+      out.body = await r.arrayBuffer();
+    } catch (err) { /* המערכת לא ענתה: הסקריפט ינסה שוב */ }
+    e.source.postMessage(out, e.origin, out.body ? [out.body] : []);
+  });
 
   // "העלה N למודל": רק מכינים אצווה ומראים חלון אישור. שום דבר לא עולה לפני ה"כן"
   async function prepareLocalSend() {

@@ -158,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
                                "checking": st is None and via is None, "version": updater.version(),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
-                               "pullByScript": True, "uploadByScript": True})
+                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN})
         if url.path == "/api/upload":
             return self._json(actions.send_status())
         if url.path == "/api/grades":
@@ -389,7 +389,7 @@ class Handler(SimpleHTTPRequestHandler):
         origin = self.headers.get("Origin")
         local = origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
         driver = actions.script_driver(parse_qs(url.query).get("token", [""])[0])
-        if driver is None or not (local or origin == MOODLE_ORIGIN):
+        if driver is None or not (local or origin == MOODLE_ORIGIN or origin in SITE_ORIGINS):
             return self.send_error(HTTPStatus.FORBIDDEN)
         if sheet is not None:
             return self._json({"ok": driver.worksheet(sheet)})
@@ -508,7 +508,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if body.get("byScript") is True:  # האדם מדביק סקריפט בעמוד של מודל; Claude לא פותח את מודל
                     port = self.server.server_address[1]
                     script = {"by_script": True, "dry_run": body.get("dryRun") is True,
-                              "home": f"http://127.0.0.1:{port}{SCRIPT_PREFIX.rstrip('/')}"}
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
                 return self._json(actions.start_send(root, course, assignment, batch_id, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:  # למשל התוסף בכרום או מודל לא מחוברים (actions.require_moodle)
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
@@ -530,7 +530,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if body.get("byScript") is True:  # כמו בקבצים: האדם מדביק סקריפט בעמוד של מודל
                     port = self.server.server_address[1]
                     script = {"by_script": True, "dry_run": body.get("dryRun") is True,
-                              "home": f"http://127.0.0.1:{port}{SCRIPT_PREFIX.rstrip('/')}"}
+                              "home": [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]}
                 return self._json(actions.start_grades(root, course, assignment, **script), HTTPStatus.ACCEPTED)
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)

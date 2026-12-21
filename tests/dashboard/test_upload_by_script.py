@@ -117,7 +117,7 @@ def logged(root):
 def test_the_site_gets_the_script_and_the_upload_waits_for_it(root, server):
     rep, token = start(server, root)
     assert rep["url"].endswith(f"view.php?id={MID}&action=grading")
-    assert f'const ID = "{MID}"' in rep["script"] and f'HOME = "http://127.0.0.1:{server}/api/upload/script"' in rep["script"]
+    assert f'const ID = "{MID}"' in rep["script"] and f'"http://127.0.0.1:{server}"' in rep["script"] and '"https://bodek-hacham.vercel.app"' in rep["script"]
     assert rep["running"] is True and rep["by_script"] is True and rep["script_state"] == "paste"
     assert "script" not in call(server, "GET", "/api/upload")[1]  # the token stays out of the status everyone polls
     actions.stop_send()
@@ -196,7 +196,7 @@ def test_a_tab_that_went_away_before_taking_the_next_zip(root, server, monkeypat
     mark(root, "0001", "0002")
     batch = actions.prepare_send(root, COURSE, HW, by_script=True)
     assert len(batch["zips"]) == 2
-    rep = actions.start_send(root, COURSE, HW, batch["id"], by_script=True, home="http://127.0.0.1:8765/api/upload/script")
+    rep = actions.start_send(root, COURSE, HW, batch["id"], by_script=True, home=["http://127.0.0.1:8765"])
     driver = actions.script_driver(re.search(r'TOKEN = "([\w-]+)"', rep["script"]).group(1))
     first = driver.next()
     while first["state"] != "zip":  # the run has not reached its first ZIP yet

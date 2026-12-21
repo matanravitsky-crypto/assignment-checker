@@ -104,21 +104,21 @@ def test_the_steps_name_the_page_and_the_next_command(tmp_path):
 
 
 # ---------- the upload script (moodle/console_upload.js) ----------
-HOME = "http://127.0.0.1:8765/api/upload/script"
+HOME = ["https://bodek-hacham.vercel.app", "http://127.0.0.1:8765"]
 
 
 def test_the_upload_script_is_for_this_assignment_and_this_run():
     text = console_script.build_upload("3438636", HOME, "t" * 32)
-    assert 'const ID = "3438636", HOME = "%s", TOKEN = "%s";' % (HOME, "t" * 32) in text
-    assert not [p for p in ("__ASSIGNMENT_ID__", "__HOME__", "__TOKEN__") if p in text]
+    assert 'const ID = "3438636", ORIGINS = %s, TOKEN = "%s";' % (json.dumps(HOME), "t" * 32) in text
+    assert not [p for p in ("__ASSIGNMENT_ID__", "__ORIGINS__", "__TOKEN__") if p in text]
     assert not [line for line in text.split("\n") if line.lstrip().startswith("//")]
     assert "moodle.bgu.ac.il" not in text  # it works in the page it is pasted into, and names no other site
 
 
 @pytest.mark.parametrize("bad", [
     ('1"; alert(1); "', HOME, "t" * 32),
-    ("3438636", "https://example.com/api/upload/script", "t" * 32),  # the ZIPs come only from this computer
-    ("3438636", HOME + '";alert(1);"', "t" * 32),
+    ("3438636", [], "t" * 32),
+    ("3438636", ['https://x.com";alert(1);"'], "t" * 32),
     ("3438636", HOME, 'x"; alert(1); "'),
 ])
 def test_an_upload_script_with_anything_odd_in_it_is_refused(bad):

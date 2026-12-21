@@ -1,6 +1,9 @@
 // The return a person runs themselves: after their yes on the site, they open the grading page of the assignment in
 // their own browser, press F12, paste this into the Console tab and press Enter (moodle/console_script.py builds it;
-// Claude never opens Moodle). It asks the system on this computer (__HOME__, with the run's own __TOKEN__) for the
+// Claude never opens Moodle). Moodle's page may not connect to this computer (BGU's Content-Security-Policy:
+// connect-src 'self' https:), so it asks through the tab that opened it: the site's own tab (window.opener, one of
+// __ORIGINS__), which passes each question to the system on this computer and the answer back (postMessage).
+// It asks the system (with the run's own __TOKEN__) for the
 // next ZIP of the batch, puts it into Moodle's "upload feedback files in a ZIP" form with the person's own session,
 // and tells the system what Moodle answered; the system checks the count and writes the log, as with any driver.
 // One ZIP at a time, each sent at most once. Moodle imports at once, so after the form is sent nothing is retried:
@@ -11,7 +14,7 @@
 // nothing changes in Moodle.
 // A bar at the top of the page says in Hebrew what is going on. Numbers only go back to the system, never a name.
 (() => {
-  const ID = "__ASSIGNMENT_ID__", HOME = "__HOME__", TOKEN = "__TOKEN__";
+  const ID = "__ASSIGNMENT_ID__", ORIGINS = __ORIGINS__, TOKEN = "__TOKEN__";
   const VIEW = "/mod/assign/view.php";
   const COLORS = { work: "#1a5fb4", done: "#1e7b34", bad: "#b3261e" };
   let last = "";
@@ -46,11 +49,30 @@
   class Stop extends Error {
     constructor(status, message) { super(message || status); this.status = status; }
   }
-  const home = async (path, options) => {
-    const r = await fetch(HOME + path + (path.includes("?") ? "&" : "?") + "token=" + TOKEN, options);
-    if (!r.ok) throw new Error("home " + r.status);
-    return r;
+  const waiting = new Map();
+  let asks = 0;
+  if (window.__bodekListener) window.removeEventListener("message", window.__bodekListener);
+  window.__bodekListener = (e) => {
+    const d = e.data;
+    if (e.source !== window.opener || !ORIGINS.includes(e.origin) || !d || !waiting.has(d.bodekReply)) return;
+    const done = waiting.get(d.bodekReply);
+    waiting.delete(d.bodekReply);
+    done(d);
   };
+  window.addEventListener("message", window.__bodekListener);
+  const home = (path, options) => new Promise((resolve, reject) => {
+    if (!window.opener || window.opener.closed) return reject(new Error("no site tab"));
+    const n = ++asks;
+    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, 180000);
+    waiting.set(n, (d) => {
+      clearTimeout(timer);
+      if (!d.ok) return reject(new Error("home " + d.status));
+      resolve({ json: async () => JSON.parse(new TextDecoder().decode(d.body)), blob: async () => new Blob([d.body]) });
+    });
+    const ask = { bodekAsk: n, path: path.slice(1) + (path.includes("?") ? "&" : "?") + "token=" + TOKEN,
+                  method: (options && options.method) || "GET", body: (options && options.body) || null };
+    for (const origin of ORIGINS) window.opener.postMessage(ask, origin);
+  });
   const page = async (url, options) => {
     const r = await fetch(url, Object.assign({ credentials: "same-origin" }, options || {}));
     const text = await r.text();
@@ -301,8 +323,8 @@
       } catch (e) {
         if (++fails >= 5) {
           return end(asked ? "הקשר עם המערכת שבמחשב נותק. בודקים באתר מה עלה, ולוחצים שם \"המשך\"."
-            : "הדפדפן לא הגיע למערכת שבמחשב הזה. אם Chrome שאל אם לאפשר לאתר גישה לרשת המקומית או לאפליקציות " +
-              "במחשב: מאשרים, מרעננים ומדביקים שוב. אם ההעלאה באתר כבר לא מחכה: לוחצים שם שוב ומדביקים את הסקריפט החדש. שום דבר לא עלה.", "bad");
+            : "הלשונית הזו לא מחוברת לאתר. את מודל פותחים מהכפתור \"העתק את הסקריפט ופתח את מודל\" שבאתר, מדביקים בלשונית " +
+              "שנפתחה, ומשאירים את לשונית האתר פתוחה. אם ההעלאה באתר כבר לא מחכה: לוחצים שם שוב. שום דבר לא עלה.", "bad");
         }
         await sleep(2000);
         continue;
