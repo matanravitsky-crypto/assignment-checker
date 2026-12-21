@@ -1,16 +1,19 @@
 // The new interface's only talk to the server (the local system, dashboard/web_server.py). Same rules as website/app.js:
-// the public site (Vercel) reaches the local system at 127.0.0.1:8765, the site served by the system itself uses the same address.
-// Loads in Node without touching location/fetch/window: BASE is computed on first use.
+// the public site (Vercel) reaches the local system at 127.0.0.1:8765, a page served by the system itself asks its own
+// server, from the root ("/api/...": this page is at /new/, so a relative "api/..." would be /new/api/..., a 404).
+// Loads in Node without touching location/fetch/window: BASE is computed on first use (baseFor is tested in Node).
 (function (root) {
   const enc = encodeURIComponent;
   const q = (o) => Object.entries(o || {}).filter(([, v]) => v != null && v !== "")
     .map(([k, v]) => `${enc(k)}=${enc(v)}`).join("&");
   const withQ = (path, o) => { const s = q(o); return s ? `${path}?${s}` : path; };
 
-  // app.js line 8: on localhost / 127.0.0.1 the same origin, otherwise the local system
+  // Like website/app.js (ON_LOCAL_HOST, BASE): on localhost / 127.0.0.1 the same server, from its root; otherwise the
+  // local system. loc is anything with a hostname (location, a URL).
+  const baseFor = (loc) => (["localhost", "127.0.0.1"].includes(loc && loc.hostname) ? "/" : "http://127.0.0.1:8765/");
   let base = null;
   const baseUrl = () => {
-    if (base == null) base = ["localhost", "127.0.0.1"].includes(root.location && root.location.hostname) ? "" : "http://127.0.0.1:8765/";
+    if (base == null) base = baseFor(root.location);
     return base;
   };
 
@@ -53,10 +56,11 @@
 
   const NA = {
     get BASE() { return baseUrl(); },
-    describeError, haveOf, mergeState,
+    baseFor, describeError, haveOf, mergeState,
     health: () => call("api/health"),
+    // my name comes with the state ({me: {name, set}}, as the current site reads it); the server has no GET api/me
     state: (have) => call(`api/state${have ? `?have=${have}` : ""}`),
-    me: () => call("api/me"),
+    changes: () => call("api/changes"),  // {sig, version}: poll it, reload the state when sig changes
     setMe: (name) => post("api/me", { name }),
     pages: (o) => call(`api/pages?${pagesQuery(o)}`),
     pageUrl: ({ course, assignment, number, page, v }) =>

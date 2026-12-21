@@ -1,4 +1,4 @@
-// Node tests for website/new/api.js: the pure parts only (describeError, mergeState); the rest is network.
+// Node tests for website/new/api.js: the pure parts only (baseFor, describeError, mergeState); the rest is network.
 const assert = require("assert");
 const path = require("path");
 const NA = require(path.join(__dirname, "..", "..", "website", "new", "api.js"));
@@ -8,6 +8,24 @@ function test(name, fn) {
   try { fn(); console.log("ok  " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + e.stack); }
 }
 const err = (status, error, p) => Object.assign(new Error("x"), { status, error, path: p });
+
+test("baseFor: a page the system serves asks its own server from the root, also from /new/", () => {
+  assert.strictEqual(NA.baseFor(new URL("http://localhost:8765/new/")), "/");
+  assert.strictEqual(NA.baseFor(new URL("http://127.0.0.1:8766/new/#courses")), "/");
+  assert.strictEqual(NA.baseFor(new URL("http://localhost:8765/")), "/");
+});
+test("baseFor: the public site reaches the local system", () => {
+  assert.strictEqual(NA.baseFor(new URL("https://bodek-hacham.vercel.app/new/")), "http://127.0.0.1:8765/");
+  assert.strictEqual(NA.baseFor(undefined), "http://127.0.0.1:8765/");  // no location (Node)
+});
+test("pageUrl and the calls are made from BASE; no GET api/me (the name comes with the state)", () => {
+  assert.strictEqual(NA.BASE, "http://127.0.0.1:8765/");  // in Node there is no location
+  assert.strictEqual(NA.pageUrl({ course: "Linear Algebra", assignment: "Assignment 0", number: "0001", page: 2 }),
+    "http://127.0.0.1:8765/api/page?course=Linear%20Algebra&assignment=Assignment%200&number=0001&page=2");
+  assert.strictEqual(typeof NA.changes, "function");
+  assert.strictEqual(typeof NA.setMe, "function");
+  assert.strictEqual(NA.me, undefined);
+});
 
 test("describeError: network failure", () => {
   assert.strictEqual(NA.describeError(err(0, "", "api/state")), "המערכת במחשב הזה לא עונה");

@@ -5,13 +5,6 @@
 // Read-only: the only thing written is my name (POST api/me). The stage pages say they are not connected yet.
 (() => {
   const NM = window.NM, NA = window.NA;
-  // api.js gives BASE "" when the system itself serves the page, so its calls go to "api/..." relative to the page:
-  // right for the site at /, wrong here at /new/ (/new/api/state is a 404). Until api.js gives "/" there, its calls are
-  // sent to /api/. Turns itself off once NA.BASE is not "". (Images from NA.pageUrl do not go through fetch.)
-  if (NA.BASE === "") {
-    const fetchPage = window.fetch.bind(window);
-    window.fetch = (url, opts) => fetchPage(typeof url === "string" && url.startsWith("api/") ? `/${url}` : url, opts);
-  }
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
@@ -351,13 +344,7 @@
       render();
     }
   }
-  // GET api/changes ({sig, version}): api.js has no call for it, so it is asked here with the same headers
-  function changes() {
-    return fetch(`${NA.BASE}api/changes`, { cache: "no-store", headers: { "X-Assignment-Checker": "1" } }).then((r) => {
-      if (!r.ok) throw Object.assign(new Error("changes"), { status: r.status, error: "", path: "api/changes" });
-      return r.json();
-    }, () => { throw Object.assign(new Error("changes"), { status: 0, error: "", path: "api/changes" }); });
-  }
+  // every 5 s while the page is visible: NA.changes() gives {sig, version}; a new sig reloads the state, a new version the page
   const editing = () => {
     const el = document.activeElement;
     return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && Date.now() - touchedAt < FIELD_IDLE_MS;
@@ -366,7 +353,7 @@
     if (document.hidden || loadingNow || S.nameBusy || editing()) return;
     if (S.error || S.loading) { load(); return; }
     try {
-      const c = await changes();
+      const c = await NA.changes();
       if (lastVersion !== null && c.version && c.version !== lastVersion) { location.reload(); return; }
       lastVersion = c.version || lastVersion;
       if (lastSig !== null && c.sig !== lastSig) load();
