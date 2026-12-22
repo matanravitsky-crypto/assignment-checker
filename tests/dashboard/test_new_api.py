@@ -6,13 +6,15 @@ from urllib.parse import quote
 
 from moodle import course_settings, paths
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw
+from tests.layout import DISCRETE_ID, LINEAR, PERIOD
 
-# the keys of one assignment in /api/state, copied from dashboard/actions._assignment_view on 2026-12-21
+# the keys of one assignment in /api/state, copied from dashboard/actions._assignment_view on 2026-12-21; "empty" since
+# #201 (2026-12-22: a folder the site opened ahead of its first pull, with no Moodle id)
 ASSIGNMENT_KEYS = sorted([
     "id", "courseId", "course", "courseFolder", "folder", "title", "n", "due", "questions", "questionLabels",
     "pulledAt", "returnedAt", "moodleId", "gradedAt", "rubric", "noRubric", "maxGrade", "coursePolicy", "solution",
     "rubricFile", "officialKey", "notes", "rules", "warnings", "subs", "log", "owners", "copying", "gradesToSend",
-    "sig"])  # "sig" is added to each view when /api/state is built
+    "empty", "sig"])  # "sig" is added to each view when /api/state is built
 
 
 def test_reviewed_round_trip(server):
@@ -89,12 +91,12 @@ def test_course_settings_say_which_assignments_keep_their_own_moodle_policy(serv
 
 
 def test_an_empty_course_keeps_no_own_policy(server):
-    st, got = call(server, "GET", "/api/new/course-settings?course=" + quote("Discrete Mathematics"))
+    st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(DISCRETE_ID))
     assert st == 200 and got["ownPolicy"] == [] and got["level"] == "normal"
 
 
 def test_course_name_is_resolved_only_to_a_course_folder(server):
-    for bad in ("..", "../x", "a/b", "a\\b", "Nope", ""):
+    for bad in ("..", "../x", "a/b", "a\\b", "Nope", "", LINEAR, PERIOD, f"{PERIOD}/Nope", f"{PERIOD}/{LINEAR}/{HW}"):
         st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {}}, HDR)
@@ -134,23 +136,30 @@ def test_a_write_from_another_site_is_refused_and_writes_nothing(server, root):
     assert call(server, "POST", "/api/new/course-settings", SETTINGS_BODY, {**HDR, "Origin": f"http://localhost:{server}"})[0] == 200
 
 
+NOT_COURSE_FOLDERS = (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS)
+
+
 def test_a_folder_that_is_not_a_course_is_refused_and_nothing_is_written_in_it(server, root):
-    """Folders in the data root that the site does not show as a course: Statistics, the permissions list's Access, a
-    hidden one, leftovers with no assignment ("from nadav"), "Course settings" made at the root by mistake, and a file."""
-    for name in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
-        (root / name).mkdir()
-    (root / "notes.txt").write_text("x", encoding="utf-8")
-    for bad in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS, "notes.txt", "Linear Algebra:x", "C:x"):
+    """Folders that the site does not show as a course, at the data root and inside a semester: Statistics, the
+    permissions list's Access, a hidden one, leftovers with no assignment ("from nadav"), "Course settings" made there
+    by mistake, and a file. Named by an id (year/semester/name) or, as before the semesters, by a plain name."""
+    for where in (root, root / PERIOD):
+        for name in NOT_COURSE_FOLDERS:
+            (where / name).mkdir()
+        (where / "notes.txt").write_text("x", encoding="utf-8")
+    names = NOT_COURSE_FOLDERS + ("notes.txt", "Linear Algebra:x", "C:x")
+    for bad in names + tuple(f"{PERIOD}/{n}" for n in names):
         st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": HW, "numbers": ["0001"], "seen": True}, HDR)
         assert st == 404, bad
-    for name in (paths.STATISTICS, paths.ACCESS, ".hidden", "from nadav", paths.COURSE_SETTINGS):
-        assert not (root / name / paths.COURSE_SETTINGS).exists(), name
-        assert list((root / name).iterdir()) == [], name
-    assert (root / "notes.txt").read_text(encoding="utf-8") == "x"
+    for where in (root, root / PERIOD):
+        for name in NOT_COURSE_FOLDERS:
+            assert not (where / name / paths.COURSE_SETTINGS).exists(), name
+            assert list((where / name).iterdir()) == [], name
+        assert (where / "notes.txt").read_text(encoding="utf-8") == "x"
     _nothing_written(root)
 
 
@@ -158,9 +167,10 @@ def test_a_folder_that_is_not_a_course_is_refused_in_any_case_of_its_name(server
     """Windows and macOS find "access" as the Access folder, so NOT_COURSES is compared by casefold: even an Access
     folder that holds something that looks like an assignment (so folder_view.is_course would show it) is no course."""
     for name in (paths.ACCESS, paths.STATISTICS):
-        (root / name / "Assignment 0").mkdir(parents=True)
-        (root / name / "Assignment 0" / paths.INFO).write_text("{}", encoding="utf-8")
-    for bad in ("access", "ACCESS", "aCCess", "statistics", "STATISTICS"):
+        (root / PERIOD / name / "Assignment 0").mkdir(parents=True)
+        (root / PERIOD / name / "Assignment 0" / paths.INFO).write_text("{}", encoding="utf-8")
+    for bad in ("access", "ACCESS", "aCCess", "statistics", "STATISTICS", paths.ACCESS, paths.STATISTICS):
+        bad = f"{PERIOD}/{bad}"
         st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
         assert st == 404 and got["error"], bad
         st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
@@ -168,15 +178,56 @@ def test_a_folder_that_is_not_a_course_is_refused_in_any_case_of_its_name(server
         st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": "Assignment 0", "numbers": ["0001"], "seen": True}, HDR)
         assert st == 404, bad
     for name in (paths.ACCESS, paths.STATISTICS):
-        assert sorted(p.name for p in (root / name).iterdir()) == ["Assignment 0"], name
-        assert [p.name for p in (root / name / "Assignment 0").iterdir()] == [paths.INFO], name
+        assert sorted(p.name for p in (root / PERIOD / name).iterdir()) == ["Assignment 0"], name
+        assert [p.name for p in (root / PERIOD / name / "Assignment 0").iterdir()] == [paths.INFO], name
+
+
+def test_a_course_id_is_taken_only_as_the_state_spells_it(server, root):
+    """A course is "<year>/<semester>/<course>" exactly: the gate (permissions.course_of) judges the same string, so
+    any other spelling that the disk would still open (a case, a trailing dot or space, doubled or leading slashes,
+    backslashes, a "." or ".." part, a path through another folder) is refused here, and nothing is written."""
+    year, sem = PERIOD.split("/")
+    for bad in (f"{year}/a/{LINEAR}", f"{year}/{sem}/linear algebra", f"{year}/{sem}/LINEAR ALGEBRA", f"{COURSE}.",
+                f"{COURSE} ", f" {COURSE}", f"{year}//{sem}/{LINEAR}", f"/{COURSE}", f"{COURSE}/", f"{COURSE}//",
+                f"{year}\\{sem}\\{LINEAR}", f"{year}/./{sem}/{LINEAR}", f"{year}/{sem}/./{LINEAR}",
+                f"{DISCRETE_ID}/../{LINEAR}", f"{year}/{sem}/../{sem}/{LINEAR}", str(root / COURSE),
+                (root / COURSE).as_posix(), f"2026-2027 /{sem}/{LINEAR}", f"\u0662\u0660\u0662\u0666-\u0662\u0660\u0662\u0667/{sem}/{LINEAR}",
+                f"{year}/{sem}", year, f"{year}/{sem}/{LINEAR}/{HW}"):
+        st, got = call(server, "GET", "/api/new/course-settings?course=" + quote(bad, safe=""))
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}}, HDR)
+        assert st == 404 and got["error"], bad
+        st, got = call(server, "POST", "/api/new/reviewed", {"course": bad, "assignment": HW, "numbers": ["0001"], "seen": True}, HDR)
+        assert st == 404, bad
+    _nothing_written(root)
+    assert call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}")[0] == 200
+
+
+def test_course_settings_and_their_own_policy_are_per_semester(server, root):
+    """The same course in another semester is another folder: its settings and the assignments that keep their own
+    Moodle policy are its own, and saving one semester's settings leaves the other's as it was."""
+    later = f"2026-2027/B/{LINEAR}"
+    a = root / later / "Assignment 0"
+    a.mkdir(parents=True)
+    (a / paths.INFO).write_text(json.dumps({"id": "3500000", "title": "הגשה 0 - סמסטר ב", "moodle_grade": {"basis": "submission"}},
+                                           ensure_ascii=False), encoding="utf-8")
+    st, got = call(server, "POST", "/api/new/course-settings", {"course": later, "settings": {"level": "lenient"}}, HDR)
+    assert st == 200 and got["level"] == "lenient"
+    assert (root / later / paths.COURSE_SETTINGS).is_dir() and not (root / COURSE / paths.COURSE_SETTINGS).exists()
+    st, here = call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}")
+    assert st == 200 and here["level"] == "normal" and here["at"] is None and here["ownPolicy"] == []
+    st, there = call(server, "GET", f"/api/new/course-settings?course={quote(later)}")
+    assert st == 200 and there["level"] == "lenient"
+    assert there["ownPolicy"] == [{"folder": "Assignment 0", "slot": 0, "title": "הגשה 0 - סמסטר ב"}]
+    st, got = call(server, "POST", "/api/new/reviewed", {"course": later, "assignment": "Assignment 0", "numbers": ["0001"], "seen": True}, HDR)
+    assert st == 200 and (a / paths.REVIEWED).is_dir() and not (root / COURSE / HW / paths.REVIEWED).exists()
 
 
 def test_course_settings_take_a_course_and_never_an_assignment(server, root):
     """The gate takes the course of course + "/" + assignment, these act on `course`: any `assignment` is refused."""
     st, got = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "assignment": HW, "settings": {"level": "strict"}}, HDR)
     assert st == 400 and got["error"] == "להגדרות הקורס לא שולחים מטלה, רק קורס"
-    st, got = call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}&assignment={quote('../' + COURSE)}")
+    st, got = call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}&assignment={quote('../' + LINEAR)}")
     assert st == 400 and got["error"]
     assert not (root / COURSE / paths.COURSE_SETTINGS).exists()
     assert call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}")[0] == 200
@@ -187,19 +238,20 @@ def test_an_assignment_name_that_leaves_its_course_folder_is_refused_and_writes_
     not the course itself, not the course's settings or another folder of the system."""
     (root / COURSE / paths.COURSE_SETTINGS).mkdir()
     (root / COURSE / "Leftovers").mkdir()  # a folder with no Assignment details.json
-    other = root / "Discrete Mathematics" / "Assignment 0"
+    other = root / DISCRETE_ID / "Assignment 0"
     other.mkdir()
     (other / paths.INFO).write_text(json.dumps({"id": "1"}), encoding="utf-8")
     for bad in ("..", ".", "../Discrete Mathematics/Assignment 0", f"{HW}/..", f"..\\Discrete Mathematics\\Assignment 0",
-                f"{HW}/{paths.MARKED}", paths.COURSE_SETTINGS, "Leftovers", f"{HW}:x", ".git"):
+                f"../../../{DISCRETE_ID}/Assignment 0", f"{HW}/{paths.MARKED}", paths.COURSE_SETTINGS, "Leftovers",
+                f"{HW}:x", ".git", str(other), other.as_posix(), f"/{HW}"):
         st, got = call(server, "POST", "/api/new/reviewed", {"course": COURSE, "assignment": bad, "numbers": ["0001"], "seen": True}, HDR)
         assert st == 404 and got["error"], bad
         st, got = call(server, "GET", f"/api/new/reviewed?course={quote(COURSE)}&assignment={quote(bad, safe='')}")
         assert st == 404, bad
     # a path through the course name is refused too, even when it would end at a real assignment
-    st, _ = call(server, "POST", "/api/new/reviewed", {"course": "Discrete Mathematics/../" + COURSE, "assignment": HW,
-                                                       "numbers": ["0001"], "seen": True}, HDR)
-    assert st == 404
+    for course in (f"{DISCRETE_ID}/../{LINEAR}", f"{PERIOD}/Discrete Mathematics/../{LINEAR}"):
+        st, _ = call(server, "POST", "/api/new/reviewed", {"course": course, "assignment": HW, "numbers": ["0001"], "seen": True}, HDR)
+        assert st == 404, course
     assert not (other / paths.REVIEWED).exists()
     assert list((root / COURSE / paths.COURSE_SETTINGS).iterdir()) == []
     assert list((root / COURSE / "Leftovers").iterdir()) == []

@@ -598,7 +598,7 @@ SETTINGS = {"course": COURSE, "settings": {"level": "strict"}}
 
 
 def _nothing_new_written(root, *courses):
-    for course in courses or (COURSE, DM):
+    for course in courses or (COURSE, DMID):
         assert not (root / course / paths.COURSE_SETTINGS).exists(), course
     assert not (root / COURSE / HW / paths.REVIEWED).exists()
 
@@ -648,33 +648,33 @@ def test_the_new_interface_keeps_to_the_persons_courses(managed, server):
     assert get(server, nq("/api/new/reviewed", assignment=HW), OTHER)[0] == 403
     assert post(server, "/api/new/course-settings", SETTINGS, OTHER)[0] == 403
     assert post(server, "/api/new/reviewed", REVIEWED, OTHER)[0] == 403
-    for course, assignment in [(f"{DM}/../{COURSE}", HW), (DM, f"../{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW)]:
+    for course, assignment in [(f"{DMID}/{UP}/{COURSE}", HW), (DMID, f"{UP}/{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW)]:
         assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "assignment": assignment}, OTHER)[0] == 403
         assert get(server, nq("/api/new/reviewed", course=course, assignment=assignment), OTHER)[0] == 403
-    for course in (f"{DM}/../{COURSE}", f"{DM}\\..\\{COURSE}", [COURSE], {"a": 1}):
+    for course in (f"{DMID}/../{LA}", f"{DMID}\\..\\{LA}", f"{DMID}/{UP}/{COURSE}", [COURSE], {"a": 1}):
         assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course}, OTHER)[0] == 403
-    assert get(server, nq("/api/new/course-settings", course=f"{DM}/../{COURSE}"), OTHER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=f"{DMID}/../{LA}"), OTHER)[0] == 403
     _nothing_new_written(managed)
     # the manager of Linear Algebra saves its settings, and not those of the other course
-    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DM}, MANAGER)[0] == 403
-    assert get(server, nq("/api/new/course-settings", course=DM), MANAGER)[0] == 403
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID}, MANAGER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=DMID), MANAGER)[0] == 403
     assert post(server, "/api/new/course-settings", SETTINGS, MANAGER)[0] == 200
     # and the editor of Discrete Mathematics, its own course's
-    assert get(server, nq("/api/new/course-settings", course=DM), OTHER)[0] == 200
-    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DM}, OTHER)[0] == 200
-    assert (managed / DM / paths.COURSE_SETTINGS).is_dir()
+    assert get(server, nq("/api/new/course-settings", course=DMID), OTHER)[0] == 200
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID}, OTHER)[0] == 200
+    assert (managed / DMID / paths.COURSE_SETTINGS).is_dir()
 
 
 def test_course_settings_cannot_be_reached_through_an_assignment_that_climbs(managed, server):
     """The gate takes the course of course + "/" + assignment after "..", while the course settings act on `course`
     alone: {"course": DM, "assignment": "../Linear Algebra"} was gated as Linear Algebra and read or wrote Discrete
     Mathematics' settings for a manager of Linear Algebra only. Any `assignment` there is refused now (400)."""
-    trick = {"assignment": f"../{COURSE}"}
-    status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": DM, **trick}, MANAGER)
-    assert status == 400 and got["error"], (status, got)
-    status, got = get(server, nq("/api/new/course-settings", course=DM, **trick), MANAGER)
-    assert status == 400 and got["error"], (status, got)
-    assert not (managed / DM / paths.COURSE_SETTINGS).exists()
+    for trick in ({"assignment": f"../{LA}"}, {"assignment": f"{UP}/{COURSE}"}):  # both gated as Linear Algebra
+        status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID, **trick}, MANAGER)
+        assert status == 400 and got["error"], (trick, status, got)
+        status, got = get(server, nq("/api/new/course-settings", course=DMID, **trick), MANAGER)
+        assert status == 400 and got["error"], (trick, status, got)
+    assert not (managed / DMID / paths.COURSE_SETTINGS).exists()
     for extra in ({"assignment": HW}, {"assignment": ""}, {"assignment": None}):  # any assignment key, even its own course's
         assert post(server, "/api/new/course-settings", {**SETTINGS, **extra}, MANAGER)[0] == 400, extra
     assert get(server, nq("/api/new/course-settings", assignment=HW), MANAGER)[0] == 400
@@ -688,25 +688,27 @@ def test_reviewed_refuses_an_assignment_that_climbs_to_another_course(managed, s
     """/api/new/reviewed acts on course + assignment, and _assignment refuses any "..", separator or drive in either,
     so the same trick reaches nothing there, for a person whose own course is the one the climb is gated as."""
     root = managed
-    (root / DM / HW).mkdir(parents=True, exist_ok=True)
-    (root / DM / HW / paths.INFO).write_text("{}", encoding="utf-8")
-    for course, assignment in [(DM, f"../{COURSE}/{HW}"), (DM, f"..\\{COURSE}\\{HW}"), (f"{DM}/../{COURSE}", HW),
-                               (COURSE, f"{HW}/../../{DM}/{HW}"), (COURSE, f"../{DM}/{HW}")]:
+    (root / DMID / HW).mkdir(parents=True, exist_ok=True)
+    (root / DMID / HW / paths.INFO).write_text("{}", encoding="utf-8")
+    for course, assignment in [(DMID, f"../{LA}/{HW}"), (DMID, f"..\\{LA}\\{HW}"), (f"{DMID}/../{LA}", HW),
+                               (DMID, f"{UP}/{COURSE}/{HW}"), (COURSE, f"{HW}/../../{DM}/{HW}"), (COURSE, f"../{DM}/{HW}")]:
         body = {**REVIEWED, "course": course, "assignment": assignment}
         status, got = post(server, "/api/new/reviewed", body, EDITOR)
         assert status in (403, 404), (course, assignment, status, got)
         status, got = get(server, nq("/api/new/reviewed", course=course, assignment=assignment), EDITOR)
         assert status in (403, 404), (course, assignment, status, got)
-    assert not (root / DM / HW / paths.REVIEWED).exists()
+    assert not (root / DMID / HW / paths.REVIEWED).exists()
     assert not (root / COURSE / HW / paths.REVIEWED).exists()
 
 
 def test_course_of_the_new_interface():
+    """The gate names a course by its NAME (paths.course_name), the way the permissions list holds it."""
     f = permissions.course_of
-    assert f("/api/new/course-settings", {"course": COURSE}) == COURSE
-    assert f("/api/new/course-settings", {"course": COURSE, "settings": {"level": "strict"}}) == COURSE
-    assert f("/api/new/reviewed", {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}) == COURSE
-    assert f("/api/new/course-settings", {"course": f"{DM}/../{COURSE}"}) == COURSE
+    assert f("/api/new/course-settings", {"course": COURSE}) == LA
+    assert f("/api/new/course-settings", {"course": COURSE, "settings": {"level": "strict"}}) == LA
+    assert f("/api/new/reviewed", {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}) == LA
+    assert f("/api/new/course-settings", {"course": f"{DMID}/../{LA}"}) == LA
+    assert f("/api/new/course-settings", {"course": f"{COURSE}/{UP}/{OTHER_DMID}"}) == DM
     assert f("/api/new/course-settings", {"course": [COURSE]}) == permissions.NO_COURSE
 
 
@@ -714,3 +716,85 @@ def test_without_a_list_the_new_interface_works_as_before(root, server):
     assert get(server, nq("/api/new/course-settings"))[0] == 200
     assert post(server, "/api/new/course-settings", SETTINGS)[0] == 200
     assert post(server, "/api/new/reviewed", REVIEWED)[0] == 200
+
+
+# ---------- the new interface in the semesters (#201): a permission is a course NAME, valid in every semester ----------
+OTHER_PERIOD = "2025-2026/B"
+OTHER_LAID, OTHER_DMID = f"{OTHER_PERIOD}/{LA}", f"{OTHER_PERIOD}/{DM}"
+
+
+@pytest.fixture
+def semesters(managed):
+    """Linear Algebra and Discrete Mathematics in this semester and in an earlier one, each with an assignment."""
+    for course in (DMID, OTHER_LAID, OTHER_DMID):
+        (managed / course / HW).mkdir(parents=True, exist_ok=True)
+        (managed / course / HW / paths.INFO).write_text("{}", encoding="utf-8")
+    return managed
+
+
+def _spellings(target: str, root: Path) -> list[str]:
+    """Ways to write the course id `target` that the server's gate or the disk would still take as that folder, and
+    ways that a gate which only resolved ".." would take for Linear Algebra while they climb out of `target`."""
+    year, sem, name = target.split("/")
+    back = target.replace("/", "\\")
+    return [target, f"/{target}", f"{target}/", f"{target}//", target.replace("/", "//"), back, f"\\{back}",
+            f"{COURSE}/{UP}/{target}", f"{COURSE}\\..\\..\\..\\{back}", f"{year}/{sem}/{name.upper()}",
+            f"{year}/{sem}/{name.lower()}", f"{year}/{sem.lower()}/{name}", f"{year}/{sem}/{name}.", f"{year}/{sem}/{name} ",
+            str(root / target), (root / target).as_posix(), f"{target}/../{LA}", f"{back}\\..\\{LA}",
+            f"{target}/{UP}/{COURSE}", f"{target}/./../{LA}"]
+
+
+def test_a_person_of_one_course_reaches_no_other_course_in_any_semester_by_any_spelling(semesters, server):
+    """A manager and an editor of Linear Algebra only: Discrete Mathematics, in this semester and in another one, by
+    any spelling of its id (climbing with "../" or "..\\", absolute, another case, extra slashes, a trailing dot) or
+    through Linear Algebra, is refused: by the gate when it names Discrete Mathematics (403), by new_api when the
+    gate would call it Linear Algebra (404), and nothing is written in any course."""
+    root = semesters
+    for target in (DMID, OTHER_DMID):
+        for spelled in _spellings(target, root):
+            gate = permissions.course_of("/api/new/course-settings", {"course": spelled})
+            want = 404 if gate == LA else 403
+            status, got = get(server, nq("/api/new/course-settings", course=spelled), MANAGER)
+            assert status == want, (spelled, gate, status, got)
+            status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": spelled}, MANAGER)
+            assert status == want, (spelled, gate, status, got)
+            for who in (EDITOR, MANAGER):
+                status, got = post(server, "/api/new/reviewed", {**REVIEWED, "course": spelled}, who)
+                assert status == want, (who, spelled, gate, status, got)
+                status, got = get(server, nq("/api/new/reviewed", course=spelled, assignment=HW), who)
+                assert status == want, (who, spelled, gate, status, got)
+        # the climb in the assignment: out of Linear Algebra into the other course (gate: 403), and out of the other
+        # course into Linear Algebra (the gate lets it by, new_api refuses an assignment that is not a plain name)
+        for course, assignment, want in [(COURSE, f"{UP}/{target}/{HW}", 403), (COURSE, f"..\\..\\..\\{target.replace('/', chr(92))}\\{HW}", 403),
+                                         (target, f"{UP}/{COURSE}/{HW}", 404), (target, f"../{LA}/{HW}", 404)]:
+            body = {**REVIEWED, "course": course, "assignment": assignment}
+            assert post(server, "/api/new/reviewed", body, EDITOR)[0] == want, (course, assignment)
+            assert get(server, nq("/api/new/reviewed", course=course, assignment=assignment), EDITOR)[0] == want, (course, assignment)
+            status, _ = post(server, "/api/new/course-settings", {**SETTINGS, "course": course, "assignment": assignment}, MANAGER)
+            assert status in (400, 403), (course, assignment, status)  # never the other course's settings
+    for course in (COURSE, DMID, OTHER_LAID, OTHER_DMID):
+        assert not (root / course / paths.COURSE_SETTINGS).exists(), course
+        assert not (root / course / HW / paths.REVIEWED).exists(), course
+    assert not (root / paths.COURSE_SETTINGS).exists() and not (root / paths.REVIEWED).exists()
+
+
+def test_a_person_of_one_course_reaches_it_in_every_semester(semesters, server):
+    """The permissions list holds "Linear Algebra", so its people work in Linear Algebra of every semester, each
+    semester's own folder; the editor of Discrete Mathematics the same in theirs, and not in Linear Algebra."""
+    root = semesters
+    assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), VIEWER)[0] == 200   # signed in, of the course
+    assert get(server, nq("/api/new/course-settings", course=OTHER_DMID), VIEWER)[0] == 403
+    status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": OTHER_LAID}, MANAGER)
+    assert status == 200 and got["level"] == "strict", got
+    assert (root / OTHER_LAID / paths.COURSE_SETTINGS).is_dir() and not (root / COURSE / paths.COURSE_SETTINGS).exists()
+    assert get(server, nq("/api/new/course-settings", course=COURSE), MANAGER)[1]["level"] == "normal"  # per semester
+    status, got = post(server, "/api/new/reviewed", {**REVIEWED, "course": OTHER_LAID}, EDITOR)
+    assert status == 200 and got["mine"] == ["0001"], got
+    assert get(server, nq("/api/new/reviewed", course=OTHER_LAID, assignment=HW), EDITOR)[1]["mine"] == ["0001"]
+    assert (root / OTHER_LAID / HW / paths.REVIEWED).is_dir() and not (root / COURSE / HW / paths.REVIEWED).exists()
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": OTHER_DMID}, OTHER)[0] == 200
+    assert post(server, "/api/new/reviewed", {**REVIEWED, "course": OTHER_DMID}, OTHER)[0] == 200
+    for course in (COURSE, OTHER_LAID):
+        assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "numbers": ["0002"]}, OTHER)[0] == 403
+        assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course, "settings": {"level": "lenient"}}, OTHER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), MANAGER)[1]["level"] == "strict"

@@ -35,15 +35,36 @@ def _plain_name(name) -> bool:
             and not name.startswith("."))
 
 
+def _course_parts(course) -> tuple[str, str, str] | None:
+    """(year, semester, name) of a course id spelled exactly as /api/state gives it (courseFolder, paths.course_id):
+    "2026-2027/A/Linear Algebra". Three plain names (_plain_name) joined by single "/": no "..", no "\\", no leading,
+    trailing or doubled "/", no drive. The year is YYYY-YYYY in ASCII digits, the semester one of paths.SEMESTERS (in
+    its case), and the course not Statistics or Access (paths.NOT_COURSES) in any case of its name. Else None."""
+    parts = course.split("/") if isinstance(course, str) else []
+    if len(parts) != 3 or not all(_plain_name(p) for p in parts):
+        return None
+    year, semester, name = parts
+    if not (year.isascii() and paths.YEAR_FOLDER.fullmatch(year)) or semester not in paths.SEMESTERS:
+        return None
+    if name.casefold() in {n.casefold() for n in paths.NOT_COURSES}:
+        return None
+    return year, semester, name
+
+
 def _course_dir(root: Path, course) -> Path:
-    """The course FOLDER directly under the data root, one the site shows as a course (folder_view.courses and
-    is_course: not Statistics or Access (paths.NOT_COURSES), not hidden, a known course or one with an assignment);
-    anything else is FileNotFoundError, before a path is built, so nothing is written there."""
-    if not _plain_name(course) or course.casefold() in {n.casefold() for n in paths.NOT_COURSES}:
+    """The course FOLDER of one semester, `<year>/<semester>/<course>` under the data root, named by its id (_course_parts)
+    and one the site shows as a course (folder_view.courses and is_course: not hidden, a known course or one with an
+    assignment). The folder on disk must carry exactly these names (a case or a trailing dot that Windows would still
+    open is refused), so the course the gate checks (permissions.course_of: paths.course_name of this same string) is
+    the one read or written here. Anything else is FileNotFoundError before anything is written."""
+    parts = _course_parts(course)
+    if parts is None:
         raise FileNotFoundError("הקורס לא נמצא בתיקייה")
-    d = root / course
+    d = Path(root).joinpath(*parts)
     try:
-        ok = d.is_dir() and d.resolve().parent == Path(root).resolve() and folder_view.is_course(d)
+        real = d.resolve()
+        ok = (d.is_dir() and real.parts[-3:] == parts and real.parent.parent.parent == Path(root).resolve()
+              and folder_view.is_course(d))
     except OSError:
         ok = False
     if not ok:
