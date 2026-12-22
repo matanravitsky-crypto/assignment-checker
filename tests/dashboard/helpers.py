@@ -19,8 +19,8 @@ def write_key(a_dir, rows):
         w.writerows(rows)
 
 
-def call(port, method, path, body=None, headers=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+def call(port, method, path, body=None, headers=None, timeout=30):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     h = {"Host": f"localhost:{port}", **(headers or {})}
     data = json.dumps(body).encode() if body is not None else None
     if data:

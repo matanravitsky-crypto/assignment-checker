@@ -538,6 +538,20 @@ minute a ZIP; don't re-solve):
 - **The count of Moodle's confirmation list is not the last word**: part 10 listed 31 of 32 and all 32 were in
   Moodle afterwards, while the 3 files that were missing afterwards went up in parts 13 and 16. Only the read-back
   check tells.
+- **Both scripts are run for real in the tests** (Ori, 2026-12-22: "as many tests as possible, on the cases we ran
+  into"): `tests/dashboard/test_scripts_in_a_browser.py` opens a headless Chrome (or Edge) on a pretend Moodle
+  (`tests/dashboard/pretend_moodle.py`: the grading table in pages, "download selected", the feedback form with its
+  confirmation page, the worksheet with its preview, the files of every student, BGU's Content-Security-Policy) and
+  runs the pasted script itself, the upload one through the site's own tab and the test's server. Every bullet above
+  is a `mode` of the pretend Moodle and a test (a cut ZIP, a bare file for one student, fewer files listed, a file
+  dropped and uploaded again in the same run, a file with another student, a filter left on, another language, an
+  ended session, a changed form). **A change to `console_upload.js`, `console_watch.js` or `download_parts.js` is
+  run against it before it is merged, and a new thing Moodle does gets a mode and a test there.** Skipped where no
+  Chrome or Edge is installed; `tests/moodle/test_moodle_verify.py` is the check itself, with no browser. What they
+  found: the script asked its first question before the site's tab listened and lost 10 seconds on every paste (it
+  now waits for the bridge with a question that changes nothing), Moodle's message drawer was read as "what Moodle
+  answered", and the shortcut "Open the upload page in Moodle.url" passed Windows' 260 characters under the semester
+  folders and stopped the whole preparation (it is now skipped when it cannot be written).
 The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.
