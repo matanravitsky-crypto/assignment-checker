@@ -54,8 +54,10 @@ def test_my_name_is_saved_on_this_computer_and_moves_my_claims(root, server, tmp
 
 
 def test_pull_and_return_owners_per_assignment(root, server):
+    year, semester, name = COURSE.split("/")
+    assert call(server, "POST", "/api/course", {"year": year, "semester": semester, "name": name, "count": 5}, HDR)[0] == 200
     st, rep = call(server, "POST", "/api/tasks", {"course": COURSE, "assignment": "Assignment 4", "stage": "pull", "take": True}, HDR)
-    assert st == 200 and rep["owner"]["who"] == "מתן"  # גם מטלה שעוד לא נמשכה ואין לה תיקייה
+    assert st == 200 and rep["owner"]["who"] == "מתן"  # גם מטלה שעוד לא נמשכה (נפתחה מהאתר, בלי מזהה מודל)
     call(server, "POST", "/api/tasks", {**BODY, "stage": "return", "take": True}, HDR)
     _, state = call(server, "GET", "/api/state")
     by_folder = {a["folder"]: a for a in state["assignments"] if a["courseFolder"] == COURSE}

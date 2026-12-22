@@ -54,7 +54,7 @@ _SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
 
 def _course_names(root) -> list[str]:
     """הקורסים שאפשר לתת עליהם הרשאה: אלה שהאתר מציג."""
-    return [c.name for c in folder_view.courses(root) if folder_view.is_course(c)]
+    return sorted({c.name for c in folder_view.courses(root) if folder_view.is_course(c)})  # the same course every semester: once
 
 
 def _google_keys() -> auth.GoogleKeys:
@@ -278,6 +278,12 @@ class Handler(SimpleHTTPRequestHandler):
                     self._person, actions.integrity_view(root, q.get("course"), q.get("assignment")), permissions.STAFF))
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+        if url.path == "/api/course/options":
+            # מה הטופס "הוספה" מציג: שנים, קורסים שכבר קיימים עם שמם בעברית וכמה מטלות יש בכל אחד
+            root = self._root()
+            if not root:
+                return
+            return self._json(actions.course_options(root))
         if url.path == "/api/stats":
             # מסד הנתונים הסטטיסטי (stats/): כל המטלות, או ?course=<תיקיית הקורס>. מספרים בלבד
             root = self._root()
@@ -545,7 +551,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if body.get("manager"):
                     permissions.course_manager(root, self._person["email"], body["manager"], None)
-                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"])
+                made = actions.new_course(root, body.get("name"), body.get("title"), self._person["email"], body.get("year"),
+                                          body.get("semester"), body.get("count"), body.get("start"))
                 if body.get("manager"):  # מי שינהל את הקורס: מתווסף כמנהל קורס, או שהקורס מתווסף למנהל קורס קיים
                     permissions.course_manager(root, self._person["email"], body["manager"], made["folder"])
             except (actions.UserError, access.AccessError) as e:
@@ -568,6 +575,13 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
             return self._json(*new_api.post(root, url.path, body))
+        if url.path == "/api/course":
+            # הכפתור "הוספה": פותח קורס עם המטלות שלו (ואת השנה והסמסטרים, אם עוד אין). שום דבר לא נמחק
+            try:
+                return self._json(actions.add_course(root, body.get("year"), body.get("semester"), body.get("name"),
+                                                     body.get("title"), body.get("count"), body.get("start")))
+            except actions.UserError as e:
+                return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
         if url.path == "/api/refresh":
             # הכפתור "סנכרון": קורא מחדש את כל התיקייה ובודק ש-OneDrive מסנכרן אותה (מפעיל אותו אם הוא לא רץ)
             try:

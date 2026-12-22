@@ -161,7 +161,7 @@ rubric alone and lists every guess. Apply the fixes that are clearly right, rebu
    approved, and also when the loop has been idle for 14 days without "מאושר": ask once, then delete (student pages
    must not sit on a laptop forever). Delete `Working notes\Rubric run in progress.txt`.
 3. Not synced on this computer (`dashboard/shared_folder.py` doesn't find the shared folder)? Ask once; on yes, upload
-   the files to `<course>/<assignment>/פדגוגי` in the lecturer's OneDrive with Claude in Chrome: open the folder (Create or
+   the files to `<year>/<semester>/<course>/<assignment>/פדגוגי` in the lecturer's OneDrive with Claude in Chrome: open the folder (Create or
    upload → Folder for `פדגוגי` / `Working notes` if missing), patch the page so the file input doesn't open the Windows
    dialog (`HTMLInputElement.prototype.click` returns early for `type === 'file'`, appending a detached input to the body),
    Create or upload → Files upload, `find` the `input[type=file]`, `file_upload` the files (≤ 10 MB a call, copies in the

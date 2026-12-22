@@ -56,10 +56,11 @@ A part goes out to a skill with `python tools/extract_skill.py <part>` (from `<p
 |---|---|
 | `moodle/` | Steps 1 and 3: Moodle ZIP → numbered submissions (`ingest`), grades + marked files → ZIPs (`upload`), and the automatic upload to Moodle (`send`, `record`). `python -m moodle ingest|status|upload|send|record <id>`, `guide` |
 | `moodle/paths.py` | Every folder and file name in the shared folder (constants). Everything else imports names from here |
+| `moodle/new_folders.py` | The site's "הוספה" button (Ariel, 2026-12-21): opens a year (with A, B, C), a course (Hebrew and English name) and `Assignment N` folders in `<year>/<semester>/<course>/`, all names made in one place; assignments only grow, nothing is deleted. `open_years(root, first, last)` opens years ahead. Years and semesters: see "Years and semesters" below |
 | `moodle/settings.py` | This computer's settings from `.env` (its docstring lists them: `ASSIGNMENT_CHECKER_ROOT`, `GRADER_NAME`, `GRADING_MODEL`, `MOODLE_MODEL`, `DOWNLOADS_DIR`...). Moved from `dashboard/` on 2026-11-12 with `shared_folder.py`; the old names are aliases |
 | `grading/` | Step 2: grading with Claude. `python -m grading <id>` or the dashboard's "Grade" button. Through the API with `ANTHROPIC_API_KEY`, otherwise through the logged-in Claude Code (`grading/claude_cli.py`). Its README has the input/output contract, the rubric format and the `Grades.csv` columns |
 | `activity_log/` | The activity log: `record(folder, action, by, **details)` and `read(folder, action, **match)`. `<folder>/Activity log/<who>.jsonl`, one file per writer, lines only added. Grade edits write `grade_edit` / `grade_edit_failed` |
-| `stats/` | The statistics database: per assignment and per question, averages, distribution, common mistakes, review counts. Numbers only. Saved as a derived `Statistics/<course>/Assignment N.json` in the data folder (recomputed when the grades or notes change, after every grading run and approval), shown in the site's "סטטיסטיקה" tab (`#/stats`, `GET /api/stats`), read from the CLI with `python -m stats show <id>` / `show --all --brief` / `rebuild` / `export --sqlite`. The skill `stats-db` explains it. Claude reads statistics only through it, never from `Grades by` or `Grading notes` by hand. Plan and phases: `docs/Statistics database plan.md` |
+| `stats/` | The statistics database: per assignment and per question, averages, distribution, common mistakes, review counts. Numbers only. Saved as a derived `Statistics/<year>/<semester>/<course>/Assignment N.json` in the data folder (recomputed when the grades or notes change, after every grading run and approval), shown in the site's "סטטיסטיקה" tab (`#/stats`, `GET /api/stats`), read from the CLI with `python -m stats show <id>` / `show --all --brief` / `rebuild` / `export --sqlite`. The skill `stats-db` explains it. Claude reads statistics only through it, never from `Grades by` or `Grading notes` by hand. Plan and phases: `docs/Statistics database plan.md` |
 | `report/` | The lecturers' PDF report on an assignment (Ariel, 2026-11-27), from the site's "הפקת דוח" button (the stats tab's detail and the assignment page's stats card; `website/report.js`; `GET/POST /api/report`, `GET /api/report/file`): first an opening part "מה למדנו" (Ariel, 2026-12-03; `report/summary.py`: mistakes grouped into themes with no person, in % of students, chart, central problems with a lesson recommendation, less common, mean, median and the grade histogram at the top (no open-questions section: Ariel, 2026-12-03); the team edits a draft that is usable as it is, or asks Claude for a suggestion, `report/suggest.py`; saved in `Reports/Summary edits.json`), then the detailed report: page 1 (date and, when there is no opening part, counts, mean and median, histogram; the only place with counts of works; "not checked yet" and "waiting for manual review" only when some wait), a table of contents with page numbers and links to the question or section, per question a summary and per section (`סעיף`) the question, the lecturer's answer, the common mistakes (shown only at 2% of the works and two works or more; similar wordings in a section are one row, same opening before the first comma, colon or "כמו"). **No recommendations in the detailed part**: they are in the opening part. Built as HTML (KaTeX vendored in `report/assets`) and printed by Chrome or Edge already on the computer (`--headless --print-to-pdf`, no MiKTeX), so every teammate can make it; `pypdf` finds the pages for the contents. A **full** report is saved as the team's latest in the assignment's own folder, `<assignment>/Reports/Lecturers report.pdf` + `.json` (when, by whom, how many of how many works) and is **never built by itself** (until 2026-12-03 it appeared in the background when everything was checked): someone presses "הפקת דוח" after the draft; a partial report is never saved. The question text and the lecturer's solution come from the lecturer's tex sheets in `For bot/` (`report/tex.py`, `report/sources.py`), with `פדגוגי/Working notes/rubric.json` as the fallback; the dialog can print the full solution or only the boxed final answer. Its README has the details |
 | `datastore/` | The integrity gate of the file "database" (DB_UPGRADE_PLAN.md, proposal B; `atomic` and `schema` moved to the core in `moodle/` on 2026-11-12, `datastore/atomic.py` and `schema.py` are aliases): `atomic` (atomic writes, O_EXCL lock files, a local process lock around read-modify-write), `schema` (what a valid grade row, notes file, details file and key table are; `reject` for new writes, `warn` for old rows), `doctor` (`python -m datastore check <id>` / `fix`, `GET /api/integrity`, the site's integrity banner): duplicates, marked PDF without a grade row, conflict copies of every kind, stuck locks, invalid files. Grades are written only through `grades.update_own`. `ledger` (proposal A): every grade change is an event in `activity_log` (`grade_set`, `grade_failed`, `grade_edit_intent`, `grade_edit`, `grade_edit_failed`, `grade_replayed`; deterministic `id`, per-writer `seq`); `projection` says what the grade should be (approval wins, then time, then id), `compare`/`replay` (`python -m datastore replay <id> [--yes]`, also inside `fix`) put a lost row back into the original writer's file, `history <id> <number>` lists a work's grade events (also `/api/grade-log` → `history`, shown on the review page). The dashboard connects `LedgerStore` at startup (`web_server.connect_stores`) so an edit writes "started" before the other targets |
 | `copying/` | Suspected copying between submissions, no Claude and no tokens: `python -m copying <id>` only: the site's "העתקות" page was removed and a pull no longer starts it (Matan, 2026-11-10: "not needed"). Layer 0: the same file, or the same PDF document id / author / creation time. Layer 1: the same page (dHash for scans, rare shared 3-word sequences for typed pages). Writes `Copying check.json` (numbers and hashes only). Its README has the thresholds and what it can't catch |
@@ -89,60 +90,87 @@ in `moodle/paths.py`, so code never spells them out by hand:
 ```
 Exercise Checking System/                  the data folder (the synced one, found by itself; else ASSIGNMENT_DATA, default ~/Exercise Checking System)
   README.txt
-  Linear Algebra/                           a folder per course
-    README.txt
-    Assignment 0 - Sets and Complex Numbers/   a folder per assignment (its Hebrew title is in the details)
-      README.txt
-      1 - Submissions to grade/   0001.pdf, 0002.pdf, ... (0001-2.pdf = second file)  ← grading reads only these
-      2 - Graded with comments/   0001.pdf ... marked by the grader
-      3 - Ready to upload to Moodle/  built by `upload`/`send`: ZIPs, grades sheet, Upload steps.txt,
-                                  Upload log.csv (what went up, per number), Upload batch.json (the current batch),
-                                  Upload batch <id>/ (that batch's ZIPs; `upload` never writes there)
-      Assignment details.json     Moodle id, course, name, Hebrew title, due date, questions, rules, max_grade, rubric,
-                                  official_key_points (the points per question from the lecturer's key)
-      Official key/, Official key.txt   the lecturer's official grading key (המכוון), uploaded from the site's grading step
-                                  (POST /api/official-key). When present every grading run sends it first and it wins over
-                                  any other rubric (grading.official_key, KEY_RULE). Replaced ones go to Earlier official keys/
-      Grades.csv                  number,grade,feedback: older grades and approvals typed by hand
-      Grades by <name>.csv        each grader's own grades  ← grading output (readers merge all of them, moodle/grades.py)
-      Who grades what/<name>.json the numbers each grader took (moodle/claims.py)
-      Grading notes/              0001.json ...: per question comments, mistakes, "unsure", the marks, why a person should look (numbers only)
-      Key - number to student.csv number → Moodle participant id → original folder  ← the one key
-      Grades for Moodle.csv       every grade next to its Moodle participant id ("Participant N"): number, participant_id,
-                                  moodle_identifier, grade, max_grade, feedback, approved, graded_by, graded_at.
-                                  Derived (moodle/moodle_table.py) from the merged grades and the key, rebuilt on every
-                                  grading and grade edit in the dashboard (connected at start; `python -m grading`
-                                  leaves it) and on every upload; `python -m moodle table <id>`. The upload
-                                  fills Moodle's own worksheet from it by participant id. A grade that can't be tied to
-                                  exactly one participant (key problem, no id, invalid grade) stays out and is reported.
-                                  When the details have `moodle_grade.basis = "submission"` (LA Assignment 0) its grade is
-                                  the row's `course_grade`, not the rubric's (`grades.to_moodle`; every path to Moodle
-                                  reads through it). A row without `course_grade` stays out
-      Copying check.json          suspected copying: pairs of numbers and why, per-file hashes (`python -m copying`)
-      Upload in progress.txt      exists only while an upload runs ("<user> (<PC>) pid=<pid>", since when; 30 minutes without an update = stuck)
-      Pull in progress.txt        the same while a pull runs
-      Pull log.csv                pulled_at,by,students,new,files,parts: one row per pull (numbers only), so every
-                                  computer sees when it was pulled
-      Pull check.json             the last pull's check: nothing lost, missed, doubled or changed (moodle/pull_check.py)
-      (older pulls left "Moodle download <date>.zip" here; new ones keep it on the puller's computer only)
+  Access/, Statistics/, from nadav/ ...     at the root, not courses (`paths.NOT_COURSES`): the permissions list, the statistics database
+  2026-2027/                                an academic year (`YYYY-YYYY`, the second is the next one), always with A, B and C inside
+    A/                                      a semester, the "period" (A = fall, B = spring, C = summer; `paths.SEMESTERS`)
+      Linear Algebra/                       a folder per course IN THAT SEMESTER: the same course next semester is a new folder
+                                            (the site's and the statistics' id of it is `2026-2027/A/Linear Algebra`, `paths.course_id`)
+        README.txt
+        Assignment 0 - Sets and Complex Numbers/   a folder per assignment (its Hebrew title is in the details)
+          README.txt
+          1 - Submissions to grade/   0001.pdf, 0002.pdf, ... (0001-2.pdf = second file)  ← grading reads only these
+          2 - Graded with comments/   0001.pdf ... marked by the grader
+          3 - Ready to upload to Moodle/  built by `upload`/`send`: ZIPs, grades sheet, Upload steps.txt,
+                                      Upload log.csv (what went up, per number), Upload batch.json (the current batch),
+                                      Upload batch <id>/ (that batch's ZIPs; `upload` never writes there)
+          Assignment details.json     Moodle id, course, name, Hebrew title, due date, questions, rules, max_grade, rubric,
+                                      official_key_points (the points per question from the lecturer's key)
+          Official key/, Official key.txt   the lecturer's official grading key (המכוון), uploaded from the site's grading step
+                                      (POST /api/official-key). When present every grading run sends it first and it wins over
+                                      any other rubric (grading.official_key, KEY_RULE). Replaced ones go to Earlier official keys/
+          Grades.csv                  number,grade,feedback: older grades and approvals typed by hand
+          Grades by <name>.csv        each grader's own grades  ← grading output (readers merge all of them, moodle/grades.py)
+          Who grades what/<name>.json the numbers each grader took (moodle/claims.py)
+          Grading notes/              0001.json ...: per question comments, mistakes, "unsure", the marks, why a person should look (numbers only)
+          Key - number to student.csv number → Moodle participant id → original folder  ← the one key
+          Grades for Moodle.csv       every grade next to its Moodle participant id ("Participant N"): number, participant_id,
+                                      moodle_identifier, grade, max_grade, feedback, approved, graded_by, graded_at.
+                                      Derived (moodle/moodle_table.py) from the merged grades and the key, rebuilt on every
+                                      grading and grade edit in the dashboard (connected at start; `python -m grading`
+                                      leaves it) and on every upload; `python -m moodle table <id>`. The upload
+                                      fills Moodle's own worksheet from it by participant id. A grade that can't be tied to
+                                      exactly one participant (key problem, no id, invalid grade) stays out and is reported.
+                                      When the details have `moodle_grade.basis = "submission"` (LA Assignment 0) its grade is
+                                      the row's `course_grade`, not the rubric's (`grades.to_moodle`; every path to Moodle
+                                      reads through it). A row without `course_grade` stays out
+          Copying check.json          suspected copying: pairs of numbers and why, per-file hashes (`python -m copying`)
+          Upload in progress.txt      exists only while an upload runs ("<user> (<PC>) pid=<pid>", since when; 30 minutes without an update = stuck)
+          Pull in progress.txt        the same while a pull runs
+          Pull log.csv                pulled_at,by,students,new,files,parts: one row per pull (numbers only), so every
+                                      computer sees when it was pulled
+          Pull check.json             the last pull's check: nothing lost, missed, doubled or changed (moodle/pull_check.py)
+          (older pulls left "Moodle download <date>.zip" here; new ones keep it on the puller's computer only)
 
 Moodle originals/                          on the downloader's computer only (ASSIGNMENT_WORK)
-  <course>/<assignment>/   the extracted ZIP: one folder per student, "<full name>_<participant id>_assignsubmission_file"
-  Backup - Moodle downloads/<course>/<assignment>/   every download exactly as Moodle gave it ("Moodle download <date>.zip",
+  <year>/<semester>/<course>/<assignment>/   the extracted ZIP: one folder per student, "<full name>_<participant id>_assignsubmission_file"
+  Backup - Moodle downloads/<year>/<semester>/<course>/<assignment>/   every download exactly as Moodle gave it ("Moodle download <date>.zip",
                            or a "Moodle download <date>/" folder of parts). Never in OneDrive: names, and 2-3 GB a pull
 ```
 
 The extracted ZIP never goes to OneDrive: students' file names break its sync (see below). It can be rebuilt
 from the ZIP. Commands take the assignment's Moodle id; `paths.find_assignment` finds its folder through
 `Assignment details.json`. A new assignment needs its folder names once, in English:
-`python -m moodle ingest <id> --course "Linear Algebra" --name "Assignment 1 - Vectors"`
+`python -m moodle ingest <id> --course "2026-2027/A/Linear Algebra" --name "Assignment 1 - Vectors"` (`--course` is
+`<year>/<semester>/<course>`)
 (its Hebrew title comes from the ZIP's file name).
 
-**Ten assignments per course, two courses.** The site shows every course folder (Linear Algebra and Discrete
-Mathematics, even before it has an assignment) with ten slots, "הגשה 0" to "הגשה 9" (`folder_view.SLOTS`). A folder
-named `Assignment N` or `Assignment N - <words>` fills slot N; a slot with no folder is an empty one (`"empty": true`
+**Years and semesters** (Ariel, 2026-12-21; the data folder moved to `2026-2027/A` that day, by hand, checked file by
+file against a backup). The site has two pickers, year and semester (years oldest first, the semester picker always
+lists A/B/C) and opens on the assignment of the LAST PULL; a course or assignment missing in the chosen period shows
+"יש לבחור…". No settings file and no "active semester". There is **no compatibility with the old layout**: a data
+folder with `<course>/<assignment>` at its root shows nothing (`paths.assignment_dirs` looks only in
+`<year>/<semester>`), so a data folder that is a separate copy, not the synced one, is empty to it (see below). The
+button "הוספה" (admin-only when permissions are on; `moodle/new_folders.py`) opens a year (a new year gets A, B and C by
+itself), a course (an existing name fills in its other language; a new one takes a Hebrew and an English name) and
+1-15 assignments, numbered from 0 or 1; assignments only grow, nothing is deleted. Assignment folders are exactly
+`Assignment N`. `new_folders.open_years` opens years ahead (on 2026-12-21 it opened 2025-2026 to 2030-2031).
+Permissions (`moodle/access.py`) are per course NAME ("Linear Algebra"), valid in every semester
+(`paths.course_name`); everything else names a course by its id, `2026-2027/A/Linear Algebra` (`paths.course_id`).
+
+**How a computer gets the new layout.** Nobody moves folders by hand and there is no migration script. Everyone works in
+the synced OneDrive folder (pulls and returns to Moodle are manual, but they read and write there), and OneDrive already
+brought the move of 2026-12-21 to every computer; the server shows it after it updates from `main` (the site's "סנכרון"
+only refreshes the view). The data folders were moved once by hand on that day, and checked file by file against a
+backup. The 6 grading skill packages' `MANIFEST.json` (`assignment`) start with the new path
+(`2026-2027/A/Linear Algebra/Assignment 3`); `python -m tools.assignment_skill list` says if they are right. A computer
+whose data folder is NOT the synced one (a separate copy) would not see the old assignments and would number a new pull
+from 0001: don't pull into such a copy.
+
+**Courses and their assignments.** The site shows every course folder of every semester (Linear Algebra and Discrete
+Mathematics, even before it has an assignment; before 2026-12-21 each had a fixed ten slots, `folder_view.SLOTS`, now gone). A folder
+named `Assignment N` or `Assignment N - <words>` fills slot N; one that has no Moodle id yet is an empty one (`"empty": true`
 in `/api/state`, no Moodle id). Its first pull takes the Moodle link or id from a field on the pull page
-(`POST /api/pull` with `moodleId`): `actions.new_assignment` creates `<course>/Assignment N/` with its details
+(`POST /api/pull` with `moodleId`): `actions.new_assignment` fills in `<year>/<semester>/<course>/Assignment N/` with its details
 (id, course, name), refuses an id that another assignment already has, and the Hebrew title is filled from the ZIP's
 name. The id is saved even if the download then fails, so the next pull doesn't ask again.
 
@@ -247,7 +275,7 @@ Each teammate grades on their own computer with their own Claude subscription, s
 ## The shared folder (lecturer's OneDrive)
 
 `YallaLinearit/Exercise Checking System/` in the lecturer's (Nadav Meir) OneDrive (5 TB) mirrors Ori's
-`~/Exercise Checking System`, with a folder per course (Linear Algebra, Discrete Mathematics):
+`~/Exercise Checking System`, with a folder per academic year and semester (`2026-2027/A/`) and in it a folder per course (Linear Algebra, Discrete Mathematics):
 https://bgu365-my.sharepoint.com/personal/mein_bgu_ac_il/_layouts/15/onedrive.aspx?id=%2Fpersonal%2Fmein%5Fbgu%5Fac%5Fil%2FDocuments%2FYallaLinearit%2FExercise%20Checking%20System
 Next to it, `YallaLinearit/Course Material (tex)/exercises and solutions/` has the linear algebra questions and solutions as .tex.
 
@@ -258,7 +286,7 @@ folder by themselves (`moodle/shared_folder.py`). To point at another path, set 
 in `.env`) to the synced path of `Exercise Checking System`, or `ASSIGNMENT_DATA` (the commands only; it wins), and check
 with `python -m moodle status <id>`.
 - A teammate without the shortcut can still open the link above (the lecturer shares it) and view or download what
-  they need, e.g. `Linear Algebra/Assignment 0 - Sets and Complex Numbers/1 - Submissions to grade/0023.pdf`.
+  they need, e.g. `2026-2027/A/Linear Algebra/Assignment 0 - Sets and Complex Numbers/1 - Submissions to grade/0023.pdf`.
 - Without sync, Ori works locally and uploads from the web: Create or upload → Folder upload → the course folder.
   Re-uploading replaces files with the same name. The folder picker is a native Windows dialog Claude can't see,
   so Ori picks the folder himself.
@@ -604,7 +632,7 @@ page, `Grading notes`, the editor's `Grades by <name>.csv` as an approved row, w
 Moodle, and last the statistics database in the Drive, `Statistics/`) and logs who, when, from, to and why to `activity_log/` (`<assignment>/Activity log/<who>.jsonl`, one file per
 writer; any other action may write there too). A new place to update is one more target, not a change to the function.
 The database is connected (2026-11-10): `DatabaseTarget` gets `datastore/ledger.LedgerStore` at dashboard start, and
-`StatsTarget` rebuilds `Statistics/<course>/Assignment N.json`. A target with `optional = True` (the statistics: derived,
+`StatsTarget` rebuilds `Statistics/<year>/<semester>/<course>/Assignment N.json`. A target with `optional = True` (the statistics: derived,
 rebuilt by the next reader) does not stop an edit when it fails; it is logged as `not_updated`.
 
 `python -m moodle upload` takes it from there.

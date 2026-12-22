@@ -91,7 +91,7 @@ def local_data_dir() -> Path | None:
     """תיקיית הנתונים המקומית, אם יש בה לפחות מטלה אחת (קובץ פרטי מטלה)."""
     folder = paths.data_dir()
     try:
-        return folder if folder.is_dir() and any(folder.glob(f"*/*/{paths.INFO}")) else None
+        return folder if folder.is_dir() and paths.assignment_dirs(folder) else None
     except OSError:
         return None
 

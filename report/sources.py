@@ -137,7 +137,7 @@ def solution_text(assignment_dir: Path, block: dict) -> tuple[str, str]:
 # ---------- גיליונות התרגילים של המרצה ----------
 def sheets_dir(assignment_dir: Path) -> Path:
     """`For bot`, לצד תיקיית הנתונים (`Exercise Checking System`) בוואן דרייב של המרצה."""
-    return Path(assignment_dir).parent.parent.parent / paths.FOR_BOT
+    return paths.root_of(assignment_dir).parent / paths.FOR_BOT
 
 
 def find_sheets(folder: Path) -> list[tuple[int, str, Path]]:

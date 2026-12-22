@@ -27,7 +27,7 @@ def system():
 
 def stats_file(root):
     a = asg(root)
-    return a.dir.parent.parent / paths.STATISTICS / a.dir.parent.name / "Assignment 0.json"
+    return paths.root_of(a.dir) / paths.STATISTICS / paths.course_id_of(a.dir) / "Assignment 0.json"
 
 
 def test_grading_writes_the_statistics_and_approval_updates_them(root):

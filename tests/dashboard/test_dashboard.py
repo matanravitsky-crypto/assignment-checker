@@ -18,6 +18,7 @@ from tests.sample_files import homework_pdf
 
 from tests.dashboard.conftest import FakeDownloader
 from tests.dashboard.helpers import COURSE, HDR, HW, MID, NAMES, call, hw, write_key
+from tests.layout import DISCRETE_ID, PERIOD
 
 _REAL_POPEN = subprocess.Popen  # before the fixture blocks every process
 
@@ -89,31 +90,36 @@ def test_state_groups_files_by_number_and_hides_names(root):
 def test_folders_that_are_not_courses_stay_out_of_the_picker_only(root):
     """שאריות בדיקה ותיקיות בלי מטלות לא מופיעות בבחירת הקורס, אבל נשארות בדיסק, ו-courses() (שהמשיכה,
     הבדיקה והסנכרון משתמשים בו) עדיין רואה אותן. מזהה הקורס הוא המקום בין כל התיקיות, אז הסתרה לא מזיזה אותו."""
-    (root / "A leftover (sync test)" / "Linear Algebra").mkdir(parents=True)
-    (root / "A leftover (sync test)" / "README.txt").write_text("x", encoding="utf-8")
-    (root / "from someone" / "grading skills").mkdir(parents=True)
+    period = root / PERIOD
+    (period / "A leftover (sync test)" / "Linear Algebra").mkdir(parents=True)
+    (period / "A leftover (sync test)" / "README.txt").write_text("x", encoding="utf-8")
+    (period / "from someone" / "grading skills").mkdir(parents=True)
+    (root / "A leftover at the top").mkdir()  # תיקייה בשורש, מחוץ לשנה ולסמסטר: לא קורס בכלל
     st = actions.state(root)
-    every = [p.name for p in folder_view.courses(root)]
-    assert [c["folder"] for c in st["courses"]] == ["Discrete Mathematics", COURSE]
+    every = [paths.course_id(p) for p in folder_view.courses(root)]
+    assert [c["folder"] for c in st["courses"]] == [DISCRETE_ID, COURSE]
     assert all(c["id"] == f"c{every.index(c['folder'])}" for c in st["courses"])
     assert {"A leftover (sync test)", "from someone"} <= {p.name for p in folder_view.courses(root)}
-    assert (root / "A leftover (sync test)" / "README.txt").exists()
-    new = root / "Statistics Course"  # קורס אמיתי חדש: יש בו מטלה, ולכן מוצג
+    assert "A leftover at the top" not in {p.name for p in folder_view.courses(root)}
+    assert (period / "A leftover (sync test)" / "README.txt").exists()
+    new = period / "Statistics Course"  # קורס אמיתי חדש: יש בו מטלה, ולכן מוצג
     (new / "Assignment 0").mkdir(parents=True)
     (new / "Assignment 0" / paths.INFO).write_text("{}", encoding="utf-8")
-    assert "Statistics Course" in {c["folder"] for c in actions.state(root)["courses"]}
+    assert f"{PERIOD}/Statistics Course" in {c["folder"] for c in actions.state(root)["courses"]}
 
 
-def test_every_course_has_ten_assignments(root):
-    """עשר הגשות בכל קורס, גם בקורס שעוד אין בו אף מטלה. מה שעוד לא נמשך הוא מקום ריק בלי מזהה מודל."""
+def test_a_course_shows_only_the_assignments_it_has(root):
+    """כמה מטלות יש בקורס קובע מה שיש בתיקייה, לא מספר קבוע. מטלה שנפתחה מראש ועוד לא נמשכה (בלי מזהה מודל) מסומנת ריקה."""
     st = actions.state(root)
     by_course = {c["folder"]: [a for a in st["assignments"] if a["courseId"] == c["id"]] for c in st["courses"]}
-    assert {k: len(v) for k, v in by_course.items()} == {"Discrete Mathematics": 10, COURSE: 10}
-    assert [a["title"] for a in by_course["Discrete Mathematics"]] == [f"הגשה {n}" for n in range(10)]
+    assert {k: len(v) for k, v in by_course.items()} == {DISCRETE_ID: 0, COURSE: 1}
     la = by_course[COURSE]
     assert la[0]["folder"] == HW and la[0]["moodleId"] == MID and not la[0].get("empty")
-    assert la[3] == {**la[3], "folder": "Assignment 3", "title": "הגשה 3", "moodleId": None, "subs": [], "empty": True}
-    assert len({a["id"] for a in st["assignments"]}) == 20
+    actions.add_course(root, "2026-2027", "A", "Discrete Mathematics", "", 3, start=1)
+    dm = [a for a in actions.state(root)["assignments"] if a["courseFolder"] == DISCRETE_ID]
+    assert [(a["folder"], a["title"], a["moodleId"], a["empty"]) for a in dm] == [
+        (f"Assignment {n}", f"הגשה {n}", None, True) for n in (1, 2, 3)]
+    assert len({a["id"] for a in actions.state(root)["assignments"]}) == 4
 
 
 def test_first_pull_of_an_empty_slot_saves_the_moodle_id(root, monkeypatch):
@@ -124,19 +130,29 @@ def test_first_pull_of_an_empty_slot_saves_the_moodle_id(root, monkeypatch):
         return []
 
     monkeypatch.setattr("moodle.ingest.ingest", fake_ingest)
-    actions.pull(root, "Discrete Mathematics", "Assignment 2", moodle_id="3500001")
-    a_dir = root / "Discrete Mathematics" / "Assignment 2"
+    actions.pull(root, DISCRETE_ID, "Assignment 2", moodle_id="3500001")
+    a_dir = root / DISCRETE_ID / "Assignment 2"
     assert seen == {"id": "3500001", "dir": a_dir}
     info = json.loads((a_dir / paths.INFO).read_text(encoding="utf-8"))
     assert info == {"id": "3500001", "course": "Discrete Mathematics", "name": "Assignment 2", "title": "x"}  # הכותרת משם ה-ZIP
-    dm = [a for a in actions.state(root)["assignments"] if a["courseFolder"] == "Discrete Mathematics"]
-    assert len(dm) == 10 and dm[2]["moodleId"] == "3500001" and not dm[2].get("empty")
-    actions.pull(root, "Discrete Mathematics", "Assignment 2", moodle_id="3500001")  # שוב עם אותו מזהה: בסדר
+    dm = [a for a in actions.state(root)["assignments"] if a["courseFolder"] == DISCRETE_ID]
+    assert len(dm) == 1 and dm[0]["moodleId"] == "3500001" and not dm[0].get("empty")
+    actions.pull(root, DISCRETE_ID, "Assignment 2", moodle_id="3500001")  # שוב עם אותו מזהה: בסדר
+
+
+def test_the_first_pull_of_a_folder_the_site_opened_keeps_its_folder(root, monkeypatch):
+    """תיקיית מטלה שהכפתור "הוספה" פתח (בלי מזהה מודל) מקבלת את המזהה במשיכה הראשונה, ולא נוצרת תיקייה שנייה."""
+    actions.add_course(root, "2026-2027", "A", "Discrete Mathematics", "", 3, start=0)
+    monkeypatch.setattr("moodle.ingest.ingest", lambda *a, **k: [])
+    actions.pull(root, DISCRETE_ID, "Assignment 1", moodle_id="3500009")
+    assert paths.read_info(root / DISCRETE_ID / "Assignment 1")["id"] == "3500009"
+    assert sorted(p.name for p in (root / DISCRETE_ID).iterdir() if p.name.startswith("Assignment")) == [
+        "Assignment 0", "Assignment 1", "Assignment 2"]
 
 
 @pytest.mark.parametrize("course, assignment, mid, expect", [
-    ("Discrete Mathematics", "Assignment 2", "abc", "המספר שאחרי id="),
-    ("Discrete Mathematics", "Assignment 2", MID, "כבר שייך"),  # המזהה של הגשה 0 באלגברה
+    (DISCRETE_ID, "Assignment 2", "abc", "המספר שאחרי id="),
+    (DISCRETE_ID, "Assignment 2", MID, "כבר שייך"),  # המזהה של הגשה 0 באלגברה
     (COURSE, "Assignment 0", "3500001", "כבר יש תיקייה"),
 ])
 def test_empty_slot_pull_is_refused(root, course, assignment, mid, expect):
@@ -146,21 +162,41 @@ def test_empty_slot_pull_is_refused(root, course, assignment, mid, expect):
 
 
 @pytest.mark.parametrize("course, assignment", [
-    ("Discrete Mathematics", "Assignment 10"), ("Discrete Mathematics", "../x"), ("Physics", "Assignment 1"),
-    ("Discrete Mathematics", "Assignment 1 - Logic"),
+    (DISCRETE_ID, "Assignment x"), (DISCRETE_ID, "../x"), (f"{PERIOD}/Physics", "Assignment 1"),
+    (DISCRETE_ID, "Assignment 1 - Logic"), ("Discrete Mathematics", "Assignment 1"),  # השם בלי שנה וסמסטר אינו מזהה קורס
+
 ])
-def test_empty_slot_pull_takes_only_the_ten_slots(root, course, assignment):
+def test_a_pull_of_a_new_assignment_takes_only_a_proper_name(root, course, assignment):
     with pytest.raises(FileNotFoundError):
         actions.pull(root, course, assignment, moodle_id="3500001")
     assert not (root / course / assignment).exists()
 
 
+def test_server_opens_a_course_and_the_site_sees_it(root, server):
+    st, opts = call(server, "GET", "/api/course/options")
+    assert st == 200 and opts["nextYear"] == "2027-2028" and opts["maxAssignments"] == 15
+    assert {c["name"] for c in opts["courses"]} == {"Linear Algebra", "Discrete Mathematics"}
+    st, rep = call(server, "POST", "/api/course", {"year": "2027-2028", "semester": "A", "name": "Calculus 1",
+                                                   "title": "חדוא 1", "count": 3, "start": 1}, HDR)
+    assert st == 200 and rep["created"] == ["Assignment 1", "Assignment 2", "Assignment 3"], rep
+    state = actions.state(root)
+    course = next(c for c in state["courses"] if c["folder"] == "2027-2028/A/Calculus 1")
+    assert course["name"] == "חדוא 1" and course["year"] == "2027-2028" and course["semester"] == "A"
+    mine = [a for a in state["assignments"] if a["courseId"] == course["id"]]
+    assert [a["folder"] for a in mine] == ["Assignment 1", "Assignment 2", "Assignment 3"] and all(a["empty"] for a in mine)
+    st, rep = call(server, "POST", "/api/course", {"year": "2027-2028", "semester": "A", "name": "Calculus 1",
+                                                   "title": "חדוא 1", "count": 2}, HDR)
+    assert st == 422 and "אפשר רק להגדיל" in rep["error"]
+    st, rep = call(server, "POST", "/api/course", {"year": "2027-2028", "semester": "A", "name": "חדוא", "count": 2}, HDR)
+    assert st == 422 and "אנגלית" in rep["error"]
+
+
 def test_server_passes_the_moodle_id_of_a_new_slot(root, server, monkeypatch):
     monkeypatch.setattr("moodle.ingest.ingest", lambda *a, **k: [])
-    st, rep = call(server, "POST", "/api/pull", {"course": "Discrete Mathematics", "assignment": "Assignment 1",
+    st, rep = call(server, "POST", "/api/pull", {"course": DISCRETE_ID, "assignment": "Assignment 1",
                                                  "moodleId": "3500002"}, HDR)
     assert st == 200, rep
-    assert paths.read_info(root / "Discrete Mathematics" / "Assignment 1")["id"] == "3500002"
+    assert paths.read_info(root / DISCRETE_ID / "Assignment 1")["id"] == "3500002"
 
 
 # ---------- משיכה: moodle ingest ----------

@@ -41,7 +41,7 @@ from grading import grade as grading, grade_edit
 from moodle import moodle_verify
 from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
-                    shared_folder, upload as moodle_upload, moodle_table, send_grades, upload_log)
+                    shared_folder, upload as moodle_upload, moodle_table, new_folders, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
 import report
 
@@ -57,7 +57,7 @@ def root_info() -> tuple[Path | None, str | None]:
 
 def find_assignment(root: Path, course: str, assignment: str) -> folder_view.Assignment:
     a = folder_view.Assignment(root / course / assignment)
-    if not a.dir.is_dir() or a.dir.resolve().parent.parent != root.resolve():
+    if not a.dir.is_dir() or paths.root_of(a.dir.resolve()) != root.resolve():
         raise FileNotFoundError(f"המטלה {course} / {assignment} לא נמצאה בתיקייה")
     return a
 
@@ -139,9 +139,9 @@ def new_assignment(root: Path, course: str, assignment: str, moodle_id: str) -> 
     mid = str(moodle_id).strip()
     if not re.fullmatch(r"\d{4,12}", mid):
         raise UserError("מזהה המטלה במודל הוא מספר: המספר שאחרי id= בכתובת של עמוד המטלה.")
-    course_dir = next((c for c in folder_view.courses(root) if c.name == course), None)
+    course_dir = next((c for c in folder_view.courses(root) if paths.course_id(c) == course), None)
     n = folder_view.slot(assignment)
-    if course_dir is None or n is None or n >= folder_view.SLOTS or assignment != folder_view.slot_folder(n):
+    if course_dir is None or n is None or assignment != folder_view.slot_folder(n):
         raise FileNotFoundError(f"המטלה {course} / {assignment} לא נמצאה בתיקייה")
     _use_root(root)
     taken = paths.find_assignment(mid)
@@ -156,7 +156,7 @@ def new_assignment(root: Path, course: str, assignment: str, moodle_id: str) -> 
         raise UserError(f"ל{a.title} כבר שמור מזהה מודל אחר ({old}).")
     if not old:
         a.dir.mkdir(exist_ok=True)
-        _write_info(a, {"id": mid, "course": course, "name": assignment})
+        _write_info(a, {"id": mid, "course": course_dir.name, "name": assignment})
     return a
 
 
@@ -357,7 +357,7 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
     if not by_script:
         _pull_report("connect")
         try:
-            require_moodle(root, a.dir.parent.name, a.dir.name, "משכתי")
+            require_moodle(root, paths.course_id_of(a.dir), a.dir.name, "משכתי")
         except RuntimeError as e:  # an upload or another check is using Chrome right now
             raise UserError(str(e)) from e
     old_rows = a.key_rows()
@@ -874,31 +874,39 @@ def set_my_name(root: Path | None, name: str) -> dict:
     return me()
 
 
-_COURSE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,58}[A-Za-z0-9]$")
 
 
-def new_course(root: Path, name, title, by: str = "") -> dict:
-    """קורס חדש (אדמין, POST /api/courses): תיקייה בשם אנגלי בתיקיית הנתונים, עם קובץ הקורס (הכותרת בעברית, מי
-    ומתי). לא נוגע בשום דבר קיים: שם שכבר יש לו תיקייה נדחה. המטלות שלו נוצרות במשיכה הראשונה, כמו בכל קורס."""
-    name, title = " ".join(str(name or "").split()), " ".join(str(title or "").split())[:80]
-    if not _COURSE_NAME.match(name):
-        raise UserError("שם התיקייה של הקורס באנגלית: אותיות, ספרות, רווחים ומקף, 3 עד 60 תווים. למשל Calculus 1.")
-    if not title:
-        raise UserError("צריך את שם הקורס בעברית, כפי שיוצג באתר.")
-    taken = {p.name.lower() for p in root.iterdir()} | {n.lower() for n in paths.NOT_COURSES}
-    if name.lower() in taken:
-        raise UserError("כבר יש תיקייה בשם הזה.")
-    d = root / name
-    d.mkdir()
-    atomic.write_json_atomic(d / paths.COURSE_INFO, {"title": title, "created_by": by,
-                                                     "created_at": datetime.now().astimezone().isoformat(timespec="seconds")})
+def new_course(root: Path, name, title, by: str = "", year=None, semester=None, count=None, start=None) -> dict:
+    """קורס חדש (אדמין, POST /api/courses, מסך ההרשאות): נפתח בשנה ובסמסטר עם מטלה אחת (אפשר להגדיל אחר כך מהכפתור
+    "הוספה"), כמו כל קורס שנפתח משם. בלי שנה וסמסטר: הסמסטר האחרון שיש בו קורסים. שם שכבר יש לו קורס נדחה: קורס
+    קיים מוסיפים לו מטלות מהכפתור "הוספה", לא מכאן. השם בעברית והשם באנגלית נשמרים ב-`Course details.json`."""
+    name = " ".join(str(name or "").split())
+    taken = {c["name"].lower() for c in new_folders.options(root, folder_view.COURSE_TITLES)["courses"]}
+    if name.lower() in taken or name.lower() in {n.lower() for n in paths.NOT_COURSES}:
+        raise UserError("כבר יש קורס בשם הזה.")
+    if year is None or semester is None:
+        year, semester = _default_period(root)
+    try:
+        made = new_folders.add_course(root, year, semester, name, title, count or 1, 1 if start is None else start,
+                                      folder_view.COURSE_TITLES)
+    except (new_folders.NewFolderError, RuntimeError) as e:
+        raise UserError(str(e)) from None
     forget_views()
-    return {"folder": name, "title": title}
+    return {"folder": paths.course_name(made["course"]), "title": " ".join(str(title or "").split())[:80], **made}
+
+
+def _default_period(root: Path) -> tuple[str, str]:
+    """הסמסטר האחרון שיש בו קורסים (שם נפתח קורס חדש כשלא אמרו אחרת), ואם אין: הסמסטר הראשון של השנה האחרונה."""
+    with_courses = [p for p in paths.period_dirs(root) if any(c.is_dir() for c in p.iterdir())]
+    period = (with_courses or paths.period_dirs(root))
+    if not period:
+        raise UserError("אין שנה וסמסטר בתיקיית הנתונים. פותחים קורס מהכפתור \"הוספה\" ובוחרים שנה וסמסטר.")
+    return period[-1].parent.name, period[-1].name
 
 
 def _course_dir(root: Path, course: str) -> Path:
-    d = root / course
-    if not course or not d.is_dir() or d.resolve().parent != root.resolve():
+    d = root / course  # course is the course id: <year>/<semester>/<course>
+    if not course or not d.is_dir() or paths.root_of(d.resolve() / "x") != root.resolve():
         raise FileNotFoundError(f"הקורס {course} לא נמצא בתיקייה")
     return d
 
@@ -945,7 +953,7 @@ def _watched_dirs(root: Path) -> list[Path]:
     out: list[Path] = []
     for course_dir in folder_view.courses(root):
         # Statistics/<קורס>: מסד הנתונים הסטטיסטי (stats/), כדי שעדכון ממחשב אחר יגיע לאתר תוך 5 שניות
-        out += [course_dir, course_dir / paths.TASKS, root / paths.STATISTICS / course_dir.name]
+        out += [course_dir, course_dir / paths.TASKS, root / paths.STATISTICS / paths.course_id(course_dir)]
         for a in folder_view.assignments(course_dir):
             out += [a.dir, *(a.dir / sub for sub in _WATCHED)]
     return out
@@ -1026,12 +1034,12 @@ def stats_view(root: Path, course: str | None = None) -> list[dict]:
 
     out = []
     for a in stats.assignment_dirs(root):
-        if course and a.parent.name != course:
+        if course and not paths.is_course(a, course):
             continue
         try:  # מטלה שהתיקיות שלה לא השתנו: מה שכבר נקרא (_memo). הקריאה של הכול לקחה 35 שניות בכל טעינה של האתר
             out.append(_memo("stats", a, lambda a=a: stats.read(a)))
         except Exception as e:  # noqa: BLE001
-            out.append({"key": stats.compute.assignment_key(a.parent.name, a.name), "course": a.parent.name,
+            out.append({"key": stats.compute.assignment_key(paths.course_id_of(a), a.name), "course": paths.course_id_of(a),
                         "folder": a.name, "slot": stats.compute.slot(a.name), "error": str(e)})
     return out
 
@@ -2281,7 +2289,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
     ctx = grading.load_context(a.dir, send_solution=False)
     return {
         "id": f"{cid}a{ai}", "courseId": cid, "course": folder_view.course_title(course_dir),
-        "courseFolder": course_dir.name, "folder": a.dir.name, "title": a.title,
+        "courseFolder": paths.course_id(course_dir), "folder": a.dir.name, "title": a.title,
         "n": ai + 1, "due": d.get("due"), "questions": a.question_count(), "questionLabels": a.question_labels(),
         "pulledAt": pulled, "returnedAt": max((r["uploaded_at"] for r in log), default=None), "moodleId": d.get("id"),
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
@@ -2297,6 +2305,8 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
                     + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
         "subs": subs, "log": _activity(a, log), "owners": owners, "copying": copying_state(a.dir),
         "gradesToSend": _grades_to_send(a.dir, returned),
+        # תיקייה שהאתר פתח מראש ועוד לא נמשכה: אין לה מזהה מודל. המשיכה הראשונה מקבלת אותו (new_assignment)
+        "empty": not d.get("id") and not subs,
     }
 
 
@@ -2391,15 +2401,15 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
                 continue  # תצוגה בלבד: שאריות בדיקה ותיקיות שאינן קורס לא מופיעות בבחירה (נשארות בדיסק ובסנכרון)
             cid = f"c{ci}"
             title = folder_view.course_title(course_dir)
-            courses.append({"id": cid, "name": title, "folder": course_dir.name})
+            period = course_dir.parent  # <year>/<semester>
+            courses.append({"id": cid, "name": title, "folder": paths.course_id(course_dir),
+                            "period": f"{period.parent.name}/{period.name}", "year": period.parent.name,
+                            "semester": period.name, "semesterTitle": paths.SEMESTER_NAMES.get(period.name, period.name),
+                            "periodTitle": paths.period_label(period.parent.name, period.name)})
             tasks = claims.task_owners(course_dir)  # מי לקח את המשיכה ואת ההחזרה של כל מטלה
-            for ai, a in enumerate(_slots(course_dir)):
-                folder = folder_view.slot_folder(a) if isinstance(a, int) else a.dir.name
-                owners = {st: tasks.get(claims.task_key(folder, st)) for st in claims.STAGES}
-                if isinstance(a, int):
-                    out.append({**_empty_slot(cid, course_dir, ai, a), "owners": owners})
-                    continue
-                grading_now = job[2] if job and job[:2] == (course_dir.name, a.dir.name) else set()
+            for ai, a in enumerate(folder_view.assignments(course_dir)):  # רק מטלות שיש להן תיקייה: מספרן משתנה מקורס לקורס
+                owners = {st: tasks.get(claims.task_key(a.dir.name, st)) for st in claims.STAGES}
+                grading_now = job[2] if job and job[:2] == (paths.course_id(course_dir), a.dir.name) else set()
                 where = str(a.dir)
                 seen.add(where)
                 sig = _view_sig(a.dir, str(root), cid, ai, title, owners, sorted(grading_now), claims.me())
@@ -2416,7 +2426,9 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
                     out.append({**hit[2], "sig": sig})
         for gone in set(_views) - seen:
             del _views[gone]
-    return {"root": str(root), "courses": courses, "assignments": out, "me": me(),
+    periods = [{"year": p.parent.name, "semester": p.name, "semesterTitle": paths.SEMESTER_NAMES.get(p.name, p.name)}
+               for p in paths.period_dirs(root)]  # גם סמסטר שעוד אין בו קורס: שנה חדשה נפתחת עם שלושת הסמסטרים
+    return {"root": str(root), "courses": courses, "periods": periods, "assignments": out, "me": me(),
             "moodle": False, "claude": quick_via() is not None, "claudeVia": quick_via(), "grading": grade_status(), "sending": send_status(), "copyCheck": copying_status(),
             "usage": grading_usage.summary(root)}
 
@@ -2564,28 +2576,19 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
     return {"officialKey": official_key_state(a.dir, root)}
 
 
-def _slots(course_dir: Path) -> list[folder_view.Assignment | int]:
-    """עשר ההגשות של הקורס לפי הסדר: המטלה שבתיקייה, או המספר שלה אם עוד אין לה תיקייה.
-    מטלה בלי מספר בשם התיקייה (או מעבר לעשר) מופיעה בסוף."""
-    items = folder_view.assignments(course_dir)
-    by_slot = {}
-    for a in items:
-        n = folder_view.slot(a.dir.name)
-        if n is not None and n < folder_view.SLOTS and n not in by_slot:
-            by_slot[n] = a
-    rest = [a for a in items if a not in by_slot.values()]
-    return [by_slot.get(n, n) for n in range(folder_view.SLOTS)] + rest
+def course_options(root: Path) -> dict:
+    """מה הטופס "הוספה" באתר מציג (שנים, קורסים שכבר קיימים עם שמם בעברית, כמה מטלות יש בכל אחד)."""
+    return new_folders.options(root, folder_view.COURSE_TITLES)
 
 
-def _empty_slot(cid: str, course_dir: Path, ai: int, n: int) -> dict:
-    """הגשה שעוד לא נמשכה: אין תיקייה ואין מזהה מודל. המשיכה הראשונה מקבלת את המזהה ויוצרת אותה."""
-    return {
-        "id": f"{cid}a{ai}", "courseId": cid, "course": folder_view.course_title(course_dir),
-        "courseFolder": course_dir.name, "folder": folder_view.slot_folder(n), "title": folder_view.slot_title(n),
-        "n": ai + 1, "due": None, "questions": 4, "questionLabels": [], "pulledAt": None, "returnedAt": None,
-        "moodleId": None, "gradedAt": None, "rubric": [], "maxGrade": None, "solution": False, "notes": "", "rules": [],
-        "rubricFile": dict(NO_RUBRIC_FILE), "officialKey": None, "warnings": [], "subs": [], "log": [], "empty": True,
-    }
+def add_course(root: Path, year, semester, name, title, count, start=None) -> dict:
+    """פותח קורס (ואת השנה והסמסטרים שלו, אם עוד אין) עם המטלות שלו, מהכפתור "הוספה" באתר."""
+    try:
+        done = new_folders.add_course(root, year, semester, name, title, count, start, folder_view.COURSE_TITLES)
+    except (new_folders.NewFolderError, RuntimeError) as e:  # RuntimeError: הבדיקה החוזרת מצאה שמשהו חסר אחרי היצירה
+        raise UserError(str(e)) from None
+    forget_views()
+    return done
 
 
 def _score(raw: str | None) -> float | int | None:

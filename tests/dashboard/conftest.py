@@ -11,6 +11,7 @@ from moodle import claude_driver, ingest, paths
 from dashboard import actions, onedrive_check, updater
 from tests.sample_files import homework_pdf
 
+from tests.layout import DISCRETE_ID, LINEAR
 from tests.dashboard.helpers import COURSE, HW, MID, NAMES, write_key
 
 
@@ -80,12 +81,12 @@ def root(tmp_path, monkeypatch):
     course_folder = tmp_path / "BGU" / "נדב מאיר - YallaLinearit"
     (course_folder / "Recordings").mkdir(parents=True)
     r = course_folder / "Exercise Checking System"
-    (r / "Discrete Mathematics").mkdir(parents=True)
+    (r / DISCRETE_ID).mkdir(parents=True)
     a = r / COURSE / HW
     for sub in (paths.TO_GRADE, paths.MARKED, paths.UPLOAD):
         (a / sub).mkdir(parents=True)
     (a / paths.INFO).write_text(json.dumps({
-        "id": MID, "course": COURSE, "course_id": "67024", "name": HW, "due": "2026-10-26T23:59:00+02:00",
+        "id": MID, "course": LINEAR, "course_id": "67024", "name": HW, "due": "2026-10-26T23:59:00+02:00",
         "questions": [{"sheet": "דף קבוצות", "numbers": [11, 12]}, {"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}],
         "title": "הגשה 0 - קבוצות ומרוכבים", "course_title": "אלגברה לינארית להנדסה", "notes": "הורד ב-21/10",
     }, ensure_ascii=False), encoding="utf-8")

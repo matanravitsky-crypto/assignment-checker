@@ -16,6 +16,7 @@ import activity_log
 from datastore import doctor, ledger
 from datastore.__main__ import main
 from moodle import grades, paths
+from tests.layout import LINEAR, LINEAR_ID
 
 NAMES = {"1001": "נועה כהן", "1002": "איתי לוי"}
 
@@ -23,10 +24,10 @@ NAMES = {"1001": "נועה כהן", "1002": "איתי לוי"}
 @pytest.fixture
 def a(tmp_path, monkeypatch) -> Path:
     r = tmp_path / "Exercise Checking System"
-    a = r / "Linear Algebra" / "Assignment 3 - Determinants"
+    a = r / LINEAR_ID / "Assignment 3 - Determinants"
     for sub in (paths.TO_GRADE, paths.MARKED, paths.NOTES, paths.CLAIMS, paths.UPLOAD):
         (a / sub).mkdir(parents=True)
-    (a / paths.INFO).write_text(json.dumps({"id": "777", "course": "Linear Algebra", "name": a.name, "max_grade": 100}, ensure_ascii=False), encoding="utf-8")
+    (a / paths.INFO).write_text(json.dumps({"id": "777", "course": LINEAR, "name": a.name, "max_grade": 100}, ensure_ascii=False), encoding="utf-8")
     with (a / paths.KEY).open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["number", "anon_file", "participant_id", "original_folder", "original_file"])
         w.writeheader()

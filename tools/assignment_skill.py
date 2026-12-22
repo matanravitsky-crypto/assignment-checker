@@ -92,13 +92,14 @@ def _slot(folder: Path) -> str | None:
 
 
 def default_name(folder: Path) -> str:
-    """grade-linear-1, grade-discrete-0: the course and the slot (הגשה N)."""
+    """grade-linear-1-2026a, grade-discrete-0-2026a: the course, the slot (הגשה N) and the semester (year it starts, A/B/C)."""
     course = folder.parent.name
     short = COURSE_SHORT.get(course) or re.sub(r"[^a-z0-9]+", "-", course.lower()).strip("-") or "course"
     slot = _slot(folder)
     if slot is None:
         raise SystemExit(f"{folder.name}: not an \"Assignment N\" folder; give the skill a name with --name")
-    return f"grade-{short}-{slot}"
+    year, semester = paths.period_of(folder)
+    return f"grade-{short}-{slot}-{year[:4]}{semester.lower()}"
 
 
 def sources(folder: Path) -> dict[str, Path]:
@@ -220,7 +221,7 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
                else []) + [f"בדיקה של {title}"]
     phrases += [t for t in (triggers or []) if t and t not in phrases]
     manifest = {"kind": KIND, "skill": name, "assignment_id": str(paths.read_info(home).get("id")),
-                "assignment": f"{home.parent.name}/{home.name}", "title": title, "course": course_he,
+                "assignment": f"{paths.course_id_of(home)}/{home.name}", "title": title, "course": course_he,
                 "source": str(Path(source).resolve()) if source else None,
                 "triggers": phrases, "version": (old or {}).get("version", 0) + 1,
                 "built_at": datetime.now().isoformat(timespec="seconds"),
@@ -389,7 +390,7 @@ def _says(settings: dict | None) -> str | None:
 
 def all_packages(data: Path | None = None) -> list[Path]:
     root = Path(data) if data else paths.data_dir()
-    return sorted(p.parent for p in root.glob(f"*/{paths.GRADING_SKILLS}/*/{MANIFEST}") if _manifest(p.parent))
+    return sorted(p.parent for p in root.glob(f"*/*/*/{paths.GRADING_SKILLS}/*/{MANIFEST}") if _manifest(p.parent))
 
 
 # ---------- the skill (this computer) = skeleton + package ----------

@@ -117,6 +117,14 @@
 
         <div class="pickers">
           <label class="picker">
+            <span class="sr">שנה</span>
+            <select id="year-select"></select>
+          </label>
+          <label class="picker">
+            <span class="sr">סמסטר</span>
+            <select id="semester-select"></select>
+          </label>
+          <label class="picker">
             <span class="sr">קורס</span>
             <select id="course-select"></select>
           </label>
@@ -127,6 +135,10 @@
         </div>
 
         <div class="top-actions">
+          <button class="btn secondary small" id="add-btn" hidden title="פותח קורס חדש, או מוסיף מטלות לקורס שיש, עם כל התיקיות שלו בדרייב">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            <span>הוספה</span>
+          </button>
           <button class="btn secondary small sync-btn" id="sync-btn" hidden title="קורא מחדש את תיקיית OneDrive ומעדכן את כל המספרים במסך">
             <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.2 5M4 12a8 8 0 0 1 14.2-5"/><path d="M18.5 3v4h-4M5.5 21v-4h4"/></svg>
             <span>סנכרון</span>

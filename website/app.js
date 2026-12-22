@@ -2,7 +2,7 @@
   // כל מה שהאתר מציג אמיתי: הנתונים מגיעים מהמערכת שרצה במחשב (start.bat, dashboard/web_server.py),
   // שקוראת את תיקיית OneDrive של הקורס. בלי המערכת אין מספרים במסך
   // stats: מסד הנתונים הסטטיסטי (stats/, api/stats): רשומה לכל מטלה, מספרים בלבד
-  const D = { courses: [], assignments: [], rubrics: {}, runs: [], usage: null, stats: [], integrity: [] };
+  const D = { courses: [], periods: [], assignments: [], rubrics: {}, runs: [], usage: null, stats: [], integrity: [] };
   // באתר הציבורי (Vercel) פונים למערכת שבמחשב. כשהאתר נפתח מהמערכת עצמה, לאותה כתובת
   const ON_LOCAL_HOST = ["localhost", "127.0.0.1"].includes(location.hostname);
   const BASE = ON_LOCAL_HOST ? "" : "http://127.0.0.1:8765/";
@@ -62,6 +62,9 @@
   const state = {
     courseId: null,
     assignmentId: null,
+    year: null, semester: null,   // השנה והסמסטר שמוצגים בבוררים
+    memory: null,                 // הקורס והמטלה האחרונים שהיו פתוחים, לחזרה אליהם כשחוזרים לתקופה שיש בה אותם
+    picking: false,               // עברנו לשנה או לסמסטר שאין בהם את מה שנבחר: הבוררים מבקשים "יש לבחור…" ולא מנחשים
     tab: { pull: "list", grade: "list", ret: "list" },
     filter: "all",
     query: { pull: "", grade: "", ret: "" },
@@ -3024,7 +3027,7 @@
       </tr>`;
     }).join("");
     return `<section class="panel st-course">
-      <div class="panel-head"><h2>${esc(c.name)}</h2><span class="meta">לחיצה על מטלה פותחת את הפירוט שלה</span></div>
+      <div class="panel-head"><h2>${esc(c.name)}${c.periodTitle ? ` · ${esc(c.periodTitle)}` : ""}</h2><span class="meta">לחיצה על מטלה פותחת את הפירוט שלה</span></div>
       <div class="table-wrap"><table class="st-table">
         <thead><tr><th>מטלה</th><th>הוגשו</th><th>נבדקו</th><th>ממוצע</th><th class="col-hide">חציון</th><th class="col-hide">סטיית תקן</th><th>עוברים</th><th>לבדיקה ידנית</th><th class="col-hide">אושרו</th><th class="col-hide">בודקים</th></tr></thead>
         <tbody>${rows}</tbody></table></div>${more}
@@ -3033,7 +3036,7 @@
 
   function statsDetailHTML(S) {
     const g = S.grade, k = S.counts, H = g.histogram, most = Math.max(...H.counts, 1);
-    const course = D.courses.find((c) => c.folder === S.course)?.name || S.course;
+    const cr = D.courses.find((c) => c.folder === S.course), course = cr ? `${cr.name}${cr.periodTitle ? ` · ${cr.periodTitle}` : ""}` : S.course;
     const tile = (label, value, sub = "", cls = "") => `<div class="stat ${cls}"><span class="stat-l">${label}</span><b class="stat-v num">${value}</b>${sub ? `<span class="stat-s">${sub}</span>` : ""}</div>`;
     const kinds = Object.entries(k.review_kinds || {}).map(([kind, n]) => `<span class="chip">${esc(KIND_LABEL(kind))}<span class="c num">${n}</span></span>`).join("");
     const hist = `<div class="dist-wrap">
@@ -3259,15 +3262,59 @@
     });
   }
 
+  const SEM_TITLE = { A: "סמסטר א׳", B: "סמסטר ב׳", C: "סמסטר קיץ" };
+  // כל השנים והסמסטרים שיש בתיקייה, גם סמסטר שעוד אין בו קורס (מערכת ישנה לא שולחת אותם: אז לפי הקורסים)
+  const periodsList = () => D.periods.length ? D.periods
+    : [...new Map(D.courses.map((c) => [`${c.year}/${c.semester}`, { year: c.year, semester: c.semester }])).values()];
+  // איזו שנה ואיזה סמסטר מוצגים: של הקורס שנבחר; אחרי מעבר לתקופה שאין בה את מה שנבחר, מה שבחרו בבוררים;
+  // ובלי כלום, התקופה האחרונה שיש בה קורס
+  function viewPeriod() {
+    const c = course(), ps = periodsList();
+    if (c && !state.picking) return { year: c.year, semester: c.semester };
+    if (state.year && SEM_TITLE[state.semester] && ps.some((p) => p.year === state.year)) return { year: state.year, semester: state.semester };
+    const key = (p) => `${p.year}/${p.semester}`;
+    const withCourses = ps.filter((p) => D.courses.some((x) => x.year === p.year && x.semester === p.semester));
+    return (withCourses.length ? withCourses : ps).slice().sort((a, b) => key(b).localeCompare(key(a)))[0] || null;
+  }
+
   function renderPickers() {
-    const cs = $("#course-select"), as = $("#assignment-select");
+    const ys = $("#year-select"), ss = $("#semester-select"), cs = $("#course-select"), as = $("#assignment-select");
+    const ps = periodsList(), here = viewPeriod();
+    state.year = here?.year || null;
+    state.semester = here?.semester || null;
+    const years = [...new Set(ps.map((p) => p.year))].sort();   // הישנה למעלה, החדשה למטה
+    const semesters = here ? Object.keys(SEM_TITLE) : [];   // בכל שנה שלושה סמסטרים, גם אם עוד אין בהם קורס
+    const courses = D.courses.filter((c) => c.year === here?.year && c.semester === here?.semester);
     const list = D.assignments.filter((a) => a.courseId === state.courseId);
+    const placeholder = (text) => `<option value="" disabled selected>${esc(text)}</option>`;
     // כותבים מחדש רק כשמשהו השתנה: טעינה מחדש מ-OneDrive לא סוגרת רשימה שפתוחה עכשיו
     const fill = (el, html) => { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };
-    fill(cs, D.courses.map((c) => `<option value="${c.id}" ${c.id === state.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("") || "<option>אין קורסים</option>");
-    fill(as, list.map((a) => `<option value="${a.id}" ${a.id === state.assignmentId ? "selected" : ""}>${esc(a.title)}</option>`).join("") || "<option>אין מטלות</option>");
-    cs.disabled = !D.courses.length;
-    as.disabled = !list.length;
+    fill(ys, years.map((y) => `<option value="${esc(y)}" ${y === here?.year ? "selected" : ""}>${esc(y)}</option>`).join("") || "<option>אין שנים</option>");
+    fill(ss, semesters.map((s) => `<option value="${esc(s)}" ${s === here?.semester ? "selected" : ""}>${esc(SEM_TITLE[s] || s)}</option>`).join("") || "<option>אין סמסטרים</option>");
+    // קורס או מטלה שלא קיימים בתקופה הזו: "יש לבחור…" ולא ברירת מחדל
+    const courseHere = courses.some((c) => c.id === state.courseId);
+    fill(cs, (courseHere ? "" : placeholder(courses.length ? "יש לבחור קורס…" : "אין קורסים בסמסטר הזה"))
+      + courses.map((c) => `<option value="${c.id}" ${c.id === state.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join(""));
+    fill(as, (cur() ? "" : placeholder(!courseHere ? "יש לבחור קורס קודם" : list.length ? "יש לבחור מטלה…" : "אין מטלות בקורס"))
+      + list.map((a) => `<option value="${a.id}" ${a.id === state.assignmentId ? "selected" : ""}>${esc(a.title)}</option>`).join(""));
+    ys.disabled = years.length < 2;
+    ss.disabled = !semesters.length;
+    cs.disabled = !courses.length;
+    as.disabled = !list.length || !courseHere;
+  }
+
+  // המסך כשאין מה להציג כי עוד לא נבחרו קורס או מטלה (אחרי מעבר לשנה או לסמסטר שאין בהם את מה שהיה פתוח)
+  function chooseHTML() {
+    const here = viewPeriod(), c = course();
+    const where = here ? `${SEM_TITLE[here.semester] || here.semester} ${here.year}` : "";
+    const inPeriod = D.courses.filter((x) => x.year === here?.year && x.semester === here?.semester);
+    const hasAssignments = c && D.assignments.some((a) => a.courseId === c.id);
+    const [head, text] = !inPeriod.length ? [`אין עדיין קורסים ב${where}`, "אפשר לפתוח קורס חדש בכפתור ״הוספה״."]
+      : !c ? ["יש לבחור קורס", `${where}: בוחרים קורס מהרשימה למעלה.`]
+      : hasAssignments ? ["יש לבחור מטלה", `${c.name}: בוחרים מטלה מהרשימה למעלה.`]
+      : [`ב${c.name} עוד אין מטלות`, "אפשר להוסיף מטלות לקורס בכפתור ״הוספה״."];
+    return `<section class="panel"><div class="empty"><strong>${esc(head)}</strong>${esc(text)}
+      ${AUTH.on() && !ACCESS.admin() ? "" : `<div class="empty-act"><button class="btn secondary" data-add-open>הוספה</button></div>`}</div></section>`;
   }
 
   let rvDrag = null;   // סימון שנגרר עכשיו בבדיקה הידנית: עד שמשחררים אותו הדף לא מצויר מחדש
@@ -3297,7 +3344,7 @@
     let html;
     if (state.loading && !booted) html = `<div class="loading">${ICON.spin}טוען…</div>`;
     else if (!ACCESS.routeOk(route())) html = ACCESS.denied();  // ההרשאות של מי שמחובר לא כוללות את המסך
-    else if (!cur() && !["/settings", "/runs", "/stats", "/access"].includes(route())) html = offlineHTML();
+    else if (!cur() && !["/settings", "/runs", "/stats", "/access"].includes(route())) html = LOCAL.on && D.courses.length ? chooseHTML() : offlineHTML();
     else html = views[route()]();
     main.innerHTML = bannerHTML() + html;
     ACCESS.prune(main);
@@ -3561,7 +3608,7 @@
     if (sk) { state.statsKey = sk.dataset.statsKey; render(); return; }
 
     const as = t.closest("[data-assign]");
-    if (as) { state.assignmentId = as.dataset.assign; state.filter = "all"; resetOpen(); renderPickers(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (as) { state.assignmentId = as.dataset.assign; state.picking = false; state.filter = "all"; resetOpen(); renderPickers(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
 
     if (t.closest("[data-row-link]")) return;  // "ערוך ציון" בשורה: הקישור עצמו פותח את העמוד, בלי החלונית
     const row = t.closest("[data-open]");
@@ -3765,15 +3812,183 @@
   }
   function updatePrompt() { const el = $("#prompt-preview"); if (el) el.textContent = promptPreview(); }
 
+  // שנה או סמסטר אחר: נשארים באותו קורס ובאותה מטלה (לפי המספר) אם הם קיימים גם שם. אם לא, הבוררים אומרים
+  // "יש לבחור…" ולא בוחרים במקומנו
+  function goToPeriod(year, semester) {
+    const sems = periodsList().some((p) => p.year === year) ? Object.keys(SEM_TITLE) : [];
+    const sem = sems.includes(semester) ? semester : sems.includes(state.semester) ? state.semester : sems[0];
+    const nameOf = (c) => c?.folder.split("/").pop();
+    const number = (a) => (/^Assignment (\d+)/.exec(a?.folder || "") || [])[1];
+    // זוכרים מה היה פתוח לפני שעברנו לתקופה שאין בה אותו: חוזרים אליו כשחוזרים לתקופה שיש בה אותו
+    if (course()) state.memory = { course: nameOf(course()), number: number(cur()) };
+    const mem = state.memory || {};
+    const same = mem.course && D.courses.find((c) => c.year === year && c.semester === sem && nameOf(c) === mem.course);
+    const list = same ? D.assignments.filter((a) => a.courseId === same.id) : [];
+    const twin = mem.number !== undefined && list.find((a) => number(a) === mem.number);
+    state.year = year;
+    state.semester = sem;
+    state.courseId = same?.id || null;
+    state.assignmentId = twin?.id || null;
+    state.picking = !twin;
+    state.filter = "all";
+    resetOpen();
+    closeDrawer(); renderPickers(); render();
+  }
+  $("#year-select").addEventListener("change", (e) => goToPeriod(e.target.value, null));
+  $("#semester-select").addEventListener("change", (e) => goToPeriod(state.year, e.target.value));
   $("#course-select").addEventListener("change", (e) => {
     state.courseId = e.target.value;
     const list = D.assignments.filter((a) => a.courseId === state.courseId);
-    state.assignmentId = (list.find((a) => a.phase === "current") || list[0])?.id;
+    state.assignmentId = (list.find((a) => a.phase === "current") || list[0])?.id || null;
+    state.picking = !state.assignmentId;
     state.filter = "all";
     resetOpen();
     closeDrawer(); renderPickers(); render();
   });
-  $("#assignment-select").addEventListener("change", (e) => { state.assignmentId = e.target.value; state.filter = "all"; resetOpen(); closeDrawer(); render(); });
+  $("#assignment-select").addEventListener("change", (e) => { state.assignmentId = e.target.value; state.picking = false; state.filter = "all"; resetOpen(); closeDrawer(); renderPickers(); render(); });
+  // ---------- הוספה: פותח קורס עם המטלות שלו (ואת השנה והסמסטרים, אם עוד אין) ----------
+  // השמות נוצרים בשרת (moodle/new_folders.py), כדי שיצאו אותו דבר בכל שנה: כאן רק בוחרים ממה שיש או מקלידים קורס חדש
+  async function openAddDialog() {
+    if ($(".ad-overlay")) return;
+    const overlay = document.createElement("div");
+    overlay.className = "rp-overlay ad-overlay";
+    overlay.innerHTML = `<div class="rp-dialog ad-dialog" role="dialog" aria-modal="true" aria-label="הוספה"><p class="rp-body muted">טוען…</p></div>`;
+    document.body.appendChild(overlay);
+    const dlg = overlay.firstElementChild;
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+    let opts;
+    try { opts = await api("api/course/options"); } catch (e) {
+      dlg.innerHTML = `<div class="rp-body"><p>${esc(e.message)}</p><button class="btn ghost" data-close>סגור</button></div>`;
+      dlg.querySelector("[data-close]").onclick = close;
+      return;
+    }
+    const here = viewPeriod();
+    const yearIsNew = (y) => !opts.years.includes(y);
+    const yearOptions = [...new Set([...opts.years, opts.nextYear])].sort();   // הישנה למעלה, החדשה למטה
+    const startYear = here && opts.years.includes(here.year) ? here.year : opts.nextYear;
+    const counts = Array.from({ length: opts.maxAssignments }, (_, i) => i + 1);
+    dlg.innerHTML = `
+      <header><div><h2>הוספה</h2>
+        <p class="muted">פותח את הקורס ואת כל התיקיות שלו בדרייב. שנה שעוד לא קיימת נפתחת עם שלושת הסמסטרים.</p></div>
+        <button class="rp-x" type="button" data-close aria-label="סגור">×</button></header>
+      <form class="rp-body ad-form" novalidate>
+        <div class="ad-row">
+          <label class="rp-lab">שנה<select name="year">${yearOptions.map((y) => `<option value="${esc(y)}" ${y === startYear ? "selected" : ""}>${esc(y)}${yearIsNew(y) ? " (שנה חדשה)" : ""}</option>`).join("")}</select></label>
+          <label class="rp-lab">סמסטר<select name="semester">${opts.semesters.map((s) => `<option value="${esc(s.id)}" ${here && s.id === here.semester ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select></label>
+        </div>
+        <label class="rp-lab">קורס<select name="course"><option value="" disabled selected>בחירת קורס…</option>
+          ${opts.courses.map((c) => `<option value="${esc(c.name)}">${esc(c.title || c.name)} (${esc(c.name)})</option>`).join("")}
+          <option value="__new">קורס חדש…</option></select></label>
+        <div class="ad-new" hidden>
+          <p class="ad-note muted">קורס שכבר קיים בשנה אחרת? כותבים את שמו או בוחרים מההצעות, והשם השני יתמלא לבד. אפשר גם לבחור אותו ברשימה למעלה.</p>
+          <label class="rp-lab">שם הקורס בעברית (כך הוא מוצג באתר)<input name="title" maxlength="60" autocomplete="off" list="ad-titles" placeholder="למשל: חדוא 1"></label>
+          <label class="rp-lab">שם הקורס באנגלית (שם התיקייה בדרייב)<input name="name" maxlength="60" dir="ltr" autocomplete="off" list="ad-names" placeholder="Calculus 1"></label>
+          <datalist id="ad-names">${opts.courses.map((c) => `<option value="${esc(c.name)}">${esc(c.title || "")}</option>`).join("")}</datalist>
+          <datalist id="ad-titles">${opts.courses.filter((c) => c.title).map((c) => `<option value="${esc(c.title)}">${esc(c.name)}</option>`).join("")}</datalist>
+        </div>
+        <div class="ad-row">
+          <label class="rp-lab"><span class="ad-count-label">מספר מטלות צפוי</span>
+            <select name="count"></select></label>
+          <fieldset class="ad-start" hidden><legend>המטלות מתחילות ב-</legend>
+            <label><input type="radio" name="start" value="0"> 0</label><label><input type="radio" name="start" value="1"> 1</label></fieldset>
+        </div>
+        <p class="ad-preview muted"></p>
+        <p class="ad-error" role="alert" hidden></p>
+      </form>
+      <footer><button class="btn" type="button" data-submit>הוספה</button><button class="btn ghost" type="button" data-close>ביטול</button></footer>`;
+    const form = dlg.querySelector("form"), f = (n) => form.elements[n];
+    const err = $(".ad-error", dlg), preview = $(".ad-preview", dlg), submit = $("[data-submit]", dlg);
+    const startVal = () => form.querySelector('input[name="start"]:checked')?.value ?? null;
+
+    function read() {
+      const course = f("course").value, isNew = course === "__new";
+      const known = opts.courses.find((c) => c.name === course);
+      const period = `${f("year").value}/${f("semester").value}`;
+      const have = known ? known.counts[period] ?? null : null;   // כמה מטלות כבר יש לו בתקופה הזו (null: הוא לא קיים בה)
+      return { course, isNew, known, have, period, count: Number(f("count").value) || 0 };
+    }
+    function refresh() {
+      const r = read();
+      $(".ad-new", dlg).hidden = !r.isNew;
+      $(".ad-start", dlg).hidden = r.have !== null || !r.course;
+      const wasCount = f("count").value;
+      // בקורס שכבר קיים בתקופה אפשר רק להגדיל: הרשימה מתחילה ממה שיש עכשיו
+      const from = r.have ?? 1;
+      const html = (r.have === null ? `<option value="" disabled>בחירה…</option>` : "") + counts.filter((n) => n >= from)
+        .map((n) => `<option value="${n}">${n}${r.have === n ? " (כמו עכשיו)" : ""}</option>`).join("");
+      if (f("count").dataset.html !== `${from}|${r.have}`) {
+        f("count").innerHTML = html;
+        f("count").dataset.html = `${from}|${r.have}`;
+        f("count").value = r.have !== null ? String(r.have) : (counts.includes(Number(wasCount)) ? wasCount : "");
+        if (r.have === null && !f("count").value) f("count").selectedIndex = 0;
+      }
+      $(".ad-count-label", dlg).textContent = r.have !== null ? `מספר המטלות בקורס (עכשיו ${r.have})` : "מספר מטלות צפוי";
+      const c = read();
+      const name = c.isNew ? f("name").value.trim() : c.course;
+      const parts = [];
+      if (yearIsNew(f("year").value)) parts.push(`שנה חדשה ${f("year").value} עם שלושת הסמסטרים`);
+      parts.push(opts.semesters.find((s) => s.id === f("semester").value)?.title || "");
+      parts.push(name || "…");
+      let ok = !!c.course && (!c.isNew || (f("name").value.trim() && f("title").value.trim())) && c.count > 0;
+      if (c.have !== null) {
+        ok = ok && c.count > c.have;
+        parts.push(c.count > c.have ? `יתווספו ${c.count - c.have} מטלות` : "אין מה להוסיף");
+      } else if (c.course) {
+        const s = startVal();
+        ok = ok && s !== null;
+        parts.push(c.count ? (s !== null ? `Assignment ${s}${c.count > 1 ? `–${Number(s) + c.count - 1}` : ""}` : `${c.count} מטלות`) : "…");
+      }
+      preview.textContent = c.course ? `ייווצרו: ${parts.join(" › ")}` : "";
+      submit.disabled = !ok;
+      err.hidden = true;
+    }
+    form.addEventListener("input", refresh);
+    // כשסיימו לכתוב (או בחרו מההצעות) שם שכבר קיים באנגלית או בעברית: עוברים לקורס הקיים, שם הקורס השני מגיע ממנו
+    form.addEventListener("change", (e) => {
+      if (e.target.name === "name" || e.target.name === "title") {
+        const n = f("name").value.trim().toLowerCase(), t = f("title").value.trim();
+        const known = (n && opts.courses.find((c) => c.name.toLowerCase() === n)) || (t && opts.courses.find((c) => c.title && c.title === t));
+        if (known) { f("course").value = known.name; f("name").value = ""; f("title").value = ""; }
+      }
+      refresh();
+    });
+    form.addEventListener("submit", (e) => e.preventDefault());
+    dlg.querySelectorAll("[data-close]").forEach((b) => { b.onclick = close; });
+    submit.onclick = async () => {
+      const r = read();
+      submit.disabled = true;
+      submit.textContent = "פותח…";
+      try {
+        const res = await api("api/course", { method: "POST", body: JSON.stringify({
+          year: f("year").value, semester: f("semester").value, name: r.isNew ? f("name").value.trim() : r.course,
+          title: r.isNew ? f("title").value.trim() : "", count: r.count, ...(startVal() !== null && r.have === null && { start: Number(startVal()) }) }) });
+        close();
+        await loadLocal();
+        const made = D.courses.find((c) => c.folder === res.course);
+        if (made) {
+          const list = D.assignments.filter((a) => a.courseId === made.id);
+          state.courseId = made.id;
+          state.assignmentId = (list.find((a) => res.created.includes(a.folder)) || list[0])?.id || null;
+          state.picking = !state.assignmentId;
+          renderPickers(); render();
+        }
+        toast(res.createdCourse ? `הקורס נפתח, עם ${res.count} מטלות` : `נוספו ${res.created.length} מטלות`);
+      } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+        submit.textContent = "הוספה";
+        submit.disabled = false;
+      }
+    };
+    refresh();
+    f("course").focus();
+  }
+  $("#add-btn").addEventListener("click", openAddDialog);
+  document.addEventListener("click", (e) => { if (e.target.closest?.("[data-add-open]")) openAddDialog(); });
+
   function resetOpen() {
     state.mistakeOpen = null;
     state.review.id = null;
@@ -3931,6 +4146,7 @@
       // מודל מחובר = Claude Code מחובר במחשב (דרכו Claude in Chrome עובד במודל)
       LOCAL.health = { ...LOCAL.health, ...(health || {}), root: data.root, claude: data.claude, claudeVia: data.claudeVia };
       LOCAL.me = data.me || null;
+      D.periods.splice(0, D.periods.length, ...(data.periods || []));
       D.usage = data.usage || null;
       if (health?.checking) followHealth();
       if (!LOCAL.polling) LOCAL.sending = data.sending || null;
@@ -3941,13 +4157,15 @@
         const run = (state.run[gA.id] = { stage: "grade", steps: STAGES.grade.steps.map((_, i) => (i === 0 ? "done" : i === 1 ? "running" : "pending")) });
         setTimeout(() => followGrade(gA, run), 0);
       }
-      if (!D.assignments.some((a) => a.id === state.assignmentId)) {
-        // ברירת מחדל: אלגברה לינארית (אם יש בה הגשות), אחרת המטלה הראשונה עם הגשות
-        const first = D.assignments.find((a) => a.subs.length && a.courseFolder === "Linear Algebra")
+      if (!state.picking && !D.assignments.some((a) => a.id === state.assignmentId)) {
+        // ברירת מחדל: המטלה שנמשכה לאחרונה (באיזה שנה וסמסטר שתהיה), אחרת המטלה הראשונה עם הגשות
+        const first = D.assignments.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]
           || D.assignments.find((a) => a.subs.length) || D.assignments[0];
         state.assignmentId = first?.id;
       }
-      state.courseId = D.assignments.find((a) => a.id === state.assignmentId)?.courseId || D.courses[0]?.id;
+      // אחרי מעבר לתקופה שאין בה את מה שנבחר ממשיכים לחכות לבחירה, ולא מחזירים ברירת מחדל מתחת לידיים
+      if (!state.picking) state.courseId = D.assignments.find((a) => a.id === state.assignmentId)?.courseId || D.courses[0]?.id;
+      else if (state.courseId && !D.courses.some((c) => c.id === state.courseId)) state.courseId = null;
     } catch (e) {
       toast(`הטעינה מתיקיית OneDrive נכשלה: ${e.message}`, ICON.warn);
     }
@@ -3987,6 +4205,7 @@
       if (target) {
         state.assignmentId = target.id;
         state.courseId = target.courseId;
+        state.picking = false;
         LOCAL.report.assignmentId = target.id;
         renderPickers();
         render();
@@ -4237,6 +4456,7 @@
   const publicSync = () => !ON_LOCAL_HOST && !!PUBLIC_STATUS_URL;
 
   function renderSyncBtn() {
+    $("#add-btn").hidden = !LOCAL.on || (AUTH.on() && !ACCESS.admin());   // פותח תיקיות בתיקייה המשותפת: רק כשיש מערכת במחשב, ועם הרשאות: רק לאדמין (כמו "קורס חדש")
     const b = $("#sync-btn");
     b.hidden = !LOCAL.on && !publicSync();
     b.disabled = LOCAL.syncing;

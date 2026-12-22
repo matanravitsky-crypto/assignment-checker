@@ -177,18 +177,37 @@ def assignment_folder(assignment_id: str, zip_path: Path, course: str | None, na
     """The assignment's folder: the existing one, or a new <course>/<name>.
 
     Folder names are in English, so a new assignment needs both, e.g.
-    --course "Linear Algebra" --name "Assignment 1 - Vectors". Its Hebrew
-    title, as Moodle shows it, comes from the ZIP's file name.
+    --course "2026-2027/A/Linear Algebra" --name "Assignment 1 - Vectors" (year, semester A/B/C, course).
+    Its Hebrew title, as Moodle shows it, comes from the ZIP's file name.
     """
     existing = paths.find_assignment(assignment_id)
     if existing:
         return existing
     if not course or not name:
         raise ValueError(f"New assignment {assignment_id}: give --course and --name in English, "
-                         f"e.g. --course \"Linear Algebra\" --name \"Assignment 1 - Vectors\"")
-    folder = paths.data_dir() / course / name
+                         f"e.g. --course \"2026-2027/A/Linear Algebra\" --name \"Assignment 1 - Vectors\"")
+    year, semester, *rest = [*course.replace("\\", "/").strip("/").split("/"), "", ""]
+    rest = [r for r in rest if r]
+    if len(rest) != 1 or not paths.YEAR_FOLDER.fullmatch(year) or semester not in paths.SEMESTERS:
+        raise ValueError(f"--course is <year>/<semester>/<course>, e.g. \"2026-2027/A/Linear Algebra\" "
+                         f"(semester A, B or C); got \"{course}\"")
+    course_dir = paths.data_dir() / year / semester / rest[0]
+    folder = course_dir / name
+    # A folder the site opened ahead of the pull ("Assignment 3", details without a Moodle id): the pull takes that one
+    # instead of making a second folder for the same number
+    wanted = re.match(r"Assignment (\d+)(?: - |$)", name)
+    if wanted and not folder.exists() and course_dir.is_dir():
+        for sibling in sorted(course_dir.iterdir()):
+            found = re.match(r"Assignment (\d+)(?: - |$)", sibling.name)
+            details = paths.read_info_or_none(sibling) if (sibling / paths.INFO).is_file() else None
+            if found and int(found.group(1)) == int(wanted.group(1)) and details is not None and not details.get("id"):
+                folder = sibling
+                break
     folder.mkdir(parents=True, exist_ok=True)
-    info = {"id": str(assignment_id), "course": course, "name": name,
+    kept = paths.read_info_or_none(folder) or {} if (folder / paths.INFO).is_file() else {}
+    if kept.get("id") and str(kept["id"]) != str(assignment_id):
+        raise ValueError(f"The folder {folder.name} already belongs to Moodle assignment {kept['id']}, not {assignment_id}")
+    info = {**kept, "id": str(assignment_id), "course": rest[0], "name": folder.name,
             "title": name_from_zip(zip_path, assignment_id)}
     atomic.write_json_atomic(folder / paths.INFO, info)  # atomic: a crash never leaves half a details file
     return folder

@@ -92,7 +92,7 @@ def scheduled(root: Path) -> list[tuple[str, str, str, date]]:
             d = a.details()
             day = due_day(d) if d.get("id") else None
             if day:
-                out.append((course_dir.name, a.dir.name, a.title, day))
+                out.append((paths.course_id(course_dir), a.dir.name, a.title, day))
     return out
 
 

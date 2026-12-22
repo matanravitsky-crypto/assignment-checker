@@ -31,10 +31,11 @@
   // קובץ של בדיקה (עבודה מסומנת, הערות, מי לקח מה, קובץ ציונים) שחסר בוואן דרייב ונכתב לפני ההעברה לא עולה.
   // מה שנבדק אחרי ההעברה עולה כרגיל
   const ARCHIVE = "Old test grading";
-  const GRADING_OUTPUT = /^(2 - Graded with comments\/(?!README\.txt$)[^/]+|Grading notes\/[^/]+|Who grades what\/[^/]+|Grades[^/]*\.csv)$/i;
+  // הנתיב מתחיל בתיקיית המטלה, בכל עומק: "<מטלה>/..." או "<סמסטר>/<קורס>/<מטלה>/..." כשהתיקייה שמסנכרנים היא שנה
+  const GRADING_PATH = /^(.+?)\/((?:2 - Graded with comments\/(?!README\.txt$)[^/]+|Grading notes\/[^/]+|Who grades what\/[^/]+|Grades[^/]*\.csv))$/i;
 
   // מטלה → מתי הועברו הבדיקות שלה לארכיון (זמן ה-README שבארכיון בוואן דרייב)
-  const ARCHIVE_README = new RegExp(`^([^/]+)/${ARCHIVE}/README\\.txt$`);
+  const ARCHIVE_README = new RegExp(`^(.+)/${ARCHIVE}/README\\.txt$`);
   const ARCHIVED_NOTE = (n) => `${n} קבצים של בדיקות ישנות לא הועלו: בוואן דרייב הן הועברו ל-"${ARCHIVE}". ` +
     `כדאי להעביר אותם גם במחשב הזה לתיקייה "${ARCHIVE}" של המטלה.`;
   function archivedAt(remote) {
@@ -55,9 +56,8 @@
     for (const f of local) {
       if (SKIP.test(f.path)) { out.skipped.push(f.path); continue; }
       const r = remote[f.path];
-      const slash = f.path.indexOf("/"), assignment = f.path.slice(0, slash);
-      if (!r && slash > 0 && archived[assignment] !== undefined && GRADING_OUTPUT.test(f.path.slice(slash + 1))
-          && f.mtime <= archived[assignment] + CLOCK_SLACK_MS) {
+      const g = GRADING_PATH.exec(f.path), assignment = g && g[1];
+      if (!r && g && archived[assignment] !== undefined && f.mtime <= archived[assignment] + CLOCK_SLACK_MS) {
         out.archived.push(f.path);
         continue;
       }

@@ -11,7 +11,7 @@
 | | |
 |---|---|
 | **נכנס** | הציונים הממוזגים (`moodle/grades.py`), `Grading notes/`, המחוון (דרך `grading.load_context`), `Copying check.json` |
-| **יוצא** | `Statistics/<קורס>/Assignment N.json`, `Statistics/All assignments.csv`, ייצוא SQLite |
+| **יוצא** | `Statistics/<שנה>/<סמסטר>/<קורס>/Assignment N.json`, `Statistics/All assignments.csv`, ייצוא SQLite |
 | **פקודה** | `python -m stats show\|build\|rebuild\|export` |
 | **מפייתון** | `INTERFACE` ב-`stats/__init__.py`: `read`, `build`, `rebuild`, `read_all`, `assignment_dirs`... |
 | **איך הוא מתעדכן** | grading לא מייבא את stats (stats תלוי ב-grading, לא להפך). הדשבורד מחבר את `stats.build` לבדיקה ולעריכת ציון (`grade_edit.connect_stats`), ו-`read` מחשב מחדש כשהמקור השתנה |
@@ -36,8 +36,8 @@ python -m stats export --sqlite ~/stats.sqlite      # SQLite לניתוח, במ�
 ```
 Exercise Checking System/Statistics/
   README.txt
-  Linear Algebra/Assignment 0.json        לפי מספר המקום: שם תיקיית המטלה משתנה כשנכנסת הכותרת העברית
-  Discrete Mathematics/Assignment 0.json
+  2026-2027/A/Linear Algebra/Assignment 0.json        לפי מספר המקום: שם תיקיית המטלה משתנה כשנכנסת הכותרת העברית
+  2026-2027/A/Discrete Mathematics/Assignment 0.json
   All assignments.csv                     שורה לכל מטלה ולכל שאלה, לאקסל
 ```
 
@@ -55,7 +55,7 @@ hash של התוכן שממנו חושב, ו-`read` מחשב מחדש ושומר
 
 ## מפתחות וכפילויות
 
-- מטלה: `"<קורס>/Assignment N"`, שאלה: `"<קורס>/Assignment N/qK"`, טעות: `(K, הניסוח)`.
+- מטלה: `"<שנה>/<סמסטר>/<קורס>/Assignment N"`, שאלה: `"<שנה>/<סמסטר>/<קורס>/Assignment N/qK"`, טעות: `(K, הניסוח)`.
 - שורה אחת לכל מספר ("7" ו-"0007" הם אותו מספר): המאושרת גוברת, אחריה האחרונה לפי `graded_at`, כמו `moodle/grades.py`.
 - טעות נספרת פעם אחת לכל עבודה גם אם נרשמה פעמיים. אותו קלט נותן אותו פלט בכל סדר (`tests/stats/test_fuzz.py`).
 

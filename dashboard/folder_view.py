@@ -12,14 +12,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from moodle import paths
+from moodle import new_folders, paths
 
 SUBMISSIONS = paths.TO_GRADE
 GRADED = paths.MARKED
 READY = paths.UPLOAD
 
 COURSE_TITLES = {"Linear Algebra": "אלגברה לינארית", "Discrete Mathematics": "מתמטיקה בדידה"}
-SLOTS = 10  # בכל קורס עשר הגשות: הגשה 0 עד הגשה 9. מטלה שעוד לא נמשכה מוצגת כמקום ריק
 
 
 def slot(dir_name: str) -> int | None:
@@ -102,8 +101,10 @@ def files_by_number(folder: Path, pattern: str) -> dict[str, list[Path]]:
 
 
 def courses(root: Path) -> list[Path]:
-    """תיקיות הקורסים: כל תיקייה בשורש חוץ מ-Statistics (מסד הנתונים הסטטיסטי, stats/), Access (רשימת ההרשאות, moodle/access.py) ותיקיות נסתרות."""
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name not in paths.NOT_COURSES)
+    """תיקיות הקורסים של כל הסמסטרים: <שנה>/<סמסטר>/<קורס>, בלי תיקיות נסתרות. אותו קורס בסמסטרים שונים הוא תיקייה נפרדת
+    (השם המזהה שלה: `paths.course_id`). Statistics יושבת בשורש, לא בסמסטר, ולכן לא נכנסת לכאן."""
+    return [c for period in paths.period_dirs(root) for c in sorted(period.iterdir())
+            if c.is_dir() and not c.name.startswith(".")]
 
 
 def is_course(course_dir: Path) -> bool:
@@ -122,6 +123,9 @@ def assignments(course_dir: Path) -> list[Assignment]:
 
 
 def course_title(course_dir: Path) -> str:
+    """השם בעברית: מה שנשמר לקורס כשנפתח מהאתר, אחרת מפרטי המטלות, אחרת מהרשימה הקבועה, אחרת שם התיקייה."""
+    if saved := new_folders.hebrew_title(course_dir):
+        return saved
     for a in assignments(course_dir):
         t = a.details().get("course_title")
         if t:

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import posixpath
 
-from moodle import access
+from moodle import access, paths
 
 OPEN, SIGNED, STAFF, MANAGE, ADMIN = "open", "signed", "staff", "manage", "admin"
 HEADER = "X-Session"   # המפתח של הכניסה, בכל בקשה של האתר
@@ -56,6 +56,7 @@ GET = {
     "/api/new/course-settings": SIGNED,
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
     "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
+    "/api/course/options": ADMIN,  # החלון "הוספה": קורס חדש או מטלות לקורס, כמו "קורס חדש" שהוא של האדמין
     "/api/sync/courses": ADMIN,
     "/api/sync/script.js": OPEN,   # קוד מהריפו, בלי נתונים
     "/api/sync/list": ADMIN,
@@ -100,7 +101,8 @@ POST = {
     "/api/new/course-settings": "can:rubric",
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
-    "/api/courses": ADMIN,         # קורס חדש
+    "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)
+    "/api/course": ADMIN,          # הכפתור "הוספה": קורס חדש או מטלות נוספות, בשנה ובסמסטר
     # הסקריפט שהודבק במודל: web_server.do_POST עונה להן לפני השער, כך שהשורות האלה לא נקראות. הן כאן כדי שהטבלה
     # תכסה כל כתובת של השרת (test_every_address_of_the_server_is_in_the_table), ו-OPEN הוא מה שקורה בפועל:
     # האסימון של הריצה הוא המפתח (_script_upload)
@@ -137,14 +139,19 @@ NO_COURSE = "\x00"  # "קורס" שאין לאף אחד: בקשה שאי אפש�
 
 
 def _first_folder(path: str) -> str:
-    """התיקייה הראשונה שהנתיב באמת מגיע אליה, אחרי ש-".." ו-"." נפתרו. "Discrete Mathematics/../Linear Algebra/x"
-    הוא Linear Algebra, לא Discrete Mathematics. נתיב שיוצא מהתיקייה, או ריק: NO_COURSE."""
-    first = posixpath.normpath(path.replace("\\", "/").lstrip("/") or ".").split("/")[0]
-    return NO_COURSE if first in ("", ".", "..") else first
+    """שם הקורס שהנתיב באמת מגיע אליו, אחרי ש-".." ו-"." נפתרו. הקורס יושב ב-<שנה>/<סמסטר>/<קורס>, ולכן
+    "2026-2027/A/Discrete Mathematics/../Linear Algebra/x" הוא Linear Algebra, לא Discrete Mathematics.
+    נתיב שיוצא מהתיקייה, ריק, או שנעצר לפני הקורס (שנה בלי סמסטר וקורס): NO_COURSE."""
+    parts = posixpath.normpath(path.replace("\\", "/").lstrip("/") or ".").split("/")
+    if parts[0] in ("", ".", ".."):
+        return NO_COURSE
+    if paths.YEAR_FOLDER.fullmatch(parts[0]):
+        return parts[2] if len(parts) >= 3 and parts[1] in paths.SEMESTERS else NO_COURSE
+    return parts[0]  # a plain name (the way old requests and the permissions list say it)
 
 
 def course_of(path: str, params: dict) -> str | None:
-    """הקורס שהבקשה נוגעת בו (שם תיקיית הקורס), או None כשהיא לא שייכת לקורס אחד.
+    """הקורס שהבקשה נוגעת בו (שם תיקיית הקורס, בלי השנה והסמסטר), או None כשהיא לא שייכת לקורס אחד.
 
     נקבע לפי המקום שהשרת יגיע אליו בפועל: `course` ו-`assignment` יחד (או `path` של /api/file), אחרי פתרון "..".
     אחרת מי שמותר לו קורס אחד היה מגיע לאחר עם assignment="../<הקורס האחר>/<מטלה>"."""
