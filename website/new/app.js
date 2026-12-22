@@ -62,7 +62,7 @@
     pen: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>',
   };
   // the course settings page: the two lines it says on both tabs and under "לפי החלק שהוגש" (the plan's Task 10, verbatim)
-  const CS_SCOPE = "ההגדרות חלות על כל עבודה שנבדקת מעכשיו בקורס הזה. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן שוב. הציון במודל לפי ההגדרה נכנס בהעלאה הבאה.";
+  const CS_SCOPE = "ההגדרות חלות על כל עבודה שנבדקת מעכשיו בקורס הזה, בסמסטר הזה. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן שוב. הציון במודל לפי ההגדרה נכנס בהעלאה הבאה.";
   const CS_SHARE = "עבודות שנבדקו לפני השינוי לא עולות למודל עד שבודקים אותן שוב או עורכים אותן.";
 
   // ---------- "מה קורה כאן": מה כל חלון עושה באמת, במילים ----------
@@ -76,12 +76,13 @@
       "כשהמערכת לא עונה (המחשב רק עלה, היא מתעדכנת, או שעוד לא הותקנה כאן) אין מה להראות. כשהיא עולה, הדף מתחבר לבד תוך כמה שניות.",
       `<b>"להוראות החיבור"</b> פותח את האתר הנוכחי, שם כתוב בדיוק מה חסר במחשב הזה.`]],
     courses: ["הקורסים שלי", [
-      "<b>כל כרטיס</b> הוא תיקיית קורס בתיקייה המשותפת. לחיצה פותחת את ההגשות שלו.",
+      "<b>כל כרטיס</b> הוא תיקיית קורס בתיקייה המשותפת, בשנה ובסמסטר שנבחרו למעלה. לחיצה פותחת את ההגשות שלו.",
+      "<b>השנה והסמסטר</b>: כמו באתר הנוכחי. הדף נפתח במטלה של המשיכה האחרונה. מעבר לשנה או לסמסטר אחרים נשאר באותו קורס ובאותה הגשה אם הם קיימים גם שם, ואם לא, הבוררים כותבים \"יש לבחור…\" ולא בוחרים במקומך. אותו קורס בסמסטר אחר הוא תיקייה נפרדת, עם ההגשות וההגדרות שלו.",
       `השורה "עכשיו" מראה את ההגשה הראשונה שנמשכה ועוד לא הסתיימה, ומה מחכה בה. בלי הגשה כזו: האחרונה.`,
       "הפס הירוק: כמה מההגשות שנמשכו הסתיימו. הגשה הסתיימה כשכל השלבים שלה הסתיימו: יש לה מחוון, כל העבודות שבתיקייה נבדקו, אף עבודה לא מחכה לאדם, וכל מה שנבדק הוחזר למודל. עבודות שנמשכו אחרי זה פותחות אותה שוב.",
       "המספרים באים מהתיקייה המשותפת דרך המערכת במחשב הזה, ומתעדכנים לבד כמה שניות אחרי שמשהו בתיקייה משתנה, גם כשמישהו אחר בצוות עובד."]],
     course: ["ההגשות של הקורס", [
-      `שורה לכל הגשה, מהגשה 0 עד הגשה 9. הגשה שעוד אין לה תיקייה: "עוד לא נמשכה".`,
+      `שורה לכל הגשה שיש לה תיקייה בקורס, בסמסטר הזה. הגשה שנפתחה מראש (בכפתור "הוספה" של האתר הנוכחי) ועוד אין לה מזהה מודל: "עוד לא נמשכה".`,
       "<b>נמשכו</b>: עבודות בתיקייה. <b>נבדקו</b>: יש להן ציון. <b>מחכות לאדם</b>: הבדיקה ביקשה שאדם יסתכל (סעיף שלא נקרא גם בהגדלה, קובץ שלא נבדק, בדיקה שנכשלה), ואף אחד עוד לא שמר אותן. <b>אושרו</b>: אדם אישר או ערך את הציון. <b>הוחזרו</b>: ה-PDF המסומן עלה למודל כמו שהוא עכשיו.",
       "<b>לחיצה על שורה</b> פותחת את לוח הבקרה של ההגשה.",
       `<b>"הגדרות הקורס"</b> חלות על כל ההגשות בטבלה.`]],
@@ -123,8 +124,8 @@
       "<b>הציונים</b> עולים אחרי הקבצים, באותה הדבקה ובאותו \"כן\": הסקריפט מביא את גיליון הציונים של מודל, המערכת ממלאת אותו לפי מספר המשתתף, והוא מאושר במודל רק כשמספר הציונים בדף האישור תואם.",
       `העלאה של חלק מהעבודות ("רק מה שעברתי", "רק מה שסימנתי") מחכה להחלטה על מודל, ועוד לא נתמכת.`]],
     csScope: ["הגדרות הקורס", [
-      "<b>מה נשמר כאן:</b> רמת הבדיקה, ממה להתעלם, הציון במודל, הכללים לקורס והמלל החופשי (בלשונית \"במילים שלי\"). הכול חל על כל ההגשות של הקורס.",
-      `<b>"שמור"</b> כותב קובץ משלך בתיקיית הקורס בתיקייה המשותפת (Course settings/&lt;השם שלך&gt;.json). כל אחד בצוות כותב רק לקובץ שלו, וההגדרות שנשמרו אחרונות (לפי השעה) הן שבתוקף, בכל המחשבים.`,
+      "<b>מה נשמר כאן:</b> רמת הבדיקה, ממה להתעלם, הציון במודל, הכללים לקורס והמלל החופשי (בלשונית \"במילים שלי\"). הכול חל על כל ההגשות של הקורס בסמסטר הזה. אותו קורס בסמסטר אחר שומר הגדרות משלו.",
+      `<b>"שמור"</b> כותב קובץ משלך בתיקיית הקורס של הסמסטר בתיקייה המשותפת (&lt;שנה&gt;/&lt;סמסטר&gt;/&lt;קורס&gt;/Course settings/&lt;השם שלך&gt;.json). כל אחד בצוות כותב רק לקובץ שלו, וההגדרות שנשמרו אחרונות (לפי השעה) הן שבתוקף, בכל המחשבים.`,
       "<b>הבדיקה</b> קוראת את הרמה, ממה להתעלם, הכללים והמלל החופשי פעם אחת, כשהיא מתחילה, ושולחת אותם ל-Claude יחד עם המחוון בכל עבודה. בדיקה שכבר התחילה, במחשב הזה או אצל מישהו אחר בצוות, ממשיכה עד הסוף עם ההגדרות שהיו כשהתחילה, וההגדרות החדשות חלות מהבדיקה הבאה. עבודה שכבר נבדקה לא משתנה עד שבודקים אותה שוב.",
       "<b>הציון במודל</b> נקבע לפי ההגדרה כשמכינים את ההעלאה הבאה. הגשה שיש לה מדיניות ציון משלה (כמו הגשה 0 באלגברה לינארית) נשארת איתה.",
       "קורס שאף אחד לא שמר לו הגדרות נבדק ועולה למודל בדיוק כמו היום. סקיל בדיקה של מחוון (grade-&lt;קורס&gt;-&lt;מספר&gt;) שנבנה לפני השינוי בודק לפי ההגדרות שהיו כשנבנה, עד שבונים אותו מחדש.",
@@ -189,6 +190,9 @@
   const S = {
     state: null, me: null, error: null, loading: true,
     courseId: null, assignmentId: null,
+    // the year and semester (#201): see NM.settle / goToPeriod. picking: after a move to a period without what was open,
+    // nothing is chosen until the person picks; memory: the course name and assignment number to come back to
+    year: null, semester: null, picking: false, memory: null,
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
     rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
     retry: {},  // per work: a save that was written only partly (409), {body, before, why, updated}, to save again
@@ -218,13 +222,19 @@
   let lastSig = null, lastVersion = null, touchedAt = 0;
 
   const courses = () => (S.state ? NM.coursesOf(S.state) : []);
-  const course = (id = S.courseId) => courses().find((c) => c.id === id) || courses()[0] || null;
+  // a course is chosen in the period shown (NM.settle keeps one chosen whenever there are courses and nobody is picking)
+  const course = (id = S.courseId) => courses().find((c) => c.id === id) || null;
+  const SEL_KEYS = ["courseId", "assignmentId", "year", "semester", "picking", "memory"];
+  const sel = () => Object.fromEntries(SEL_KEYS.map((k) => [k, S[k]]));
+  const setSel = (x) => { SEL_KEYS.forEach((k) => { S[k] = x[k] === undefined ? null : x[k]; }); S.picking = !!S.picking; };
+  const period = () => NM.viewPeriod(S.state, sel());
+  const periodText = () => NM.periodTitle(period());
   const courseAsgs = (cid = S.courseId) => (course(cid) || { assignments: [] }).assignments;
   const asg = (id) => (S.state ? S.state.assignments.find((a) => a.id === id) : null);
   const pulledOf = NM.pulledOf;  // has works in its folder
   // the assignment a course is "at" (NM.currentOf: the first pulled one not finished yet, else the last pulled, else the first slot)
   const currentOf = (cid) => NM.currentOf(courseAsgs(cid));
-  const cur = () => asg(S.assignmentId) || currentOf(S.courseId);
+  const cur = () => asg(S.assignmentId) || (S.picking ? null : currentOf(S.courseId));
   const shortTitle = (A) => String(A.title || "").split(" - ")[0];
   const when = (iso) => {
     const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
@@ -234,15 +244,8 @@
   const isOpen = (A) => !!A.due && new Date(A.due) > new Date();
   const initials = (name) => String(name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("");
 
-  function pickDefaults() {
-    const list = courses();
-    if (!list.length) { S.courseId = null; S.assignmentId = null; return; }
-    if (!list.some((c) => c.id === S.courseId)) {
-      S.courseId = (list.find((c) => pulledOf(c.assignments).length) || list[0]).id;
-      S.assignmentId = null;
-    }
-    if (!courseAsgs().some((a) => a.id === S.assignmentId)) S.assignmentId = (currentOf(S.courseId) || {}).id || null;
-  }
+  // the first load opens on the assignment of the last pull; later loads keep what is chosen (NM.settle)
+  function pickDefaults() { setSel(NM.settle(S.state || {}, sel())); }
 
   // ---------- תצוגה: עזרים משותפים ----------
   const STAGES = [
@@ -297,9 +300,17 @@
   }
   function coursesView() {
     const greeting = NM.hello(person(), S.me && S.me.name);  // signed in: "שלום, <first name>" from the permissions list
-    return `<div class="page-head"><div>${greeting ? `<p class="hello">${esc(greeting)}</p>` : ""}<h1>הקורסים שלי</h1><p>אלה הקורסים שלך: בוחרים קורס, ומשם הגשה.</p></div>
+    const where = periodText();
+    return `<div class="page-head"><div>${greeting ? `<p class="hello">${esc(greeting)}</p>` : ""}<h1>הקורסים שלי</h1><p>אלה הקורסים שלך${where ? ` ב${esc(where)}` : ""}: בוחרים קורס, ומשם הגשה. שנה וסמסטר אחרים בבוררים למעלה.</p></div>
         <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
-      ${courses().length ? `<div class="course-cards">${courses().map((c) => {
+      ${courseCards()}`;
+  }
+  // the cards of the courses in the year and semester shown
+  function courseCards() {
+    const list = NM.coursesIn(S.state || {}, period());
+    if (!courses().length) return panel("אין קורסים", `<div class="empty"><strong>אין קורסים בתיקייה המשותפת</strong>קורס נפתח באתר הנוכחי, בכפתור ״הוספה״, בתוך שנה וסמסטר.</div>`);
+    if (!list.length) return panel("אין קורסים", `<div class="empty"><strong>${esc(NM.chooseLine(S.state, sel())[0])}</strong>${esc(NM.chooseLine(S.state, sel())[1])}</div>`);
+    return `<div class="course-cards">${list.map((c) => {
         const real = pulledOf(c.assignments), A = currentOf(c.id), done = real.filter(NM.finished).length;
         const works = real.reduce((n, a) => n + NM.countsOf(a).pulled, 0);
         return `<a class="ccard" href="#course" data-course="${c.id}">
@@ -308,18 +319,29 @@
             <div class="bar" title="${done} מתוך ${real.length} הגשות הסתיימו"><i style="width:${real.length ? (100 * done) / real.length : 0}%"></i></div>
             <footer><span>${real.length ? `${done} מתוך ${real.length} הגשות הסתיימו` : "עוד לא נמשכה אף הגשה"}</span><span class="link">לקורס ←</span></footer>
           </a>`;
-      }).join("")}</div>` : panel("אין קורסים", `<div class="empty"><strong>אין קורסים בתיקייה המשותפת</strong>תיקייה לכל קורס נוצרת בתוך "Exercise Checking System".</div>`)}`;
+      }).join("")}</div>`;
+  }
+  // a page that needs a course or an assignment while none is chosen (after a move to a year or semester without
+  // them): what to pick, then the period's courses or the course's assignments to pick from
+  function chooseView() {
+    const [head, line] = NM.chooseLine(S.state || {}, sel()), c = course();
+    return `<div class="page-head"><div><h1>${esc(head)}</h1><p>${esc(line)}</p></div></div>
+      ${c ? courseTable(c, courseAsgs()) : courseCards()}`;
   }
 
   // ---------- ההגשות של קורס ----------
   function courseView() {
     const c = course(), list = courseAsgs();
-    if (!c) return coursesView();
+    if (!c) return chooseView();
+    return `<div class="page-head"><div><h1>${esc(c.name)}</h1><p>${esc(periodText())}. ההגשות של הקורס בסמסטר הזה, כמו שהן בתיקייה המשותפת. הגדרות הקורס חלות על כולן.</p></div>
+        <a class="btn secondary" href="#course-settings" style="margin-inline-start:auto">${ICON.sliders}הגדרות הקורס</a></div>
+      ${courseTable(c, list)}`;
+  }
+  function courseTable(c, list) {
     const rbTag = (A) => (A.empty ? `<span class="tag">—</span>` : A.noRubric ? `<span class="tag warn">אין</span>` : `<span class="tag ok">יש</span>`);
     const num = (A, n) => (A.empty ? `<span class="muted">—</span>` : n);
-    return `<div class="page-head"><div><h1>${esc(c.name)}</h1><p>ההגשות של הקורס, כמו שהן בתיקייה המשותפת. הגדרות הקורס חלות על כולן.</p></div>
-        <a class="btn secondary" href="#course-settings" style="margin-inline-start:auto">${ICON.sliders}הגדרות הקורס</a></div>
-      ${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מחוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
+    if (!list.length) return panel("ההגשות", `<div class="empty"><strong>ב${esc(c.name)} עוד אין מטלות בסמסטר הזה</strong>מטלות לקורס נפתחות באתר הנוכחי, בכפתור ״הוספה״.</div>`);
+    return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מחוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
         ${list.map((A) => {
           const n = NM.countsOf(A);
           return `<tr class="clickable ${A.empty ? "slot-empty" : ""}" data-asg="${A.id}">
@@ -336,7 +358,7 @@
   // ---------- לוח הבקרה של הגשה ----------
   function homeView() {
     const A = cur(), c = course();
-    if (!A || !c) return coursesView();
+    if (!A || !c) return chooseView();
     const n = NM.countsOf(A), st = NM.stageOf(A), rubric = A.rubric || [];
     const total = rubric.reduce((s, q) => s + (Number(q.points) || 0), 0);
     const g = NM.gradesOf(A);
@@ -356,8 +378,8 @@
         ${n.review && n.graded > n.returned ? `<p class="stage-warn">${ICON.flag}${plural(n.review, "עבודה אחת מחכה", "מחכות")} לאדם</p>` : ""}`,
     };
     const go = { pull: [ICON.pull, "לעמוד המשיכה"], rubric: [ICON.rubric, "לעמוד המחוון"], grade: [ICON.grade, "לעמוד הבדיקה"], review: [ICON.eye, "לסקירה ולהעלאה"] };
-    const head = A.empty ? `${esc(c.name)}. ההגשה עוד לא נמשכה: אין לה עדיין תיקייה בתיקייה המשותפת.`
-      : `${esc(c.name)}. מועד הגשה ${esc(when(A.due))}. ${rubric.length ? `${rubric.length} סעיפים, ${total} נקודות.` : "עוד אין מחוון."}`;
+    const head = A.empty ? `${esc(c.name)}, ${esc(periodText())}. ההגשה עוד לא נמשכה: אין לה עדיין מזהה מודל.`
+      : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${rubric.length ? `${rubric.length} סעיפים, ${total} נקודות.` : "עוד אין מחוון."}`;
     return `<div class="page-head"><div><h1>${esc(A.title)}</h1><p>${head}</p></div>
         <span style="margin-inline-start:auto">${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
       <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, name, href], i) => `
@@ -385,7 +407,7 @@
   // browser in the current site's keys. Building a rubric stays in the current site's way (the design's part 6)
   function rubricView() {
     const A = cur();
-    if (!A) return coursesView();
+    if (!A) return chooseView();
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
     const kind = A.noRubric || (!rubric.length && !k) ? "todo" : "done";
     const status = A.noRubric ? "אין מחוון" : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
@@ -700,7 +722,7 @@
 
   function gradeView() {
     const A = cur();
-    if (!A) return coursesView();
+    if (!A) return chooseView();
     const G = S.grade, I = NM.gradeInfo(A, myName()), n = NM.countsOf(A), job = gradeRunOf(A);
     const p = job ? NM.gradeProgress(job) : null, other = otherGradeRun(A), stopping = G.stopping || !!(job && job.stopping);
     const kind = job ? "running" : KIND[NM.stageOf(A).grade];
@@ -911,7 +933,7 @@
       const other = !total && (rep.routed || []).find((x) => x.total);
       const target = other && asgOf(other.course, other.assignment);
       if (target) {
-        S.courseId = target.courseId; S.assignmentId = target.id; P.report.aid = target.id;
+        setSel(NM.chooseAssignment(S.state, sel(), target.id)); P.report.aid = target.id;
         render();
         toast(`ה-ZIP שייך ל${target.title}, אז עברתי אליה: ${plural(other.total, "הגשה אחת נקלטה", "הגשות נקלטו")}`);
       } else {
@@ -1006,7 +1028,7 @@
 
   function pullView() {
     const A = cur();
-    if (!A) return coursesView();
+    if (!A) return chooseView();
     const P = S.pull, h = S.health, n = NM.countsOf(A), run = P.run && P.run.aid === A.id ? P.run : null;
     const other = !!P.run && !run, otherA = other && asg(P.run.aid);
     const v = run ? NM.pullProgress(run.p) : null;
@@ -1392,7 +1414,7 @@
 
   function reviewView() {
     const A = cur();
-    if (!A) return coursesView();
+    if (!A) return chooseView();
     // a viewer who does not see works and grades: one calm line, and no call for "עברתי", pages or notes
     if (!NM.sees(person(), "works", A.courseFolder)) return `<div class="page-head"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div></div>
       ${denyBanner(NM.NO_WORKS)}`;
@@ -2159,7 +2181,7 @@
 
   function courseSettingsView() {
     const c = course(), folder = courseFolder();
-    if (!c || !folder) return coursesView();
+    if (!c || !folder) return chooseView();
     const free = route() === "course-free";
     if (!S.csEdit[folder]) csLoad(folder);
     const E = S.csEdit[folder], ready = !!E.draft;
@@ -2170,7 +2192,7 @@
     const body = E.loading ? `<div class="banner">${ICON.spin}<div>טוען את הגדרות הקורס…</div></div>`
       : E.loadError ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>ההגדרות לא נטענו.</b> ${esc(E.loadError)}.</div><button class="btn secondary small" data-act="cs-retry">לנסות שוב</button></div>`
       : `<fieldset class="plain-set" ${mayNot("settings") ? "disabled" : ""}>${free ? csFreeHTML(E, c) : csSettingsHTML(E)}</fieldset>${csBarHTML(E)}`;
-    return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}. ${CS_SCOPE}</p></div>
+    return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}, ${esc(periodText())}. ${CS_SCOPE}</p></div>
         <span class="cs-head-side">${savedBy}${lgBtn("csScope")}</span></div>
       ${lgBox("csScope", true)}
       <div class="tabs cs-tabs" role="tablist">
@@ -2277,7 +2299,8 @@
   // the admin sees everyone, a course manager only the graders of their courses; what the server refuses, does not happen.
   const ACC = { data: null, loading: false, error: "", busy: false, open: {},
     draft: { email: "", name: "", role: "editor", courses: [] }, course: { name: "", title: "", manager: "" } };
-  const accTitle = (folder) => (courses().find((c) => c.folder === folder) || {}).name || folder;
+  // the permissions list holds course NAMES ("Linear Algebra", every semester): its Hebrew name from any semester's folder
+  const accTitle = (name) => (courses().find((c) => NM.courseName(c.folder) === name) || {}).name || name;
   async function accLoad() {
     if (ACC.loading) return;
     ACC.loading = true;
@@ -2478,10 +2501,18 @@
     s.hidden = !open;
     requestAnimationFrame(() => s.classList.toggle("on", open));
   }
+  // year, semester, course, assignment (NM.pickers, as the current site's renderPickers): written again only when they
+  // changed, so a reload from OneDrive does not close a list that is open now
   function renderPickers() {
-    const cs = $("#course-select"), as = $("#assignment-select");
-    cs.innerHTML = courses().map((c) => `<option value="${c.id}" ${c.id === S.courseId ? "selected" : ""}>${esc(c.name)}</option>`).join("");
-    as.innerHTML = courseAsgs().map((a) => `<option value="${a.id}" ${a.id === S.assignmentId ? "selected" : ""}>${esc(a.title)}${a.empty ? " (עוד לא נמשכה)" : ""}</option>`).join("");
+    const P = NM.pickers(S.state || {}, sel());
+    for (const [id, pk] of [["year-select", P.year], ["semester-select", P.semester], ["course-select", P.course], ["assignment-select", P.assignment]]) {
+      const el = $("#" + id);
+      const html = pk.options.map((o) => `<option value="${esc(o.value)}" ${o.selected ? "selected" : ""} ${o.placeholder ? "disabled" : ""}>${esc(o.label)}</option>`).join("");
+      if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+      const picked = pk.options.find((o) => o.selected);
+      if (picked && el.value !== picked.value) el.value = picked.value;
+      el.disabled = pk.disabled;
+    }
   }
 
   let lastView = "";
@@ -2649,9 +2680,10 @@
     if (route() === "access" && accClick(t)) { e.preventDefault(); return; }
 
     const cc = t.closest("[data-course]");
-    if (cc) { S.courseId = cc.dataset.course; S.assignmentId = (currentOf(S.courseId) || {}).id || null; S.work = null; }
+    if (cc) { setSel(NM.chooseCourse(S.state, sel(), cc.dataset.course)); S.work = null; }
     const ar = t.closest("[data-asg]");
-    if (ar) { S.assignmentId = ar.dataset.asg; S.work = null; location.hash = "#home"; return; }
+    // a row of the course page goes to the assignment's board; on the board itself (chooseView) the hash is already #home
+    if (ar) { setSel(NM.chooseAssignment(S.state, sel(), ar.dataset.asg)); S.work = null; if (route() === "home") render(); else location.hash = "#home"; return; }
     const navA = t.closest("#sidebar a");
     if (navA) {
       const why = openFirst((navA.getAttribute("href") || "").replace(/^#/, ""));
@@ -2808,7 +2840,8 @@
     const t = e.target;
     // the course settings are per course: another assignment of the same course keeps the form, another course waits for it
     const to = t.id === "assignment-select" ? route() : undefined;
-    if ((t.id === "course-select" || t.id === "assignment-select") && openFirst(to)) { toast(openFirst(to), ICON.warn); renderPickers(); return; }
+    const PICKERS = ["year-select", "semester-select", "course-select", "assignment-select"];
+    if (PICKERS.includes(t.id) && openFirst(to)) { toast(openFirst(to), ICON.warn); renderPickers(); return; }
     if (t.dataset && t.dataset.cs) {  // the radios and switches of the course settings
       const E = csOf();
       if (!E || !E.draft || E.busy) return;
@@ -2819,12 +2852,20 @@
       csChanged(E); render();
       return;
     }
+    // another year or semester: the same course and assignment there if they exist, else "יש לבחור…" (NM.goToPeriod)
+    if (t.id === "year-select" || t.id === "semester-select") {
+      const here = period() || {};
+      setSel(t.id === "year-select" ? NM.goToPeriod(S.state, sel(), t.value, null) : NM.goToPeriod(S.state, sel(), here.year, t.value));
+      S.work = null;
+      if (CS_ROUTES.includes(route())) csForget();
+      render(); return;
+    }
     if (t.id === "course-select") {
-      S.courseId = t.value; S.assignmentId = (currentOf(t.value) || {}).id || null; S.work = null;
+      setSel(NM.chooseCourse(S.state, sel(), t.value)); S.work = null;
       if (CS_ROUTES.includes(route())) csForget();  // the other course's settings are read again, so its header is current
       render(); return;
     }
-    if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
+    if (t.id === "assignment-select") { setSel(NM.chooseAssignment(S.state, sel(), t.value)); S.work = null; render(); return; }
     if (t.dataset && t.dataset.upPick) { S.up.scope = t.dataset.upPick; render(); return; }
     if (t.matches && t.matches("[data-key-file]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.file = (t.files && t.files[0]) || null; d.changed = true; render(); } return; }
     if (t.dataset && t.dataset.keyPt != null) {  // "חסר ניקוד" follows when the field is left (not drawn again: the next field keeps its click)

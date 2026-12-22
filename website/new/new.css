@@ -574,3 +574,6 @@ tr.slot-empty td b { font-weight: 500; }
 /* ---------- "הרשאות" (the current site's access.js cards, styles.css .acc-*), in /new's width ---------- */
 .acc-person, .acc-add, .acc-panel { max-width: 920px; }
 .acc-add h2 { font-family: var(--font-display); }
+
+/* four pickers (year, semester, course, assignment, #201) on a phone: two rows of two, so each one is readable */
+@media (max-width: 640px) { .pickers .picker { flex: 1 1 calc(50% - 10px); } }
