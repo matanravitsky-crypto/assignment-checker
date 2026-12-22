@@ -254,12 +254,33 @@ def test_build_freezes_the_settings_and_check_sees_a_change(data, tmp_path, monk
     assert there.instructions == here.instructions
     assert one_submission.rubric(package / S.SNAPSHOT)["context"] == one_submission.rubric(assignment(data))["context"]
     # the skill on this computer has the same copy, and a teammate's computer takes it in as a new version
-    assert (skills / "grade-linear-1" / S.SNAPSHOT / course_rules.FROZEN).read_bytes() == frozen.read_bytes()
+    assert (skills / SKILL / S.SNAPSHOT / course_rules.FROZEN).read_bytes() == frozen.read_bytes()
     # the package keeps grading by the settings it was built with; a new save makes it behind again
     course_settings.save(course, "נועה", {"level": "lenient"})
     assert S.stale(package) == [course_rules.FROZEN]
     assert grade.load_context(package / S.SNAPSHOT).instructions == there.instructions
     assert S.main(["list"]) == 0 and "behind the rubric" in capsys.readouterr().out
+
+
+def test_the_package_freezes_the_settings_of_its_own_semester(data, tmp_path):
+    """The same course in another semester is another folder (<year>/<semester>/<course>), with settings of its own:
+    a package of 2026-2027 A freezes A's settings, and a save in Linear Algebra of another semester neither goes into
+    it nor makes it behind (the ruling of 2026-12-22: course settings are per semester, not shared)."""
+    from grading import course_rules
+    from moodle import course_settings
+    other = data / "2025-2026" / "B" / LINEAR
+    (other / "Assignment 1").mkdir(parents=True)
+    (other / "Assignment 1" / paths.INFO).write_text(json.dumps({"id": "3300001", "course": LINEAR}), encoding="utf-8")
+    course_settings.save(other, "נועה", {"level": "strict", "free": {"text": "רק בסמסטר ב"}})
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    assert not (package / S.SNAPSHOT / course_rules.FROZEN).exists() and S.stale(package) == []
+    course_settings.save(data / COURSE, "נועה", {"level": "lenient"})
+    assert S.stale(package) == [course_rules.FROZEN]
+    S.build("3438638", install_to=tmp_path / "skills")
+    frozen = json.loads((package / S.SNAPSHOT / course_rules.FROZEN).read_text(encoding="utf-8"))
+    assert frozen["level"] == "lenient" and frozen["free"]["text"] == "" and frozen == course_settings.read(data / COURSE)
+    course_settings.save(other, "נועה", {"level": "normal", "free": {"text": "שוב רק בסמסטר ב"}})
+    assert S.stale(package) == []
 
 
 def test_a_brought_rubric_is_drafted_with_the_course_settings(data, tmp_path):

@@ -132,7 +132,9 @@ def _settings_json(settings: dict) -> bytes:
 
 def frozen_settings(home: Path) -> bytes | None:
     """What `build` freezes as assignment/Course settings.json (grading/course_rules.py FROZEN): the settings of the
-    assignment's course, saved from the site, as grading reads them now (course_settings.read, with "at" and "by").
+    assignment's course in its own semester (the folder above it, <year>/<semester>/<course>: the same course in another
+    semester keeps settings of its own), saved from the site, as grading reads them now (course_settings.read, with
+    "at" and "by").
     None when the course has none saved: then the package has no such file, exactly as before the settings existed,
     and grades with no course block (a package's own folder has no course above it)."""
     s = course_settings.read(Path(home).parent)
