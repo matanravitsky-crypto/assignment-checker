@@ -167,8 +167,9 @@ def test_the_cli_prints_only_the_kinds_left_out_that_have_works(tmp_path, monkey
     import sys
 
     from moodle import __main__ as cli
+    from tests.layout import PERIOD
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
-    a = tmp_path / "Course" / "Assignment 1"
+    a = tmp_path / PERIOD / "Course" / "Assignment 1"  # the layout of #201: commands find assignments only in a semester
     a.mkdir(parents=True)
     (a / paths.INFO).write_text(json.dumps({"id": "3438636", "title": "הגשה 1"}, ensure_ascii=False), encoding="utf-8")
     write_csv(a / paths.KEY, KEY)
