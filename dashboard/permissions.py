@@ -58,6 +58,10 @@ GET = {
     "/api/sync/script.js": OPEN,   # קוד מהריפו, בלי נתונים
     "/api/sync/list": ADMIN,
     "/api/sync/file": ADMIN,
+    # הסקריפט שהודבק במודל (moodle/console_upload.js), ישר או דרך הלשונית של האתר: בלי מפתח כניסה. האסימון של הריצה
+    # הוא המפתח (_script_upload), כמו ב-POST של worksheet ו-result, שלא מגיעים לכאן בכלל
+    "/api/upload/script/next": OPEN,
+    "/api/upload/script/zip": OPEN,
 }
 
 POST = {
@@ -93,6 +97,11 @@ POST = {
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)
     "/api/course": ADMIN,          # הכפתור "הוספה": קורס חדש או מטלות נוספות, בשנה ובסמסטר
+    # הסקריפט שהודבק במודל: web_server.do_POST עונה להן לפני השער, כך שהשורות האלה לא נקראות. הן כאן כדי שהטבלה
+    # תכסה כל כתובת של השרת (test_every_address_of_the_server_is_in_the_table), ו-OPEN הוא מה שקורה בפועל:
+    # האסימון של הריצה הוא המפתח (_script_upload)
+    "/api/upload/script/result": OPEN,
+    "/api/upload/script/worksheet": OPEN,
 }
 
 STAFF_ROLES = ("admin", "manager", "editor")
