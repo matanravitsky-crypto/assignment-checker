@@ -3,13 +3,19 @@ real server (tests/new_ui/serve.py). Product code never imports it.
 
     build(target) -> target / "Exercise Checking System"
 
-Linear Algebra:
-  slot 0  "Assignment 0 - Sets and Complex Numbers": 24 works, all graded by the real grading.grade_assignment with
+The layout of the data folder since #201 (CLAUDE.md, "Years and semesters"): <year>/<semester>/<course>/<assignment>.
+Two years, 2025-2026 and 2026-2027, each with its three semesters A, B and C (most of them empty, as
+moodle/new_folders.open_years opens them), and:
+2026-2027/A/Linear Algebra (the semester of the last pull):
+  "Assignment 0 - Sets and Complex Numbers": 24 works, all graded by the real grading.grade_assignment with
           a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
           4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
-  slot 1  "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER.
-  slot 2  no folder: the server shows it as an empty slot (as it does slots 3 to 9).
-Discrete Mathematics: an empty course folder.
+  "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
+  "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
+2026-2027/A/Discrete Mathematics: an empty course folder.
+2025-2026/B/Linear Algebra, the same course a semester earlier: "Assignment 0 - Sets and Complex Numbers" with 6 works
+  pulled and none graded, and course settings of its own (OTHER saved "strict"), so the pickers have another
+  semester to switch to and the settings show they are per semester.
 
 Every name is made up (CLAUDE.md), students are numbers only, and no file holds a name, an ID number or an email:
 the key's participant ids and the Moodle ids are invented, and its "original folder" carries a number, not a name.
@@ -26,15 +32,21 @@ from pathlib import Path
 import pymupdf
 
 from grading import grade as grading
-from moodle import claims, paths, upload_log
+from moodle import claims, course_settings, new_folders, paths, upload_log
 
 SYSTEM = "Exercise Checking System"
 LA, DM = "Linear Algebra", "Discrete Mathematics"
+YEARS = ("2025-2026", "2026-2027")
+PERIOD, EARLIER = "2026-2027/A", "2025-2026/B"                   # <year>/<semester>
+LA_ID, DM_ID, EARLIER_ID = f"{PERIOD}/{LA}", f"{PERIOD}/{DM}", f"{EARLIER}/{LA}"  # course ids (paths.course_id)
 GRADED = "Assignment 0 - Sets and Complex Numbers"
 PULLED = "Assignment 1 - Vectors"
 EMPTY_SLOT = 2
+EMPTY = f"Assignment {EMPTY_SLOT}"
+EARLIER_HW = GRADED                                              # the same assignment, a semester earlier
 ME, OTHER = "מתן", "יוסי"
-N_GRADED, N_PULLED = 24, 18
+N_GRADED, N_PULLED, N_EARLIER = 24, 18, 6
+EARLIER_LEVEL = "strict"                                         # the earlier semester's course settings
 
 MINE = [f"{i:04d}" for i in range(1, 15)]            # graded by ME
 THEIRS = [f"{i:04d}" for i in range(15, N_GRADED + 1)]  # graded by OTHER
@@ -166,7 +178,9 @@ def _details(moodle_id: str, folder: str, title: str, rubric: list[dict], due: s
 def build(target: Path) -> Path:
     """The made-up data folder under `target`. Returns `target / "Exercise Checking System"`."""
     root = Path(target) / SYSTEM
-    la, dm = root / LA, root / DM
+    root.mkdir(parents=True, exist_ok=True)
+    new_folders.open_years(root, YEARS[0], YEARS[-1])
+    la, dm = root / LA_ID, root / DM_ID
     dm.mkdir(parents=True, exist_ok=True)
 
     a0 = _assignment(la, GRADED, _details("99000001", GRADED, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
@@ -194,4 +208,13 @@ def build(target: Path) -> Path:
     a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
+
+    empty = la / EMPTY  # as new_folders.add_course opens one: details with no Moodle id, the folder to grade from
+    (empty / paths.TO_GRADE).mkdir(parents=True)
+    (empty / paths.INFO).write_text(json.dumps({"course": LA, "name": EMPTY}), encoding="utf-8")
+
+    earlier = root / EARLIER_ID
+    _assignment(earlier, EARLIER_HW, _details("99000003", EARLIER_HW, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
+                                              "2026-03-20T23:59:00"), "2026-03-21T00:05:00", N_EARLIER, seed=13)
+    course_settings.save(earlier, OTHER, {"level": EARLIER_LEVEL})
     return root

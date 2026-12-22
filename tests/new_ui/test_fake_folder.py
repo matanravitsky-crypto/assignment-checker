@@ -12,7 +12,7 @@ import pytest
 
 from dashboard import actions
 from grading import grade as grading
-from moodle import claude_code, claude_driver, paths
+from moodle import claude_code, claude_driver, course_settings, paths
 from tests.new_ui import fake_folder, serve
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,22 +46,40 @@ def state(built) -> dict:
         return actions.state(built)
 
 
-def _course(state: dict, name: str) -> list[dict]:
-    (cid,) = [c["id"] for c in state["courses"] if c["name"] == name]
+def _course(state: dict, course_id: str) -> list[dict]:
+    """The assignments of one course of one semester, by its id ("2026-2027/A/Linear Algebra")."""
+    (cid,) = [c["id"] for c in state["courses"] if c["folder"] == course_id]
     return [a for a in state["assignments"] if a["courseId"] == cid]
 
 
-def test_two_courses_ten_slots_each(state):
-    assert sorted(c["name"] for c in state["courses"]) == ["אלגברה לינארית", "מתמטיקה בדידה"]
-    assert all(a["empty"] for a in _course(state, "מתמטיקה בדידה"))
-    la = _course(state, "אלגברה לינארית")
-    assert len(la) == 10
-    assert [bool(a.get("empty")) for a in la] == [False, False] + [True] * 8
-    assert la[fake_folder.EMPTY_SLOT]["empty"] and la[fake_folder.EMPTY_SLOT]["subs"] == []
+def test_two_years_of_semesters_and_the_courses_in_them(state):
+    """The layout of #201: two years with A, B and C each; Linear Algebra in two semesters, Discrete Mathematics in one."""
+    assert [(p["year"], p["semester"]) for p in state["periods"]] == [(y, s) for y in fake_folder.YEARS for s in "ABC"]
+    assert [(c["folder"], c["name"]) for c in state["courses"]] == [
+        (fake_folder.EARLIER_ID, "אלגברה לינארית"), (fake_folder.DM_ID, "מתמטיקה בדידה"), (fake_folder.LA_ID, "אלגברה לינארית")]
+    assert _course(state, fake_folder.DM_ID) == []
+    la = _course(state, fake_folder.LA_ID)
+    assert [(a["folder"], bool(a["empty"])) for a in la] == [
+        (fake_folder.GRADED, False), (fake_folder.PULLED, False), (fake_folder.EMPTY, True)]
+    assert la[fake_folder.EMPTY_SLOT]["subs"] == [] and la[fake_folder.EMPTY_SLOT]["moodleId"] is None
+    assert all(a["courseFolder"] == fake_folder.LA_ID for a in la)
+
+
+def test_the_earlier_semester_has_one_pulled_assignment_and_settings_of_its_own(state, built):
+    (a,) = _course(state, fake_folder.EARLIER_ID)
+    assert a["folder"] == fake_folder.EARLIER_HW and a["moodleId"] == "99000003" and a["pulledAt"] == "2026-03-21T00:05"
+    assert len(a["subs"]) == fake_folder.N_EARLIER and {s["status"] for s in a["subs"]} == {"pulled"}
+    assert course_settings.read(built / fake_folder.EARLIER_ID)["level"] == fake_folder.EARLIER_LEVEL
+    assert course_settings.read(built / fake_folder.LA_ID)["at"] is None  # the current semester saved none
+
+
+def test_the_last_pull_is_in_the_current_semester(state):
+    last = max((a for a in state["assignments"] if a["pulledAt"]), key=lambda a: a["pulledAt"])
+    assert (last["courseFolder"], last["folder"]) == (fake_folder.LA_ID, fake_folder.PULLED)
 
 
 def test_slot_0_has_24_graded_works_that_vary(state):
-    a = _course(state, "אלגברה לינארית")[0]
+    a = _course(state, fake_folder.LA_ID)[0]
     subs = a["subs"]
     assert a["folder"] == fake_folder.GRADED and a["moodleId"] == "99000001" and not a["noRubric"]
     assert len(subs) == fake_folder.N_GRADED
@@ -76,7 +94,7 @@ def test_slot_0_has_24_graded_works_that_vary(state):
 
 
 def test_slot_1_is_pulled_and_not_graded(state):
-    a = _course(state, "אלגברה לינארית")[1]
+    a = _course(state, fake_folder.LA_ID)[1]
     assert a["folder"] == fake_folder.PULLED and not a["noRubric"]
     assert len(a["subs"]) == fake_folder.N_PULLED
     assert {s["status"] for s in a["subs"]} == {"pulled"}
@@ -142,7 +160,7 @@ def test_serve_access_makes_a_made_up_list_and_a_session_with_no_google(tmp_path
     from moodle import access
     monkeypatch.setattr(web_server, "_sessions", auth.Sessions())
     root = tmp_path / "data"
-    (root / fake_folder.LA).mkdir(parents=True)
+    (root / fake_folder.LA_ID).mkdir(parents=True)
     key, until, email = serve.open_access(root, "editor", fake_folder.LA, ["grade", "review"])
     assert access.enabled(root) and all(p["email"].endswith("@example.com") for p in access.read(root))
     who = access.person(root, web_server._sessions.who(key))
@@ -185,7 +203,7 @@ opened = []
 os.startfile = lambda *x, **k: opened.append(x)  # stands for Explorer (also where os has none): serve.patch replaces it
 serve.patch(tmp)
 root = tmp / "shared" / fake_folder.SYSTEM
-a = root / fake_folder.LA / fake_folder.GRADED
+a = root / fake_folder.LA_ID / fake_folder.GRADED
 a.mkdir(parents=True)
 (a / paths.INFO).write_text(json.dumps(fake_folder._details("99000001", fake_folder.GRADED, "Assignment 0", fake_folder.RUBRIC0,
                                                            "2026-11-20T23:59:00")), encoding="utf-8")
@@ -202,7 +220,7 @@ def post(path, body):
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
-where = {"course": fake_folder.LA, "assignment": fake_folder.GRADED}
+where = {"course": fake_folder.LA_ID, "assignment": fake_folder.GRADED}
 out = {
     "pull script": post("/api/pull", {**where, "script": True}),
     "pull by script": post("/api/pull", {**where, "byScript": True}),

@@ -2,7 +2,8 @@
 
     python -m tests.new_ui.serve [--port 8766] [--no-name] [--access ROLE [--course NAME] [--can a,b]]
 
-Builds the folder in a temp dir (about a minute: the 24 works are graded by the real grading code with a fake Claude),
+Builds the folder in a temp dir, in the year/semester layout (2025-2026 and 2026-2027, A/B/C; about a minute: the 24
+works are graded by the real grading code with a fake Claude),
 points this process only at it, and serves the real dashboard.web_server.Handler at http://localhost:8766/new/ (the
 current site at http://localhost:8766/). Never port 8765, where the real system of this computer runs, and never
 web_server.serve(): no scheduler, no self-update, no skills, no public board. Nothing here reaches Claude, Chrome,
@@ -16,8 +17,9 @@ Moodle, OneDrive, the desktop or the repo's .env:
   - "my name" (POST /api/me) is saved to a .env in the temp dir. --no-name starts with no name, to see that panel.
 --access ROLE puts the interface behind the sign-in and permissions (dashboard/permissions.py), with no Google: a
 made-up permissions list in the temp data folder (an admin, lecturer@example.com), a made-up person of ROLE (admin,
-manager, editor or viewer; of --course only, default Linear Algebra; an editor's actions narrowed with --can, e.g.
-grade,review), and a session for that person in the server's own sessions. Opening
+manager, editor or viewer; of --course only, default Linear Algebra: a course NAME, as the permissions list holds it,
+so it holds in every semester; an editor's actions narrowed with --can, e.g. grade,review), and a session for that
+person in the server's own sessions. Opening
 http://localhost:8766/test-sign-in puts that session in the browser (as auth.js keeps it) and goes on to /new/;
 without it, /new/ shows the sign-in screen.
 Removes the temp dir when it ends with Ctrl+C or an error (a killed process leaves it in %TEMP%).
@@ -181,7 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--no-name", action="store_true", help="start with no GRADER_NAME (the name panel)")
     ap.add_argument("--access", choices=sorted(PEOPLE), help="behind the sign-in, as a made-up person of this role")
-    ap.add_argument("--course", default="Linear Algebra", help="--access: the course of a manager, editor or viewer")
+    ap.add_argument("--course", default="Linear Algebra",
+                    help="--access: the course NAME of a manager, editor or viewer (every semester of it)")
     ap.add_argument("--can", default=None, help="--access editor: only these actions, e.g. grade,review")
     args = ap.parse_args(argv)
     if args.port == REAL_PORT:
