@@ -80,6 +80,14 @@ RUBRIC_PDF = "Rubric.pdf"                     # the same rubric for people
 RUBRIC_NOTES = "Working notes"                # the committee's folder: rubric.json, findings, the agents' reports
 RUBRIC_JSON = "rubric.json"                    # in RUBRIC_NOTES: the one source the rubric builder renders Rubric.md and Rubric.pdf from
 RUBRIC_LOG = "Rubric PDF changelog.md"        # in RUBRIC_NOTES: every round of remarks, and the approval
+# The new interface's rubric part (rubric/): a run's lock, the draft that is never sent to grading until the TA approves it,
+# the open questions of a run, the TA's remarks, and what the grading round learned (a proposal, never applied by itself)
+RUBRIC_LOCK = "Rubric run in progress.txt"    # in RUBRIC_NOTES: "<name> (<PC>) <time>" or "<user> (<host>) pid=N", younger than 24 hours = a run
+RUBRIC_DRAFT = "Draft"                        # in RUBRIC_NOTES: the working copy of the rubric files, next to the approved ones
+DILEMMAS = "Dilemmas.json"                    # in RUBRIC_NOTES: what the committee could not decide, for the TA
+RUBRIC_REMARKS = "Rubric remarks"             # in RUBRIC_NOTES: one file per person with the remarks they gave
+GRADING_NOTES_MD = "הערות לבדיקה.md"          # in the pedagogy folder: notes for the grading bot (a top-level .md, so grading sends it)
+LEARNED_PROPOSALS = "Learned rule proposals"  # in the COURSE folder: rules the grading rounds suggest, waiting for a person
 # One grading skill per assignment, built from its approved rubric (tools/assignment_skill.py), in the COURSE folder:
 # "<course>/Grading skills/<skill name>/". Not in the assignment folder and not at the top of the data folder, where
 # the site would take it for an assignment or a course

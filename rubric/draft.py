@@ -1,0 +1,256 @@
+"""הטיוטה של המחוון, הנעילה שלה והגנה על עותקים מתנגשים של OneDrive.
+
+המחוון המאושר יושב ב-`פדגוגי/` (`Rubric.md`, `Rubric.pdf`, `Working notes/rubric.json`...) ובדיקה שולחת ל-Claude רק את
+הקבצים שבראש `פדגוגי/`. הטיוטה היא עותק עבודה ב-`פדגוגי/Working notes/Draft/`: שום דבר ממנה לא נשלח לבדיקה עד
+שהמסירה מחליפה בה את המאושר.
+
+**נעילה**: ריצת מחוון אחת בכל פעם לכל מטלה, בכל המחשבים: `Working notes/Rubric run in progress.txt`, כמו בסקיל
+rubric-builder ("<שם> (<מחשב>) <שעה>", צעיר מ-24 שעות = ריצה) וכמו `moodle/lock.py` ("<משתמש> (<מחשב>) pid=N").
+`holding` לוקחת אותה לכל ריצה (עבודת רקע), `writing` היא כל כתיבה לקבצי המחוון: היא נעצרת (`Busy`) כשמחשב אחר מחזיק
+נעילה טרייה או כשחוט אחר במחשב הזה מחזיק אותה, ונעצרת (`Conflict`) כש-OneDrive השאיר עותק מתנגש, ואז כותבים בנעילה של
+התהליך (`atomic.process_lock`) כדי ששני חוטים לא יכתבו יחד.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import threading
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from moodle import atomic, lock, paths
+
+LOCK_MINUTES = 24 * 60            # הכלל של הסקיל: נעילה צעירה מ-24 שעות היא ריצה
+STATE = "state.json"              # בתיקיית הטיוטה: באיזה שלב היא, מי פתח אותה ומה נבנה ממנה
+AGENTS = "Agents"
+FINDINGS = "findings.md"
+SOLUTIONS = "Solutions.md"
+METHODS = "Solution methods.md"
+
+# עותק מתנגש של OneDrive: "<שם>-<מחשב>.<סיומת>" כשה"<שם>.<סיומת>" קיים בתיקייה. עותק משלנו של הכלל שב-
+# datastore/doctor.py (datastore מעל החלק הזה ואסור לייבא ממנו); tests/integration/test_rubric_conflicts.py משווה ביניהם
+_CONFLICT = re.compile(r"^(?P<base>.+?)-(?P<pc>[A-Za-z0-9][A-Za-z0-9_]{1,30}(?:-[A-Za-z0-9_]{1,30})*)(?P<ext>\.[A-Za-z0-9]{1,8})$")
+# הסוף של טקסט נעילה שהסקיל כתב: תאריך ו/או שעה אחרי "<שם> (<מחשב>)"
+_DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})"
+_TIME = r"\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+_TIME_SUFFIX = re.compile(rf"\s+(?:{_DATE}(?:[ T]{_TIME})?|{_TIME})\s*$")
+
+_guard = threading.Lock()
+_HELD: dict[str, int] = {}                 # תיקיית מטלה -> החוט במחשב הזה שמחזיק את הנעילה
+_inside = threading.local()                # כתיבות מקוננות של אותו חוט (writing בתוך writing)
+
+
+class Busy(Exception):
+    """ריצת מחוון אחרת מחזיקה את המטלה: `who` ("שם (מחשב)", בלי pid ובלי שעה) ו-`since` (מתי התעדכנה הנעילה)."""
+
+    def __init__(self, who: str, since: datetime):
+        super().__init__(f"ריצת מחוון של {who} מחזיקה את המטלה מאז {since:%H:%M}")
+        self.who = who
+        self.since = since
+
+
+class Conflict(Exception):
+    """OneDrive השאיר עותק מתנגש בתיקיית המחוון: `names` שמות הקבצים. אדם ממזג ומוחק אותם לפני שכותבים."""
+
+    def __init__(self, names: list[str]):
+        super().__init__("עותק מתנגש של OneDrive בתיקיית המחוון: " + ", ".join(names))
+        self.names = names
+
+
+def pedagogy_dir(a_dir: Path) -> Path:
+    for name in paths.PEDAGOGY:
+        if (a_dir / name).is_dir():
+            return a_dir / name
+    return a_dir / paths.PEDAGOGY[1]
+
+
+def notes_dir(a_dir: Path) -> Path:
+    return pedagogy_dir(a_dir) / paths.RUBRIC_NOTES
+
+
+def draft_dir(a_dir: Path) -> Path:
+    return notes_dir(a_dir) / paths.RUBRIC_DRAFT
+
+
+def _key(a_dir: Path) -> str:
+    return str(Path(a_dir).resolve())
+
+
+def _who(text: str) -> str:
+    """מי מחזיק, בלי שעה בסוף (הסקיל כותב אותה)."""
+    return _TIME_SUFFIX.sub("", text).strip() or lock.SOMEONE_ELSE
+
+
+def busy(a_dir: Path) -> tuple[str, datetime] | None:
+    """(מי, מאז מתי) כשנעילה טרייה של מחשב או תהליך אחר מחזיקה את המטלה, אחרת None."""
+    held = lock.holder(notes_dir(a_dir) / paths.RUBRIC_LOCK, LOCK_MINUTES)
+    return (_who(held[0]), held[1]) if held else None
+
+
+@contextmanager
+def holding(a_dir: Path):
+    """ריצה של מחוון (עבודת רקע) מחזיקה את המטלה: לוקחת את קובץ הנעילה, ובסוף מוחקת אותו גם כשהריצה נכשלה. נותנת את
+    נתיב הנעילה (ל-`keep`). `Busy` כשמישהו אחר מחזיק, או חוט אחר במחשב הזה. אותו חוט שמבקש שוב מקבל את אותה נעילה."""
+    key, me = _key(a_dir), threading.get_ident()
+    folder = notes_dir(a_dir)
+    with _guard:
+        owner = _HELD.get(key)
+        if owner is not None and owner != me:
+            raise Busy(lock.me(), datetime.now())
+        nested = owner == me
+        _HELD[key] = me
+    if nested:
+        yield folder / paths.RUBRIC_LOCK
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            taken = lock.take(folder, paths.RUBRIC_LOCK, LOCK_MINUTES)
+        except lock.Locked as e:
+            raise Busy(_who(e.who), e.since) from e
+        try:
+            yield taken
+        finally:
+            try:
+                taken.unlink()
+            except OSError:
+                pass
+    finally:
+        with _guard:
+            _HELD.pop(key, None)
+
+
+def keep(lock_path: Path) -> None:
+    """ריצה ארוכה מרעננת את הנעילה שלה, כדי שלא תיחשב תקועה."""
+    lock.refresh(lock_path)
+
+
+def conflict_copies(folder: Path) -> list[str]:
+    """שמות הקבצים בתיקייה שהם עותק מתנגש של OneDrive ("<שם>-<מחשב>.<סיומת>" כשה"<שם>.<סיומת>" קיים)."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    names = {p.name for p in folder.iterdir()}
+    out = []
+    for p in sorted(folder.iterdir(), key=lambda x: x.name):
+        m = _CONFLICT.match(p.name) if p.is_file() else None
+        if m and (m.group("base") + m.group("ext")) in names:
+            out.append(p.name)
+    return out
+
+
+@contextmanager
+def writing(a_dir: Path):
+    """כל כתיבה לקבצי המחוון עוברת כאן. `Busy` כשמחשב אחר מחזיק נעילה טרייה או חוט אחר כאן מחזיק אותה, `Conflict`
+    כשיש עותק מתנגש ב-`Working notes` או ב-`Draft`; אחרת כותבים בנעילת התהליך. אותו חוט יכול להקנן."""
+    key, me = _key(a_dir), threading.get_ident()
+    depth = getattr(_inside, "depth", None)
+    if depth is None:
+        depth = _inside.depth = {}
+    if depth.get(key):
+        depth[key] += 1
+        try:
+            yield
+        finally:
+            depth[key] -= 1
+        return
+    with _guard:
+        owner = _HELD.get(key)
+    if owner is not None and owner != me:
+        raise Busy(lock.me(), datetime.now())
+    other = busy(a_dir)
+    if other:
+        raise Busy(*other)
+    copies = sorted(set(conflict_copies(notes_dir(a_dir)) + conflict_copies(draft_dir(a_dir))))
+    if copies:
+        raise Conflict(copies)
+    try:
+        with atomic.process_lock(str(notes_dir(a_dir).resolve())):
+            depth[key] = 1
+            try:
+                yield
+            finally:
+                depth.pop(key, None)
+    except atomic.LockTimeout as e:
+        raise Busy(lock.me(), datetime.now()) from e
+
+
+def read_state(a_dir: Path) -> dict | None:
+    """מצב הטיוטה (`Draft/state.json`), או None כשאין טיוטה פתוחה."""
+    state = atomic.read_json(draft_dir(a_dir) / STATE)
+    return state if isinstance(state, dict) else None
+
+
+def write_state(a_dir: Path, **fields) -> dict:
+    """מוסיף שדות למצב הטיוטה (ויוצר אותו), ומחזיר את המצב השלם."""
+    with writing(a_dir):
+        state = read_state(a_dir) or {}
+        state.update(fields)
+        atomic.write_json_atomic(draft_dir(a_dir) / STATE, state)
+        return state
+
+
+def read_rubric(a_dir: Path) -> dict | None:
+    """`rubric.json` של הטיוטה, או None."""
+    r = atomic.read_json(draft_dir(a_dir) / paths.RUBRIC_JSON)
+    return r if isinstance(r, dict) else None
+
+
+def rubric_sha(a_dir: Path) -> str | None:
+    """sha256 של הבייטים של `rubric.json` בטיוטה, או None."""
+    try:
+        return hashlib.sha256((draft_dir(a_dir) / paths.RUBRIC_JSON).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def save_rubric(a_dir: Path, r: dict) -> str:
+    """שומר את `rubric.json` של הטיוטה ומחזיר את ה-sha256 של מה שנכתב (מה שנבנה ממנו יודע ממה נבנה)."""
+    raw = (json.dumps(r, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    with writing(a_dir):
+        atomic.write_atomic(draft_dir(a_dir) / paths.RUBRIC_JSON, raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _copy(src: Path, dst: Path) -> None:
+    atomic.write_atomic(dst, src.read_bytes())
+
+
+def open_draft(a_dir: Path, by: str) -> dict:
+    """פותח טיוטה שמתחילה מהמחוון המאושר: `rubric.json`, `findings.md`, יומן השינויים, דוחות הסוכנים והקבצים
+    שבראש `פדגוגי/`. טיוטה שכבר פתוחה נשארת כמו שהיא ומוחזר המצב שלה. `rendered_from` הוא ה-sha של `rubric.json` כשה-
+    `Rubric.md` שבראש `פדגוגי/` נוצר ממנו (הוא אומר זאת בחמש השורות הראשונות), אחרת None."""
+    notes, pedagogy = notes_dir(a_dir), pedagogy_dir(a_dir)
+    with writing(a_dir):
+        existing = read_state(a_dir)
+        if existing is not None:
+            return existing
+        approved = atomic.read_json(notes / paths.RUBRIC_JSON)
+        if not isinstance(approved, dict):
+            raise ValueError("אין מחוון מאושר (Working notes/rubric.json) שאפשר לפתוח ממנו טיוטה")
+        if draft_dir(a_dir).exists():          # שארית של פתיחה שנקטעה: בלי מצב היא לא טיוטה
+            shutil.rmtree(draft_dir(a_dir))
+        sha = save_rubric(a_dir, approved)
+        for name in (FINDINGS, paths.RUBRIC_LOG):
+            if (notes / name).is_file():
+                _copy(notes / name, draft_dir(a_dir) / name)
+        for p in sorted((notes / AGENTS).glob("*.md")) if (notes / AGENTS).is_dir() else []:
+            _copy(p, draft_dir(a_dir) / AGENTS / p.name)
+        for name in (paths.RUBRIC_MD, paths.RUBRIC_PDF, SOLUTIONS, METHODS, paths.GRADING_NOTES_MD):
+            if (pedagogy / name).is_file():
+                _copy(pedagogy / name, draft_dir(a_dir) / name)
+        top = pedagogy / paths.RUBRIC_MD
+        head = top.read_text(encoding="utf-8-sig", errors="replace").splitlines()[:5] if top.is_file() else []
+        from_json = any(paths.RUBRIC_JSON in line for line in head)
+        return write_state(a_dir, kind="reopened", step="approve", by=by,
+                           opened_at=datetime.now().isoformat(timespec="seconds"), rendered_from=sha if from_json else None)
+
+
+def discard(a_dir: Path) -> None:
+    """זורק את הטיוטה (התיקייה `Draft` כולה). המאושר לא נוגעים בו."""
+    with writing(a_dir):
+        if draft_dir(a_dir).exists():
+            shutil.rmtree(draft_dir(a_dir))

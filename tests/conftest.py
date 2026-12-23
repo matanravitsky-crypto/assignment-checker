@@ -20,3 +20,10 @@ def no_work_folder_of_this_computer(monkeypatch, tmp_path):
     """The local work folder (Moodle originals: extracted ZIPs, the page cache of the manual review screen) is a temp one
     for every test, never the real one in the home folder. A test that needs its own sets ASSIGNMENT_WORK itself."""
     monkeypatch.setenv("ASSIGNMENT_WORK", str(tmp_path / "Moodle originals"))
+
+
+@pytest.fixture(autouse=True)
+def no_rubric_work_folder_of_this_computer(monkeypatch, tmp_path):
+    """The rubric part's local work folder (rendered student pages, the agents' reports) is a temp one for every test,
+    never ~/.rubric-work. rubric/work.py reads RUBRIC_WORK; a test that needs its own sets it itself."""
+    monkeypatch.setenv("RUBRIC_WORK", str(tmp_path / "rubric-work"))

@@ -1,0 +1,12 @@
+"""בניית מחוון באתר החדש: הקבצים של הסקיל rubric-builder, תיקיית העבודה המקומית והטיוטה. ראו rubric/README.md."""
+
+# הממשק: מה שחלקים אחרים מותר להם לקחת מכאן. כל השאר פנימי, ואפשר לשנות אותו בלי לשאול אף חלק אחר.
+# tests/test_modularity.py נופל כשקוד מחוץ לחלק לוקח משהו שלא ברשימה.
+INTERFACE = {
+    "skill": ["SKILL", "FACTORY", "WRITE_LINE", "RETURN_LINE", "SkillChanged", "roles", "role_prompt", "section",
+              "script", "load", "run_script"],
+    "work": ["ROOT", "IDLE_DAYS", "root", "folder", "pages_dir", "delete_pages", "deletes_on", "sweep"],
+    "draft": ["LOCK_MINUTES", "pedagogy_dir", "notes_dir", "draft_dir", "Busy", "Conflict", "busy", "holding", "keep",
+              "writing", "conflict_copies", "read_state", "write_state", "read_rubric", "save_rubric", "rubric_sha",
+              "open_draft", "discard"],
+}
