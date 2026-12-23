@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NEW_KEYS = {"ready"}
 NEW_KEYS |= {"copying"}
 NEW_KEYS |= {"sync", "integrity", "folder"}
-NEW_KEYS |= {"add"}
+NEW_KEYS |= {"courses-edit"}
 NEW_KEYS |= {"activity"}
 NEW_KEYS |= {"stats"}
 NEW_KEYS |= {"reference"}
@@ -20,9 +20,9 @@ def lg_keys(src: str) -> tuple[set[str], set[str]]:
     start = src.index("const LG = {")
     end = src.index("\n  };", start)
     body = src[start + len("const LG = {"):end]
-    defined = set(re.findall(r"^    (\w+): \[", body, re.M))
-    used = set(re.findall(r"lg(?:Btn|Box)\(\s*[\"']([\w]+)[\"']", src[end:]))
-    used |= set(re.findall(r"\blg:\s*[\"'](\w+)[\"']", src))
+    defined = set(re.findall(r"^    \"?([\w-]+)\"?: \[", body, re.M))
+    used = set(re.findall(r"lg(?:Btn|Box)\(\s*[\"']([\w-]+)[\"']", src[end:]))
+    used |= set(re.findall(r"\blg:\s*[\"']([\w-]+)[\"']", src))
     return defined, used
 
 

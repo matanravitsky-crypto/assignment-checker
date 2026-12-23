@@ -1166,11 +1166,12 @@
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],
     settings: ["cs-save", "cs-force"],
-    admin: ["integrity-fix", "integrity-fix-yes", "add-open", "add-go"],
+    admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
     reports: ["report-open"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
-  const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
+  const EDIT_ACTS = ["courses-edit", "course-edit-open", "course-edit-go"];   // their reason is the one of the design, not the general admin line
+  const actDenied = (me, act) => { const why = ACT_THING[act] ? denied(me, ACT_THING[act]) : ""; return why && EDIT_ACTS.includes(act) ? EDIT_NOT_ADMIN : why; };
   // this computer's Claude Code, from GET api/ready (actions.readiness): install first, then sign-in, then ready. A running
   // install or sign-in is busy (the panel asks again every READY_POLL_MS, and stops after READY_GIVE_UP_MS = LOGIN_MINUTES)
   const READY_POLL_MS = 3000, READY_GIVE_UP_MS = 600000;
@@ -1343,6 +1344,81 @@
     return { ...sel, year: c.year, semester: c.semester, courseId: c.id, assignmentId: first ? first.id : null, picking: !first };
   }
   const addToast = (res) => (res.createdCourse ? `הקורס נפתח, עם ${res.count} מטלות` : `נוספו ${(res.created || []).length} מטלות`);
+  // ---------- "עריכת קורסים": a course in chosen years and semesters, assignments that only grow (Matan, 2026-12-23) ----------
+  // The window of "הוספה" grown into a grid: a cell per year × semester, each ticked cell is one POST api/course in the shape
+  // addBody gives for one period. form: {course ("" | "__new" | a name), title, name, cells: {"<year>/<sem>": true},
+  // count (all ticked cells), over: {"<year>/<sem>": n} (one cell's own count), start ("0" | "1" | null)}
+  const EDIT_NOT_ADMIN = "רק אדמין פותח קורסים ומטלות.";
+  const editInit = (opts, here, courseName) => ({
+    course: courseName || "", title: "", name: "",
+    cells: courseName && here && here.year && here.semester ? { [`${here.year}/${here.semester}`]: true } : {},
+    count: "", over: {}, start: null,
+  });
+  // every year that exists, oldest first, then the next one (new), once
+  function editRows(opts) {
+    const years = [...new Set(opts.years || [])].sort();
+    const rows = years.map((year) => ({ year, isNew: false }));
+    if (opts.nextYear && !years.includes(opts.nextYear)) rows.push({ year: opts.nextYear, isNew: true });
+    return rows;
+  }
+  // what is ticked, what each cell would make, and every refusal (the server checks again): {ok, errs, lines}
+  function editCheck(opts, form0) {
+    const form = addResolve(opts, form0);           // a new course typed with a name that exists is that course
+    const isNew = form.course === "__new";
+    const known = (opts.courses || []).find((c) => c.name === form.course);
+    const rows = editRows(opts), max = opts.maxAssignments || 15, errs = [], lines = [];
+    const name = isNew ? String(form.name || "").trim() : form.course;
+    if (!form.course) errs.push("צריך לבחור קורס, או קורס חדש.");
+    if (isNew && !name) errs.push("חסר שם הקורס באנגלית: הוא שם התיקייה בדרייב.");
+    if (isNew && !String(form.title || "").trim()) errs.push("חסר שם הקורס בעברית: הוא מוצג באתר.");
+    const s = form.start == null || form.start === "" ? null : Number(form.start);
+    let needStart = false;
+    for (const { year, isNew: newYear } of rows) for (const semester of SEMESTERS) {
+      const key = `${year}/${semester}`;
+      if (!(form.cells || {})[key]) continue;
+      const at = `${year} · ${SEM_TITLE[semester]}`;
+      const raw = (form.over || {})[key] != null && (form.over || {})[key] !== "" ? form.over[key] : form.count;
+      const count = Number(raw);
+      const have0 = known ? (known.counts || {})[key] ?? null : null;
+      const have = have0 === 0 ? null : have0;        // a course folder with no assignment yet starts its numbering like a new one
+      if (!Number.isInteger(count) || count < 1 || count > max) { errs.push(`${at}: מספר המטלות הוא בין 1 ל-${max}.`); lines.push({ key, year, semester, count: 0, text: `${at} — …` }); continue; }
+      let text;
+      if (have !== null) {
+        if (count <= have) errs.push(`${at}: אפשר רק להגדיל: שום דבר לא נמחק (יש ${have}).`);
+        text = `${at} — יתווספו ${count - have === 1 ? `Assignment ${have}` : `Assignment ${have}–${count - 1}`}`;
+      } else {
+        needStart = true;
+        const range = s === null ? `${count} מטלות` : count === 1 ? `Assignment ${s}` : `Assignment ${s}–${s + count - 1}`;
+        text = `${at} — ${have0 === 0 ? "מטלות ראשונות" : known ? "קורס חדש בתקופה" : "קורס חדש"}${newYear ? ", שנה חדשה" : ""}, ${range}`;
+      }
+      lines.push({ key, year, semester, count, text });
+    }
+    if (!lines.length) errs.push("צריך לסמן לפחות שנה וסמסטר אחד.");
+    if (needStart && s === null) errs.push("צריך לבחור אם המטלות מתחילות ב-0 או ב-1.");
+    return { ok: errs.length === 0, errs: [...new Set(errs)], lines };
+  }
+  // the bodies of POST api/course, one per line of the check, in its order
+  function editBodies(opts, form0) {
+    const form = addResolve(opts, form0);
+    const known = (opts.courses || []).find((c) => c.name === form.course);
+    const s = form.start == null || form.start === "" ? null : Number(form.start);
+    return editCheck(opts, form).lines.map((l) => {
+      const b = addBody(opts, { ...form, year: l.year, semester: l.semester, count: String(l.count) });
+      // addBody sends no start where the course "has" 0 assignments (an empty folder): the server needs it there
+      return known && (known.counts || {})[l.key] === 0 && s !== null ? { ...b, start: s } : b;
+    });
+  }
+  // results: [{year, semester, res} | {year, semester, error}] → the lines to show, a cell at a time
+  function editSummary(results) {
+    const done = [], failed = [];
+    for (const r of results || []) {
+      const at = `${r.year} · ${SEM_TITLE[r.semester] || r.semester}`;
+      if (r.error) failed.push(`${at} — ${r.error}`);
+      else done.push(`${at} — נפתחו ${((r.res && r.res.created) || []).length} מטלות`);
+    }
+    return { done, failed };
+  }
+
   // a row of the admin's log: the role it moved from and to, or the role given on "add"
   const accLogRole = (e) => (e.from && e.to && e.from !== e.to ? `${ROLE_NAMES[e.from]} ← ${ROLE_NAMES[e.to]}`
     : e.to && e.action === "add" ? ROLE_NAMES[e.to] : "");
@@ -1367,6 +1443,7 @@
     REF_FIELDS, REF_TITLES, refRows, refField,
     MAY, denied, sees, NO_WORKS, ACT_THING, COPY_KIND, copyingView, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
-    accAddBody, accCourseBody, accLogRole, addInit, addCheck, addBody, addResolve, addSettle, addLanding, addToast };
+    accAddBody, accCourseBody, accLogRole, addInit, addCheck, addBody, addResolve, addSettle, addLanding, addToast,
+    EDIT_NOT_ADMIN, editInit, editRows, editCheck, editBodies, editSummary };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

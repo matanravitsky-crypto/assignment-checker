@@ -1723,16 +1723,7 @@ test("a new course from the permissions page opens in the period being viewed", 
   assert.deepStrictEqual(b, { name: "Calculus 1", title: "חדו\"א", year: "2025-2026", semester: "B" });
   assert.strictEqual("year" in NM.accCourseBody({ name: "C", title: "T", manager: "" }, null), false);   // no period known: as before
 });
-test("the add button is the admin's: disabled with the reason for everyone else, whatever else they may do", () => {
-  for (const a of ["add-open", "add-go"]) {
-    assert.strictEqual(NM.ACT_THING[a], "admin");
-    assert.strictEqual(NM.actDenied(ME.admin, a), "");
-    assert.strictEqual(NM.actDenied(null, a), "");
-    for (const who of ["manager", "grader", "viewer"]) assert.ok(NM.actDenied(ME[who], a).includes("אדמין"), who + " " + a);
-  }
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  for (const a of ["add-open", "add-go"]) assert.ok(app.includes(`data-act="${a}"`), a);
-});
+// (the Task 6 test of the "הוספה" button is replaced by the Task 6b test of the three course-edit acts, at the end of this file)
 
 // --- Task 8: the cost line, ready-made comments, the activity log (F8, G6, H4) ---
 // shapes as /api/state gives them: a.rubric[i] = {label, points, deductions: [{text, points}]}, a.subs[] = {id, score, q, mistakes: [[text]] per question}
@@ -1937,6 +1928,102 @@ test("the wording panel's summary click: open is toggled from the state (not the
   // refPanel draws its body from S.ref.open and from the loading state, which is what the redraw shows on the first open
   const panelCode = NEW_APP.split("function refPanel")[1].split("\n  }\n")[0];
   assert.ok(panelCode.includes("if (!R.open) body = \"\"") && panelCode.includes("טוען את הנוסח…") && panelCode.includes("refLoad(A)"));
+});
+
+// ---- Task 6b: edit courses (course-edit-design.md): a course in chosen years and semesters, assignments that only grow ----
+const EOPTS = {
+  years: ["2025-2026", "2026-2027"], nextYear: "2027-2028", maxAssignments: 15,
+  semesters: [{ id: "A", title: "סמסטר א׳" }, { id: "B", title: "סמסטר ב׳" }, { id: "C", title: "סמסטר קיץ" }],
+  courses: [
+    { name: "Linear Algebra", title: "אלגברה לינארית", counts: { "2026-2027/A": 7, "2025-2026/A": 6 } },
+    { name: "Discrete Mathematics", title: "מתמטיקה בדידה", counts: { "2026-2027/A": 2 } },
+  ],
+};
+const eform = (o) => ({ ...NM.editInit(EOPTS, null), ...o });
+test("editRows: every year that exists, then the next one marked new, once", () => {
+  assert.deepStrictEqual(NM.editRows(EOPTS), [{ year: "2025-2026", isNew: false }, { year: "2026-2027", isNew: false }, { year: "2027-2028", isNew: true }]);
+  assert.strictEqual(NM.editRows({ ...EOPTS, years: [...EOPTS.years, "2027-2028"] }).length, 3);
+});
+test("editInit: no course, or a course with the period shown ticked", () => {
+  assert.deepStrictEqual(NM.editInit(EOPTS, { year: "2026-2027", semester: "A" }),
+    { course: "", title: "", name: "", cells: {}, count: "", over: {}, start: null });
+  assert.deepStrictEqual(NM.editInit(EOPTS, { year: "2026-2027", semester: "A" }, "Linear Algebra").cells, { "2026-2027/A": true });
+  assert.strictEqual(NM.editInit(EOPTS, { year: "2026-2027", semester: "A" }, "Linear Algebra").course, "Linear Algebra");
+});
+test("editCheck: growing Linear Algebra in 2026-2027/A to 10 is one line and one body with count 10", () => {
+  const f = eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "10" });
+  const c = NM.editCheck(EOPTS, f);
+  assert.strictEqual(c.ok, true);
+  assert.deepStrictEqual(c.errs, []);
+  assert.strictEqual(c.lines.length, 1);
+  assert.strictEqual(c.lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו Assignment 7–9");
+  assert.deepStrictEqual(NM.editBodies(EOPTS, f), [{ year: "2026-2027", semester: "A", name: "Linear Algebra", title: "", count: 10 }]);
+});
+test("editCheck: a count that is not above what the course has in a ticked cell is refused with the exact text; 16 is refused", () => {
+  const c7 = NM.editCheck(EOPTS, eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "7" }));
+  assert.strictEqual(c7.ok, false);
+  assert.ok(c7.errs.some((e) => e.includes("אפשר רק להגדיל: שום דבר לא נמחק (יש 7)")), c7.errs.join("|"));
+  const c16 = NM.editCheck(EOPTS, eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "16" }));
+  assert.strictEqual(c16.ok, false);
+  assert.ok(c16.errs.some((e) => e.includes("1") && e.includes("15")), c16.errs.join("|"));
+  assert.strictEqual(NM.editCheck(EOPTS, eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "" })).ok, false);
+});
+test("editCheck: a new course in two cells, 6 from 1: two lines (the second with the new year) and two bodies; names and start are needed", () => {
+  const f = eform({ course: "__new", name: " Calculus 1 ", title: " חדוא 1 ", cells: { "2026-2027/A": true, "2027-2028/A": true }, count: "6", start: "1" });
+  const c = NM.editCheck(EOPTS, f);
+  assert.strictEqual(c.ok, true, c.errs.join("|"));
+  assert.strictEqual(c.lines.length, 2);
+  assert.strictEqual(c.lines[0].text, "2026-2027 · סמסטר א׳ — קורס חדש, Assignment 1–6");
+  assert.ok(c.lines[1].text.startsWith("2027-2028 · סמסטר א׳ — קורס חדש") && c.lines[1].text.includes("שנה חדשה") && c.lines[1].text.includes("Assignment 1–6"), c.lines[1].text);
+  assert.deepStrictEqual(NM.editBodies(EOPTS, f), [
+    { year: "2026-2027", semester: "A", name: "Calculus 1", title: "חדוא 1", count: 6, start: 1 },
+    { year: "2027-2028", semester: "A", name: "Calculus 1", title: "חדוא 1", count: 6, start: 1 }]);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, name: "" }).ok, false);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, title: " " }).ok, false);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, start: null }).ok, false);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, cells: {} }).ok, false);
+});
+test("editCheck: an existing course ticked where it does not exist is a new course there, with its own names", () => {
+  const f = eform({ course: "Discrete Mathematics", cells: { "2025-2026/A": true }, count: "3", start: "0" });
+  const c = NM.editCheck(EOPTS, f);
+  assert.strictEqual(c.ok, true, c.errs.join("|"));
+  assert.ok(c.lines[0].text.includes("קורס חדש בתקופה") && c.lines[0].text.includes("Assignment 0–2"), c.lines[0].text);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, start: null }).ok, false);
+  assert.deepStrictEqual(NM.editBodies(EOPTS, f), [{ year: "2025-2026", semester: "A", name: "Discrete Mathematics", title: "", count: 3, start: 0 }]);
+});
+test("editCheck/editBodies: a cell's own count overrides the common one in that cell only; mixed cells need start only for the new one", () => {
+  const f = eform({ course: "Linear Algebra", cells: { "2026-2027/A": true, "2025-2026/A": true, "2026-2027/B": true }, count: "9", over: { "2025-2026/A": "8" }, start: "0" });
+  const bodies = NM.editBodies(EOPTS, f);
+  assert.deepStrictEqual(bodies.map((b) => [b.year, b.semester, b.count]), [["2025-2026", "A", 8], ["2026-2027", "A", 9], ["2026-2027", "B", 9]]);
+  assert.deepStrictEqual(bodies.map((b) => "start" in b), [false, false, true]);
+  assert.strictEqual(NM.editCheck(EOPTS, f).ok, true);
+  assert.strictEqual(NM.editCheck(EOPTS, { ...f, over: { "2025-2026/A": "6" } }).ok, false);   // 6 = what it has there
+});
+test("editCheck/editBodies: a course folder with no assignment yet (0) needs the start and sends it", () => {
+  const o = { ...EOPTS, courses: [{ name: "Discrete Mathematics", title: "מתמטיקה בדידה", counts: { "2026-2027/A": 0 } }] };
+  const f = { ...NM.editInit(o, null, "Discrete Mathematics"), cells: { "2026-2027/A": true }, count: "2" };
+  assert.strictEqual(NM.editCheck(o, f).ok, false);
+  assert.strictEqual(NM.editCheck(o, { ...f, start: "0" }).ok, true);
+  assert.deepStrictEqual(NM.editBodies(o, { ...f, start: "0" }), [{ year: "2026-2027", semester: "A", name: "Discrete Mathematics", title: "", count: 2, start: 0 }]);
+});
+test("editSummary: a cell that opened and a cell the server refused, each in its own line", () => {
+  const s = NM.editSummary([
+    { year: "2026-2027", semester: "A", res: { course: "2026-2027/A/Linear Algebra", created: ["Assignment 7", "Assignment 8", "Assignment 9"], count: 10 } },
+    { year: "2027-2028", semester: "B", error: "בקורס כבר יש 12 מטלות. אפשר רק להגדיל את המספר." }]);
+  assert.deepStrictEqual(s.done, ["2026-2027 · סמסטר א׳ — נפתחו 3 מטלות"]);
+  assert.deepStrictEqual(s.failed, ["2027-2028 · סמסטר ב׳ — בקורס כבר יש 12 מטלות. אפשר רק להגדיל את המספר."]);
+});
+test("course editing is the admin's: the three acts are disabled with the reason for a viewer and an editor, open for the admin; written in app.js", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  for (const a of ["courses-edit", "course-edit-open", "course-edit-go"]) {
+    assert.strictEqual(NM.ACT_THING[a], "admin", a);
+    assert.strictEqual(NM.actDenied(ME.admin, a), "", a);
+    assert.strictEqual(NM.actDenied(null, a), "", a);
+    for (const who of ["viewer", "grader", "manager"]) assert.ok(NM.actDenied(ME[who], a), who + " " + a);
+    assert.strictEqual(NM.actDenied(ME.viewer, a), "רק אדמין פותח קורסים ומטלות.");
+    assert.ok(app.includes(`data-act="${a}"`), a);
+  }
+  assert.ok(!app.includes('data-act="add-open"'), "the old button is replaced");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

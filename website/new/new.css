@@ -649,3 +649,21 @@ tr.slot-empty td b { font-weight: 500; }
 .ref-fh { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .ref-text { white-space: pre-wrap; background: var(--surface-2, #f6f7f9); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
 .ref-f.editing textarea { font: inherit; }
+
+/* ---- "עריכת קורסים" (Task 6b): edit mode of the course cards, and the grid of years × semesters ---- */
+.ccard-box { position: relative; display: flex; flex-direction: column; }
+.ccard-box > .ccard { flex: 1; }
+.ccard-pen { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 1; }
+.ccard-add { align-items: center; justify-content: center; text-align: center; min-height: 150px; border-style: dashed; cursor: pointer; font: inherit; }
+.ccard-add svg { width: 28px; height: 28px; stroke: var(--blue); fill: none; stroke-width: 2; }
+.edit-grid { border: 1px solid var(--rule); border-radius: var(--r-md, 8px); padding: 8px 12px; }
+.edit-grid legend { font-size: 12.5px; color: var(--ink-3); padding: 0 4px; }
+.edit-grid table { width: 100%; border-collapse: collapse; }
+.edit-grid th, .edit-grid td { padding: 6px 8px; text-align: start; vertical-align: top; font-size: 13px; }
+.edit-grid thead th { color: var(--ink-3); font-weight: 600; }
+.edit-cell { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm, 6px); cursor: pointer; background: var(--sheet); }
+.edit-cell.on { border-color: var(--blue); background: var(--sheet-2); }
+.edit-over { width: 64px; margin-top: 4px; font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: var(--r-sm, 6px); }
+.edit-preview, .edit-errs { margin: 0; padding-inline-start: 18px; font-size: 13.5px; }
+.edit-preview:empty, .edit-errs:empty { display: none; }
+.edit-summary p { margin: 2px 0; font-size: 13.5px; }
