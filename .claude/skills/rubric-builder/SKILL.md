@@ -138,24 +138,19 @@ rubric alone and lists every guess. Apply the fixes that are clearly right, rebu
 
 ## Step 5: deliver
 
-0. **Before touching `פדגוגי`:** (a) a OneDrive conflict copy there (`Rubric-DESKTOP-ABC.md`, `*-<PC>.*`) stops the
-   delivery until a person merges it; (b) `Grading part * in progress.txt` in the assignment folder means grading is
-   running on some PC: wait, don't swap the rubric under it; (c) grades already exist (`Grades*.csv` rows) and the
-   points per question change → say how many works were graded on the old points and ask before delivering.
-1. If `פדגוגי\Rubric.md` exists and was not rendered by this skill (no `rubric.json` line at its top), move it to
-   `פדגוגי\Working notes\Rubric v<N> (council).md` (`N` = 1 + the highest `v<n>` already in `Working notes`). Files
-   this run replaces and a person may have edited (`Solution methods.md`, `Working notes\findings.md`,
-   `Working notes\rubric.json`) are archived first as `Working notes\<name> v<N>.<ext>`, never overwritten silently.
-   Then into `פדגוגי\`: `Rubric.md`, `Rubric.pdf`, `Solutions.md` (when role 0 wrote it), `Solution methods.md`, and
-   `Manual review rules.md` from `assets\manual-review-rules.md` when missing. Into `פדגוגי\Working notes\`:
-   `rubric.json`, `findings.md` (= `errors-summary.md`), `CHANGELOG.md` as `Rubric PDF changelog.md`, and the agents'
-   reports in `Agents\` (numbers only). Nothing else on top of `פדגוגי`: every top-level `.md` goes to Claude with every
-   submission. Then the check that stops a wrong delivery:
-   ```
-   python -c "from moodle import paths; from grading import grade; c = grade.load_context(paths.assignment_dir('<id>'), send_solution=False); print([(q.label, q.points) for q in c.questions]); print(c.no_rubric or 'OK')"
-   ```
-   Every label's points must equal that question's `points` in `rubric.json`; a mismatch or `NoRubric` means `n` or
-   `Assignment details.json` (`rubric.questions[].points` overrides the table) is wrong: fix, rebuild, check again.
+0. **Deliver with one command** (the site delivers with the same function, so both give the same result). Delete your
+   own `Working notes\Rubric run in progress.txt` first (the command refuses while any fresh run lock is there), then
+   from the repo root: `python -m rubric deliver <id> --work "<work>"`. It stops before writing anything when a
+   OneDrive conflict copy is in `פדגוגי` or `Working notes`, when `Grading part * in progress.txt` exists, when another
+   TA's run holds the assignment, when the question points would not be what grading uses, or when `Rubric.md` was not
+   rendered from `rubric.json`. Exit 0 = delivered; exit 2 = grades already exist and the points per question change:
+   tell the user the printed number of works and ask; on a yes run it again with `--confirm-points <count>`; exit 1 =
+   not delivered: fix what it printed, rebuild, run again. Add `--line "<text>"` for the `CHANGELOG.md` line.
+1. The command does what this step used to do by hand: a council `Rubric.md` (no `rubric.json` line at its top) and
+   changed `Solution methods.md`, `findings.md`, `rubric.json` are archived as `Working notes\<name> v<N>.<ext>`; then
+   it writes `Rubric.md`, `Rubric.pdf`, `Solutions.md`, `Solution methods.md` and `Manual review rules.md` (when
+   missing) into `פדגוגי\`, and `rubric.json`, `findings.md` (= `errors-summary.md`), `Rubric PDF changelog.md`
+   (= `CHANGELOG.md`) and the agents' `.md` reports into `Working notes\`. Nothing else goes on top of `פדגוגי`.
    Give the user the full path of `פדגוגי\Rubric.pdf` (Claude Code has no file-sending tool).
 2. Keep `<work>` (the agents' files are what the loop runs on). Delete `<work>\inputs\submissions` when the rubric is
    approved, and also when the loop has been idle for 14 days without "מאושר": ask once, then delete (student pages
