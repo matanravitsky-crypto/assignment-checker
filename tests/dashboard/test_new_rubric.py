@@ -300,3 +300,288 @@ def test_an_address_with_a_course_names_a_course_that_exists(server):
     q = f"?course={quote(COURSE)}&assignment={quote(HW)}"
     assert call(server, "GET", "/api/new/tex" + q, headers=HDR)[0] == 200
     assert call(server, "GET", "/api/new/tex?course=2026-2027/A/Nothing&assignment=x", headers=HDR)[0] == 404
+
+
+# ---------- the table editor, reopening and approve (Task 6) ----------
+LABELS5 = ["דף קבוצות 11", "דף קבוצות 12", "דף מספרים מרוכבים 6", "דף מספרים מרוכבים 7", "דף מספרים מרוכבים 8"]
+
+
+def rubric_of(points=(20, 20, 20, 20, 20)) -> dict:
+    """A made-up rubric.json for the test assignment's five labels (one section each, two steps)."""
+    return {"course": "x", "max_grade": 100, "questions": [{"n": label, "points": p, "sections": [
+        {"letter": "א", "points": p, "title": "t", "answer": "a",
+         "steps": [{"desc": "שלב ראשון", "points": p - 5}, {"desc": "שלב שני", "points": 5}],
+         "errors": [{"desc": "טעות", "type": "חישוב", "regular": "2", "strict": "3"}]}]} for label, p in zip(LABELS5, points)]}
+
+
+class Render:
+    """pdf.render without TeX: Rubric.md from the skill's render_md.py and a one-page Rubric.pdf; `fail` makes it raise."""
+    fail = None
+
+    def __call__(self, r, out):
+        from rubric import skill
+        if self.fail is not None:
+            raise self.fail
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "Rubric.md").write_text(skill.load("render_md").render(r), encoding="utf-8")
+        _pdf(out / "Rubric.pdf")
+        return out / "Rubric.md", out / "Rubric.pdf"
+
+
+@pytest.fixture
+def render(monkeypatch):
+    from rubric import pdf
+    fake = Render()
+    monkeypatch.setattr(pdf, "render", fake)
+    return fake
+
+
+def set_points(a_dir, points=20):
+    info = json.loads((a_dir / paths.INFO).read_text(encoding="utf-8"))
+    info["rubric"] = {"questions": [{"label": l, "points": points} for l in LABELS5]}
+    (a_dir / paths.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture
+def hw_draft(a_dir, render):
+    """A built draft for the test assignment (the details give each label 20 points), rendered from its rubric.json."""
+    set_points(a_dir)
+    r = rubric_of()
+    sha = draft.save_rubric(a_dir, r)
+    render(r, draft.draft_dir(a_dir))
+    draft.write_state(a_dir, kind="built", step="approve", by="מתן", opened_at="2026-12-23T09:00:00", rendered_from=sha)
+    return r
+
+
+def table_url(course=COURSE, assignment=HW):
+    return f"/api/new/rubric/table?course={quote(course)}&assignment={quote(assignment)}"
+
+
+def act(server, what, **body):
+    return call(server, "POST", f"/api/new/rubric/{what}", {"course": COURSE, "assignment": HW, **body}, headers=HDR)
+
+
+def finished(server, kind="approve"):
+    for _ in range(600):
+        job = state(server)[1]["job"]
+        if job and job["kind"] == kind and not job["running"]:
+            return job
+        threading.Event().wait(0.02)
+    raise AssertionError(state(server)[1]["job"])
+
+
+def test_the_table_of_a_draft_with_its_points_and_pdf(server, a_dir, hw_draft):
+    st, got = call(server, "GET", table_url(), headers=HDR)
+    assert st == 200 and got["rubric"] == hw_draft and got["problems"] == [] and got["warnings"] == []
+    assert got["points"] == {l: 20 for l in LABELS5} and got["rendered"] is True
+    assert got["pdf"].endswith("/Draft/Rubric.pdf") and call(server, "GET", f"/api/file?path={quote(got['pdf'])}", headers=HDR)[0] == 200
+
+
+def test_only_the_drafts_pdf_is_served_from_the_draft_folder(server, a_dir, hw_draft):
+    got = call(server, "GET", table_url(), headers=HDR)[1]["pdf"]
+    folder = got.rsplit("/", 1)[0]
+    for name in ("rubric.json", "Rubric.md", "State.json"):
+        assert call(server, "GET", f"/api/file?path={quote(folder + '/' + name)}", headers=HDR)[0] == 404
+
+
+def test_the_table_needs_a_draft(server, a_dir):
+    st, got = call(server, "GET", table_url(), headers=HDR)
+    assert st == 404 and "טיוטה" in got["error"]
+
+
+def test_saving_the_table_renders_it_and_the_state_follows(server, a_dir, hw_draft):
+    r = rubric_of((15, 25, 20, 20, 20))
+    st, got = act(server, "table", rubric=r)
+    assert st == 200 and got["saved"] is True and got["rendered"] is True and got["error"] == ""
+    assert got["warnings"] == ["דף קבוצות 11: 15 בטבלה, 20 בפרטי המטלה", "דף קבוצות 12: 25 בטבלה, 20 בפרטי המטלה"]
+    assert draft.read_rubric(a_dir) == r and state(server)[1]["draft"]["rendered"] is True
+
+
+def test_a_failed_render_is_told_and_the_state_says_the_pdf_is_not_the_table(server, a_dir, hw_draft, render):
+    from rubric import pdf
+    render.fail = pdf.RenderFailed("missing", "MiKTeX חסר במחשב הזה")
+    r = rubric_of((15, 25, 20, 20, 20))
+    st, got = act(server, "table", rubric=r)
+    assert st == 200 and got["saved"] is True and got["rendered"] is False and "MiKTeX" in got["error"]
+    assert draft.read_rubric(a_dir) == r and state(server)[1]["draft"]["rendered"] is False
+    render.fail = None
+    assert act(server, "render") == (200, {"rendered": True, "error": ""})
+    assert state(server)[1]["draft"]["rendered"] is True
+
+
+def test_a_table_that_is_refused_says_why_and_writes_nothing(server, a_dir, hw_draft):
+    bad = rubric_of()
+    bad["questions"][0]["sections"][0]["steps"][0]["points"] = 1
+    before = (draft.draft_dir(a_dir) / paths.RUBRIC_JSON).read_bytes()
+    st, got = act(server, "table", rubric=bad)
+    assert st == 400 and "שלבים מסתכמים" in got["error"]
+    assert (draft.draft_dir(a_dir) / paths.RUBRIC_JSON).read_bytes() == before
+    assert act(server, "table", rubric="not a rubric")[0] == 400 and act(server, "table")[0] == 400
+
+
+def test_a_table_save_during_anothers_build_is_a_409_with_who_and_since(server, a_dir, hw_draft):
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    before = (draft.draft_dir(a_dir) / paths.RUBRIC_JSON).read_bytes()
+    st, got = act(server, "table", rubric=rubric_of((15, 25, 20, 20, 20)))
+    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and got["since"]
+    assert (draft.draft_dir(a_dir) / paths.RUBRIC_JSON).read_bytes() == before
+
+
+def test_a_rubric_is_opened_for_editing_and_then_the_draft_is_the_approved_one(server, a_dir, draft_for_hw, render):
+    assert act(server, "open")[0] == 400                                                   # nothing delivered: nothing to open
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="מתן", line="- מאושר (מתן, 2026-12-23)")
+    assert state(server)[1]["file"]["approved"] is True
+    st, got = act(server, "open")
+    assert st == 200 and got["draft"]["kind"] == "reopened" and got["draft"]["step"] == "approve" and got["draft"]["by"] == "מתן"
+    assert state(server)[1]["draft"]["kind"] == "reopened"
+    assert act(server, "open")[0] == 200                                                   # again: the same draft, untouched
+    assert call(server, "GET", table_url(), headers=HDR)[1]["rubric"]["questions"][0]["n"] == LABELS5[0]
+
+
+def test_the_step_of_the_draft_is_moved_only_to_a_known_one(server, a_dir, hw_draft):
+    st, got = act(server, "step", step="samples")
+    assert st == 200 and got["draft"]["step"] == "samples" == state(server)[1]["draft"]["step"]
+    for step in ("building", "", None, 3):
+        assert act(server, "step", step=step)[0] == 400
+    assert state(server)[1]["draft"]["step"] == "samples"
+
+
+def test_a_step_without_a_draft_is_refused(server, a_dir):
+    assert act(server, "step", step="approve")[0] == 400 and not draft.draft_dir(a_dir).exists()
+
+
+def _grade_three(a_dir):
+    from moodle import grades
+    grades.write_file(a_dir / "Grades.csv", {f"{n:04d}": {"grade": "80", "feedback": "x"} for n in (1, 2, 3)})
+
+
+def test_approve_asks_for_the_count_when_the_points_change_and_then_delivers(server, root, a_dir, hw_draft):
+    from dashboard import actions
+    from rubric import work
+    _grade_three(a_dir)                                                                    # three works graded on the old points
+    assert act(server, "table", rubric=rubric_of((15, 25, 20, 20, 20)))[1]["rendered"] is True
+    pages = work.pages_dir("3438636")
+    pages.mkdir(parents=True)
+    (pages / "0001-1.png").write_bytes(b"x")
+    st, got = act(server, "approve")
+    assert st == 409 and got["pointsChange"]["count"] == 3 and "3" in got["error"]
+    assert got["pointsChange"]["now"]["דף קבוצות 11"] == 20 and got["pointsChange"]["new"]["דף קבוצות 11"] == 15
+    assert act(server, "approve", confirmPoints=2)[0] == 409 and act(server, "approve", confirmPoints="3")[0] == 400
+    assert state(server)[1]["job"] is None and draft.draft_dir(a_dir).is_dir()              # nothing started
+    st, got = act(server, "approve", confirmPoints=3)
+    assert st == 202 and got["job"]["kind"] == "approve"
+    job = finished(server)
+    assert job["error"] == "" and job["result"]["line"].startswith("- מאושר (מתן, ") and "Rubric.md" in job["result"]["delivered"]
+    now = state(server)[1]
+    assert now["draft"] is None and now["file"]["approved"] is True and now["work"]["pages"] == 0
+    assert actions.rubric_file_state(a_dir, root)["approved"] is True                       # the site's old reader sees it too
+    assert not pages.exists() and not (notes(a_dir) / paths.RUBRIC_LOCK).exists()
+
+
+def test_approve_is_refused_before_a_job_when_the_pdf_is_of_an_older_table(server, a_dir, hw_draft, render):
+    from rubric import pdf
+    render.fail = pdf.RenderFailed("tex", "! Emergency stop")
+    assert act(server, "table", rubric=rubric_of((20, 20, 20, 20, 20)) | {"course": "y"})[1]["rendered"] is False
+    st, got = act(server, "approve")
+    assert st == 409 and "לא נבנו מהטבלה האחרונה" in got["error"] and state(server)[1]["job"] is None
+
+
+def test_approve_is_refused_while_another_computer_builds(server, a_dir, hw_draft):
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = act(server, "approve")
+    assert st == 409 and "נועה (OTHER-PC-9)" in got["error"] and state(server)[1]["job"] is None
+
+
+def test_a_refusal_only_the_delivery_finds_reaches_the_screen_as_the_jobs_error(server, a_dir, hw_draft):
+    (a_dir / paths.OFFICIAL_KEY_TEXT).write_text("המכוון", encoding="utf-8")
+    info = json.loads((a_dir / paths.INFO).read_text(encoding="utf-8"))
+    info["official_key_points"] = {l: 20 for l in LABELS5}
+    (a_dir / paths.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    draft.save_rubric(a_dir, rubric_of((15, 25, 20, 20, 20)))                              # a table the key does not agree with
+    draft.write_state(a_dir, rendered_from=draft.rubric_sha(a_dir))
+    st, got = act(server, "approve", confirmPoints=0)                                       # precheck does not know the key's rule
+    assert st == 202
+    job = finished(server)
+    assert "המכוון הרשמי" in job["error"] and job["result"] is None
+    assert state(server)[1]["draft"]["step"] == "approve" and draft.draft_dir(a_dir).is_dir()
+
+
+def test_approving_a_delivered_chat_rubric_only_writes_the_line(server, root, a_dir, draft_for_hw):
+    from dashboard import actions
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")
+    assert actions.rubric_file_state(a_dir, root)["approved"] is False and state(server)[1]["draft"] is None
+    st, got = act(server, "approve")
+    assert st == 202
+    job = finished(server)
+    assert job["error"] == "" and job["result"]["delivered"] == []
+    assert state(server)[1]["file"]["approved"] is True and actions.rubric_file_state(a_dir, root)["approved"] is True
+
+
+def test_approving_with_nothing_delivered_is_refused(server, a_dir):
+    st, got = act(server, "approve")
+    assert st == 202                                                                         # the job says it, in the screen's own place
+    assert "אין מחוון" in finished(server)["error"]
+
+
+def test_discard_needs_a_yes_and_throws_the_draft_away(server, a_dir, hw_draft, draft_for_hw):
+    for body in ({}, {"yes": False}, {"yes": "true"}):
+        assert act(server, "discard", **body)[0] == 400
+    assert draft.draft_dir(a_dir).is_dir()
+    st, got = act(server, "discard", yes=True)
+    assert st == 200 and got["draft"] is None and not draft.draft_dir(a_dir).exists()
+    assert act(server, "discard", yes=True)[0] == 200                                        # nothing left: still fine
+
+
+def test_discard_leaves_the_delivered_rubric_alone(server, a_dir, draft_for_hw):
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="מתן")
+    draft.open_draft(a_dir, "נועה")
+    delivered = [draft.pedagogy_dir(a_dir) / "Rubric.md", draft.pedagogy_dir(a_dir) / "Rubric.pdf", draft.notes_dir(a_dir) / paths.RUBRIC_JSON]
+    before = [p.read_bytes() for p in delivered]
+    assert act(server, "discard", yes=True)[0] == 200 and not draft.draft_dir(a_dir).exists()
+    assert [p.read_bytes() for p in delivered] == before
+
+
+def test_discard_is_refused_while_another_computer_builds_and_while_a_job_runs_here(server, a_dir, hw_draft):
+    lock = notes(a_dir) / paths.RUBRIC_LOCK
+    lock.write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = act(server, "discard", yes=True)
+    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and draft.draft_dir(a_dir).is_dir()
+    lock.unlink()
+    go = threading.Event()
+    new_jobs.start("build", new_jobs.key_of(a_dir), lambda job: go.wait(10))
+    st, got = act(server, "discard", yes=True)
+    assert st == 409 and got["error"] and draft.draft_dir(a_dir).is_dir()
+    go.set()
+
+
+def test_a_draft_folder_without_a_state_file_is_an_orphan_that_can_be_thrown_away(server, a_dir):
+    (draft.draft_dir(a_dir)).mkdir(parents=True)
+    (draft.draft_dir(a_dir) / "rubric.json").write_text("{}", encoding="utf-8")
+    assert state(server)[1]["draft"] == {"orphan": True}
+    assert act(server, "open")[0] == 400                                                     # open_draft refuses it, as before
+    assert act(server, "discard", yes=True)[0] == 200 and state(server)[1]["draft"] is None
+
+
+def test_an_unreadable_state_file_can_be_thrown_away_too(server, a_dir):
+    draft.write_state(a_dir, kind="new", step="building", by="מתן")
+    (draft.draft_dir(a_dir) / draft.STATE).write_text("{not json", encoding="utf-8")
+    assert "error" in state(server)[1]["draft"]
+    assert act(server, "discard", yes=True)[0] == 200 and state(server)[1]["draft"] is None
+
+
+def test_the_state_says_rendered_only_for_the_table_as_it_is(server, a_dir, hw_draft):
+    assert state(server)[1]["draft"]["rendered"] is True
+    draft.write_state(a_dir, rendered_from="0" * 64)
+    assert state(server)[1]["draft"]["rendered"] is False
+    draft.write_state(a_dir, rendered_from="imported")
+    assert state(server)[1]["draft"]["rendered"] is True
+    draft.write_state(a_dir, rendered_from=None)
+    assert state(server)[1]["draft"]["rendered"] is False
+
+
+def test_the_table_routes_are_listed_as_full_strings():
+    import re
+    from pathlib import Path
+    text = Path(new_rubric.__file__).read_text(encoding="utf-8")
+    for route in ("table", "open", "render", "step", "approve", "discard"):
+        assert f'"/api/new/rubric/{route}"' in text

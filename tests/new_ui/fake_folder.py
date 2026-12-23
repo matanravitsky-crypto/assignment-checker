@@ -13,7 +13,9 @@ moodle/new_folders.open_years opens them), and:
           Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
-          OTHER holds its pull (the page offers "העבר אליי").
+          OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
+          its three questions, Rubric.md and a placeholder Rubric.pdf rendered from it, step "approve"): the rubric
+          screen shows the table editor and the approval; nothing is delivered.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
@@ -265,6 +267,7 @@ def build(target: Path) -> Path:
     a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
+    write_built_draft(a1, RUBRIC1)
     # OTHER holds this assignment's pull: the event actions.set_task writes ("<slot>:pull", claims.set_task), as OTHER
     claims.set_task(la, claims.task_key(PULLED, "pull"), True, who=OTHER)
 
@@ -300,6 +303,30 @@ def _split(label: str) -> tuple[str, str]:
         if name == name.strip() and letter == letter.strip():
             return name, letter
     raise ValueError(label)
+
+
+def write_built_draft(a: Path, rubric: list[dict]) -> None:
+    """A draft the committee built and nobody approved yet (rubric/draft.py): `Working notes/Draft/` with a made-up rubric.json
+    (a question per rubric label, one section each, two steps and the label's deductions as errors, strict = regular + 1),
+    its Rubric.md as the skill's render_md.py renders it, a placeholder Rubric.pdf, the changelog and State.json (kind
+    "built", step "approve", rendered from that rubric.json). Nothing is delivered: the top of פדגוגי stays as it was."""
+    from rubric import draft, skill
+    questions = [{"n": q["label"], "points": q["points"], "sections": [{
+        "letter": "א", "points": q["points"], "title": "שאלה על וקטורים", "answer": "$\\vec{v} = (1, 2, 3)$",
+        "solution": "\\vec{v} = (1, 2, 3)",
+        "steps": [{"desc": "מוצא את הווקטור", "points": q["points"] - 5}, {"desc": "כותב את התשובה", "points": 5}],
+        "errors": [{"desc": d["text"], "type": "חישוב", "regular": str(d["points"]), "strict": str(d["points"] + 1)}
+                   for d in q["deductions"]]}]} for q in rubric]
+    full = {"course": "אלגברה לינארית", "term": "2026", "max_grade": 100, "questions": questions}
+    sha = draft.save_rubric(a, full)
+    folder = draft.draft_dir(a)
+    (folder / paths.RUBRIC_MD).write_text(skill.load("render_md").render(full), encoding="utf-8")
+    pdf = pymupdf.open()
+    pdf.new_page().insert_text((72, 72), "Rubric draft (made up)")
+    pdf.save(str(folder / paths.RUBRIC_PDF))
+    pdf.close()
+    (folder / paths.RUBRIC_LOG).write_text("סבב 1: נבנה\n", encoding="utf-8")
+    draft.write_state(a, kind="built", step="approve", by=ME, opened_at="2026-12-23T09:00:00", y=18, rendered_from=sha)
 
 
 def write_approved_rubric(a: Path, rubric: list[dict]) -> None:

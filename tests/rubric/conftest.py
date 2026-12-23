@@ -124,3 +124,41 @@ def draft_files_45_55(make_draft, assignment) -> Path:
 def md_for():
     """A function: the text of a Rubric.md that says `rubric.json` in its head and has a points table for the given labels."""
     return _md_for
+
+
+@pytest.fixture
+def fake_render(monkeypatch):
+    """`pdf.render` that does what make_pdf does, with no TeX: Rubric.md from the skill's own render_md.py and a one-page
+    placeholder Rubric.pdf in `out`. `fake_render.calls` lists the rubrics it was given; `fake_render.fail = RenderFailed(...)`
+    makes the next renders fail and write nothing (as the real one does)."""
+    from rubric import pdf, skill
+
+    class Fake:
+        calls: list = []
+        fail = None
+
+        def __call__(self, r, out):
+            self.calls.append(json.loads(json.dumps(r)))
+            if self.fail is not None:
+                raise self.fail
+            out = Path(out)
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "Rubric.md").write_text(skill.load("render_md").render(r), encoding="utf-8")
+            _pdf(out / "Rubric.pdf", 1, "rubric")
+            return out / "Rubric.md", out / "Rubric.pdf"
+    fake = Fake()
+    fake.calls = []
+    monkeypatch.setattr(pdf, "render", fake)
+    return fake
+
+
+@pytest.fixture
+def built_draft(assignment, rubric_json, fake_render) -> Path:
+    """A draft of `rubric_json` (kind "built", step "approve"), rendered from it: rubric.json, Rubric.md, Rubric.pdf and a
+    changelog in `Working notes/Draft/`. Returns the draft's folder."""
+    from rubric import draft
+    sha = draft.save_rubric(assignment, rubric_json)
+    fake_render(rubric_json, draft.draft_dir(assignment))
+    (draft.draft_dir(assignment) / "Rubric PDF changelog.md").write_text("- סבב 1: נבנה\n", encoding="utf-8")
+    draft.write_state(assignment, kind="built", step="approve", by="מתן", opened_at="2026-12-23T09:00:00", rendered_from=sha)
+    return draft.draft_dir(assignment)

@@ -399,6 +399,10 @@ class Handler(SimpleHTTPRequestHandler):
             allowed = (folder_view.SUBMISSIONS, folder_view.GRADED, folder_view.READY)
             kinds = FILE_TYPES if target.parent.name == folder_view.SUBMISSIONS else (".pdf",)
             rubric_pdf = target.parent.name in paths.PEDAGOGY and target.name == actions.RUBRIC_PDF
+            # וה-PDF של הטיוטה, שהאתר החדש מראה לפני האישור: Working notes/Draft/Rubric.pdf בתוך "פדגוגי" (רק הוא, לא קובץ אחר בטיוטה)
+            rubric_pdf = rubric_pdf or (target.name == actions.RUBRIC_PDF and target.parent.name == paths.RUBRIC_DRAFT
+                                        and target.parent.parent.name == paths.RUBRIC_NOTES
+                                        and target.parent.parent.parent.name in paths.PEDAGOGY)
             # המכוון הרשמי שהועלה מהאתר: "Official key/" שבתיקיית המטלה
             key_file = target.parent.name == paths.OFFICIAL_KEY and target.suffix.lower() in actions.KEY_FILE_TYPES
             if key_file:

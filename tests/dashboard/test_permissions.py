@@ -13,6 +13,7 @@ from dashboard import actions, auth, permissions, web_server
 from moodle import access, paths
 from tests.dashboard import auth_key as K
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
+from tests.dashboard.test_new_rubric import Render, rubric_of, set_points
 from tests.layout import DISCRETE_ID, PERIOD
 from tests.dashboard.test_auth import AUD, jwks, token
 
@@ -349,7 +350,9 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     for module in (new_api, new_rubric):
         found |= set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', Path(module.__file__).read_text(encoding="utf-8")))
     assert {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
-            "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex"} <= found
+            "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex",
+            "/api/new/rubric/table", "/api/new/rubric/open", "/api/new/rubric/render", "/api/new/rubric/step",
+            "/api/new/rubric/approve", "/api/new/rubric/discard"} <= found
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -842,7 +845,11 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
               ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET),
               ("GET", "/api/new/rubric", None), ("GET", "/api/new/tex", None),
-              ("POST", "/api/new/tex/check", {}), ("POST", "/api/new/tex/install", {"yes": True})]
+              ("POST", "/api/new/tex/check", {}), ("POST", "/api/new/tex/install", {"yes": True}),
+              ("GET", "/api/new/rubric/table", None), ("POST", "/api/new/rubric/table", {"rubric": rubric_of()}),
+              ("POST", "/api/new/rubric/open", {}), ("POST", "/api/new/rubric/render", {}),
+              ("POST", "/api/new/rubric/step", {"step": "approve"}), ("POST", "/api/new/rubric/approve", {}),
+              ("POST", "/api/new/rubric/discard", {"yes": True})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -853,7 +860,14 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("GET",  nq("/api/new/rubric", assignment=HW),  YES, YES, YES, YES),   # signed in, of the course
                 ("GET",  nq("/api/new/tex", assignment=HW),     YES, NO, NO, YES),     # can:rubric (this computer's MiKTeX)
                 ("POST", "/api/new/tex/check",                  YES, NO, NO, YES),     # can:rubric
-                ("POST", "/api/new/tex/install",                YES, NO, NO, YES)]     # can:rubric
+                ("POST", "/api/new/tex/install",                YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/rubric/table", assignment=HW), YES, NO, NO, YES),   # can:rubric
+                ("POST", "/api/new/rubric/table",               YES, NO, NO, YES),     # can:rubric
+                ("POST", "/api/new/rubric/open",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/render",              YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/step",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/approve",             YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/discard",             YES, NO, NO, YES)]
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -880,9 +894,30 @@ def started(monkeypatch):
     return got
 
 
+@pytest.fixture
+def rubric_draft(managed, monkeypatch):
+    """A built draft of the test assignment (the five labels at 20 points) with a PDF build that needs no TeX, so the table
+    editor's routes have something to work on: an allowed person gets 200 or 202, never an answer of a missing draft."""
+    from dashboard import new_jobs
+    from rubric import draft, pdf
+    new_jobs._jobs.clear()
+    new_jobs._ids.clear()
+    a_dir = managed / COURSE / HW
+    set_points(a_dir)
+    render = Render()
+    monkeypatch.setattr(pdf, "render", render)
+    r = rubric_of()
+    sha = draft.save_rubric(a_dir, r)
+    render(r, draft.draft_dir(a_dir))
+    draft.write_state(a_dir, kind="built", step="approve", by="מתן", rendered_from=sha)
+    yield
+    new_jobs._jobs.clear()               # the approve job of the matrix must not show up as a job of that assignment in another test
+    new_jobs._ids.clear()
+
+
 @pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX_2,
                          ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX_2])
-def test_each_role_reaches_only_what_it_may_in_the_new_routes(managed, server, started, method, path, admin, editor, viewer, manager):
+def test_each_role_reaches_only_what_it_may_in_the_new_routes(managed, server, started, rubric_draft, method, path, admin, editor, viewer, manager):
     for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
         status, got = (get(server, path, who) if method == "GET"
                        else post(server, path, {"course": COURSE, "assignment": HW, **POST_BODY[path]}, who))

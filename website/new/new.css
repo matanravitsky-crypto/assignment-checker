@@ -698,3 +698,27 @@ tr.slot-empty td b { font-weight: 500; }
 .rb-list li { display: flex; align-items: center; gap: 8px; }
 .rb-list li.missing { color: var(--amber, #b45309); }
 .rb-list li.ok { color: var(--green, #15803d); }
+
+/* the rubric screen's table editor, reopening and approve (Plan B, Task 6) */
+.rb-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.tb-bar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 12px 0; padding: 10px 12px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); }
+.tb-bar .btn:first-of-type { margin-inline-start: auto; }
+.tb-q { margin: 0 0 18px; border: 1px solid var(--rule); border-radius: var(--r-md); overflow: hidden; }
+.tb-q-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px; background: var(--sheet); border-bottom: 1px solid var(--rule); }
+.tb-q-head h4 { margin: 0; font: 700 15px/1.3 var(--font-display); }
+.tb-sec { padding: 12px 14px; border-bottom: 1px solid var(--rule); }
+.tb-sec:last-child { border-bottom: 0; }
+.tb-sec-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tb-sec-pts { margin-inline-start: auto; font-weight: 600; }
+.tb-title { flex-basis: 100%; color: var(--ink-3); font-size: 13px; }
+.tb-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; }
+.tb-cols h5 { margin: 0 0 6px; font: 600 12.5px/1.3 var(--font-body); color: var(--ink-3); }
+.tb-step, .tb-err { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.tb-in { font: inherit; padding: 5px 8px; border: 1px solid var(--rule-strong); border-radius: var(--r-sm, 6px); background: var(--sheet); color: inherit; min-width: 0; }
+.tb-step .tb-in:first-child, .tb-err .tb-in:first-child { flex: 1 1 auto; }
+.tb-pts { width: 64px; flex: 0 0 auto; text-align: center; }
+.tb-strict { white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
+.tb-note { display: block; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+.tb-note textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; }
+.tb-gates { margin: 14px 0 6px; }
+@media (max-width: 900px) { .tb-cols { grid-template-columns: minmax(0, 1fr); } }

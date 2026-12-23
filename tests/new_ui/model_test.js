@@ -2306,5 +2306,69 @@ test("texBusy and the install question", () => {
   for (const part of ["1 GB", "5–15 דקות", "Python 3.12", "pymupdf", "pillow"]) assert.ok(NM.TEX_INSTALL_ASK.includes(part), part);
 });
 
+// ---------- the table editor, reopening and approve (Plan B, Task 6) ----------
+const tbl = () => ({ course: "x", max_grade: 100, questions: [
+  { n: "קבוצות 11", points: 50, sections: [{ letter: "א", points: 50, count: 1, steps: [{ desc: "a", points: 30 }, { desc: "b", points: 20 }],
+    errors: [{ desc: "e", type: "חישוב", regular: "5", strict: "6" }] }] },
+  { n: "מרוכבים 6", points: 50, sections: [{ letter: "א, ב", points: 25, count: 2, steps: [{ desc: "a", points: 20 }, { desc: "b", points: 5 }], errors: [] }] }] });
+test("strictOf: the regular deduction + 1, at most the section", () => {
+  assert.strictEqual(NM.strictOf(2, 5), 3);
+  assert.strictEqual(NM.strictOf(5, 5), 5);
+  assert.strictEqual(NM.strictOf("4", 5), 5);
+  assert.strictEqual(NM.strictOf(0, 5), 1);
+  assert.strictEqual(NM.strictOf("עד 3", 5), null);       // a range is not made up here: the file's own strict stays
+});
+test("tableTotals: a question's total (sections × count) against what grading uses now", () => {
+  const rows = NM.tableTotals(tbl(), { "קבוצות 11": 50, "דף מרוכבים 6": 50 });
+  assert.deepStrictEqual(rows, [{ label: "קבוצות 11", total: 50, expected: 50, ok: true },
+                                { label: "דף מרוכבים 6", total: 50, expected: 50, ok: true }]);
+  assert.strictEqual(NM.tableTotals(tbl(), { "קבוצות 11": 50 })[0].ok, true);
+  const moved = NM.tableTotals(NM.withPoints({ ...tbl(), questions: [{ ...tbl().questions[0], sections: [{ ...tbl().questions[0].sections[0], steps: [{ desc: "a", points: 25 }, { desc: "b", points: 20 }] }] }, tbl().questions[1]] }), { "קבוצות 11": 50 });
+  assert.deepStrictEqual(moved[0], { label: "קבוצות 11", total: 45, expected: 50, ok: false });   // a difference shows; it is not a block
+  assert.deepStrictEqual(NM.tableTotals(tbl(), {})[0], { label: "קבוצות 11", total: 50, expected: null, ok: true });
+  assert.deepStrictEqual(NM.tableTotals(null, {}), []);
+});
+test("withPoints follows the steps: section = sum of steps, question = sum of sections × count (a copy)", () => {
+  const r = tbl();
+  r.questions[0].sections[0].steps[0].points = 25;
+  const out = NM.withPoints(r);
+  assert.strictEqual(out.questions[0].sections[0].points, 45);
+  assert.strictEqual(out.questions[0].points, 45);
+  assert.strictEqual(out.questions[1].points, 50);            // 25 × 2
+  assert.strictEqual(r.questions[0].points, 50);               // the argument is untouched
+});
+test("setRegular writes regular and its strict", () => {
+  assert.deepStrictEqual(NM.setRegular({ desc: "e", type: "חישוב", regular: "5", strict: "6" }, "3", 20), { desc: "e", type: "חישוב", regular: "3", strict: "4" });
+  assert.deepStrictEqual(NM.setRegular({ desc: "e", type: "חישוב", regular: "5", strict: "6" }, "20", 20), { desc: "e", type: "חישוב", regular: "20", strict: "20" });
+  assert.deepStrictEqual(NM.setRegular({ desc: "e", regular: "5", strict: "6" }, "2-3", 20), { desc: "e", regular: "2-3", strict: "6" });
+  assert.deepStrictEqual(NM.ERROR_TYPES, ["הבנה", "חוסר", "חישוב", "סימון", "נימוק חסר"]);
+});
+test("approveGates: not rendered blocks; open dilemmas and no sample works only warn", () => {
+  const ok = { draft: { rendered: true }, dilemmas: { open: 0 }, samples: { count: 5 } };
+  assert.deepStrictEqual(NM.approveGates(ok), []);
+  assert.deepStrictEqual(NM.approveGates({ draft: { rendered: false }, dilemmas: { open: 0 }, samples: { count: 5 } }).map((g) => g.blocking), [true]);
+  const warn = NM.approveGates({ draft: { rendered: true }, dilemmas: { open: 2 }, samples: { count: 0 } });
+  assert.deepStrictEqual(warn.map((g) => g.blocking), [false, false]);
+  assert.ok(warn[0].text.includes("2") && warn[0].text.includes("דילמות"));
+  assert.ok(warn[1].text.includes("עבודות לדוגמה"));
+  assert.strictEqual(NM.approveGates({ draft: { rendered: true } }).length, 1);              // the state of the later tasks is not there yet: only the samples line
+  assert.strictEqual(NM.approveGates({ draft: { rendered: true }, table: { problems: ["x"] } }).filter((g) => g.blocking).length, 1);
+  assert.strictEqual(NM.approveGates(null).length >= 1, true);
+});
+test("pointsAsk names the count of works, and a draft that is an orphan decides nothing", () => {
+  const text = NM.pointsAsk({ count: 3, now: { "קבוצות 11": 50 }, new: { "קבוצות 11": 45 } });
+  assert.ok(text.includes("3") && text.includes("קבוצות 11") && text.includes("50") && text.includes("45"));
+  assert.strictEqual(NM.rubricPhase({ draft: { orphan: true }, file: { md: "rendered", approved: true } }), "approved");
+  assert.strictEqual(NM.rubricPhase({ draft: { orphan: true }, file: {} }), "start");
+  assert.strictEqual(NM.rubricPhase({ draft: { error: "x" }, file: { md: "rendered", approved: false } }), "delivered");
+});
+test("the approve screen wires the table, the gates, the points dialog and the discard", () => {
+  assert.ok(NEW_APP.includes("NA.saveTable(") && NEW_APP.includes("NA.approve(") && NEW_APP.includes("NA.openDraft(") && NEW_APP.includes("NA.discard("));
+  assert.ok(NEW_APP.includes("NM.approveGates(") && NEW_APP.includes("NM.pointsAsk(") && NEW_APP.includes("NM.tableTotals("));
+  assert.ok(NEW_APP.includes("אישור המחוון ובניית סקיל הבדיקה") && NEW_APP.includes("זריקת הטיוטה") && NEW_APP.includes("פתיחה לעריכה") && NEW_APP.includes("אישור כמו שהוא"));
+  assert.ok(NEW_APP.includes("pc.count") && NEW_APP.includes("e.data.pointsChange"));                       // a 409 with the count is sent again with it
+  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8").includes("confirmPoints"));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

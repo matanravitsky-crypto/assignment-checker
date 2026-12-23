@@ -12,5 +12,7 @@ INTERFACE = {
     "materials": ["materials"],
     "tex": ["DIRS", "MISSING", "find", "env", "ready", "check", "install_command", "install"],
     "pdf": ["RenderFailed", "problems", "warnings", "render"],
+    "edit": ["APPROVED_LINE", "STEPS", "NO_DRAFT", "question_points", "check_table", "rendered", "save_table", "render_again", "precheck",
+             "approve"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "rubric_points", "deliver"],
 }

@@ -1584,10 +1584,11 @@
   // The phase the screen is in. A build or an approval running on THIS computer is "building" / "publishing"; another
   // computer's fresh run lock with no job here is "elsewhere" (nothing is started over it); then the draft's step, where a
   // draft that was building with no job and no lock is "interrupted" (a restart lost the job); a draft that cannot be read
-  // (draft.error) decides nothing and the files do; with no draft, the delivered files: approved, delivered, or start.
+  // (draft.error) or a Draft folder with no State.json (draft.orphan) decides nothing and the files do; with no draft, the
+  // delivered files: approved, delivered, or start.
   function rubricPhase(r) {
     r = r || {};
-    const job = r.job, d = r.draft && !r.draft.error ? r.draft : null, f = r.file || {};
+    const job = r.job, d = r.draft && !r.draft.error && !r.draft.orphan ? r.draft : null, f = r.file || {};
     if (job && job.running && job.kind === "build") return "building";
     if (job && job.running && job.kind === "approve") return "publishing";
     if (r.lock && !(job && job.running)) return "elsewhere";
@@ -1631,6 +1632,67 @@
     return `${lock.who} בונה את המחוון, מאז ${hh}:${mm} (לפני ${ago}).`;
   }
 
+
+  // ---------- the table editor, reopening and approve (rubric/edit.py; Plan B, Task 6) ----------
+  const ERROR_TYPES = ["הבנה", "חוסר", "חישוב", "סימון", "נימוק חסר"];       // validate_rubric.TYPES
+  const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+  // the strict deduction of a plain whole number: the regular one + 1, at most the section's points (the validator's rule);
+  // null for anything else (a range, "עד 3"): the file's own strict stays
+  function strictOf(regular, sectionPoints) {
+    if (!/^\s*\d+\s*$/.test(String(regular))) return null;
+    return Math.min(Number(regular) + 1, Number(sectionPoints));
+  }
+  // an error row with a new regular deduction, and its strict (the stored one when the regular is not a whole number)
+  function setRegular(err, value, sectionPoints) {
+    const v = String(value).trim(), s = strictOf(v, sectionPoints);
+    return { ...err, regular: v, strict: s == null ? err.strict : String(s) };
+  }
+  // a copy of the table whose points follow its steps: a section = the sum of its steps, a question = the sum of its sections × count
+  function withPoints(r) {
+    const out = JSON.parse(JSON.stringify(r || {}));
+    for (const q of out.questions || []) {
+      let total = 0;
+      for (const sec of q.sections || []) {
+        sec.points = (sec.steps || []).reduce((p, st) => p + num(st.points), 0);
+        total += sec.points * (Math.floor(num(sec.count)) || 1);
+      }
+      if ((q.sections || []).length) q.points = total;
+    }
+    return out;
+  }
+  // per question of the table: its total (sections × count) against what grading uses now (`points`, by assignment label, as
+  // GET api/new/rubric/table gives it). A question is matched to the label that ends with its `n` (the server's rule). A
+  // difference (ok false) is shown as a warning, never a block: the new total takes effect at approve, after a yes
+  function tableTotals(r, points) {
+    const keys = Object.keys(points || {});
+    return ((r && r.questions) || []).map((q) => {
+      const n = String(q.n == null ? "" : q.n).trim();
+      const label = n ? keys.find((k) => k === n || k.endsWith(" " + n)) : undefined;
+      const total = (q.sections || []).length
+        ? q.sections.reduce((p, sec) => p + num(sec.points) * (Math.floor(num(sec.count)) || 1), 0) : num(q.points);
+      const expected = label !== undefined && num(points[label]) ? num(points[label]) : null;
+      return { label: label !== undefined ? label : n, total, expected, ok: expected == null || expected === total };
+    });
+  }
+  // what stands between the draft and its approval: not rendered from the table as it is blocks; open dilemmas and no sample
+  // works only warn (r.dilemmas / r.samples come with their tasks: absent = nothing known, and the samples line shows)
+  function approveGates(r) {
+    r = r || {};
+    const gates = [];
+    if (!r.draft || r.draft.rendered !== true) gates.push({ text: "ה-PDF וה-Rubric.md לא נבנו מהטבלה כמו שהיא עכשיו: בונים אותם שוב לפני האישור", blocking: true });
+    if (r.table && r.table.problems && r.table.problems.length) gates.push({ text: "בטבלה יש שגיאות שצריך לתקן לפני האישור", blocking: true });
+    const open = r.dilemmas && Number(r.dilemmas.open) || 0;
+    if (open > 0) gates.push({ text: `עוד ${open} דילמות פתוחות: אפשר לאשר, והבדיקה תכריע בהן לפי הכללים`, blocking: false });
+    if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
+    return gates;
+  }
+  // the yes before an approval that changes the points of questions already graded (409 pointsChange of POST approve)
+  function pointsAsk(pc) {
+    pc = pc || {};
+    const lines = Object.keys(pc.now || {}).filter((k) => (pc.new || {})[k] !== pc.now[k]).map((k) => `${k}: ${pc.now[k]} ← ${pc.new[k]}`);
+    return `האישור משנה את הניקוד של שאלות ש-${pc.count} עבודות כבר נבדקו (או נבדקות) לפיהן:\n${lines.join("\n")}\nהעבודות האלה לא נבדקות מחדש לבד. להמשיך באישור?`;
+  }
+
   // MiKTeX on this computer (GET api/new/tex: {found, checked, ok, message, install, check}; install and check are the views of
   // the two background jobs): the one line of the tex panel
   const TEX_INSTALL_ASK = "להתקין MiKTeX במחשב הזה?\nההתקנה היא של התוכנה שבונה את ה-PDF של המחוון: בערך 1 GB, 5–15 דקות. היא עשויה להתקין גם Python 3.12 ושתי חבילות של Python (pymupdf ו-pillow), ואפשר להמשיך לעבוד בינתיים.";
@@ -1646,7 +1708,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, approveGates, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

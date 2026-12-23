@@ -16,6 +16,8 @@ Moodle, OneDrive, the desktop or the repo's .env:
     {byScript} skip require_moodle, so those are refused on their own), and the fake folder's Moodle ids (99000001,
     99000002) can't be real ones;
   - no process is started and nothing is opened on the desktop (POST /api/open);
+  - the rubric's PDF is built without TeX (rubric.pdf.render is fake_render: render_md.py and a placeholder PDF), so the
+    table editor of Assignment 1's made-up draft saves and approves;
   - "my name" (POST /api/me) is saved to a .env in the temp dir. --no-name starts with no name, to see that panel.
 --access ROLE puts the interface behind the sign-in and permissions (dashboard/permissions.py), with no Google: a
 made-up permissions list in the temp data folder (an admin, lecturer@example.com), a made-up person of ROLE (admin,
@@ -84,6 +86,21 @@ def fake_ask(req: dict) -> str:
     return fake_folder.fake_answer(zlib.crc32(images.encode("ascii")), rubric)
 
 
+def fake_render(r: dict, out: Path):
+    """The test server's pdf.render: no TeX here. Rubric.md as the skill's own render_md.py makes it from the rubric, and a
+    one-page placeholder Rubric.pdf (the same two files the real render writes into `out`)."""
+    import pymupdf
+    from rubric import skill
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "Rubric.md").write_text(skill.load("render_md").render(r), encoding="utf-8")
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Rubric (made up, no TeX in the test server)")
+    doc.save(str(out / "Rubric.pdf"))
+    doc.close()
+    return out / "Rubric.md", out / "Rubric.pdf"
+
+
 def patch(tmp: Path, claude: str = "none") -> None:
     """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests)."""
     set_claude(claude)
@@ -92,6 +109,7 @@ def patch(tmp: Path, claude: str = "none") -> None:
     from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
     import report.suggest
+    from rubric import pdf as rubric_pdf
 
     env_file = tmp / ".env"
 
@@ -187,6 +205,7 @@ def patch(tmp: Path, claude: str = "none") -> None:
         raise RuntimeError("שרת בדיקה: אין כאן Claude, ולכן אף אחד לא קורא את הטקסט.")
 
     new_understand.ask = no_understanding
+    rubric_pdf.render = fake_render                  # the table editor's save builds its PDF without xelatex
     onedrive_check._cloud_files = lambda: None
     onedrive_check.running = lambda: True
     onedrive_check.needs_signin = lambda: False

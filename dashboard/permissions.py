@@ -61,6 +61,12 @@ GET = {
     "/api/new/rubric": SIGNED,     # מצב המחוון של מטלה (dashboard/new_rubric.py): קריאה בלבד, כמו פרטי המטלה
     # MiKTeX במחשב הזה (קריאה, בדיקה והתקנה): של המחשב ולא של קורס, ולכן בלי קורס בבקשה. ההתקנה היא על המחשב של מי שלוחץ
     # (השרת מקומי), ו-"can:rubric" הוא מי שבונה מחוון. לכל כתובת POST יש כאן גם GET שעונה 404, ולהפך
+    "/api/new/rubric/table": "can:rubric",      # הטבלה של הטיוטה: קריאה (GET) ושמירה עם בניית PDF (POST); שניהם משנים/חושפים את מה שהבדיקה תקרא
+    "/api/new/rubric/open": "can:rubric",       # פתיחת מחוון מאושר לעריכה (POST)
+    "/api/new/rubric/render": "can:rubric",
+    "/api/new/rubric/step": "can:rubric",
+    "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
+    "/api/new/rubric/discard": "can:rubric",
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -116,6 +122,12 @@ POST = {
     # מנוע המחוון (dashboard/new_rubric.py): בנייה, אישור והערות משנים מה שהבדיקה קוראת, כמו המחוון והמכוון. עד שנכתב להן
     # POST הכתובות עונות 404 גם כאן, כמו שכתובת של POST בלבד עונה 404 ב-GET: הטבלה מכסה כל כתובת, וכל משימה מוסיפה את שלה
     "/api/new/rubric": "can:rubric",
+    "/api/new/rubric/table": "can:rubric",      # הטבלה של הטיוטה: קריאה (GET) ושמירה עם בניית PDF (POST); שניהם משנים/חושפים את מה שהבדיקה תקרא
+    "/api/new/rubric/open": "can:rubric",       # פתיחת מחוון מאושר לעריכה (POST)
+    "/api/new/rubric/render": "can:rubric",
+    "/api/new/rubric/step": "can:rubric",
+    "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
+    "/api/new/rubric/discard": "can:rubric",
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",

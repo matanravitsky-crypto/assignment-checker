@@ -18,6 +18,18 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `tex`: tex_view(): rubric.tex.ready() ({found, checked, ok, message}) with `install` and `check`, the views of this computer's
   MiKTeX install and check jobs (None when none ran; they are computer-wide, so never the `job` field).
 Later tasks add `dilemmas`, `remarks`, `rounds`, `samples`, `skill` and `calibration`.
+
+The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
+- GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
+- POST /api/new/rubric/table {rubric}: save and render (rubric.edit.save_table; 400 with the lines it refuses, 409 while another
+  computer builds); POST .../render builds the PDF again from the saved table; both answer as the engine does;
+- POST /api/new/rubric/open: a draft from the approved rubric ("פתיחה לעריכה"); POST .../step {step}: dilemmas, samples or approve;
+- POST /api/new/rubric/approve {confirmPoints?}: the checks that need no write run in the request (a PDF of an older table, the
+  blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
+  "approve" (202) that delivers, writes the approval line, deletes the pages and throws the draft away; what only the delivery
+  finds (the official key, zero points) is the job's error;
+- POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
+  computer's run holds it or a job here runs.
 """
 from __future__ import annotations
 
@@ -25,7 +37,8 @@ from http import HTTPStatus
 from pathlib import Path
 
 from grading import grade as grading
-from rubric import deliver, draft, materials, tex, work
+from moodle import paths
+from rubric import deliver, draft, edit, materials, pdf, tex, work
 
 from . import actions, new_jobs
 
@@ -34,6 +47,9 @@ ACCEPTED = HTTPStatus.ACCEPTED
 RUBRIC, TEX = "/api/new/rubric", "/api/new/tex"
 NOT_HERE = "הכתובת לא נמצאה"
 TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
+DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
+WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
+          "/api/new/rubric/approve", "/api/new/rubric/discard")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -72,14 +88,16 @@ def error_of(e: Exception):
 
 
 def _draft_view(a_dir: Path) -> dict | None:
+    """None (no draft), {"orphan": True} (a Draft folder with no State.json: open_draft refuses it and only a discard clears it),
+    {"error"} (State.json cannot be read) or the draft. `rendered`: the PDF and Rubric.md are of the table as it is now."""
     try:
         s = draft.read_state(a_dir)
     except ValueError as e:
         return {"error": str(e)}
     if s is None:
-        return None
+        return {"orphan": True} if draft.draft_dir(a_dir).exists() else None
     return {"kind": s.get("kind"), "step": s.get("step"), "by": s.get("by"), "at": s.get("opened_at"), "y": s.get("y"),
-            "rendered": bool(s.get("rendered_from")), "report": s.get("report")}
+            "rendered": edit.rendered(a_dir, s), "report": s.get("report")}
 
 
 def _lock_view(a_dir: Path) -> dict | None:
@@ -131,6 +149,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             return tex_view(), OK
         if path == RUBRIC:
             return state(root, new_api._assignment(root, first("course"), first("assignment"))), OK
+        if path == "/api/new/rubric/table":
+            return _table(root, new_api._assignment(root, first("course"), first("assignment"))), OK
     except Exception as e:
         told = error_of(e)
         if told is None:
@@ -148,9 +168,72 @@ def _tex_job(kind: str, key: str, other: str, fn) -> tuple[dict, HTTPStatus]:
     return {kind.removeprefix("tex-"): job.view()}, ACCEPTED
 
 
+def _name() -> str:
+    return actions.me()["name"]
+
+
+def _table(root: Path, a_dir: Path) -> dict:
+    if draft.read_state(a_dir) is None:
+        raise FileNotFoundError(edit.NO_DRAFT)
+    r = draft.read_rubric(a_dir)
+    blocking, warnings = edit.check_table(a_dir, r) if r is not None else ([], [])
+    file = draft.draft_dir(a_dir) / paths.RUBRIC_PDF
+    try:
+        rel, at = (file.relative_to(root).as_posix(), file.stat().st_mtime_ns) if file.is_file() else (None, None)
+    except (ValueError, OSError):
+        rel, at = None, None
+    return {"rubric": r, "problems": blocking, "warnings": warnings + (list(pdf.warnings(r)) if r is not None and not blocking else []),
+            "points": edit.question_points(a_dir), "rendered": edit.rendered(a_dir), "pdf": rel, "pdfAt": at}
+
+
+def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    from . import new_api
+    confirm = body.get("confirmPoints")
+    if confirm is not None and (isinstance(confirm, bool) or not isinstance(confirm, int)):
+        return _err("מספר העבודות לאישור לא תקין")
+    here = new_api._grading_here(body.get("course"), body.get("assignment"))
+    check = edit.precheck(a_dir, grading_now=here)           # NotDelivered when the PDF is of an older table
+    if check is not None:
+        if check.blocking:
+            return _err(check.blocking, CONFLICT)
+        if check.changes_points and confirm != check.graded:
+            told = deliver.PointsChange(check.graded, check.points_now, check.points_new)
+            return _err(str(told), CONFLICT, pointsChange={"count": told.count, "now": told.now, "new": told.new})
+    by = _name()
+    moodle_id = (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        job.step("publishing", 0, 0, "מוסרים את המחוון לתיקיית פדגוגי…")
+        return edit.approve(a_dir, by, confirm_points=confirm, grading_now=here)
+    job = new_jobs.start("approve", new_jobs.key_of(a_dir), run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
+def _discard(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    if body.get("yes") is not True:
+        return _err(DISCARD_NEEDS_YES)
+    running = new_jobs.get(new_jobs.key_of(a_dir))
+    if running is not None and running.running:
+        raise new_jobs.Running(new_jobs.key_of(a_dir))
+    draft.discard(a_dir)
+    return {"draft": _draft_view(a_dir)}, OK
+
+
+def _step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    step = body.get("step")
+    if step not in edit.STEPS:
+        return _err("השלב לא מוכר: " + ", ".join(edit.STEPS))
+    if draft.read_state(a_dir) is None:
+        return _err(edit.NO_DRAFT)
+    draft.write_state(a_dir, step=step)
+    return {"draft": _draft_view(a_dir)}, OK
+
+
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
-    """POST /api/new/tex/check (a real build of a tiny rubric, in the background) and /api/new/tex/install (after {"yes": true}).
-    The rest is not written from here yet: the build, the approval and the rest come with their tasks."""
+    """POST /api/new/tex/check (a real build of a tiny rubric, in the background) and /api/new/tex/install (after {"yes": true}),
+    and the table editor's routes (the top of this file). The rest is not written from here yet: the build, the dilemmas, the
+    remarks and the rest come with their tasks."""
+    from . import new_api
     try:
         if path in ("/api/new/tex/check", "/api/new/tex/install"):
             _named_assignment_exists(root, body.get("course"), body.get("assignment"))
@@ -160,6 +243,24 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             if body.get("yes") is not True:
                 return _err(NEEDS_YES)
             return _tex_job("tex-install", TEX_INSTALL_KEY, TEX_CHECK_KEY, lambda job: tex.install(job))
+        if path.startswith("/api/new/rubric/") and path in WRITES:
+            a_dir = new_api._assignment(root, body.get("course"), body.get("assignment"))
+            if path == "/api/new/rubric/table":
+                r = body.get("rubric")
+                if not isinstance(r, dict):
+                    return _err("חסרה טבלה (rubric)")
+                return edit.save_table(a_dir, r, _name()), OK
+            if path == "/api/new/rubric/render":
+                return edit.render_again(a_dir), OK
+            if path == "/api/new/rubric/open":
+                draft.open_draft(a_dir, _name())
+                return {"draft": _draft_view(a_dir)}, OK
+            if path == "/api/new/rubric/step":
+                return _step(a_dir, body)
+            if path == "/api/new/rubric/approve":
+                return _approve(a_dir, body)
+            if path == "/api/new/rubric/discard":
+                return _discard(a_dir, body)
     except Exception as e:
         told = error_of(e)
         if told is None:

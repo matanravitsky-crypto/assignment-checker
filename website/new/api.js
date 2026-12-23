@@ -144,6 +144,16 @@
     // final, solution(s), edits}]}; POST saves the team's wording of one field of one question, text "" gives the lecturer's back
     // the rubric engine's state of an assignment (dashboard/new_rubric.py): materials, the delivered file, the draft, the run lock, this computer's job, the work folder
     rubric: (A) => call(withQ("api/new/rubric", { course: A.courseFolder, assignment: A.folder })),
+    // the table editor, reopening and approve (rubric/edit.py): the draft's table with its checks, the PDF link and the points grading uses now;
+    // the save builds the PDF in the same request (it can take a minute); open = a draft from the approved rubric; approve answers 409 with
+    // {pointsChange: {count, now, new}} until it is sent again with confirmPoints = count, then 202 and a job; discard throws the draft away
+    rubricTable: (A) => call(withQ("api/new/rubric/table", { course: A.courseFolder, assignment: A.folder })),
+    saveTable: (A, rubric) => post("api/new/rubric/table", { course: A.courseFolder, assignment: A.folder, rubric }),
+    renderTable: (A) => post("api/new/rubric/render", { course: A.courseFolder, assignment: A.folder }),
+    openDraft: (A) => post("api/new/rubric/open", { course: A.courseFolder, assignment: A.folder }),
+    setStep: (A, step) => post("api/new/rubric/step", { course: A.courseFolder, assignment: A.folder, step }),
+    approve: (A, confirmPoints) => post("api/new/rubric/approve", { course: A.courseFolder, assignment: A.folder, ...(confirmPoints != null ? { confirmPoints } : {}) }),
+    discard: (A) => post("api/new/rubric/discard", { course: A.courseFolder, assignment: A.folder, yes: true }),
     // MiKTeX on this computer (dashboard/new_rubric.py): its state with the install and check jobs; the check starts a real build of a tiny
     // rubric (202); the install only after a person's yes (the server answers 400 without {yes: true}) and takes minutes (202)
     tex: () => call("api/new/tex"),

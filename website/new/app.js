@@ -244,6 +244,7 @@
       "אפשר לדלג ולעבור ישר לאישור."]],
     rubricApprove: ["אישור המחוון", [
       "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה.",
+      "בטבלה אפשר לערוך מה בודקים בכל סעיף (השלבים והניקוד שלהם) ואת ההורדות. \"שמירה\" שומרת ובונה את ה-PDF מחדש; אישור אפשרי רק כש-ה-PDF נבנה מהטבלה כמו שהיא.",
       "המחוון הקודם נשמר כגרסה. שינוי של ניקוד אחרי שנבדקו עבודות דורש אישור מפורש עם מספר העבודות.",
       "מחוון שנמסר וטרם אושר נשאר \"ממתין לאישור\", ומסירה חדשה מבטלת אישור קודם."]],
     rubricApproved: ["מחוון מאושר", [
@@ -299,7 +300,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
-    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
+    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "" },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -719,7 +720,7 @@
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
   const RB_POLL_MS = 3000;
-  const rbForget = () => { S.rb.aid = null; S.rb.data = null; S.rb.error = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  const rbForget = () => { S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
@@ -737,6 +738,7 @@
       if (S.rb.aid === A.id) {
         S.rb.loading = false;
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
+        if (route() === "rubric" && ph === "approve" && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
         if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
       }
     }
@@ -749,10 +751,10 @@
     elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
     dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDraftHTML(r, "יש דילמות שאדם צריך להכריע בהן. המסך שלהן יבוא בהמשך.") },
     samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.") },
-    approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbDraftHTML(r, "הטיוטה מוכנה לאישור. כפתור האישור יבוא בהמשך.") },
+    approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
-    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: () => `<p class="lead-line" style="margin:0">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: () => `<p class="lead-line" style="margin:0">המחוון מאושר, והבדיקה הולכת לפיו.</p>` },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbReopenHTML(r, true)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbReopenHTML(r, false)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -812,6 +814,150 @@
       await rbRead(A);
     }
   }
+
+  // ---------- the table editor, reopening and approve (rubric/edit.py; GET/POST api/new/rubric/table, open, render, approve, discard) ----------
+  const rbJobError = (r) => (r.job && r.job.kind === "approve" && r.job.error
+    ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(r.job.error)}</div></div>` : "");
+  const rbDiscardBtn = () => `<button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>`;
+  // "פתיחה לעריכה" (a draft from the rubric as delivered) for an approved or a delivered rubric; a delivered one can also be approved as it is
+  const rbReopenHTML = (r, asIs) => `${rbJobError(r)}<div class="rb-acts">
+      <button class="btn secondary" data-act="rb-open" ${S.rb.busy ? "disabled" : ""}>פתיחה לעריכה</button>
+      ${asIs ? `<button class="btn" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
+    <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למחוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמחוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
+  async function tbLoad(A) {
+    S.rb.tb = { aid: A.id, data: null, edit: null, base: "", error: "", msg: null, loading: true };
+    const T = S.rb.tb;
+    try {
+      const d = await NA.rubricTable(A);
+      if (S.rb.tb !== T) return;
+      T.data = d;
+      T.edit = d.rubric ? NM.withPoints(d.rubric) : null;
+      T.base = JSON.stringify(T.edit);
+    } catch (e) {
+      if (S.rb.tb === T) T.error = NA.describeError(e);
+    } finally {
+      if (S.rb.tb === T) { T.loading = false; if (route() === "rubric") render(); }
+    }
+  }
+  const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.tb.edit) !== S.rb.tb.base);
+  const tbPath = (s) => s.split(".").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
+  const tbGet = (obj, path) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
+  function tbSet(path, value) {
+    const P = tbPath(path), last = P.pop(), host = tbGet(S.rb.tb.edit, P);
+    if (host) host[last] = value;
+  }
+  // the totals and the strict deductions follow an edit with no redraw, so the next field a person clicks keeps its click
+  function tbSync() {
+    const T = S.rb.tb;
+    if (!T || !T.edit) return;
+    T.edit = NM.withPoints(T.edit);
+    const rows = NM.tableTotals(T.edit, T.data && T.data.points);
+    T.edit.questions.forEach((q, i) => {
+      const row = rows[i], tot = $(`#tb-q-${i}`);
+      if (tot) { tot.textContent = `${row.total} נק׳${row.expected != null && !row.ok ? ` (היום ${row.expected})` : ""}`; tot.classList.toggle("warn-text", !row.ok); }
+      (q.sections || []).forEach((sec, j) => {
+        const sp = $(`#tb-s-${i}-${j}`); if (sp) sp.textContent = String(sec.points);
+        (sec.errors || []).forEach((er, k) => { const st = $(`#tb-e-${i}-${j}-${k}`); if (st) st.textContent = String(er.strict); });
+      });
+    });
+    const dirty = $("#tb-dirty"); if (dirty) dirty.hidden = !tbDirty();
+    const go = document.querySelector('[data-act="rb-approve"]'); if (go) go.disabled = true;
+  }
+  const tbInput = (path, value, extra = "") => `<input class="tb-in" data-tb="${path}" value="${esc(value == null ? "" : value)}" ${extra}>`;
+  function tbSectionHTML(q, i, sec, j) {
+    const at = `questions.${i}.sections.${j}`;
+    const steps = (sec.steps || []).map((st, k) => `<div class="tb-step">${tbInput(`${at}.steps.${k}.desc`, st.desc, `aria-label="מה בודקים"`)}
+        <input class="tb-in tb-pts num" type="number" min="0" data-tb="${at}.steps.${k}.points" data-tb-num="1" value="${esc(st.points)}" aria-label="ניקוד">`).join("</div>") + ((sec.steps || []).length ? "</div>" : "");
+    const errs = (sec.errors || []).map((er, k) => `<div class="tb-err">${tbInput(`${at}.errors.${k}.desc`, er.desc, `aria-label="ההורדה"`)}
+        <select class="tb-in" data-tb="${at}.errors.${k}.type" aria-label="סוג">${NM.ERROR_TYPES.map((t) => `<option ${t === er.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+        <input class="tb-in tb-pts" data-tb="${at}.errors.${k}.regular" data-tb-regular="${at}" value="${esc(er.regular)}" aria-label="רגיל" title="רגיל">
+        <span class="tb-strict" title="מחמיר: רגיל + 1, לא יותר מהסעיף">מחמיר <b id="tb-e-${i}-${j}-${k}" class="num">${esc(er.strict)}</b></span></div>`).join("");
+    return `<div class="tb-sec">
+        <div class="tb-sec-head"><b>סעיף ${esc(sec.letter)}</b>${Number(sec.count) > 1 ? ` <small>(כל אחד, ${esc(sec.count)} סעיפים)</small>` : ""}
+          <span class="num tb-sec-pts"><span id="tb-s-${i}-${j}">${esc(sec.points)}</span> נק׳</span>${sec.title ? `<span class="tb-title">${esc(sec.title)}</span>` : ""}</div>
+        <div class="tb-cols"><div><h5>מה בודקים</h5>${steps || `<p class="hint">אין שלבים</p>`}</div>
+          <div><h5>ההורדות העיקריות</h5>${errs || `<p class="hint">אין הורדות</p>`}</div></div>
+        <label class="tb-note">הערה לסעיף<textarea class="tb-in" data-tb="${at}.note" rows="2">${esc(sec.note || "")}</textarea></label></div>`;
+  }
+  function tbTableHTML(T) {
+    const rows = NM.tableTotals(T.edit, T.data.points);
+    return T.edit.questions.map((q, i) => `<div class="tb-q"><div class="tb-q-head"><h4>${esc(rows[i].label)}</h4>
+        <span id="tb-q-${i}" class="num ${rows[i].ok ? "" : "warn-text"}">${esc(rows[i].total)} נק׳${rows[i].expected != null && !rows[i].ok ? ` (היום ${esc(rows[i].expected)})` : ""}</span></div>
+        ${(q.sections || []).map((sec, j) => tbSectionHTML(q, i, sec, j)).join("")}</div>`).join("");
+  }
+  function rbApproveHTML(r) {
+    const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
+    const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
+    if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
+    if (T.error) return `${head}<div class="banner warn" role="alert">${ICON.warn}<div>${esc(T.error)}</div></div>${rbApproveFoot(r, T)}`;
+    const notes = T.msg ? `${T.msg.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(T.msg.error)}</div></div>` : ""}
+        ${(T.msg.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${T.msg.warnings.map(esc).join("<br>")}</div></div>` : ""}` : "";
+    const standing = (T.data.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${T.data.problems.map(esc).join("\n")}</div></div>` : "";
+    const diff = NM.tableTotals(T.edit, T.data.points).filter((x) => !x.ok);
+    const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
+    const pdf = T.data.pdf ? `<a class="link" href="${esc(NA.fileUrl(T.data.pdf) + "&v=" + (T.data.pdfAt || ""))}" target="_blank" rel="noopener">פתיחת ה-PDF של הטיוטה</a>` : "";
+    const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;
+    return `${head}${notes}${standing}${diffLine}
+      <div class="tb-bar"><span class="${d.rendered ? "hint" : "warn-text"}">${d.rendered ? ICON.check + "ה-PDF נבנה מהטבלה כמו שהיא" : ICON.warn + "ה-PDF לא נבנה מהטבלה כמו שהיא"}</span>${pdf}
+        <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span>
+        <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>שמירה</button>
+        ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>בניית ה-PDF מחדש</button>`}</div>
+      ${table}${rbApproveFoot(r, T)}`;
+  }
+  function rbApproveFoot(r, T) {
+    const gates = NM.approveGates({ ...r, table: T && T.data });
+    const blocked = gates.some((g) => g.blocking) || tbDirty() || !!S.rb.busy;
+    const dirty = tbDirty() ? [{ text: "יש שינויים שלא נשמרו: שומרים לפני האישור", blocking: true }] : [];
+    return `<div class="tb-gates">${[...dirty, ...gates].map((g) => `<p class="${g.blocking ? "warn-text" : "hint"}" style="margin:4px 0">${g.blocking ? ICON.warn : ICON.check} ${esc(g.text)}</p>`).join("")}</div>
+      ${rbJobError(r)}
+      <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
+        <button class="btn" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
+  }
+  // an action of this screen that asks the server and then reads the state again
+  async function rbDo(label, fn, after) {
+    const A = cur();
+    if (!A || S.rb.busy) return;
+    S.rb.busy = label; render();
+    try { await fn(A); if (after) await after(A); }
+    catch (e) { toast(NA.describeError(e), ICON.warn); }
+    finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A); }
+  }
+  const tbSave = () => rbDo("save", async (A) => {
+    const T = S.rb.tb;
+    try {
+      const got = await NA.saveTable(A, T.edit);
+      toast(got.rendered ? "הטבלה נשמרה וה-PDF נבנה." : "הטבלה נשמרה, אבל ה-PDF לא נבנה.", got.rendered ? undefined : ICON.warn);
+      await tbLoad(A);
+      S.rb.tb.msg = { error: got.rendered ? "" : got.error, warnings: got.warnings || [] };
+    } catch (e) {
+      T.msg = { error: NA.describeError(e), warnings: [] };
+    }
+  });
+  const tbRender = () => rbDo("render", async (A) => {
+    const got = await NA.renderTable(A);
+    await tbLoad(A);
+    S.rb.tb.msg = { error: got.rendered ? "" : got.error, warnings: [] };
+    toast(got.rendered ? "ה-PDF נבנה." : "ה-PDF לא נבנה.", got.rendered ? undefined : ICON.warn);
+  });
+  // approve; a 409 with pointsChange asks for a yes that names the count of works, and sends again with it
+  const rbApprove = () => rbDo("approve", async (A) => {
+    let sent;
+    try { sent = await NA.approve(A); }
+    catch (e) {
+      const pc = e && e.status === 409 && e.data && e.data.pointsChange;
+      if (!pc) throw e;
+      if (!confirm(NM.pointsAsk(pc))) return;
+      sent = await NA.approve(A, pc.count);
+    }
+    S.rb.tb = null;
+    toast("האישור התחיל: מוסרים את המחוון.");
+    return sent;
+  });
+  const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמחוון המאושר."); });
+  const rbDiscard = () => {
+    if (!confirm("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא.")) return;
+    rbDo("discard", async (A) => { await NA.discard(A); S.rb.tb = null; toast("הטיוטה נזרקה."); });
+  };
   function rbHTML(A) {
     const R = S.rb;
     if (!R.data) {
@@ -820,7 +966,9 @@
     }
     const r = R.data, phase = NM.rubricPhase(r), P = RUBRIC_PHASES[phase];
     const bad = r.draft && r.draft.error
-      ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.draft.error)}<br><small>אם הקובץ לא נקרא גם אחרי שהסנכרון נגמר, צריך לזרוק את הטיוטה (הכפתור יבוא בהמשך).</small></div></div>` : "";
+      ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.draft.error)}<br><small>אם הקובץ לא נקרא גם אחרי שהסנכרון נגמר, צריך לזרוק את הטיוטה.</small></div>${rbDiscardBtn()}</div>`
+      : r.draft && r.draft.orphan
+        ? `<div class="banner warn" role="alert">${ICON.warn}<div>בתיקיית הטיוטה יש קבצים בלי קובץ מצב: אולי OneDrive עוד מביא אותה ממחשב אחר, ואולי פתיחה שנקטעה.<br><small>אחרי שהסנכרון נגמר, אפשר לזרוק אותה.</small></div>${rbDiscardBtn()}</div>` : "";
     return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase)}${bad}${P.body(r)}${TEX_PHASES.includes(phase) ? rbTexHTML(r) : ""}</div>`,
       { lg: P.lg, end: `<span class="tag ${phase === "approved" ? "ok" : phase === "start" ? "" : "warn"}">${esc(P.title)}</span>`, cls: "rb-panel" });
   }
@@ -3989,6 +4137,11 @@
       case "ref-restore": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; refSave(A, btn.dataset.label, btn.dataset.field, "", true); return;
       case "instr-reset": store.set("instr.grade", NM.GRADE_INSTR); render(); toast("ההנחיות חזרו לברירת המחדל"); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
+      case "tb-save": tbSave(); return;
+      case "tb-render": tbRender(); return;
+      case "rb-approve": case "rb-approve-asis": rbApprove(); return;
+      case "rb-open": rbOpen(); return;
+      case "rb-discard": rbDiscard(); return;
       case "tex-check": texAct("check"); return;
       case "tex-install": texAct("install"); return;
       case "pages-retry": if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } return;
@@ -4113,6 +4266,15 @@
       }
       return;
     }
+    if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit) {  // a number or a regular deduction left, or a select picked: the totals follow
+      if (t.dataset.tbNum) tbSet(t.dataset.tb, Math.max(0, Math.floor(Number(t.value) || 0)));
+      else if (t.dataset.tbRegular != null) {
+        const P = tbPath(t.dataset.tbRegular), sec = tbGet(S.rb.tb.edit, P), idx = Number(t.dataset.tb.split(".").slice(-2)[0]);
+        sec.errors[idx] = NM.setRegular(sec.errors[idx], t.value, tbGet(NM.withPoints(S.rb.tb.edit), P).points);
+      } else tbSet(t.dataset.tb, t.value);
+      tbSync();
+      return;
+    }
     if (t.id === "ne-q" && S.work && S.work.edit) {
       const e = S.work.edit, A = asg(S.work.aid), q = (A.rubric || [])[Number(t.value)];
       e.qi = q ? Number(t.value) : -1;
@@ -4146,6 +4308,7 @@
     if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
+    if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit && !t.dataset.tbNum && t.dataset.tbRegular == null) { tbSet(t.dataset.tb, t.value); const d = $("#tb-dirty"); if (d) d.hidden = !tbDirty(); }
     // the rubric page: the key's draft, and what the current site keeps in this browser (the same keys, website/app.js)
     if (t.matches && t.matches("[data-key-text]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.text = t.value; d.changed = true; } return; }
     if (t.dataset && t.dataset.refDraft != null) { S.ref.edit[t.dataset.refDraft] = t.value; return; }

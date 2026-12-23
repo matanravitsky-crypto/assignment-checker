@@ -527,7 +527,8 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
     assert a0["draft"] is None and a0["lock"] is None and a0["job"] is None and _phase(a0) == "approved"
     assert a0["materials"]["sheet"] == ["Exercise sheet 1 - Sets.pdf"] and a0["materials"]["solution"] == "Official solution.pdf"
     assert a0["materials"]["points"] is True and a0["materials"]["pointsConfirmed"] is True
-    assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "start"
+    assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "approve"   # a built draft waits there
+    assert a1["draft"]["kind"] == "built" and a1["draft"]["step"] == "approve" and a1["draft"]["rendered"] is True
     assert a1["materials"]["sheet"] == [] and a1["materials"]["solution"] is None
     assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"] is None
 
@@ -542,3 +543,31 @@ def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built)
     assert all(q["n"] in md for q in full["questions"])
     log = (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).read_text(encoding="utf-8")
     assert "- נמסר" in log and "- מאושר" in log and log.index("- נמסר") < log.index("- מאושר")
+
+
+def test_assignment_1_has_a_built_draft_the_table_editor_can_read_and_save(built, tmp_path, monkeypatch):
+    """The made-up draft of Assignment 1 is a valid rubric.json for its own questions (the same points grading uses), rendered
+    from it, and the test server's fake render writes the two files the real one does."""
+    from dashboard import new_rubric
+    from rubric import draft, edit
+    a1 = built / fake_folder.LA_ID / fake_folder.PULLED
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
+    monkeypatch.setenv("RUBRIC_WORK", str(tmp_path / "rubric-work"))
+    r = draft.read_rubric(a1)
+    assert [q["n"] for q in r["questions"]] == [q["label"] for q in fake_folder.RUBRIC1]
+    assert edit.check_table(a1, r) == ([], []) and edit.rendered(a1) is True
+    assert edit.question_points(a1) == {q["label"]: q["points"] for q in fake_folder.RUBRIC1}
+    md = (draft.draft_dir(a1) / paths.RUBRIC_MD).read_text(encoding="utf-8")
+    assert md == skill.load("render_md").render(r) and "rubric.json" in md[:600]
+    assert not (draft.pedagogy_dir(a1) / paths.RUBRIC_MD).exists()                       # nothing delivered
+    assert new_rubric._table(built, a1)["rendered"] is True
+    md_file, pdf_file = serve.fake_render(r, tmp_path / "out")
+    assert md_file.read_text(encoding="utf-8") == md and pdf_file.read_bytes().startswith(b"%PDF")
+    assert "rubric_pdf.render = fake_render" in Path(serve.__file__).read_text(encoding="utf-8")
+
+
+def test_the_fake_draft_is_made_up_only(built):
+    a1 = built / fake_folder.LA_ID / fake_folder.PULLED
+    text = " ".join(p.read_text(encoding="utf-8") for p in (a1 / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / "Draft").glob("*.*")
+                    if p.suffix in (".json", ".md"))
+    assert "@" not in text and not re.search(r"(?<![\d.])\d{9,}", text)
