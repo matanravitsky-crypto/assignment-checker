@@ -591,3 +591,16 @@ tr.slot-empty td b { font-weight: 500; }
 .wk-handed .hint { margin: 6px 0 0; }
 .copy-pairs { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .copy-pairs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* "סנכרון": the box under the top bar (what changed, and OneDrive's word), and the integrity panel on the board */
+#sync-btn.busy svg { animation: spin 1s linear infinite; }
+.sync-box-wrap { max-width: 1180px; margin-inline: auto; padding: 14px 28px 0; width: 100%; box-sizing: border-box; }
+.sync-box { border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--rule)); background: var(--ok-soft); border-radius: var(--r-lg); padding: 12px 16px; }
+.sync-box.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--rule)); background: var(--warn-soft); }
+.sync-box .sb-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sync-box .sb-head b { flex: 1; min-width: 200px; font-size: 14.5px; }
+.sync-box .sb-head svg { width: 18px; height: 18px; }
+.sync-box ul { margin: 8px 0 0; padding-inline-start: 20px; font-size: 13.5px; line-height: 1.7; }
+.sync-box .lg-box { margin: 10px 0 0; border: 0; border-radius: var(--r-md); }
+.integrity-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.integrity-plan { margin: 6px 0 0; padding-inline-start: 20px; line-height: 1.7; }
+.warn-mark { color: var(--warn); margin-inline-start: 6px; font-weight: 700; }

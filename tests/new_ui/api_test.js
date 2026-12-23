@@ -311,6 +311,24 @@ testAsync("copying: POST api/copying with the course and the assignment; the sta
   assert.strictEqual(get.url, "/api/copying");
   assert.strictEqual(get.opts.method || "GET", "GET");
 });
+testAsync("sync, open the folder, integrity: the four paths and their bodies", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
+  const [refresh, open, integrity, dry, fix] = await asked(async () => {
+    await NA.refresh(); await NA.openFolder(A, "upload"); await NA.integrity(); await NA.integrityFix(A, true); await NA.integrityFix(A, false);
+  });
+  assert.strictEqual(refresh.url, "/api/refresh");
+  assert.strictEqual(refresh.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(refresh.opts.body), {});
+  assert.strictEqual(open.url, "/api/open");
+  assert.strictEqual(open.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(open.opts.body), { course: A.courseFolder, assignment: A.folder, which: "upload" });
+  assert.strictEqual(integrity.url, "/api/integrity");
+  assert.strictEqual(integrity.opts.method || "GET", "GET");
+  assert.strictEqual(dry.url, "/api/integrity/fix");
+  assert.strictEqual(dry.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(dry.opts.body), { course: A.courseFolder, assignment: A.folder, dryRun: true });  // a dry run says what would change
+  assert.deepStrictEqual(JSON.parse(fix.opts.body), { course: A.courseFolder, assignment: A.folder, dryRun: false });
+});
 testAsync("new /api/new routes: 404 says the system needs an update", async () => {
   const real = global.fetch;
   global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });

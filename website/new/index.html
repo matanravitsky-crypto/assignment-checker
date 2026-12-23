@@ -71,6 +71,11 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.6v.4"/></svg>
             <span>הלוגיקה בכל החלונות</span>
           </button>
+          <!-- "סנכרון": reads the whole folder again (POST api/refresh) and says what changed; for everyone signed in -->
+          <button class="btn secondary small" id="sync-btn" data-act="sync-go" title="קורא מחדש את תיקיית OneDrive ומעדכן את כל המספרים במסך">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>
+            <span>סנכרון</span>
+          </button>
           <span class="demo-badge ok" id="folder-badge" hidden>מחובר ל-OneDrive</span>
           <button class="btn ghost" id="theme-btn" aria-label="החלף ערכת צבעים">
             <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -78,6 +83,7 @@
         </div>
       </header>
 
+      <div class="sync-box-wrap" id="sync-box" hidden></div>
       <main id="main" tabindex="-1"></main>
     </div>
   </div>

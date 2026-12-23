@@ -184,6 +184,17 @@
       "הבדיקה משווה את ההגשות זו לזו: אותו קובץ, אותו מסמך מקור, אותו עמוד סרוק, או עמודים מוקלדים עם אותו טקסט נדיר.",
       "היא רצה במחשב הזה, <b>בלי Claude ובלי טוקנים</b>, ומתחילה רק כשלוחצים על הכפתור.",
       "התוצאה היא מספרי עבודות בלבד, וזוג הוא <b>חשד</b>: אדם צריך לפתוח את שתי העבודות ולהחליט."]],
+    sync: ["סנכרון", [
+      "הכפתור <b>קורא מחדש את כל התיקייה המשותפת</b> מהדיסק של המחשב הזה ומעדכן את כל המספרים במסך. הממשק גם מתעדכן לבד כשהתיקייה משתנה.",
+      "הוא אומר מה השתנה בכל הגשה מאז הפעם הקודמת: כמה נמשכו, נבדקו והוחזרו.",
+      "ובודק את <b>OneDrive עצמו</b> במחשב הזה: שהוא רץ, מחובר לאוניברסיטה, ושכל הקבצים של המחשב הזה כבר עלו לענן. הוא לא משנה קבצים."]],
+    integrity: ["שלמות הנתונים", [
+      "הבדיקה עוברת על קבצי ההגשה, הציונים וההערות של ההגשה ומחפשת מה שהתקלקל: נעילות תקועות, עותקים מתנגשים של OneDrive, שורות כפולות או קבצים לא תקינים. היא מציגה מספרים והודעות בלבד.",
+      "<b>התיקון</b> הוא של האדמין. הוא קודם אומר מה בדיוק ישתנה, ורק אחרי \"לתקן\" משנה. הוא מתקן רק מה שבטוח (נעילה תקועה, עותק מתנגש שמתמזג), ושאר הבעיות נשארות לאדם.",
+      "אחרי התיקון הבדיקה רצה שוב וההודעה נעלמת אם הכול תקין."]],
+    folder: ["פתיחת התיקייה", [
+      "הכפתורים פותחים בסייר הקבצים של המחשב הזה את תיקיית ההגשה, את תיקיית ההורדות (לשם מודל מוריד את ה-ZIP) או את תיקיית ההעלאה למודל.",
+      "הם פותחים רק תיקייה ולא משנים בה כלום. מי שאין לו הרשאה לבדוק רואה אותם כבויים."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -222,6 +233,11 @@
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
     copy: { job: null, busy: false, follow: false },  // the copying check: the job of this computer (GET api/copying)
+    // "סנכרון": busy while POST api/refresh runs, box = what it said {lines, warn} (dismissible). The integrity check
+    // (GET api/integrity, one report per assignment, loaded after the state and never blocking it) and the admin's fix:
+    // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
+    sync: { busy: false, box: null },
+    integrity: [], integritySig: "[]", integ: { fix: null },
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
@@ -357,7 +373,7 @@
         ${list.map((A) => {
           const n = NM.countsOf(A);
           return `<tr class="clickable ${A.empty ? "slot-empty" : ""}" data-asg="${A.id}">
-          <td><b>${esc(A.title)}</b>${A.empty ? ` <span class="tag">עוד לא נמשכה</span>` : isOpen(A) ? ` <span class="tag ok">פתוחה</span>` : ""}</td>
+          <td><b>${esc(A.title)}</b>${A.empty ? ` <span class="tag">עוד לא נמשכה</span>` : isOpen(A) ? ` <span class="tag ok">פתוחה</span>` : ""}${NM.integrityOf(S.integrity, A).problems.length ? `<span class="warn-mark" title="${esc(NM.integrityOf(S.integrity, A).text)}: פרטים בלוח של ההגשה" aria-label="${esc(NM.integrityOf(S.integrity, A).text)}">⚠</span>` : ""}</td>
           <td class="num">${num(A, n.pulled)}</td><td>${rbTag(A)}</td>
           <td class="num">${num(A, n.graded)}</td><td class="num">${num(A, n.review ? `<span class="warn-text">${n.review}</span>` : 0)}</td>
           <td class="num">${num(A, n.approved)}</td>
@@ -403,6 +419,8 @@
           <footer class="stage-foot"><a class="btn ${st[k] === "now" ? "primary" : "secondary"}" href="#${href}">${go[k][0]}${go[k][1]}</a></footer>
         </article>`).join("")}
       </section>
+      ${integrityHTML(A)}
+      ${folderHTML(A)}
       ${copyingHTML(A)}
       ${n.graded ? `<a class="stats-mini" href="#review" style="margin-top:18px">
         <span class="sm-icon" aria-hidden="true">${ICON.chart}</span>
@@ -412,6 +430,125 @@
         <span class="sm-item"><b class="num">${n.review}</b><small>מחכות לאדם</small></span>
         <span class="sm-item"><b class="num">${n.approved}<i>/${n.graded}</i></b><small>אושרו</small></span>
         <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}`;
+  }
+
+  // ---------- שלמות הנתונים (GET api/integrity) והתיקון של האדמין (POST api/integrity/fix) ----------
+  // The banner shows when this assignment's report has problems (NM.integrityOf). "תיקון" asks the server what it would
+  // change (dryRun), lists exactly that, and only "לתקן" changes it. The fix is the admin's: the others see it disabled
+  function integrityHTML(A) {
+    const I = NM.integrityOf(S.integrity, A);
+    if (!I.problems.length) return "";
+    const F = S.integ.fix && S.integ.fix.aid === A.id ? S.integ.fix : null, no = mayNot("admin");
+    const shown = I.problems.slice(0, 12);
+    const list = `<ul class="integrity-list">${shown.map((p) => `<li><span class="tag ${p.level === "reject" ? "warn" : ""}">${esc(NM.INTEGRITY_LEVEL[p.level] || p.level)}</span> ${esc(p.message)}</li>`).join("")}
+      ${I.problems.length > shown.length ? `<li class="muted">ועוד ${I.problems.length - shown.length}…</li>` : ""}</ul>`;
+    const wait = F && (F.stage === "asking" || F.stage === "busy");
+    let act;
+    if (F && F.stage === "plan") {
+      act = F.plan.length
+        ? `<div class="banner" role="alert">${ICON.warn}<div><b>אם לוחצים "לתקן", זה בדיוק מה שישתנה, ושום דבר אחר:</b>
+            <ul class="integrity-plan">${F.plan.map((t) => `<li>${esc(String(t).replace(/^היה\s+/, "").trim())}</li>`).join("")}</ul></div></div>
+          <div class="row-start" style="margin-top:10px"><button class="btn primary" data-act="integrity-fix-yes">${ICON.check}לתקן</button>
+            <button class="btn secondary" data-act="integrity-fix-no">ביטול</button></div>`
+        : `<p class="lead-line" style="margin:0 0 10px">אין כאן מה שהמערכת יכולה לתקן לבד: הבעיות האלה צריכות אדם.</p>
+          <div class="row-start"><button class="btn secondary" data-act="integrity-fix-no">סגור</button></div>`;
+    } else {
+      act = I.fixable ? `<div class="row-start"><button class="btn secondary" data-act="integrity-fix" ${wait ? "disabled" : ""}>${wait ? ICON.spin : ICON.check}תיקון</button>
+          ${no ? `<span class="hint">${esc(no)}</span>` : `<span class="hint">קודם יוצג מה בדיוק ישתנה, ורק אחרי "לתקן" זה ישתנה.</span>`}</div>`
+        : `<p class="hint" style="margin:0">אין כאן מה שהמערכת יכולה לתקן לבד: אדם צריך לבדוק.</p>`;
+    }
+    return `<div style="margin-top:18px">${panel(`${ICON.warn} ${esc(I.text)}`, `<div class="panel-body">
+        ${F && F.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(F.error)}</div></div>` : ""}${list}${act}</div>`,
+      { lg: "integrity", meta: I.checkedAt ? `נבדק ${esc(when(I.checkedAt))}` : "", cls: "integrity" })}</div>`;
+  }
+  // GET api/integrity after the state, never in its way: a failure leaves what we had, and the page redraws only when the list changed
+  function loadIntegrity() {
+    return NA.integrity().then((list) => {
+      if (!Array.isArray(list)) return;
+      const sig = JSON.stringify(list);
+      if (sig === S.integritySig) return;
+      S.integrity = list; S.integritySig = sig;
+      if (route() === "home" || route() === "course") render();
+    }, () => {});
+  }
+  async function integrityFixGo() {
+    const A = cur();
+    if (!A || (S.integ.fix && S.integ.fix.stage === "busy")) return;
+    S.integ.fix = { aid: A.id, stage: "asking" }; render();
+    try {
+      const out = await NA.integrityFix(A, true);
+      S.integ.fix = { aid: A.id, stage: "plan", plan: out.done || [], shownAt: Date.now() };
+    } catch (e) {
+      S.integ.fix = { aid: A.id, stage: null, error: NA.describeError(e) };
+    }
+    render();
+  }
+  async function integrityFixYes() {
+    const A = cur(), F = S.integ.fix;
+    if (!A || !F || F.aid !== A.id || F.stage !== "plan" || Date.now() - (F.shownAt || 0) < YES_WAIT_MS) return;
+    S.integ.fix = { ...F, stage: "busy" }; render();
+    try {
+      const out = await NA.integrityFix(A, false);
+      S.integ.fix = null;
+      toast(out.done && out.done.length ? out.done.map((t) => String(t).trim()).join(" · ") : "לא היה מה לתקן", ICON.check);
+      await loadIntegrity();
+      await loadFresh();
+    } catch (e) {
+      S.integ.fix = { aid: A.id, stage: null, error: NA.describeError(e) };
+    }
+    render();
+  }
+
+  // ---------- פתיחת התיקייה בסייר הקבצים של המחשב הזה (POST api/open) ----------
+  const FOLDER_SAID = { assignment: "נפתחה תיקיית ההגשה", inbox: "נפתחה תיקיית ההורדות", upload: "נפתחה תיקיית ההעלאה למודל" };
+  function folderHTML(A) {
+    if (A.empty) return "";
+    return `<div style="margin-top:18px">${panel("פתיחת התיקייה", `<div class="panel-body"><div class="row-start">
+        <button class="btn secondary small" data-act="open-folder-assignment">${ICON.link}תיקיית ההגשה</button>
+        <button class="btn secondary small" data-act="open-folder-inbox">${ICON.link}תיקיית ההורדות</button>
+        <button class="btn secondary small" data-act="open-folder-upload">${ICON.link}<bdi>3 - Ready to upload to Moodle</bdi></button></div></div>`,
+      { lg: "folder", meta: "בסייר הקבצים של המחשב הזה" })}</div>`;
+  }
+  async function openFolderGo(which) {
+    const A = cur();
+    if (!A || !FOLDER_SAID[which]) return;
+    try { await NA.openFolder(A, which); toast(`${FOLDER_SAID[which]} בסייר הקבצים`); } catch (e) { toast(NA.describeError(e), ICON.warn); }
+  }
+
+  // ---------- סנכרון (POST api/refresh): קורא מחדש את התיקייה, ואומר מה השתנה ומה OneDrive אומר ----------
+  // an old system answers 404 (website/app.js OLD_SYSTEM): it is told so, in a line
+  async function syncGo() {
+    if (S.sync.busy) return;
+    S.sync.busy = true; render();
+    const held = S.state;
+    try {
+      const rep = await NA.refresh();
+      S.state = NA.mergeState(S.state, rep.state);
+      if (rep.state && rep.state.me) S.me = rep.state.me;
+      dropGone();
+      pickDefaults();
+      if (rep.sig) lastSig = rep.sig;
+      const lines = NM.syncLines(held, S.state, rep), changed = lines.length - 1;
+      S.sync.box = { warn: NM.syncWarn(rep), lines,
+        title: changed > 0 ? `${plural(changed, "מטלה אחת התעדכנה", "מטלות התעדכנו")} מתיקיית OneDrive` : "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive" };
+      loadIntegrity();
+    } catch (e) {
+      const old = e.status === 404;
+      S.sync.box = { warn: true, title: old ? "המערכת במחשב הזה ישנה" : "הסנכרון לא הצליח",
+        lines: [old ? "המערכת שרצה במחשב הזה מלפני כפתור הסנכרון והיא לא מתעדכנת לבד. היא מתעדכנת מ-GitHub כשהיא עולה, אז מפעילים מחדש את המחשב ואז הכפתור יעבוד." : NA.describeError(e)] };
+    }
+    S.sync.busy = false;
+    render();
+  }
+  function renderSync() {
+    const b = $("#sync-btn"), box = $("#sync-box"), x = S.sync.box;
+    b.disabled = S.sync.busy;
+    b.classList.toggle("busy", S.sync.busy);
+    $("span", b).textContent = S.sync.busy ? "מסנכרן…" : "סנכרון";
+    box.hidden = !x;
+    box.innerHTML = !x ? "" : `<div class="sync-box ${x.warn ? "warn" : ""}" role="status"><div class="sb-head">${x.warn ? ICON.warn : ICON.check}<b>${esc(x.title)}</b>${lgBtn("sync")}
+        <button type="button" class="btn ghost small" data-act="sync-close" aria-label="סגור">${ICON.close}</button></div>
+      ${lgBox("sync")}<ul>${x.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`;
   }
 
   // ---------- העתקות: לחצן, אף פעם לא אוטומטי (copying/check.py, GET/POST api/copying) ----------
@@ -2751,6 +2888,7 @@
       renderNav();
       renderPickers();
       renderModal();
+      renderSync();
       $("#folder-badge").hidden = !(S.state && S.state.root);
     }
     if (keep) { const el = document.getElementById(keep.id); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
@@ -2779,6 +2917,7 @@
         if (S.up.job && S.up.job.running) setTimeout(followSend, 0);
         setTimeout(resumePull, 0);
         healthOf();
+        loadIntegrity();  // after the state, and never in its way
       } catch (e) {
         S.error = e;
       } finally {
@@ -2977,6 +3116,14 @@
       case "grade-go": gradeGo(); return;
       case "grade-stop": gradeStop(); return;
       case "copying-go": copyingGo(); return;
+      case "sync-go": syncGo(); return;
+      case "sync-close": S.sync.box = null; render(); return;
+      case "open-folder-assignment": openFolderGo("assignment"); return;
+      case "open-folder-inbox": openFolderGo("inbox"); return;
+      case "open-folder-upload": openFolderGo("upload"); return;
+      case "integrity-fix": integrityFixGo(); return;
+      case "integrity-fix-yes": integrityFixYes(); return;
+      case "integrity-fix-no": S.integ.fix = null; render(); return;
       case "regrade-one": if (S.work) regradeGo([S.work.id]); return;
       case "regrade-queue": if (S.rq) { S.rq.confirm = true; render(); } return;
       case "regrade-queue-no": if (S.rq) { S.rq.confirm = false; render(); } return;

@@ -145,6 +145,13 @@
     access: () => call("api/access"),
     accessChange: (body) => post("api/access", body),
     newCourse: (body) => post("api/courses", body),
+    // "סנכרון": the whole folder read again, {state, sig, onedrive, at}; the state merges with NA.mergeState as api/state's does
+    refresh: () => post("api/refresh", {}),
+    // open a folder of the assignment in the file explorer of this computer: which = "assignment" | "inbox" (Downloads) | "upload"
+    openFolder: (A, which) => post("api/open", { course: A.courseFolder, assignment: A.folder, which }),
+    // the integrity check (datastore.doctor), one report per assignment; the fix is the admin's, and dryRun only says what would change
+    integrity: () => call("api/integrity"),
+    integrityFix: (A, dryRun) => post("api/integrity/fix", { course: A.courseFolder, assignment: A.folder, dryRun: !!dryRun }),
   };
 
   if (typeof module === "object") module.exports = NA; else root.NA = NA;

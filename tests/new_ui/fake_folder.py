@@ -11,6 +11,7 @@ moodle/new_folders.open_years opens them), and:
           a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
           4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
           Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
+          It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
@@ -31,6 +32,7 @@ import json
 import os
 import random
 import re
+import time
 from pathlib import Path
 
 import pymupdf
@@ -55,7 +57,8 @@ EARLIER_HW = GRADED                                              # the same assi
 ME, OTHER = "מתן", "יוסי"
 N_GRADED, N_PULLED, N_EARLIER = 24, 18, 6
 COPIED = ("0011", "0012")                                        # Assignment 0: the second file is the first one's bytes
-EARLIER_LEVEL = "strict"                                         # the earlier semester's course settings
+STUCK_LOCK = f"{OTHER} (LAPTOP-2) pid=4242"                       # a pull lock as moodle/lock.py writes it ("<user> (<host>) pid=<pid>")
+EARLIER_LEVEL = "strict"                                       # the earlier semester's course settings
 
 MINE = [f"{i:04d}" for i in range(1, 15)]            # graded by ME
 THEIRS = [f"{i:04d}" for i in range(15, N_GRADED + 1)]  # graded by OTHER
@@ -209,6 +212,12 @@ def build(target: Path) -> Path:
         points = [float(p) for p in row["points"].split(";")]
         with _as(who):
             grading.save_review(a0, n, points, note.get("comments") or [], row.get("feedback") or "", by=f"{who} (PC)")
+    # a pull of OTHER that died two hours ago: moodle/lock.py's text, and a time past LOCK_MINUTES, so datastore.doctor
+    # reports a stuck lock (the integrity banner, and the admin's fix that removes it)
+    lock = a0 / paths.PULL_LOCK
+    lock.write_text(STUCK_LOCK, encoding="utf-8")
+    two_hours_ago = time.time() - 2 * 3600
+    os.utime(lock, (two_hours_ago, two_hours_ago))
     log = a0 / paths.UPLOAD / upload_log.LOG_FILE
     with log.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=upload_log.LOG_FIELDS)

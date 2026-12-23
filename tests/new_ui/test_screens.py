@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NEW_KEYS = {"ready"}
 NEW_KEYS |= {"copying"}
+NEW_KEYS |= {"sync", "integrity", "folder"}
 
 
 def lg_keys(src: str) -> tuple[set[str], set[str]]:

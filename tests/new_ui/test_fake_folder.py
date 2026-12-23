@@ -360,3 +360,23 @@ def test_copy_kinds_are_the_checks_kinds():
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == list(check.KIND_TEXT)
+
+
+def test_slot_0_has_a_stuck_lock_for_the_integrity_banner(built):
+    """Assignment 0 holds a two-hour-old pull lock of OTHER: datastore.doctor reports it as a lock problem the admin's
+    fix can clear, and the other assignments are clean of locks."""
+    import time
+
+    from datastore import doctor
+
+    a0 = built / fake_folder.LA_ID / fake_folder.GRADED
+    lock = a0 / paths.PULL_LOCK
+    assert lock.read_text(encoding="utf-8") == fake_folder.STUCK_LOCK
+    assert fake_folder.STUCK_LOCK.startswith(fake_folder.OTHER)
+    assert 110 * 60 < time.time() - lock.stat().st_mtime < 130 * 60
+    rep = doctor.check(a0).as_dict()
+    locks = [p for p in rep["problems"] if p["code"] in ("stale_lock", "dead_lock")]
+    assert len(locks) == 1 and locks[0]["code"] == "stale_lock" and locks[0]["where"] == paths.PULL_LOCK
+    assert rep["fixable"] == ["stale_lock"] and rep["summary"]["warn"] >= 1
+    other = doctor.check(built / fake_folder.LA_ID / fake_folder.PULLED).as_dict()
+    assert [p for p in other["problems"] if "lock" in p["code"]] == []

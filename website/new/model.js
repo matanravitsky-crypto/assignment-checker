@@ -947,6 +947,8 @@
     key: ["rubric", "אין לך הרשאה לשנות את המכוון של המרצה."],
     settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
     review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
+    // the integrity fix (POST api/integrity/fix, ADMIN on the server): no action of the list gives it, only the admin role
+    admin: [null, "רק האדמין יכול לתקן את שלמות הנתונים."],
   };
   // what a viewer may see (moodle/access.allows "sees:<what>", website/access.js sees): no list (me null) and the admin
   // see all; nobody sees outside their courses; then /api/auth's `sees`, which the server already worked out by role
@@ -963,8 +965,61 @@
   // "" when `thing` is theirs, else the one line that says why not
   function denied(me, thing) {
     const m = MAY[thing];
-    if (!me || !m || me.role === "admin" || (Array.isArray(me.can) && me.can.includes(m[0]))) return "";
+    if (!me || !m || me.role === "admin") return "";
+    if (m[0] === null) return m[1];  // the admin's alone: there is nobody to ask for it but the admin
+    if (Array.isArray(me.can) && me.can.includes(m[0])) return "";
     return `${m[1]} ${ASK_FOR_IT}`;
+  }
+  // true when there is no permissions list on the system (me null) or the person is the admin (the integrity fix is theirs)
+  const admin = (me) => !me || me.role === "admin";
+
+  // ---------- "סנכרון" (POST api/refresh): what changed per assignment since the state we held, and OneDrive's word ----------
+  // the wording of website/app.js stageCounts / syncChanges / oneDriveNotes (the current site's files cannot change)
+  function stageCounts(state) {
+    const out = {};
+    ((state && state.assignments) || []).filter((a) => !a.empty).forEach((a) => {
+      const c = countsOf(a);
+      out[`${a.courseFolder}/${a.folder}`] = { a, pulled: c.pulled, graded: c.graded, returned: c.returned };
+    });
+    return out;
+  }
+  const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+  // [{warn, text}]: what api/refresh's `onedrive` says about OneDrive on this computer (dashboard/onedrive_check.py status)
+  function oneDriveNotes(od) {
+    if (!od) return [];
+    const out = [];
+    if (od.synced === false) out.push({ warn: true, text: "התיקייה במחשב הזה היא עותק מקומי ולא תיקייה של OneDrive: מה שאחרים בצוות עושים לא מגיע אליה לבד." });
+    if (od.signin) out.push({ warn: true, text: "OneDrive לא מצליח להתחבר לאוניברסיטה (צריך אימות דו-שלבי), ולכן לא מביא את מה שהשתנה בענן. מפעילים את הקיצור \"חיבור OneDrive BGU\" בשולחן העבודה, מתחברים ומאשרים בטלפון, ולוחצים שוב על סנכרון." });
+    if (od.started) out.push({ warn: true, text: "OneDrive לא רץ במחשב, אז הפעלתי אותו. עד שיביא את מה שהשתנה בענן יכולות לעבור כמה דקות: כדאי ללחוץ שוב על סנכרון בעוד דקה." });
+    else if (od.running === false) out.push({ warn: true, text: "OneDrive לא רץ במחשב ולא הצלחתי להפעיל אותו. מפעילים אותו מתפריט התחל ולוחצים שוב על סנכרון." });
+    if (od.pending) out.push({ warn: true, text: `${plural(od.pending, "קובץ אחד מהמחשב הזה עוד לא עלה", "קבצים מהמחשב הזה עוד לא עלו")} ל-OneDrive (למשל ${(od.pendingFiles && od.pendingFiles[0]) || ""}). שאר הצוות יראה אותם כשיעלו, בדרך כלל תוך דקה.` });
+    if (!out.length && od.synced) out.push({ warn: false, text: "האפליקציה של OneDrive רצה ומחוברת, וכל הקבצים של המחשב הזה כבר בענן." });
+    return out;
+  }
+  const syncWarn = (rep) => oneDriveNotes(rep && rep.onedrive).some((n) => n.warn);
+  // prev: the state held before the sync (null: none, so nothing to compare), next: the state it brought, rep: the answer
+  // of api/refresh. One line per assignment that changed, then one line from OneDrive (never none: "not known" says so)
+  function syncLines(prev, next, rep) {
+    const what = [["pulled", "נמשכו"], ["graded", "נבדקו"], ["returned", "הוחזרו"]];
+    const before = prev ? stageCounts(prev) : null;
+    const changes = !before ? [] : Object.entries(stageCounts(next)).flatMap(([k, n]) => {
+      const o = before[k] || { pulled: 0, graded: 0, returned: 0 };
+      const parts = what.filter(([f]) => n[f] !== o[f]).map(([f, w]) => `${w} ${n[f]} (קודם ${o[f]})`);
+      return parts.length ? [`${n.a.title}, ${n.a.course}: ${parts.join(", ")}`] : [];
+    });
+    const notes = oneDriveNotes(rep && rep.onedrive);
+    return [...changes, notes.length ? notes.map((n) => n.text).join(" ") : "מצב OneDrive במחשב הזה לא ידוע."];
+  }
+  // ---------- the integrity banner (GET api/integrity: one datastore.doctor report per assignment) ----------
+  // read as integrityBannerHTML of website/app.js reads it: the report of this assignment, without its "info" lines
+  const INTEGRITY_LEVEL = { reject: "שגיאה", warn: "אזהרה", info: "ידיעה" };
+  function integrityOf(list, a) {
+    const r = a && Array.isArray(list) ? list.find((x) => x.course === a.courseFolder && x.folder === a.folder) : null;
+    const problems = r ? (r.problems || []).filter((p) => p.level !== "info") : [];
+    if (!problems.length) return { problems: [], text: "", fixable: 0, checkedAt: r ? r.checked_at || "" : "" };
+    const s = r.summary || {};
+    const text = `שלמות הנתונים: ${s.reject ? `${s.reject} שגיאות` : ""}${s.reject && s.warn ? ", " : ""}${s.warn ? `${s.warn} אזהרות` : ""}`;
+    return { problems, text, reject: s.reject || 0, fixable: (r.fixable || []).length, checkedAt: r.checked_at || "" };
   }
   // ---------- the copying check (copying/check.py, GET/POST api/copying): a button, never automatic ----------
   // the words of copying/check.py KIND_TEXT, same keys in the same order (a test compares them)
@@ -999,11 +1054,12 @@
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
     pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-    grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
+    grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
+    admin: ["integrity-fix", "integrity-fix-yes"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
@@ -1131,6 +1187,7 @@
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
     READY_POLL_MS, READY_GIVE_UP_MS, readyStep,
+    admin, syncLines, syncWarn, integrityOf, INTEGRITY_LEVEL,
     MAY, denied, sees, NO_WORKS, ACT_THING, COPY_KIND, copyingView, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole };
