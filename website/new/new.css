@@ -351,6 +351,9 @@
 .wk-fb textarea { font-size: 13.5px; }
 .wk-done { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .wk-done .btn { width: 100%; }
+.wk-regrade { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.wk-regrade .btn { width: 100%; }
+.rq-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 
 /* ---------- הגדרות הקורס ---------- */
 .cs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }

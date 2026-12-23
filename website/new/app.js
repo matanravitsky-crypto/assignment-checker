@@ -216,6 +216,7 @@
     csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
+    rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
     // script waiting for its button, the pull running (GET api/pull) and its last report
@@ -901,6 +902,7 @@
     } finally {
       G.follow = false; G.stopping = false;
     }
+    S.rq = null;
     await loadFresh();
     if (job && !job.running) { const end = NM.gradeEnd(job); toast(end.text, end.warn ? ICON.warn : ICON.check); }
   }
@@ -915,6 +917,52 @@
       G.stopping = false; render();
       toast(NA.describeError(e), ICON.warn);
     }
+  }
+
+  // "לבדוק שוב עם Claude" (one work) and "בדוק שוב את כל התור" (the manual queue): POST api/new/regrade, then the same follow
+  // as "בדוק". The new grade and notes replace the old ones; the server refuses an approved work and one another grader holds
+  // (the queue's works stay registered to their holders), and says so here
+  async function regradeGo(ids) {
+    const A = cur(), G = S.grade;
+    if (!A || !ids.length || G.busy || gradeRunOf(A) || otherGradeRun(A)) return;
+    if (NM.gradeOff(S.state, S.health)) { toast(NM.GRADE_NO_KEY, ICON.warn); return; }
+    if (A.noRubric) { toast(A.noRubric, ICON.warn); return; }
+    const block = NM.runBlock("grade", runsOf(A));
+    if (block) { toast(block, ICON.warn); return; }
+    G.busy = true; G.aid = A.id; S.rq = null; render();
+    try {
+      G.job = await NA.regrade(NM.regradeBody(A, ids, savedGrade()));
+      (A.subs || []).filter((x) => ids.includes(x.id)).forEach((x) => { x.status = "grading"; });
+      followGrade();
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+      await loadFresh();
+    } finally {
+      G.busy = false; render();
+    }
+  }
+  // the queue's count for the review page, asked again when the assignment changed (its sig) or a run ended
+  function loadRegradeQueue(A) {
+    if (mayNot("grade") || S.newApi === false || (S.rq && S.rq.aid === A.id && S.rq.sig === A.sig)) return;
+    const aid = A.id, sig = A.sig;
+    S.rq = { aid, sig, queue: [], error: "", confirm: false, loading: true };
+    NA.regradeQueue(A).then(
+      (r) => { if (S.rq && S.rq.aid === aid && S.rq.sig === sig) S.rq = { aid, sig, queue: r.queue || [], error: "", confirm: false }; },
+      (e) => { if (S.rq && S.rq.aid === aid && S.rq.sig === sig) S.rq = { aid, sig, queue: [], error: NA.describeError(e), confirm: false }; },
+    ).then(() => { if (route() === "review") render(); });
+  }
+  function regradeQueueHTML(A) {
+    loadRegradeQueue(A);
+    const Q = S.rq;
+    if (!Q || Q.aid !== A.id || Q.loading || !Q.queue.length) return "";
+    const running = !!gradeRunOf(A) || otherGradeRun(A) || S.grade.busy;
+    const why = running ? ` title="רצה עכשיו בדיקה. אפשר להמשיך כשהיא תסתיים."` : "";
+    if (Q.confirm) return `<div class="banner" role="alertdialog" aria-label="בדיקה חוזרת של התור">${ICON.warn}<div><b>לבדוק שוב ${Q.queue.length === 1 ? "עבודה אחת" : `${Q.queue.length} עבודות`} מתור הבדיקה הידנית?</b>
+      הציון וההערות שלהן יוחלפו בבדיקה החדשה. גם עבודות שבודקים אחרים לקחו; הן נשארות רשומות עליהם.</div>
+      <button class="btn primary small" data-act="regrade-queue-yes" ${running ? "disabled" : ""}${why}>${ICON.grade}כן, לבדוק שוב</button>
+      <button class="btn ghost small" data-act="regrade-queue-no">ביטול</button></div>`;
+    return `<div class="rq-bar"><button class="btn secondary" data-act="regrade-queue" ${running ? "disabled" : ""}${why}>${ICON.grade}בדוק שוב את כל התור (${Q.queue.length})</button>
+      <span class="hint">עבודות שנכשלו או שמחכות לבדיקה ידנית, בבדיקה חדשה של Claude</span></div>`;
   }
 
   // ---------- שלב 1: משיכת הגשות ----------
@@ -1501,6 +1549,7 @@
     const rubric = A.rubric || [];
     return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${lgBtn("rvStats")}</span></header>
       ${uploadBanner(A)}
+      ${regradeQueueHTML(A)}
       ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי בעבודה מכאן מעדכן את הציון ואת ה-PDF במערכת, והוא יעלה למודל בהחזרה הבאה.</div></div>` : ""}
       <div class="rv-stats">
         <div class="stat"><span class="stat-l">ממוצע</span><span class="stat-v num">${NM.mean(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
@@ -1767,6 +1816,8 @@
             ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
             <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
               ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
+            ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || W.edit || W.placing || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
+              <p class="hint" style="margin:0">הציון וההערות של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
             <div class="wk-done">
               <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
               <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. הציון נשמר ב"שמור ציון" שלמעלה.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
@@ -2830,6 +2881,10 @@
       case "grade-pick-close": S.grade.pick = null; render(); return;
       case "grade-go": gradeGo(); return;
       case "grade-stop": gradeStop(); return;
+      case "regrade-one": if (S.work) regradeGo([S.work.id]); return;
+      case "regrade-queue": if (S.rq) { S.rq.confirm = true; render(); } return;
+      case "regrade-queue-no": if (S.rq) { S.rq.confirm = false; render(); } return;
+      case "regrade-queue-yes": if (S.rq) regradeGo(S.rq.queue.slice()); return;
       case "ready-install": S.ready.ask = true; render(); return;
       case "ready-install-no": S.ready.ask = false; render(); return;
       case "ready-install-yes": if (A && S.ready.ask) readyAct(A, () => NA.claudeInstall(), "installing"); return;  // only after the in-place yes

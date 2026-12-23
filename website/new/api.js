@@ -132,6 +132,9 @@
     task: (body) => post("api/tasks", body),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),
     setReviewed: (body) => post("api/new/reviewed", body),
+    // the manual queue of an assignment, {queue: [numbers]}, and a new check of some works (the grade body plus ids; 202, the run is then followed with gradeStatus)
+    regradeQueue: (a) => call(withQ("api/new/regrade", { course: a.courseFolder, assignment: a.folder })),
+    regrade: (body) => post("api/new/regrade", body),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
     // the "הרשאות" page, as website/access.js calls them: the list (GET api/access), one change of it (POST api/access,

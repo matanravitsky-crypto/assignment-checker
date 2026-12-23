@@ -637,6 +637,31 @@ test("gradeBody: the same body the current site sends, from its saved choices on
   const mine = NM.gradeBody(A, ["0003"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "רק זה" });
   assert.deepStrictEqual([mine.model, mine.parallel, mine.sendSolution, mine.instructions], ["claude-sonnet-5-5", 2, false, "רק זה"]);
 });
+test("regradable: a failed or graded work that is not approved and not being graded", () => {
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, approved: false }, "מתן"), true);
+  assert.strictEqual(NM.regradable({ status: "pulled", score: null, failed: "Claude לא ענה" }, "מתן"), true);
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, approved: true }, "מתן"), false);
+  assert.strictEqual(NM.regradable({ status: "grading", score: 70 }, "מתן"), false);
+  assert.strictEqual(NM.regradable({ status: "pulled", score: null }, "מתן"), false);
+});
+test("regradable: a work another grader holds only when it waits for a person (needs review or failed)", () => {
+  const held = { who: "יוסי", at: "t" };
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, claim: held }, "מתן"), false);
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, claim: { who: "מתן", at: "t" } }, "מתן"), true);
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, claim: held, review: "לא קריא", reviewKind: "unreadable" }, "מתן"), true);
+  assert.strictEqual(NM.regradable({ status: "pulled", score: null, failed: "x", reviewKind: "failed", claim: held }, "מתן"), true);
+  assert.strictEqual(NM.regradable({ status: "graded", score: 70, claim: held, approved: true, reviewKind: "failed" }, "מתן"), false);
+});
+test("regradeBody is the grade body: the same model, parallel, solution and instructions", () => {
+  const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
+  assert.deepStrictEqual(NM.regradeBody(A, ["0002"], null), NM.gradeBody(A, ["0002"], null));
+  assert.deepStrictEqual(NM.regradeBody(A, ["0002"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "x" }),
+    NM.gradeBody(A, ["0002"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "x" }));
+});
+test("regrade acts are the grading ones: the same permission and the same line when it is missing", () => {
+  assert.strictEqual(NM.ACT_THING["regrade-one"], "grade");
+  assert.strictEqual(NM.ACT_THING["regrade-queue"], "grade");
+});
 test("gradeProgress and gradeEnd (website/app.js followGrade)", () => {
   assert.deepStrictEqual(NM.gradeProgress({ running: true, done: { "0001": "graded", "0002": "failed" }, total: 8 }),
     { done: 2, total: 8, pct: 25, text: "נבדקו 2 מתוך 8…" });

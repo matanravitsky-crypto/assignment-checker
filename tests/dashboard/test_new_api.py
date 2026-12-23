@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
+import pytest
+
 from moodle import course_settings, paths
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw
 from tests.layout import DISCRETE_ID, LINEAR, PERIOD
@@ -326,3 +328,146 @@ def test_the_state_endpoint_is_unchanged(server):
     st, state = call(server, "GET", "/api/state")
     assert st == 200
     assert sorted(hw(state)) == ASSIGNMENT_KEYS
+
+
+# ---------- regrade one work or the manual queue (F4, F6) ----------
+from dashboard import actions  # noqa: E402
+from grading import grade as grading  # noqa: E402
+from moodle import claims, grades  # noqa: E402
+
+
+def _a_dir(root):
+    return root / COURSE / HW
+
+
+def _graded(root, number, **row):
+    grades.update_own(_a_dir(root), number, {"grade": "70", "feedback": "x", "graded_at": "2026-12-01T10:00:00",
+                                               "graded_by": "מתן", **row})
+
+
+def _queue(root):
+    """0001 graded and not approved; 0002 graded with a note for a person; 0003 failed: the queue is 0002, 0003."""
+    a = _a_dir(root)
+    _graded(root, "0001")
+    _graded(root, "0002")
+    grading.write_notes(a, "0002", {"review": "כתב יד לא קריא בסעיף 2"})
+    grading.write_notes(a, "0003", {"error": "Claude לא ענה"})
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    got = []
+
+    def start(root, course, assignment, numbers=None, **opts):
+        got.append({"course": course, "assignment": assignment, "numbers": numbers, **opts})
+        return {"running": True}
+    monkeypatch.setattr(actions, "start_grading", start)
+    return got
+
+
+def _post(server, **body):
+    return call(server, "POST", "/api/new/regrade", {**BODY, **body}, HDR)
+
+
+def _grade_files(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def test_regrade_passes_others_only_for_the_manual_queue(server, root, calls):
+    _queue(root)
+    st, got = call(server, "GET", f"/api/new/regrade?course={quote(COURSE)}&assignment={quote(HW)}")
+    assert st == 200 and got == {"queue": ["0002", "0003"]}
+    assert _post(server, ids=["0002", "0003"])[0] == 202 and calls[-1]["others"] is True
+    st, got = _post(server, ids=["0001", "0002"])
+    assert st == 202 and got == {"running": True} and calls[-1]["others"] is False
+    assert calls[-1]["numbers"] == ["0001", "0002"] and calls[-1]["model"].startswith("claude-")
+    assert calls[-1]["course"] == COURSE and calls[-1]["assignment"] == HW
+    assert _post(server, ids=["2", "0003"])[0] == 202 and calls[-1]["numbers"] == ["0002", "0003"]  # "2" is 0002
+    assert calls[-1]["others"] is True
+
+
+def test_regrade_refuses_approved_works_and_unknown_numbers(server, root, calls):
+    _queue(root)
+    _graded(root, "0001", approved="יוסי (PC) 2026-12-02T09:00:00")
+    st, got = _post(server, ids=["0001", "0002"])
+    assert st == 400 and "0001" in got["error"] and "0002" not in got["error"]
+    st, got = _post(server, ids=["1"])                       # the same work spelled short
+    assert st == 400 and "0001" in got["error"]
+    st, got = _post(server, ids=["0099"])
+    assert st == 404 and got["error"]
+    for ids in ([], ["1a"], "0001", None, [1], ["0001", "x"]):
+        st, got = _post(server, ids=ids)
+        assert st == 400 and got["error"], ids
+    st, got = _post(server, ids=["0002", "0003"], parallel=3)
+    assert st == 202                                         # the rest still works: nothing above left a state behind
+    calls.clear()
+    assert _post(server, ids=["0001"])[0] == 400 and calls == []
+
+
+def test_regrade_refuses_while_grading_runs(server, root, monkeypatch):
+    _queue(root)
+    before = _grade_files(root)
+
+    def busy(*a, **k):
+        raise RuntimeError("בדיקה אחרת כבר רצה. כדאי לחכות שתסתיים.")
+    monkeypatch.setattr(actions, "start_grading", busy)
+    st, got = _post(server, ids=["0002"])
+    assert st == 409 and got["error"] == "בדיקה אחרת כבר רצה. כדאי לחכות שתסתיים."
+    assert _grade_files(root) == before
+
+
+def test_regrade_says_why_a_run_cannot_start(server, root, monkeypatch):
+    _queue(root)
+
+    def raising(exc):
+        def start(*a, **k):
+            raise exc
+        return start
+    monkeypatch.setattr(actions, "start_grading", raising(grading.NoRubric("אין מחוון")))
+    st, got = _post(server, ids=["0002"])
+    assert st == 422 and got == {"error": "אין מחוון", "noRubric": True}
+    monkeypatch.setattr(actions, "start_grading", raising(grading.NoApiKey()))
+    st, got = _post(server, ids=["0002"])
+    assert st == 400 and got == {"error": grading.NO_KEY, "noKey": True}
+
+
+def test_regrade_refuses_a_work_another_grader_holds_unless_it_is_the_queue(server, root, calls):
+    _queue(root)
+    claims.take(_a_dir(root), ["0001", "0003"], who="יוסי")
+    st, got = _post(server, ids=["0001", "0002"])
+    assert st == 409 and "0001 אצל יוסי" in got["error"] and "0002" not in got["error"] and calls == []
+    assert _post(server, ids=["0002", "0003"])[0] == 202    # 0003 is held by יוסי but is in the queue
+    assert calls[-1]["others"] is True
+    claims.take(_a_dir(root), ["0002"], who="מתן")           # mine: no holder to name
+    assert _post(server, ids=["0001"])[0] == 409
+    assert _post(server, ids=["2"])[0] == 202 and calls[-1]["numbers"] == ["0002"]
+
+
+def test_regrade_validates_model_parallel_and_instructions_like_grade(server, root, calls):
+    """/api/grade (web_server.py) and /api/new/regrade take the same options with the same answers."""
+    _queue(root)
+    cases = [{"model": "gpt-4"}, {"model": 7}, {"parallel": 0}, {"parallel": 21}, {"parallel": "x"},
+             {"instructions": "ש" * 5001}, {"sendSolution": False}, {}]
+    for extra in cases:
+        calls.clear()
+        old = call(server, "POST", "/api/grade", {**BODY, "ids": ["0001"], **extra}, HDR)
+        old_call = dict(calls[-1]) if calls else None
+        calls.clear()
+        new = _post(server, ids=["0001"], **extra)
+        new_call = dict(calls[-1]) if calls else None
+        assert new[0] == old[0], extra
+        if old[0] == 202:
+            for k in ("model", "parallel", "instructions", "send_solution"):
+                assert new_call[k] == old_call[k], (extra, k)
+        else:
+            assert new[1]["error"] == old[1]["error"], extra
+    assert _post(server, ids=["0001"], model="gpt-4")[0] == 400
+    assert _post(server, ids=["0001"], parallel=21)[0] == 202 and calls[-1]["parallel"] == 20
+    assert _post(server, ids=["0001"], instructions="ש" * 5001)[0] == 202 and len(calls[-1]["instructions"]) == 5000
+
+
+def test_regrade_of_an_unknown_assignment_or_course_is_404(server, root, calls):
+    assert call(server, "POST", "/api/new/regrade", {"course": COURSE, "assignment": "nope", "ids": ["0001"]}, HDR)[0] == 404
+    assert call(server, "POST", "/api/new/regrade", {"course": "x/y/z", "assignment": HW, "ids": ["0001"]}, HDR)[0] == 404
+    assert call(server, "GET", f"/api/new/regrade?course={quote(COURSE)}&assignment=nope")[0] == 404
+    assert calls == []

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from dashboard import auth, permissions, web_server
+from dashboard import actions, auth, permissions, web_server
 from moodle import access, paths
 from tests.dashboard import auth_key as K
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
@@ -344,7 +344,7 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     from dashboard import new_api
     source = Path(new_api.__file__).read_text(encoding="utf-8")
     found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
-    assert found == {"/api/new/reviewed", "/api/new/course-settings"}
+    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade"}
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -798,3 +798,52 @@ def test_a_person_of_one_course_reaches_it_in_every_semester(semesters, server):
         assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "numbers": ["0002"]}, OTHER)[0] == 403
         assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course, "settings": {"level": "lenient"}}, OTHER)[0] == 403
     assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), MANAGER)[1]["level"] == "strict"
+
+
+# ---------- regrade (F4, F6): one work or the manual queue, "can:grade" ----------
+# (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
+NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]})]
+#               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
+NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
+                ("POST", "/api/new/regrade",                    YES, YES, NO, YES)]
+
+
+@pytest.fixture
+def started(monkeypatch):
+    got = []
+    monkeypatch.setattr(actions, "start_grading", lambda *a, **k: got.append((a, k)) or {"running": True})
+    return got
+
+
+@pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX_2,
+                         ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX_2])
+def test_each_role_reaches_only_what_it_may_in_the_new_routes(managed, server, started, method, path, admin, editor, viewer, manager):
+    for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
+        status, got = (get(server, path, who) if method == "GET"
+                       else post(server, path, {"course": COURSE, "assignment": HW, "ids": ["0001"]}, who))
+        if may:
+            assert status in (200, 202), (who, status, got)
+        else:
+            assert status in (401, 403) and "הרשאה" in got["error"], (who, status, got)
+    assert len(started) == (3 if method == "POST" else 0)   # the admin, the editor and the manager started one; the viewer not
+
+
+def _snapshot(root):
+    return {p.relative_to(root).as_posix(): (p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("method,path,extra", NEW_ROUTES, ids=[f"{m} {p}" for m, p, _ in NEW_ROUTES])
+def test_new_routes_keep_to_the_course_in_every_semester(semesters, server, started, method, path, extra):
+    root, before = semesters, _snapshot(semesters)
+
+    def ask(course, assignment):
+        if method == "GET":
+            return get(server, nq(path, course=course, assignment=assignment), MANAGER)[0]
+        return post(server, path, {"course": course, "assignment": assignment, **extra}, MANAGER)[0]
+    for target in (DMID, OTHER_DMID):
+        for spelled in _spellings(target, root):
+            gate = permissions.course_of(path, {"course": spelled})
+            assert ask(spelled, HW) == (404 if gate == LA else 403), (spelled, gate)
+        assert ask(COURSE, f"{UP}/{target}/{HW}") == 403
+        assert ask(target, f"{UP}/{COURSE}/{HW}") == 404
+    assert _snapshot(root) == before and started == []

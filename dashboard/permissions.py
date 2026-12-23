@@ -54,6 +54,7 @@ GET = {
     # הממשק החדש (website/new, dashboard/new_api.py): מי עבר על איזו עבודה, והגדרות הקורס. הקורס מ-course בבקשה
     "/api/new/reviewed": "sees:works",
     "/api/new/course-settings": SIGNED,
+    "/api/new/regrade": "can:grade",
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
     "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
     "/api/course/options": ADMIN,  # החלון "הוספה": קורס חדש או מטלות לקורס, כמו "קורס חדש" שהוא של האדמין
@@ -99,6 +100,7 @@ POST = {
     # הממשק החדש: "עברתי" הוא חלק מהבדיקה הידנית; הגדרות הקורס משנות איך כל הקורס נבדק, כמו מחוון
     "/api/new/reviewed": "can:review",
     "/api/new/course-settings": "can:rubric",
+    "/api/new/regrade": "can:grade",
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)

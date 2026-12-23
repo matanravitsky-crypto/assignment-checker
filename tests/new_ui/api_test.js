@@ -291,6 +291,30 @@ testAsync("readiness: GET api/ready for the assignment, install and sign-in by P
   assert.ok(!fs.readFileSync(API_JS, "utf8").includes("ready/check"));
 });
 
+const NEW_API_CALLS = [[NA.regrade, { course: "c", assignment: "a", ids: ["0001"] }], [NA.regradeQueue, { courseFolder: "c", folder: "a" }]];
+testAsync("regrade: POST api/new/regrade with the body as given; the queue by GET with the course and the assignment", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
+  const body = { course: A.courseFolder, assignment: A.folder, ids: ["0002"], model: "claude-opus-5-5", parallel: 5, sendSolution: true, instructions: "x" };
+  const [post, get] = await asked(async () => { await NA.regrade(body); await NA.regradeQueue(A); });
+  assert.strictEqual(post.url, "/api/new/regrade");
+  assert.strictEqual(post.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(post.opts.body), body);
+  assert.strictEqual(get.url, "/api/new/regrade?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%200");
+  assert.strictEqual(get.opts.method || "GET", "GET");
+});
+testAsync("new /api/new routes: 404 says the system needs an update", async () => {
+  const real = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  try {
+    for (const [fn, arg] of NEW_API_CALLS) {
+      let caught = null;
+      try { await fn(arg); } catch (e) { caught = e; }
+      assert.ok(caught, "the call fails on 404");
+      assert.strictEqual(NA.describeError(caught), "צריך עדכון של המערכת במחשב הזה");
+    }
+  } finally { global.fetch = real; }
+});
+
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

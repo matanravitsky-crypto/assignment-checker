@@ -9,11 +9,13 @@ import os
 from http import HTTPStatus
 from pathlib import Path
 
-from moodle import course_settings, grades, paths, reviewed
+from grading import grade as grading
+from moodle import claims, course_settings, grades, paths, reviewed
 
 from . import actions, folder_view
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
+ACCEPTED, CONFLICT, UNPROCESSABLE = HTTPStatus.ACCEPTED, HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY
 MAX_NUMBERS = 5000
 # The course settings belong to a course, never to an assignment. The gate (permissions.course_of) takes the course of
 # course + "/" + assignment after "..", so an `assignment` that climbs ("../<another course>") would be gated as one
@@ -124,6 +126,61 @@ def _assignment(root: Path, course, assignment) -> Path:
     return actions.find_assignment(root, course, assignment).dir
 
 
+def _grade_options(body: dict) -> dict:
+    """model, parallel, instructions and sendSolution of a grading request, as the keyword arguments of
+    actions.start_grading. ONE copy for this module's routes, the same rules as the copy in web_server.py's /api/grade
+    (which stays as it is): a model name starts with "claude-"; parallel is 1 to 20 (clamped, the default when it is
+    missing or not a number); instructions are cut at 5000 characters; the solution is sent unless sendSolution is false.
+    A model that is not one raises ValueError (400)."""
+    model = body.get("model") or grading.default_model()
+    if not (isinstance(model, str) and model.startswith("claude-")):
+        raise ValueError("מודל לא מוכר")
+    try:
+        parallel = max(1, min(int(body.get("parallel") or grading.DEFAULT_PARALLEL), 20))
+    except (TypeError, ValueError):
+        parallel = grading.DEFAULT_PARALLEL
+    return {"model": model, "parallel": parallel, "instructions": str(body.get("instructions") or "")[:5000],
+            "send_solution": body.get("sendSolution", True) is not False}
+
+
+def _regrade(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """A new check of some works of one assignment, from `ids`. Approved works are refused (they are the TA's decision);
+    a work another grader holds is refused too, unless every id is in the manual queue (grading.review_queue), which is
+    graded again with `others` (they stay registered to their holders). Numbers are compared as grading.number_key
+    spells them ("2" is "0002")."""
+    a_dir = _assignment(root, body.get("course"), body.get("assignment"))
+    raw = body.get("ids")
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_NUMBERS or not all(isinstance(i, str) and i.isdigit() for i in raw):
+        return _err("רשימת העבודות לא תקינה")
+    ids = list(dict.fromkeys(grading.number_key(i) for i in raw))
+    known = set(grading.submission_numbers(a_dir))
+    missing = [i for i in ids if i not in known]
+    if missing:
+        return _err(f"עבודה לא נמצאה: {', '.join(missing)}", NOT_FOUND)
+    rows = grading.read_grades(a_dir)
+    approved = [i for i in ids if grading.is_approved(rows.get(i))]
+    if approved:
+        return _err(f"עבודה שאושרה לא נבדקת שוב: {', '.join(approved)}")
+    options = _grade_options(body)
+    queue = set(grading.review_queue(a_dir))
+    others = set(ids) <= queue
+    if not others:
+        me = actions.me()["name"]
+        held = {grading.number_key(n): h["who"] for n, h in claims.read_all(a_dir).items()}
+        theirs = [f"{i} אצל {held[i]}" for i in ids if i in held and held[i] != me]
+        if theirs:
+            return _err("עבודות שבודק אחר לקח לא נבדקות שוב כאן: " + ", ".join(theirs), CONFLICT)
+    try:
+        job = actions.start_grading(root, body["course"], body["assignment"], ids, others=others, **options)
+    except grading.NoApiKey as e:
+        return {"error": str(e), "noKey": True}, BAD
+    except grading.NoRubric as e:
+        return {"error": str(e), "noRubric": True}, UNPROCESSABLE
+    except RuntimeError as e:  # a run is going
+        return _err(str(e), CONFLICT)
+    return job, ACCEPTED
+
+
 def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     """query: {name: [values]} as parse_qs gives it."""
     first = lambda k: (query.get(k) or [""])[0]
@@ -131,6 +188,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
         if path == "/api/new/reviewed":
             a_dir = _assignment(root, first("course"), first("assignment"))
             return _reviewed_view(a_dir, actions.me()["name"]), OK
+        if path == "/api/new/regrade":
+            return {"queue": grading.review_queue(_assignment(root, first("course"), first("assignment")))}, OK
         if path == "/api/new/course-settings":
             if "assignment" in query:
                 return _err(NO_ASSIGNMENT_HERE)
@@ -157,6 +216,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             who = actions.me()["name"]
             reviewed.set_seen(a_dir, who, numbers, seen)
             return _reviewed_view(a_dir, who), OK
+        if path == "/api/new/regrade":
+            return _regrade(root, body)
         if path == "/api/new/course-settings":
             if "assignment" in body:
                 return _err(NO_ASSIGNMENT_HERE)

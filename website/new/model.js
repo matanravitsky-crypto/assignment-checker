@@ -800,6 +800,15 @@
       model: c.model, parallel: c.parallel, sendSolution: c.sendSolution, instructions: instr };
   }
 
+  // "לבדוק שוב עם Claude" (POST api/new/regrade): a graded or failed work that is not approved and not being graded now. A work
+  // another grader holds only when it waits for a person (the server's queue: needs review or failed), as the server decides
+  // (dashboard/new_api.py _regrade: the others stay theirs, and the new grade is written in my file)
+  function regradable(sub, me) {
+    if (!sub || sub.approved || sub.status === "grading" || !(sub.score != null || !!sub.failed)) return false;
+    return !sub.claim || sub.claim.who === me || hasKind(sub);
+  }
+  const regradeBody = gradeBody;
+
   // a grading run as GET api/grade gives it, and the line at its end (website/app.js followGrade)
   function gradeProgress(job) {
     const done = Object.keys((job && job.done) || {}).length, total = Number(job && job.total) || 0;
@@ -954,7 +963,7 @@
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
     pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-    grade: ["grade-pick", "grade-go", "grade-stop", "claim-next", "release-mine", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
+    grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
@@ -1076,7 +1085,7 @@
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
     gNum, moodleTry, ownMoodlePolicy, csConflict,
-    settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, gradeProgress, gradeEnd,
+    settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, regradable, regradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
     gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
