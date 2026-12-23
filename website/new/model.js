@@ -934,7 +934,9 @@
   // the pull of an assignment that someone else on the team took: shown with "העבר אליי"; mine or nobody's: null
   const pullOwner = (a, me) => { const o = a && a.owners && a.owners.pull; return o && o.who && o.who !== me ? o : null; };
   // the check against Moodle read only a part of the students (a filter left on in Moodle's table): the server's line says
-  // "הציגה רק N מתוך M". Not a pass: the person clears the filter and runs it again
+  // "הציגה רק N מתוך M". Not a pass: the person clears the filter and runs it again.
+  // Its source is the text of moodle_verify.summary (pinned by tests/new_ui/test_verify_advice.py). Follow-up once
+  // dashboard/actions.py may change: _verify_after puts moodle_rows / worksheet_rows into job.verify, and this reads them
   function verifyAdvice(job) {
     const m = job && job.phase === "verify" && /הציגה רק (\d+) מתוך (\d+)/.exec(job.message || "");
     return m ? `הטבלה במודל הציגה רק ${m[1]} מתוך ${m[2]} סטודנטים, ולכן זו לא בדיקה מלאה. מנקים את הסינון בטבלת ההגשות במודל ומריצים את הבדיקה שוב.` : "";
