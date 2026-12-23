@@ -2277,5 +2277,34 @@ test("startItems: what the start screen lists, and where each missing one is fix
   assert.deepStrictEqual(s.missing, ["ניקוד לכל סעיף"]);
   assert.strictEqual(NM.startItems(null).ready, false);
 });
+test("texLine: missing, not checked yet, ready, not ready, installing, checking", () => {
+  assert.strictEqual(NM.texLine({ found: false }), "חסר MiKTeX במחשב הזה: התקנה של כ-1 GB, 5–15 דקות");
+  assert.strictEqual(NM.texLine({ found: true, checked: true, ok: true }), "MiKTeX מוכן");
+  assert.strictEqual(NM.texLine({ found: true, checked: false, ok: false }), "MiKTeX נמצא ועוד לא נבדק: כדאי ללחוץ על בדיקה");
+  assert.strictEqual(NM.texLine({ found: true, checked: true, ok: false, message: "בניית PDF לא הצליחה: x" }), "MiKTeX לא מוכן: בניית PDF לא הצליחה: x");
+  assert.strictEqual(NM.texLine({ found: true, checked: true, ok: false }), "MiKTeX לא מוכן");
+  assert.strictEqual(NM.texLine({ found: false, install: { running: true, message: "מתקינים MiKTeX" } }), "מתקינים MiKTeX");
+  assert.strictEqual(NM.texLine({ found: false, install: { running: true } }), "מתקינים MiKTeX…");
+  assert.strictEqual(NM.texLine({ found: true, check: { running: true } }), "בודקים שה-PDF נבנה…");
+  assert.strictEqual(NM.texLine({ found: false, install: { running: false, error: "ההתקנה נכשלה: x" } }), "ההתקנה נכשלה: x");
+  assert.strictEqual(NM.texLine(null), "");
+});
+test("the tex panel shows in the start and approve phases, with its two buttons, a yes dialog before the install and a poll while a job runs", () => {
+  assert.ok(NEW_APP.includes('const TEX_PHASES = ["start", "approve"]'));
+  assert.ok(NEW_APP.includes('TEX_PHASES.includes(phase) ? rbTexHTML(r)'));
+  ["tex-check", "tex-install"].forEach((a) => assert.ok(NEW_APP.includes(`data-act="${a}"`) && NEW_APP.includes(`case "${a}"`), a));
+  assert.ok(NEW_APP.includes('kind === "install" && !confirm(NM.TEX_INSTALL_ASK)'));      // the install asks first
+  assert.ok(NEW_APP.includes("NM.texBusy(S.rb.data.tex)"));                                // and the page reads again while a job runs
+  assert.ok(NEW_APP.includes("NA.texInstall()") && NEW_APP.includes("NA.texCheck()"));
+  assert.ok(NEW_APP.split("function rbTexHTML")[1].split("\n  }\n")[0].includes("NM.texLine(t)"));
+});
+test("texBusy and the install question", () => {
+  assert.strictEqual(NM.texBusy({ install: { running: true } }), true);
+  assert.strictEqual(NM.texBusy({ check: { running: true } }), true);
+  assert.strictEqual(NM.texBusy({ install: { running: false }, check: null }), false);
+  assert.strictEqual(NM.texBusy(null), false);
+  for (const part of ["1 GB", "5–15 דקות", "Python 3.12", "pymupdf", "pillow"]) assert.ok(NM.TEX_INSTALL_ASK.includes(part), part);
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

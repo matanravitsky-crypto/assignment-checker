@@ -84,6 +84,8 @@
 .subm-bar i { display: block; height: 100%; background: var(--blue); }
 
 /* ---------- יצירת המחוון: השלבים ---------- */
+.rb-tex { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.rb-tex-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .rb-steps { list-style: none; margin: 16px 0 18px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .rb-steps button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); text-align: start; }
 .rb-steps button:hover:not([disabled]) { border-color: var(--rule-strong); }

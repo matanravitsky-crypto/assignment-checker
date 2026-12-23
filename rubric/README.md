@@ -11,6 +11,8 @@
 | `work.py` | `~/.rubric-work/<מזהה מודל>/`: עמודי הסטודנטים כתמונות (לא ב-OneDrive ולא בריפו), נמחקים אחרי 14 ימים בלי נגיעה (`sweep`). `RUBRIC_WORK` מחליף את התיקייה (בדיקות) |
 | `draft.py` | הטיוטה `פדגוגי/Working notes/Draft/`, הנעילה `Rubric run in progress.txt` (24 שעות), `writing` (כל כתיבה: `Busy`, `Conflict` על עותק מתנגש של OneDrive) |
 | `materials.py` | `materials(a_dir)`: הכלל האחד של "החומרים מוכנים" (דף תרגיל, פתרון רשמי, מכוון, ניקוד לכל סעיף, אישור הניקוד, כמה עבודות נמשכו). מסך ההתחלה באתר מציג אותו ומנוע הבנייה מסרב לפיו; אין עותק שני |
+| `tex.py` | MiKTeX במחשב הזה: `find()` (PATH, אחר כך `DIRS`), `env()` (ה-bin שלו ראשון ב-PATH), `ready()` (קריאה בלבד: נמצא / נבדק / תקין), `check()` (build אמיתי של מחוון קטן דרך `make_pdf.py` של הסקיל בתיקייה זמנית מחוץ ל-OneDrive, התוצאה נשמרת לפי גרסת xelatex ב-`<תיקיית העבודה>/tex-check.json`; לא `setup/check.ps1`, שבודק את ה-`python` של המערכת ולא של השרת), `install_command()` / `install(job)` (ההתקנה של הסקיל בלי Perl ובלי עדכון; עשויה להתקין גם Python 3.12 ו-pymupdf ו-pillow, כ-1 GB, 5–15 דקות; האתר שואל לפני) |
+| `pdf.py` | `render(r, out)`: כותב `Rubric.md` ו-`Rubric.pdf` מ-`rubric.json` (`make_pdf.py` בתיקייה זמנית מחוץ ל-OneDrive, נמחקת אחר כך) ולא כותב כלום כשנכשל. `RenderFailed.kind`: `validate` (המאמת של הסקיל, `problems`/`warnings`, לפני הכול), `missing` (אין xelatex, שום דבר לא רץ), `tex` (הבנייה נכשלה; `.text` הוא סוף הפלט) |
 | `deliver.py`, `__main__.py` | פונקציה אחת למסירת מחוון לסקיל ולאתר: `deliver(a_dir, files, by=, confirm_points=, line=, grading_now=)`, `precheck`, `from_work` / `from_draft`, `rubric_points`. `python -m rubric deliver <id> --work <תיקייה> [--confirm-points N] [--line ..]`: יציאה 0 נמסר, 2 הניקוד משתנה והמספר מודפס, 1 לא נמסר. שום דבר לא נכתב לפני שכל הבדיקות עברו; ראו את ראש `deliver.py`. כל מסירה כותבת ליומן השינויים `- נמסר (<מי>, <תאריך>)` (לפני השורה של הקורא), והאישור יכתוב `- מאושר (<מי>, <תאריך>)`: `draft.approved_after_delivery` אומרת אם יש "מאושר" אחרי ה"נמסר" האחרון (None ביומן בלי שורות "נמסר", של הסקיל בצ'אט) |
 
 ## ממשק
@@ -19,5 +21,5 @@
 |---|---|
 | **נכנס** | `references/roles.md`, `SKILL.md` ו-`scripts/` של הסקיל; תיקיית המטלה (`פדגוגי/`, `Working notes/`); מזהה מודל לתיקיית העבודה |
 | **יוצא** | `~/.rubric-work/<id>/` (עמודים, דוחות סוכנים), `פדגוגי/Working notes/Draft/` (`rubric.json`, `State.json`, עותקים של המאושר), `Rubric run in progress.txt` בזמן ריצה. הטיוטה לא נשלחת לבדיקה: בדיקה קוראת רק את ראש `פדגוגי/` |
-| **פייתון** | רק מה שב-`INTERFACE` ב-`rubric/__init__.py`: `skill`, `work`, `draft`, `materials`, `deliver` |
+| **פייתון** | רק מה שב-`INTERFACE` ב-`rubric/__init__.py`: `skill`, `work`, `draft`, `materials`, `deliver`, `tex`, `pdf` |
 | **תלוי ב** | הליבה (`moodle.lock`, `atomic`, `paths`) ו-`grading.claude_cli.run_bounded`. את כלל עותקי ה-OneDrive יש לו בעותק משלו (`datastore` מעליו); `tests/integration/test_rubric_conflicts.py` שומר שהוא זהה לשל `datastore/doctor.py` |

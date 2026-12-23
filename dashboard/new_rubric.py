@@ -15,7 +15,9 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `lock`: None, or {"who", "since"} of another computer's (or process's) fresh run lock;
 - `job`: None, or the Job view of this computer's job of the assignment (dashboard/new_jobs.py);
 - `work`: {"pages": the page files kept in the local work folder, "deletesOn": when they will be deleted, or None}.
-Later tasks add `tex`, `dilemmas`, `remarks`, `rounds`, `samples`, `skill` and `calibration`.
+- `tex`: tex_view(): rubric.tex.ready() ({found, checked, ok, message}) with `install` and `check`, the views of this computer's
+  MiKTeX install and check jobs (None when none ran; they are computer-wide, so never the `job` field).
+Later tasks add `dilemmas`, `remarks`, `rounds`, `samples`, `skill` and `calibration`.
 """
 from __future__ import annotations
 
@@ -23,13 +25,16 @@ from http import HTTPStatus
 from pathlib import Path
 
 from grading import grade as grading
-from rubric import deliver, draft, materials, work
+from rubric import deliver, draft, materials, tex, work
 
 from . import actions, new_jobs
 
 OK, BAD, NOT_FOUND, CONFLICT = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT
+ACCEPTED = HTTPStatus.ACCEPTED
 RUBRIC, TEX = "/api/new/rubric", "/api/new/tex"
 NOT_HERE = "הכתובת לא נמצאה"
+TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
+NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
 def handles(path: str) -> bool:
@@ -91,6 +96,12 @@ def _work_view(moodle_id: str | None) -> dict:
         return {"pages": 0, "deletesOn": None}       # an id that is not digits has no folder here
 
 
+def tex_view() -> dict:
+    """MiKTeX on this computer (rubric.tex.ready) and its two computer-wide jobs, the install and the check."""
+    install, check = new_jobs.get(TEX_INSTALL_KEY), new_jobs.get(TEX_CHECK_KEY)
+    return {**tex.ready(), "install": install.view() if install else None, "check": check.view() if check else None}
+
+
 def state(root: Path, a_dir: Path) -> dict:
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     moodle_id = str(moodle_id) if moodle_id else None
@@ -100,13 +111,24 @@ def state(root: Path, a_dir: Path) -> dict:
         file["approved"] = approved
     job = new_jobs.get(new_jobs.key_of(a_dir))
     return {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
-            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id)}
+            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view()}
+
+
+def _named_assignment_exists(root: Path, course, assignment) -> None:
+    """The tex addresses are about this computer, not a course, but a request that names a course or an assignment must name
+    one the site shows (the gate has already checked the person's right to it)."""
+    from . import new_api
+    if course or assignment:
+        new_api._assignment(root, course or "", assignment or "")
 
 
 def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     from . import new_api            # new_api hands its paths to this module, so it is read here and not at the top
     first = lambda k: (query.get(k) or [""])[0]
     try:
+        if path == "/api/new/tex":
+            _named_assignment_exists(root, first("course"), first("assignment"))
+            return tex_view(), OK
         if path == RUBRIC:
             return state(root, new_api._assignment(root, first("course"), first("assignment"))), OK
     except Exception as e:
@@ -117,6 +139,30 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     return _err(NOT_HERE, NOT_FOUND)
 
 
+def _tex_job(kind: str, key: str, other: str, fn) -> tuple[dict, HTTPStatus]:
+    """Starts a computer-wide MiKTeX job; not while the other one (install / check) runs, and not twice."""
+    running = new_jobs.get(other)
+    if running is not None and running.running:
+        raise new_jobs.Running(other)
+    job = new_jobs.start(kind, key, fn)
+    return {kind.removeprefix("tex-"): job.view()}, ACCEPTED
+
+
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
-    """Nothing is written from here yet: the build, the approval and the rest come with their tasks."""
+    """POST /api/new/tex/check (a real build of a tiny rubric, in the background) and /api/new/tex/install (after {"yes": true}).
+    The rest is not written from here yet: the build, the approval and the rest come with their tasks."""
+    try:
+        if path in ("/api/new/tex/check", "/api/new/tex/install"):
+            _named_assignment_exists(root, body.get("course"), body.get("assignment"))
+        if path == "/api/new/tex/check":
+            return _tex_job("tex-check", TEX_CHECK_KEY, TEX_INSTALL_KEY, lambda job: tex.check())
+        if path == "/api/new/tex/install":
+            if body.get("yes") is not True:
+                return _err(NEEDS_YES)
+            return _tex_job("tex-install", TEX_INSTALL_KEY, TEX_CHECK_KEY, lambda job: tex.install(job))
+    except Exception as e:
+        told = error_of(e)
+        if told is None:
+            raise
+        return told
     return _err(NOT_HERE, NOT_FOUND)

@@ -10,5 +10,7 @@ INTERFACE = {
               "writing", "conflict_copies", "read_state", "write_state", "read_rubric", "save_rubric", "rubric_sha",
               "open_draft", "discard", "approved_after_delivery"],
     "materials": ["materials"],
+    "tex": ["DIRS", "MISSING", "find", "env", "ready", "check", "install_command", "install"],
+    "pdf": ["RenderFailed", "problems", "warnings", "render"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "rubric_points", "deliver"],
 }

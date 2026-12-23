@@ -841,7 +841,8 @@ ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b6
 NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
               ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
               ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET),
-              ("GET", "/api/new/rubric", None), ("GET", "/api/new/tex", None)]
+              ("GET", "/api/new/rubric", None), ("GET", "/api/new/tex", None),
+              ("POST", "/api/new/tex/check", {}), ("POST", "/api/new/tex/install", {"yes": True})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -849,7 +850,10 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/details",                    YES, NO, NO, YES),     # can:rubric
                 ("GET",  nq("/api/new/material", assignment=HW), YES, YES, YES, YES),  # signed in, of the course
                 ("POST", "/api/new/material",                   YES, NO, NO, YES),     # can:rubric
-                ("GET",  nq("/api/new/rubric", assignment=HW),  YES, YES, YES, YES)]   # signed in, of the course
+                ("GET",  nq("/api/new/rubric", assignment=HW),  YES, YES, YES, YES),   # signed in, of the course
+                ("GET",  nq("/api/new/tex", assignment=HW),     YES, NO, NO, YES),     # can:rubric (this computer's MiKTeX)
+                ("POST", "/api/new/tex/check",                  YES, NO, NO, YES),     # can:rubric
+                ("POST", "/api/new/tex/install",                YES, NO, NO, YES)]     # can:rubric
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -857,6 +861,22 @@ POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POS
 def started(monkeypatch):
     got = []
     monkeypatch.setattr(actions, "start_grading", lambda *a, **k: got.append((a, k)) or {"running": True})
+    # the MiKTeX check and install of this computer are fakes that end at once, and the job is waited for, so the next
+    # person of the matrix finds no job running (a real one would answer 409)
+    from dashboard import new_jobs
+    from rubric import tex
+    real_start = new_jobs.start
+
+    def start_and_wait(*a, **k):
+        job = real_start(*a, **k)
+        for _ in range(1000):
+            if not job.running:
+                break
+            time.sleep(0.005)
+        return job
+    monkeypatch.setattr(tex, "check", lambda *a, **k: {"found": False, "checked": False, "ok": False, "message": ""})
+    monkeypatch.setattr(tex, "install", lambda job: {"ok": True})
+    monkeypatch.setattr(new_jobs, "start", start_and_wait)
     return got
 
 

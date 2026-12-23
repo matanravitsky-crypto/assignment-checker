@@ -299,7 +299,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
-    rb: { aid: null, data: null, error: "", loading: false, timer: null },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
+    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -737,7 +737,7 @@
       if (S.rb.aid === A.id) {
         S.rb.loading = false;
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
-        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph)) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
+        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
       }
     }
   }
@@ -780,6 +780,38 @@
     return `<p class="lead-line" style="margin:0 0 6px">${esc(text)}</p>
       <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
   }
+  // MiKTeX on this computer, in the phases that need a PDF: its one line (NM.texLine), "בדיקה" (a real build of a tiny rubric) and
+  // "התקנה" (after a yes that names the size, the time and what gets installed; the server refuses without it)
+  const TEX_PHASES = ["start", "approve"];
+  function rbTexHTML(r) {
+    const t = r.tex;
+    if (!t) return "";
+    const busy = NM.texBusy(t) || S.rb.texBusy;
+    const line = NM.texLine(t), bad = !busy && (!t.found || (t.checked && !t.ok) || (t.install && t.install.error) || (t.check && t.check.error));
+    return `<div class="rb-tex" role="group" aria-label="MiKTeX">
+      <p class="${bad ? "warn-text" : "hint"}" style="margin:0 0 6px" ${busy ? `aria-live="polite"` : ""}>${busy ? ICON.spin : t.ok ? ICON.check : ICON.warn}${esc(line)}</p>
+      <div class="rb-tex-acts">
+        <button class="btn ghost small" data-act="tex-check" ${busy || !t.found ? "disabled" : ""}>בדיקה</button>
+        ${t.found && t.ok ? "" : `<button class="btn small" data-act="tex-install" ${busy ? "disabled" : ""}>התקנה</button>`}
+      </div></div>`;
+  }
+  async function texAct(kind) {
+    const A = cur();
+    if (!A || S.rb.texBusy) return;
+    if (kind === "install" && !confirm(NM.TEX_INSTALL_ASK)) return;
+    S.rb.texBusy = true;
+    render();
+    try {
+      await (kind === "install" ? NA.texInstall() : NA.texCheck());
+      toast(kind === "install" ? "ההתקנה התחילה. אפשר להמשיך לעבוד." : "הבדיקה התחילה.");
+    } catch (e) {
+      toast(`${kind === "install" ? "ההתקנה" : "הבדיקה"} לא התחילה: ${NA.describeError(e)}`, ICON.warn);
+    } finally {
+      S.rb.texBusy = false;
+      clearTimeout(S.rb.timer);
+      await rbRead(A);
+    }
+  }
   function rbHTML(A) {
     const R = S.rb;
     if (!R.data) {
@@ -789,7 +821,7 @@
     const r = R.data, phase = NM.rubricPhase(r), P = RUBRIC_PHASES[phase];
     const bad = r.draft && r.draft.error
       ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.draft.error)}<br><small>אם הקובץ לא נקרא גם אחרי שהסנכרון נגמר, צריך לזרוק את הטיוטה (הכפתור יבוא בהמשך).</small></div></div>` : "";
-    return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase)}${bad}${P.body(r)}</div>`,
+    return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase)}${bad}${P.body(r)}${TEX_PHASES.includes(phase) ? rbTexHTML(r) : ""}</div>`,
       { lg: P.lg, end: `<span class="tag ${phase === "approved" ? "ok" : phase === "start" ? "" : "warn"}">${esc(P.title)}</span>`, cls: "rb-panel" });
   }
   function rubricPanel(A) {
@@ -3957,6 +3989,8 @@
       case "ref-restore": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; refSave(A, btn.dataset.label, btn.dataset.field, "", true); return;
       case "instr-reset": store.set("instr.grade", NM.GRADE_INSTR); render(); toast("ההנחיות חזרו לברירת המחדל"); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
+      case "tex-check": texAct("check"); return;
+      case "tex-install": texAct("install"); return;
       case "pages-retry": if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } return;
       case "place": if (W && !W.busy && !W.edit) { W.placing = !W.placing; if (W.placing) touchBase(); else releaseBase(); render(); } return;
       case "note-edit": openEdit(btn.dataset.key); return;

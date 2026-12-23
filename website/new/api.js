@@ -144,6 +144,11 @@
     // final, solution(s), edits}]}; POST saves the team's wording of one field of one question, text "" gives the lecturer's back
     // the rubric engine's state of an assignment (dashboard/new_rubric.py): materials, the delivered file, the draft, the run lock, this computer's job, the work folder
     rubric: (A) => call(withQ("api/new/rubric", { course: A.courseFolder, assignment: A.folder })),
+    // MiKTeX on this computer (dashboard/new_rubric.py): its state with the install and check jobs; the check starts a real build of a tiny
+    // rubric (202); the install only after a person's yes (the server answers 400 without {yes: true}) and takes minutes (202)
+    tex: () => call("api/new/tex"),
+    texCheck: () => post("api/new/tex/check", {}),
+    texInstall: () => post("api/new/tex/install", { yes: true }),
     reference: (A) => call(withQ("api/reference", { course: A.courseFolder, assignment: A.folder })),
     saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
     // the assignment's details (questions, rules, max grade, points) and its exercise sheet and official solution (dashboard/new_details.py,
