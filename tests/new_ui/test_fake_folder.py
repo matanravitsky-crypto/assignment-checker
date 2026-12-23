@@ -229,14 +229,37 @@ def post(path, body):
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
 where = {"course": fake_folder.LA_ID, "assignment": fake_folder.GRADED}
+# the lecturers' report: its suggestion would run the claude CLI and its PDF would run Chrome or Edge. Claude is "installed"
+# here, so only serve's replacement stands between these calls and a process; every process start is counted
+import report.pdf, report.suggest
+serve.set_claude("in")
+started = []
+refused = actions.subprocess.Popen  # serve's refuse
+def counting(*a, **k):
+    started.append(a)
+    return refused(*a, **k)
+actions.subprocess.Popen = counting
+def attempt(fn, *a):
+    try:
+        fn(*a)
+        return "ran"
+    except BaseException as e:
+        return f"{type(e).__name__}: {e}"
 out = {
+    "suggest": attempt(report.suggest.ask_claude, "x"),
+    "print": attempt(report.pdf.html_to_pdf, "<p>x</p>"),
+    "suggest route": post("/api/report/summary/suggest", where),
+    "report route": post("/api/report", where),
+}
+out["report started"] = len(started)
+out.update({
     "pull script": post("/api/pull", {**where, "script": True}),
     "pull by script": post("/api/pull", {**where, "byScript": True}),
     "upload by script": post("/api/upload/start", {**where, "batchId": "b1", "byScript": True}),
     "upload": post("/api/upload/start", {**where, "batchId": "b1"}),
     "verify": post("/api/upload/verify/start", where),
     "open": post("/api/open", {**where, "which": "upload"}),
-}
+})
 httpd.shutdown()
 out["opened"] = len(opened)
 print(json.dumps(out, ensure_ascii=False))
@@ -257,6 +280,12 @@ def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
     status, body = out["verify"]  # start_verify is stubbed to a RuntimeError, which the route answers as 409 (it catches only LookupError and RuntimeError)
     assert status == 409 and "שרת בדיקה" in body.get("error", ""), out["verify"]
     assert out["open"][0] == 200 and out["opened"] == 0  # answered, and nothing opened: os.startfile is serve's no-op
+    # the report: the suggestion and the PDF both fail with the test server's own words, and no process was started
+    assert "שרת בדיקה" in out["suggest"] and out["suggest"].startswith("RuntimeError"), out["suggest"]
+    assert "שרת בדיקה" in out["print"], out["print"]
+    for what in ("suggest route", "report route"):  # this assignment has no graded work, so the routes stop earlier still: never a 200
+        assert out[what][0] in (404, 409, 422) and out[what][1].get("error"), (what, out[what])
+    assert out["report started"] == 0, out["report started"]
 
 
 # The made-up Claude Code of `--claude none`: installing and signing in flip what GET /api/ready says, after two polls in

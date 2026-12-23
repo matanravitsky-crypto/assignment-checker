@@ -363,6 +363,26 @@ testAsync("new /api/new routes: 404 says the system needs an update", async () =
   } finally { global.fetch = real; }
 });
 
+testAsync("stats: GET api/stats; reportCtx: the course and assignment of A, and api(path) is a GET that resolves to the parsed answer", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0", title: "קבוצות" };
+  const seen = await asked(async () => { await NA.stats(); });
+  assert.strictEqual(seen[0].url, "/api/stats");
+  assert.strictEqual(seen[0].opts.method || "GET", "GET");
+  const ctx = NA.reportCtx(A);
+  assert.strictEqual(ctx.course, A.courseFolder);
+  assert.strictEqual(ctx.assignment, "Assignment 0");
+  assert.strictEqual(ctx.title, "קבוצות");
+  assert.strictEqual(ctx.base, NA.BASE);   // report.js posts to ctx.base + path itself
+  const real = global.fetch, urls = [];
+  global.fetch = async (url, opts) => { urls.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ ready: true, questions: [{ name: "1" }] }) }; };
+  try {
+    const got = await ctx.api("api/report?x");
+    assert.deepStrictEqual(got, { ready: true, questions: [{ name: "1" }] });   // parsed, as the current site's api() gives report.js
+    assert.strictEqual(urls[0].url, "/api/report?x");
+    assert.strictEqual(urls[0].opts.method || "GET", "GET");
+    assert.strictEqual(urls[0].opts.headers["X-Assignment-Checker"], "1");
+  } finally { global.fetch = real; }
+});
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

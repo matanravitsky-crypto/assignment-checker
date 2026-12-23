@@ -11,6 +11,7 @@ NEW_KEYS |= {"copying"}
 NEW_KEYS |= {"sync", "integrity", "folder"}
 NEW_KEYS |= {"add"}
 NEW_KEYS |= {"activity"}
+NEW_KEYS |= {"stats"}
 
 
 def lg_keys(src: str) -> tuple[set[str], set[str]]:

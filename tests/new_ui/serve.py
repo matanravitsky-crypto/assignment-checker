@@ -90,6 +90,7 @@ def patch(tmp: Path, claude: str = "none") -> None:
     from grading import grade as grading
     from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
+    import report.suggest
 
     env_file = tmp / ".env"
 
@@ -171,6 +172,15 @@ def patch(tmp: Path, claude: str = "none") -> None:
         os.startfile = lambda *a, **k: None  # POST /api/open opens a folder in Explorer: not from a test server
     grading.claude_ask = lambda schema=None, effort=None: fake_ask
     report.pdf.find_browser = not_connected
+
+    def no_print(*a, **k):  # the report's PDF is printed by a real Chrome or Edge (--headless --print-to-pdf)
+        raise report.pdf.NoBrowser("שרת בדיקה: לא מפעילים כאן Chrome או Edge, ולכן אי אפשר להדפיס PDF.")
+
+    def no_suggestion(*a, **k):  # the report's suggestion runs the claude CLI; the route turns a RuntimeError into a Hebrew answer
+        raise RuntimeError("שרת בדיקה: אין כאן Claude, ולכן אין הצעה לטיוטה.")
+
+    report.pdf.html_to_pdf = no_print
+    report.suggest.ask_claude = no_suggestion
     onedrive_check._cloud_files = lambda: None
     onedrive_check.running = lambda: True
     onedrive_check.needs_signin = lambda: False

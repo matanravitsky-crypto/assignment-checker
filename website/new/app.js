@@ -203,6 +203,10 @@
       "כאן כל מה שקרה בהגשה הזו בתיקייה המשותפת: משיכות, עדכוני ציונים, עריכות של ציון והעלאות למודל, מהחדש לישן.",
       "היומן נקרא מהתיקייה: הוא לא משנה כלום, ואין בו שמות של סטודנטים, רק מספרי עבודות.",
       "מוצגות 10 השורות האחרונות. \"הכול\" פותח את כולן."]],
+    stats: ["סטטיסטיקה", [
+      "מספרים בלבד על ההגשה הזו: כמה נבדקו, הממוצע, ההתפלגות, ההצלחה בכל שאלה והטעויות הנפוצות. בלי שום פרט מזהה של סטודנט.",
+      "המספרים מחושבים מחדש אחרי כל בדיקה ואישור, ונקראים ממסד הנתונים בתיקייה המשותפת. המסך לא משנה כלום.",
+      "<b>הפקת דוח לסגל</b> פותחת את חלון הדוח: קובץ PDF למרצים, שנבנה במחשב הזה ולא נשלח לאף אחד."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -246,6 +250,7 @@
     // (GET api/integrity, one report per assignment, loaded after the state and never blocking it) and the admin's fix:
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
+    stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
@@ -431,6 +436,7 @@
         </article>`).join("")}
       </section>
       ${usageHTML()}
+      ${n.graded ? `<div class="row-start" style="margin-top:14px">${reportBtn(A)}<a class="btn ghost" href="#stats">${ICON.chart}סטטיסטיקה</a></div>` : ""}
       ${integrityHTML(A)}
       ${folderHTML(A)}
       ${copyingHTML(A)}
@@ -2973,6 +2979,59 @@
     accSend(r.body, "נוסף למערכת").then((ok) => { if (ok) { ACC.draft = { email: "", name: "", role: "editor", courses: [] }; render(); } });
   }
 
+  // ---------- סטטיסטיקה (GET api/stats) והדוח לסגל (website/report.js) ----------
+  // The numbers of the viewed assignment from the statistics database (stats/), never computed here; the usage line under them
+  const pretty = (t) => (window.PlainMath ? window.PlainMath.html(t, esc) : esc(t));
+  const reportBtn = (A, cls = "secondary") => `<button class="btn ${cls}" data-act="report-open">${ICON.rubric}הפקת דוח לסגל</button>`;
+  function loadStats() {
+    return NA.stats().then((list) => {
+      S.statsErr = null;
+      const sig = JSON.stringify(list);
+      if (sig === S.statsSig) return;
+      S.stats = Array.isArray(list) ? list : []; S.statsSig = sig;
+      if (route() === "stats") render();
+    }, (e) => { S.statsErr = e; if (route() === "stats") render(); });
+  }
+  function statsDetail(A, E) {
+    const k = E.counts || {}, g = E.grade || {}, bars = NM.histBars(E), most = Math.max(...bars.map((b) => b.count), 1);
+    const tiles = NM.statsTiles(E).map((t) => `<div class="stat ${t.warn ? "warn" : ""}"><span class="stat-l">${esc(t.label)}</span><b class="stat-v num">${esc(t.value)}</b>${t.sub ? `<span class="stat-s">${esc(t.sub)}</span>` : ""}</div>`).join("");
+    const hist = `<div class="dist" role="img" aria-label="התפלגות ציונים">${bars.map((b, i) => `<div class="bar ${b.low ? "low" : ""} ${b.count ? "" : "zero"}"><span class="v num">${b.count || ""}</span><i style="height:${(b.count / most) * 100}%"></i><span class="l num">${esc(`${b.from}–${i === bars.length - 1 ? b.to : b.to - (Number.isInteger(b.to) ? 1 : 0)}`)}</span></div>`).join("")}</div>`;
+    const qRows = (E.per_question || []).map((q) => `<tr><td><b>${esc(q.label || `שאלה ${q.index}`)}</b></td><td class="num">${num(q.points)}</td><td class="num">${num(q.mean)}</td>
+        <td><span class="track"><i style="width:${q.success_pct ?? 0}%"></i></span></td><td class="num">${q.success_pct == null ? "—" : `${q.success_pct}%`}</td>
+        <td class="num">${q.unsure ? `<span class="st-warn">${q.unsure}</span>` : "0"}</td></tr>`).join("");
+    const all = NM.topMistakes(E), top = all.slice(0, 15), most2 = top[0] ? top[0].count : 1;
+    const qOf = (i) => { const q = (E.per_question || []).find((x) => x.index === i); return q ? q.label || `שאלה ${i}` : `שאלה ${i}`; };
+    const mk = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row"><span class="mk-text"><b>${pretty(m.text)}</b><small>${esc(qOf(m.q))}</small></span>
+        <span class="track"><i style="width:${(m.count / most2) * 100}%"></i></span><span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
+      ${all.length > top.length ? `<p class="hint">ועוד ${all.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
+    return `<div class="stat-row">${tiles}</div>
+      ${panel("התפלגות ציונים", `<div class="panel-body">${g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`}</div>`, { lg: "stats", meta: g.n ? `${g.n} ציונים · מינימום ${num(g.min)} · מקסימום ${num(g.max)}` : "", cls: "st-panel" })}
+      ${qRows ? panel("לפי שאלה", `<div class="table-wrap"><table class="st-table"><thead><tr><th>שאלה</th><th>נקודות</th><th>ממוצע</th><th>הצלחה</th><th></th><th>לא בטוח</th></tr></thead><tbody>${qRows}</tbody></table></div>`, { cls: "st-panel" }) : ""}
+      ${panel("הטעויות הנפוצות", `<div class="panel-body">${mk}</div>`, { meta: "15 הנפוצות ביותר", cls: "st-panel" })}`;
+  }
+  function statsView() {
+    const A = cur();
+    if (!A) return chooseView();
+    const head = `<div class="page-head"><div><h1>סטטיסטיקה</h1><p>${esc(A.title)}</p></div>
+      <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center">${reportBtn(A)}</span></div>`;
+    if (!NM.sees(person(), "stats", A.courseFolder)) return `${head}<div class="banner perm-note" role="note">${ICON.warn}<div>אין לך הרשאה לראות סטטיסטיקה בקורס הזה. אפשר לבקש אותה מהאדמין או ממנהל הקורס.</div></div>`;
+    if (S.stats == null) {
+      if (!S.statsErr) loadStats();
+      return `${head}${S.statsErr ? `<div class="banner warn" role="alert">${ICON.warn}<div>הסטטיסטיקה לא נקראה: ${esc(NA.describeError(S.statsErr))}.</div><button class="btn secondary small" data-act="stats-retry">לנסות שוב</button></div>` : `<div class="banner">${ICON.spin}<div>קורא את הסטטיסטיקה…</div></div>`}`;
+    }
+    const E = NM.statsOf(S.stats, A);
+    if (E && E.error) return `${head}<div class="notice">${ICON.warn}<div>הסטטיסטיקה של ההגשה לא חושבה. ${esc(E.error)}</div></div>`;
+    if (!E || !(E.counts && E.counts.graded)) return `${head}<section class="rv-empty">${ICON.check}<b>עוד אין עבודות בדוקות</b><p>אחרי הבדיקה הראשונה יופיעו כאן הממוצע, ההתפלגות והטעויות הנפוצות.</p></section>${usageHTML()}`;
+    return `${head}<p class="muted">חושב ${esc(when(E.computed_at))}${E.computed_by ? ` על ידי ${esc(E.computed_by)}` : ""}</p>${statsDetail(A, E)}${usageHTML()}`;
+  }
+  // the report dialog is the current site's own (website/report.js): drawn over the page, asks this page's api()
+  function reportOpen() {
+    const A = cur();
+    if (!A) return;
+    if (!window.ReportDialog) { toast("חלון הדוח לא נטען. מרעננים את הדף.", ICON.warn); return; }
+    window.ReportDialog.open(NA.reportCtx(A));
+  }
+
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
@@ -2980,6 +3039,7 @@
     rubric: rubricView,
     grade: gradeView,
     review: reviewView,
+    stats: statsView,
     "course-settings": courseSettingsView, "course-free": courseSettingsView,
     access: accessView,
   };
@@ -2993,7 +3053,8 @@
       <p class="nav-group">מסלול הבדיקה · ${esc(shortTitle(A))}</p>
       ${STAGES.map(([k, name, href], i) => `<a href="#${href}" class="nav-stage ${st[k] === "done" ? "done" : ""}" ${r === href ? 'aria-current="page"' : ""}>
         <span class="nav-step">${st[k] === "done" ? ICON.check : `<span>${i + 1}</span>`}</span>${name.replace(" למודל", "")}
-        ${k === "review" && n.review ? `<span class="nav-badge warn" title="מחכות לאדם">${n.review}</span>` : ""}</a>`).join("")}` : ""}
+        ${k === "review" && n.review ? `<span class="nav-badge warn" title="מחכות לאדם">${n.review}</span>` : ""}</a>`).join("")}
+      ${NM.sees(person(), "stats", A.courseFolder) ? item("stats", ICON.chart, "סטטיסטיקה") : ""}` : ""}
       ${course() ? `<p class="nav-group">הקורס</p>
       ${item("course", ICON.book, "ההגשות של הקורס")}
       ${item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "")}` : ""}
@@ -3091,6 +3152,7 @@
         setTimeout(resumePull, 0);
         healthOf();
         loadIntegrity();  // after the state, and never in its way
+        if (route() === "stats") loadStats();  // recomputed after grading and approvals: read again when the folder changed
       } catch (e) {
         S.error = e;
       } finally {
@@ -3353,6 +3415,8 @@
       case "pts": stepPoints(Number(btn.dataset.d)); return;
       case "chip": pickChip(Number(btn.dataset.i)); return;
       case "note-save": saveNote(); return;
+      case "report-open": reportOpen(); return;
+      case "stats-retry": S.statsErr = null; S.stats = null; render(); return;
       case "activity-all": S.actAll = !S.actAll; render(); return;
       case "note-cancel": if (W && !W.busy) { W.edit = null; W.sel = null; releaseBase(); render(); } return;
       case "note-del": deleteNote(); return;
@@ -3585,6 +3649,7 @@
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
+    if (route() === "stats" && was !== "stats") { S.stats = null; S.statsErr = null; S.statsSig = ""; }  // read again each time the screen opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits
     const want = openAfter; openAfter = null;

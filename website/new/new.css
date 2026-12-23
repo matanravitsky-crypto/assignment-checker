@@ -633,3 +633,9 @@ tr.slot-empty td b { font-weight: 500; }
 .act-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .act-list .when { color: var(--ink-2); font-size: 12.5px; min-width: 7.5em; }
 .act-list .act-by { color: var(--ink-2); font-size: 12.5px; }
+
+/* the statistics screen (H2): the panels sit one under the other; the tiles, the bars and the list are the site's own */
+.st-panel { margin-top: 16px; }
+.st-warn { color: var(--warn); font-weight: 700; }
+.st-table .track { min-width: 90px; }
+.mk-row { cursor: default; }

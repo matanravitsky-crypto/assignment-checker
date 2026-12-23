@@ -998,7 +998,7 @@ const ME = {
   admin: { role: "admin", can: EVERY }, manager: { role: "manager", can: EVERY }, grader: { role: "editor", can: EVERY },
   gradeReview: { role: "editor", can: ["grade", "review"] }, viewer: { role: "viewer", can: [] },
 };
-const THINGS = ["pull", "grade", "upload", "key", "settings", "review"];
+const THINGS = ["pull", "grade", "upload", "key", "settings", "review", "reports"];
 test("denied: no permissions list on the system (me null) hides nothing, as before", () => {
   THINGS.forEach((t) => assert.strictEqual(NM.denied(null, t), "", t));
 });
@@ -1020,7 +1020,6 @@ test("denied: a read-only viewer may do nothing that writes, and each refusal is
     assert.ok(why && !why.includes("\n") && why.includes("האדמין"), `${t}: ${why}`);
   });
   assert.strictEqual(NM.denied({ role: "viewer" }, "settings"), NM.denied(ME.viewer, "settings"));  // no can list at all
-  assert.strictEqual(NM.denied(ME.viewer, "reports"), "");  // a thing /new has no button for
 });
 test("actDenied: the buttons of each thing, and only them", () => {
   const m = ME.gradeReview;
@@ -1789,6 +1788,86 @@ test("activity: newest first, at most the limit, every entry has an actor", () =
 test("the usage line, the chips and the activity panel are drawn by the screens", () => {
   for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(NEW_APP.includes(frag), frag);
   assert.strictEqual(NM.ACT_THING["chip"], undefined);   // a chip only fills the form: not gated
+});
+
+// ---------- the statistics screen and the lecturers' report (H2, H3) ----------
+// an entry as GET api/stats gives it (stats/compute.py): numbers only, one per assignment of every semester
+const statEntry = (course, folder, over = {}) => ({
+  key: `${course}/${folder}`, course, slot: Number(folder.replace(/\D/g, "")), folder, moodle_id: "99000001", title: `מטלה ${folder}`,
+  max_grade: 100, computed_at: "2026-12-20T10:00:00", computed_by: "מתן",
+  counts: { submitted: 30, graded: 24, pending: 6, approved: 10, needs_review: 3, failed: 1, review_kinds: { unreadable: 3 } },
+  grade: { n: 24, mean: 71.5, median: 74, sd: 12.25, min: 30, max: 100, pass_pct: 83, full_marks: 2, out_of_range: 0,
+    histogram: { bins: [{ from: 0, to: 20 }, { from: 20, to: 40 }, { from: 40, to: 60 }, { from: 60, to: 80 }, { from: 80, to: 100 }], counts: [0, 2, 3, 11, 8] } },
+  per_question: [
+    { key: "k/q1", index: 1, label: "1", points: 50, graded: 24, mean: 40, success_pct: 80, full_marks_pct: 50, zero_pct: 0, unsure: 0,
+      mistakes: [{ text: "שכחו להוכיח", count: 5, pct: 21 }, { text: "טעות חישוב", count: 9, pct: 38, in_rubric: true, deduction: 2 }] },
+    { key: "k/q2", index: 2, label: "2", points: 50, graded: 24, mean: 31, success_pct: 62, full_marks_pct: 20, zero_pct: 4, unsure: 2,
+      mistakes: [{ text: "חסר נימוק", count: 9, pct: 38 }] },
+  ],
+  graders: { count: 1, by: [{ name: "מתן", graded: 24 }] }, ...over,
+});
+test("statsOf: by course id and folder: the same folder in two semesters is two entries, and the viewed one wins", () => {
+  const a = statEntry("2026-2027/A/Linear Algebra", "Assignment 0"), b = statEntry("2026-2027/B/Linear Algebra", "Assignment 0", { title: "שנייה" });
+  const c = statEntry("2026-2027/A/Linear Algebra", "Assignment 1");
+  assert.strictEqual(NM.statsOf([a, b, c], { courseFolder: "2026-2027/B/Linear Algebra", folder: "Assignment 0" }), b);
+  assert.strictEqual(NM.statsOf([a, b, c], { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" }), a);
+  assert.strictEqual(NM.statsOf([a, b, c], { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 1" }), c);
+  assert.strictEqual(NM.statsOf([a, b, c], { courseFolder: "2026-2027/C/Linear Algebra", folder: "Assignment 0" }), null);
+  assert.strictEqual(NM.statsOf(null, { courseFolder: "x", folder: "y" }), null);
+});
+test("statsTiles: the six labels in order, and 'לבדיקה ידנית' warns when some wait", () => {
+  const t = NM.statsTiles(statEntry("c", "Assignment 0"));
+  assert.deepStrictEqual(t.map((x) => x.label), ["נבדקו", "ממוצע", "חציון", "עוברים", "לבדיקה ידנית", "אושרו"]);
+  assert.deepStrictEqual(t.map((x) => x.value), ["24/30", "71.5", "74", "83%", "3", "10/24"]);
+  assert.strictEqual(t[0].sub, "80% מההגשות");
+  assert.strictEqual(t[1].sub, "מתוך 100");
+  assert.strictEqual(t[2].sub, "סטיית תקן 12.25");
+  assert.strictEqual(t[3].sub, "ציון 60 ומעלה");
+  assert.strictEqual(t[4].sub, "1 נכשלו");
+  assert.deepStrictEqual(t.map((x) => !!x.warn), [false, false, false, false, true, false]);
+  const none = NM.statsTiles(statEntry("c", "Assignment 0", { counts: { submitted: 30, graded: 24, approved: 24, needs_review: 0, failed: 0 } }));
+  assert.strictEqual(none[4].warn, false);
+  assert.strictEqual(none[4].sub, "מקרים לאדם");
+});
+test("histBars: from, to, count; bins up to 60 out of 100 are low", () => {
+  const b = NM.histBars(statEntry("c", "Assignment 0"));
+  assert.deepStrictEqual(b, [
+    { from: 0, to: 20, count: 0, low: true }, { from: 20, to: 40, count: 2, low: true }, { from: 40, to: 60, count: 3, low: true },
+    { from: 60, to: 80, count: 11, low: false }, { from: 80, to: 100, count: 8, low: false }]);
+  const sixty = NM.histBars(statEntry("c", "Assignment 0", { max_grade: 60 }));   // the line follows the assignment's maximum: 36, so 20-40 is not low
+  assert.deepStrictEqual(sixty.map((x) => x.low), [true, false, false, false, false]);
+});
+test("topMistakes: by count, then question, at most n, with the question and the share", () => {
+  const S = statEntry("c", "Assignment 0");
+  assert.deepStrictEqual(NM.topMistakes(S, 15), [
+    { text: "טעות חישוב", q: 1, count: 9, pct: 38 }, { text: "חסר נימוק", q: 2, count: 9, pct: 38 },
+    { text: "שכחו להוכיח", q: 1, count: 5, pct: 21 }]);
+  assert.deepStrictEqual(NM.topMistakes(S, 2).map((x) => x.text), ["טעות חישוב", "חסר נימוק"]);
+  assert.deepStrictEqual(NM.topMistakes({ per_question: [] }, 15), []);
+});
+test("reports: report-open is gated by can:reports, with the reason, and is literal in the screens", () => {
+  assert.deepStrictEqual(NM.MAY.reports, ["reports", "אין לך הרשאה להפיק דוח."]);
+  assert.strictEqual(NM.ACT_THING["report-open"], "reports");
+  const editor = { role: "editor", can: ["grade"] };
+  assert.strictEqual(NM.actDenied(editor, "report-open"), "אין לך הרשאה להפיק דוח. אפשר לבקש אותה מהאדמין או ממנהל הקורס.");
+  assert.strictEqual(NM.actDenied({ role: "editor", can: ["reports"] }, "report-open"), "");
+  assert.strictEqual(NM.actDenied(null, "report-open"), "");
+  assert.ok(NEW_APP.includes('data-act="report-open"'));
+  assert.ok((NEW_APP.match(/reportBtn\(A\)/g) || []).length >= 2);   // the statistics screen and the home page
+  assert.ok(NEW_APP.includes("window.ReportDialog.open(NA.reportCtx("));
+  const html = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "index.html"), "utf8");
+  const at = (f) => html.indexOf(`<script src="${f}"></script>`);
+  assert.ok(at("/plain-math.js") > 0 && at("/report.js") > at("/plain-math.js") && at("/new/app.js") > at("/report.js"));
+});
+test("the statistics screen: a route, a nav item for whoever sees stats, the usage line and the 'what happens here' text", () => {
+  assert.ok(/VIEWS = \{[^}]*\bstats: statsView/.test(NEW_APP));
+  assert.ok(NEW_APP.includes(`NM.sees(person(), "stats"`));
+  assert.ok(NEW_APP.includes(`lg: "stats"`));
+  assert.ok(NEW_APP.includes("NM.statsTiles(") && NEW_APP.includes("NM.histBars(") && NEW_APP.includes("NM.topMistakes("));
+  assert.ok(NEW_APP.includes("NA.stats()"));
+  assert.ok(!/NM\.sees\(me, "stats"/.test(NEW_APP));
+  assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress"] }, "stats", "2026-2027/A/Linear Algebra"), false);
+  assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress", "stats"] }, "stats", "2026-2027/A/Linear Algebra"), true);
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

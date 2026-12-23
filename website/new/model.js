@@ -176,6 +176,34 @@
   // dashboard/usage.summary as the state carries it ({costUsd, runs, ...}) or null: one line, said once on the home and grade pages.
   // The figure is an API equivalent: grading runs on the person's own subscription and is not billed
   const usageLine = (u) => (u ? `עלות הבדיקה עד עכשיו: $${u.costUsd} · ${u.runs} ריצות · שווה ערך ל-API, לא חיוב` : "");
+  // ---------- the statistics screen and the lecturers' report (H2, H3) ----------
+  // GET api/stats gives one entry per assignment of every semester (stats/compute.py: numbers only). An assignment's is the one
+  // of its course id and folder: the same folder name in two semesters is two entries
+  const statsOf = (list, a) => ((list || []).find((s) => a && s.course === a.courseFolder && s.folder === a.folder)) || null;
+  const statNum = (x) => (x == null || !Number.isFinite(Number(x)) ? "—" : String(Number(x)));
+  // the six tiles of the screen, as the current site's statsDetailHTML words them
+  function statsTiles(S) {
+    const g = S.grade || {}, k = S.counts || {}, max = Number(S.max_grade) || 0;
+    return [
+      { label: "נבדקו", value: `${k.graded ?? 0}/${k.submitted ?? 0}`, sub: k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "", warn: false },
+      { label: "ממוצע", value: statNum(g.mean), sub: `מתוך ${statNum(max)}`, warn: false },
+      { label: "חציון", value: statNum(g.median), sub: g.sd != null ? `סטיית תקן ${statNum(g.sd)}` : "", warn: false },
+      { label: "עוברים", value: g.pass_pct != null ? `${g.pass_pct}%` : "—", sub: `ציון ${statNum(0.6 * max)} ומעלה`, warn: false },
+      { label: "לבדיקה ידנית", value: String(k.needs_review ?? 0), sub: k.failed ? `${k.failed} נכשלו` : "מקרים לאדם", warn: (k.needs_review || 0) > 0 },
+      { label: "אושרו", value: `${k.approved ?? 0}/${k.graded ?? 0}`, sub: "ציונים שאדם אישר", warn: false },
+    ];
+  }
+  // the grade histogram: a bin that ends at 60% of the maximum or lower is low (red)
+  const histBars = (S) => {
+    const H = ((S.grade || {}).histogram) || { bins: [], counts: [] }, max = Number(S.max_grade) || 0;
+    return H.bins.map((b, i) => ({ from: b.from, to: b.to, count: H.counts[i] || 0, low: b.to <= 0.6 * max }));
+  };
+  // the common mistakes of every question together, most common first (then the question), at most n
+  const topMistakes = (S, n) => {
+    const all = ((S && S.per_question) || []).flatMap((q) => (q.mistakes || []).map((m) => ({ text: m.text, q: q.index, count: m.count, pct: m.pct })))
+      .sort((a, b) => b.count - a.count || a.q - b.q);
+    return n == null ? all : all.slice(0, n);
+  };
   const halfOf = (x) => Math.round(x * 2) / 2;
   // the mistakes the graded works of the assignment have per question, as website/app.js mistakeStats: how many works, and
   // what a mistake cost when it was the only one of its question (the median of those losses, in half points)
@@ -999,6 +1027,7 @@
     key: ["rubric", "אין לך הרשאה לשנות את המכוון של המרצה."],
     settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
     review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
+    reports: ["reports", "אין לך הרשאה להפיק דוח."],
     // the integrity fix (POST api/integrity/fix, ADMIN on the server): no action of the list gives it, only the admin role
     // and "הוספה" (POST api/course, ADMIN on the server too): a year, a course or assignments
     admin: [null, "רק האדמין יכול לעשות את זה: לתקן את שלמות הנתונים, או לפתוח שנה, קורס ומטלות."],
@@ -1113,6 +1142,7 @@
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
     admin: ["integrity-fix", "integrity-fix-yes", "add-open", "add-go"],
+    reports: ["report-open"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
@@ -1293,7 +1323,7 @@
     : e.to && e.action === "add" ? ROLE_NAMES[e.to] : "");
 
   const NM = { courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
-    usageLine, commonMistakes, readyComments, activity,
+    usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,

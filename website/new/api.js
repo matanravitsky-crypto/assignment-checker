@@ -157,6 +157,11 @@
     openFolder: (A, which) => post("api/open", { course: A.courseFolder, assignment: A.folder, which }),
     // the integrity check (datastore.doctor), one report per assignment; the fix is the admin's, and dryRun only says what would change
     integrity: () => call("api/integrity"),
+    // the statistics database (stats/): one entry per assignment of every semester, numbers only
+    stats: () => call("api/stats"),
+    // what website/report.js (the lecturers' report dialog, unchanged) asks of its page: api(path) is a GET that resolves to
+    // the parsed answer, as the current site's api() does; the dialog posts to base + path by itself
+    reportCtx: (A) => ({ api: (path) => call(path), get base() { return baseUrl(); }, course: A.courseFolder, assignment: A.folder, title: A.title }),
     integrityFix: (A, dryRun) => post("api/integrity/fix", { course: A.courseFolder, assignment: A.folder, dryRun: !!dryRun }),
   };
 
