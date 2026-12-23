@@ -165,6 +165,12 @@
       "הטקסט חל על <b>כל ההגשות</b> של הקורס: הוא נשלח לבדיקה של כל עבודה יחד עם המחוון וההגדרות, והמחוון והסקיל מתעדכנים מיד. שורה שמזכירה הגשה מסוימת חלה רק עליה.",
       "שורה שהמערכת לא בטוחה בה, או שאלה שלכם (עם ?), הופכת ל<b>דילמה</b> ביצירת המחוון של ההגשה הפתוחה.",
       "סתירה בין הטקסט להגדרה אחרת בעמוד ההגדרות: המערכת מסמנת אותה ושואלת מה נכון, ולא בוחרת לבד."]],
+    "courses-edit": ["עריכת קורסים", [
+      "<b>לא נמחק ולא משתנה שום דבר</b>: אפשר רק לפתוח קורס בשנה וסמסטר, או להגדיל את מספר המטלות של קורס שכבר קיים שם.",
+      "<b>לקורס אותו שם בכל שנה</b>: שם בעברית (מה שרואים באתר) ושם באנגלית (שם התיקייה). קורס שכבר קיים נבחר מהרשימה והשמות שלו נעולים.",
+      "המטלות <b>ממוספרות הלאה</b> מהגבוהה ביותר: קורס עם 7 מטלות (0–6) שמגדילים ל-10 מקבל את 7–9. \"כמה מטלות\" הוא הסך הכול, ומספר קטן או שווה למה שיש נדחה.",
+      "התיקיות מופיעות בתיקייה המשותפת לכולם. שנה חדשה נפתחת עם שלושת הסמסטרים. רק אדמין עורך; לכל השאר הכפתור כבוי, עם הסיבה.",
+      "באב-טיפוס זה משנה רק את מה שרואים כאן, ונעלם בטעינה מחדש."]],
     same: ["המסך הזה", ["באב-טיפוס הוא נשאר כמו היום. השינוי היחיד: החיבור למודל נעשה לבד דרך התוסף, בלי רשימת מוכנות."]],
   };
   const lgOpen = (k) => S.logicAll || !!S.logicOpen[k];
@@ -181,6 +187,7 @@
     acc: { draft: { email: "", name: "", role: "editor", courses: [] }, course: { name: "", title: "", manager: "" }, rename: null, err: "" },
     rb: {}, rv: {}, works: {}, samples: {}, counts: {},
     work: null, edit: null, placing: false, selMark: null,
+    year: "2026-2027", sem: "A", years: [...PD.years], cedit: false, cw: null,
     modal: null, pullRun: {}, gradeRun: {},
     csSaved: 0, csTry: 73, csEditLearn: null, csAdd: false, csFresh: null, freeBusy: false,
   };
@@ -219,7 +226,25 @@
   const setCounts = (A, patch) => { Object.assign(A, patch); S.counts[A.id] = { ...(S.counts[A.id] || {}), ...patch }; };
   const cur = () => asg(S.assignmentId);
   const course = (id = S.courseId) => PD.courses.find((c) => c.id === id);
-  const courseAsgs = (cid = S.courseId) => PD.assignments.filter((a) => a.courseId === cid).map((a) => asg(a.id));
+  // שנים וסמסטרים: הקורסים הקיימים של האב-טיפוס הם של BASE_PERIOD. מטלה בלי period שייכת אליו
+  const BASE_PERIOD = "2026-2027/A", SEMS = { A: "א׳", B: "ב׳", C: "קיץ" };
+  const periodKey = (y = S.year, m = S.sem) => `${y}/${m}`;
+  const periodName = (key) => { const [y, m] = key.split("/"); return `${y} · סמסטר ${SEMS[m]}`; };
+  const nextYear = () => { const y = Number(S.years[S.years.length - 1].slice(0, 4)) + 1; return `${y}-${y + 1}`; };
+  // מטלות ריקות לכל מספר שבתקופה ועוד אין לו מטלה (קורס חדש, או קורס שהגדילו)
+  function ensureAsgs(c) {
+    Object.entries(c.periods || {}).forEach(([key, p]) => {
+      for (let n = p.start; n < p.start + p.count; n++) {
+        if (PD.assignments.some((a) => a.courseId === c.id && (a.period || BASE_PERIOD) === key && a.n === n)) continue;
+        PD.assignments.push({ id: `${c.id}_${key.replace("/", "_")}_${n}`, courseId: c.id, period: key, n, title: `הגשה ${n}`, submitted: 0, pulled: 0, rubric: "none", graded: 0, reviewed: 0, uploaded: 0, closed: false, due: "", moodleId: "" });
+      }
+    });
+  }
+  const courseAsgs = (cid = S.courseId) => {
+    const c = course(cid); if (c) ensureAsgs(c);
+    return PD.assignments.filter((a) => a.courseId === cid && (a.period || BASE_PERIOD) === periodKey()).sort((a, b) => a.n - b.n).map((a) => asg(a.id));
+  };
+  const periodCourses = () => myCourses().filter((c) => c.periods?.[periodKey()]);
   const settings = (cid = S.courseId) => S.settings[cid];
   // "המערכת מבינה" את המלל החופשי: באב-טיפוס כל שורה הופכת לכלל, ושורה עם ? או "לא בטוח" לדילמה
   function understand(text) {
@@ -397,16 +422,26 @@
 
   // ---------- הקורסים שלי ----------
   function coursesView() {
-    const m = me(), cs = myCourses(), fresh = isAdmin() ? S.newCourses : [];
+    const m = me(), cs = periodCourses(), fresh = isAdmin() ? S.newCourses : [], editing = isAdmin() && S.cedit;
+    if (!isAdmin()) S.cedit = false;
     return `<div class="page-head"><div><p class="hello">${hello()}, ${esc(m.name)}</p><h1>הקורסים שלי</h1><p>${isAdmin() ? "אדמין רואה את כל הקורסים." : cs.length === 1 ? "זה הקורס שלך." : "אלה הקורסים שלך."} בוחרים קורס, ומשם הגשה.</p></div>
-        <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
-      ${cs.length ? "" : `<section class="panel"><div class="empty"><strong>עוד אין לך קורס</strong>האדמין או מנהל הקורס מוסיפים אותך לקורס במסך "הרשאות".</div></section>`}
-      <div class="course-cards">${cs.map((c) => {
+        <span style="margin-inline-start:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="btn secondary" data-act="cedit-toggle" ${isAdmin() ? "" : 'disabled title="רק אדמין פותח קורסים ומטלות."'}>${ICON.pen}${editing ? "סיום עריכה" : "עריכת קורסים"}</button>${lgBtn("courses")}</span>
+          ${isAdmin() ? "" : `<small class="muted">רק אדמין פותח קורסים ומטלות.</small>`}</span></div>${lgBox("courses", true)}
+      <div class="period-pick" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px"><label>שנה <select id="period-year">${S.years.map((y) => `<option ${y === S.year ? "selected" : ""}>${y}</option>`).join("")}</select></label>
+        <label>סמסטר <select id="period-sem">${Object.entries(SEMS).map(([k, v]) => `<option value="${k}" ${k === S.sem ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
+      ${!myCourses().length ? `<section class="panel"><div class="empty"><strong>עוד אין לך קורס</strong>האדמין או מנהל הקורס מוסיפים אותך לקורס במסך "הרשאות".</div></section>`
+        : cs.length || editing ? "" : `<section class="panel"><div class="empty"><strong>אין קורסים בתקופה הזאת</strong>${isAdmin() ? "אפשר להוסיף ב״עריכת קורסים״." : ""}</div></section>`}
+      <div class="course-cards">${editing ? `<button type="button" class="ccard fresh" data-act="cw-open" data-cid="" style="cursor:pointer;justify-content:center;align-items:center;font:700 18px var(--font-display)">${ICON.plus}הוספת קורס</button>` : ""}${cs.map((c) => {
         const list = courseAsgs(c.id), A = currentOf(c.id), done = list.filter((a) => stageDone(a).review).length;
         const now = !A.pulled ? `הגישו <b>${A.submitted}</b> מתוך ${c.students}, עוד לא נמשכו`
           : rb(A).phase !== "approved" ? `הגישו <b>${A.submitted}</b> מתוך ${c.students} · מחכה למחוון`
           : A.graded < A.pulled ? `נבדקו <b>${A.graded}</b> מתוך ${A.pulled}`
           : `עברת על <b>${A.reviewed}</b> מתוך ${A.graded} · מחכה להעלאה`;
+        if (editing) return `<div class="ccard">
+            <div><h2>${esc(c.name)}</h2><span class="meta">${c.students} סטודנטים · ${list.length} הגשות</span></div>
+            <div class="now">${ICON.clock}<span>${list.length} הגשות בתקופה הזאת</span></div>
+            <footer><button type="button" class="btn secondary small" data-act="cw-open" data-cid="${c.id}">${ICON.pen}עריכה</button><a class="link" href="#course" data-course="${c.id}">לקורס ←</a></footer></div>`;
         return `<a class="ccard" href="#course" data-course="${c.id}">
             <div><h2>${esc(c.name)}</h2><span class="meta">${c.students} סטודנטים · ${list.length} הגשות</span></div>
             <div class="now">${ICON.clock}<span>עכשיו ב${esc(A.title.split(" - ")[0])}: ${now}</span></div>
@@ -1094,6 +1129,83 @@
         <div class="modal-body"><p style="margin:0">${esc(C.text)}</p></div>
         <div class="modal-foot"><button class="btn secondary" data-act="cf-no">ביטול</button><button class="btn ${C.danger ? "danger" : "primary"}" data-act="cf-yes">${esc(C.yes)}</button></div></div>`;
   }
+  // ---------- חלון עריכת הקורסים (עריכת קורסים בהקורסים שלי) ----------
+  const cwCourse = () => (S.cw.cid && S.cw.cid !== "new" ? course(S.cw.cid) : null);
+  const cwRows = () => [...S.years, nextYear()];
+  const cwNum = (v) => (v === "" || v == null ? null : Number(v));
+  const asgRange = (a, b) => (a === b ? `Assignment ${a}` : `Assignment ${a}–${b}`);
+  function cwCheck() {
+    const W = S.cw, c = cwCourse(), out = { lines: [], errs: [], ok: false };
+    const keys = Object.keys(W.cells).filter((k) => W.cells[k]).sort();
+    if (!W.cid) out.errs.push("בחרו קורס, או קורס חדש.");
+    if (W.cid === "new") {
+      const heb = W.heb.trim(), eng = W.eng.trim();
+      if (!heb) out.errs.push("כתבו שם בעברית.");
+      if (!eng) out.errs.push("כתבו שם באנגלית (שם התיקייה).");
+      else if (!/^[A-Za-z0-9 -]+$/.test(eng)) out.errs.push("השם באנגלית: אותיות, ספרות, רווחים ומקף בלבד.");
+      const dup = allCourses().find((x) => (heb && x.name === heb) || (eng && x.folder.toLowerCase() === eng.toLowerCase()));
+      if (dup) out.errs.push(`כבר יש קורס כזה (${dup.name} · ${dup.folder}): אפשר לבחור אותו מהרשימה.`);
+    }
+    if (!keys.length) out.errs.push("סמנו לפחות שנה וסמסטר אחד.");
+    const total = cwNum(W.count);
+    keys.forEach((k) => {
+      const n = cwNum(W.over[k]) ?? total, ex = c?.periods?.[k], isNewYear = !S.years.includes(k.split("/")[0]);
+      const label = periodName(k);
+      if (n == null || !Number.isInteger(n) || n < 1 || n > 15) { out.errs.push(`${label}: כמה מטלות? מספר בין 1 ל-15.`); return; }
+      if (ex) {
+        if (n <= ex.count) { out.errs.push(`${label}: אפשר רק להגדיל: שום דבר לא נמחק (יש ${ex.count}).`); return; }
+        out.lines.push({ k, n, text: `${label} — יתווספו ${asgRange(ex.start + ex.count, ex.start + n - 1)}` });
+      } else out.lines.push({ k, n, text: `${label} — קורס חדש, ${asgRange(W.start, W.start + n - 1)}${isNewYear ? " · שנה חדשה: נפתחת עם שלושת הסמסטרים" : ""}` });
+    });
+    out.ok = !out.errs.length && out.lines.length > 0;
+    return out;
+  }
+  function cwHTML() {
+    const W = S.cw, c = cwCourse(), chk = cwCheck(), anyNew = Object.keys(W.cells).some((k) => W.cells[k] && !c?.periods?.[k]);
+    const cell = (y, m) => {
+      const k = periodKey(y, m), ex = c?.periods?.[k], on = !!W.cells[k];
+      return `<td><label class="cw-cell ${on ? "on" : ""}"><input type="checkbox" data-cw-cell="${k}" ${on ? "checked" : ""}> ${ex ? `קיים · ${ex.count} מטלות` : "לפתוח"}</label>
+        ${on ? `<input type="number" class="cw-over" min="1" max="15" data-cw-over="${k}" id="cw-over-${y}-${m}" value="${esc(W.over[k] ?? "")}" placeholder="${esc(W.count || "כמה")}" aria-label="כמה מטלות ב-${periodName(k)}">` : ""}</td>`;
+    };
+    return `<div class="modal" role="dialog" aria-modal="true" aria-label="עריכת קורסים" style="width:min(720px,100%)">
+      <div class="modal-head"><div><h2>עריכת קורסים</h2><p>פותחים קורס בשנה וסמסטר, או מגדילים את מספר המטלות. שום דבר לא נמחק.</p></div>
+        <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center">${lgBtn("courses-edit")}<button class="icon-act" data-act="cw-close" aria-label="סגירה">${ICON.close}</button></span></div>
+      <div class="modal-body">${lgBox("courses-edit", true)}
+        <div><b>הקורס</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <select id="cw-course"><option value="">בחרו קורס…</option>${allCourses().map((x) => `<option value="${x.id}" ${W.cid === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.folder)}</option>`).join("")}<option value="new" ${W.cid === "new" ? "selected" : ""}>קורס חדש</option></select>
+          ${W.cid === "new" ? `<input id="cw-heb" placeholder="שם בעברית (מה שמוצג באתר)" value="${esc(W.heb)}"><input id="cw-eng" dir="ltr" placeholder="Calculus 1" value="${esc(W.eng)}" aria-label="שם באנגלית (שם התיקייה)">`
+            : c ? `<span class="muted">עברית: <b>${esc(c.name)}</b> · תיקייה: <b dir="ltr">${esc(c.folder)}</b> (נעולים: לקורס אותו שם בכל שנה)</span>` : ""}</div></div>
+        <div><b>באילו שנים וסמסטרים</b>
+          <table class="cw-grid"><thead><tr><th></th>${Object.values(SEMS).map((v) => `<th>${v}</th>`).join("")}</tr></thead><tbody>
+            ${cwRows().map((y) => `<tr><th>${y}${S.years.includes(y) ? "" : " (שנה חדשה)"}</th>${Object.keys(SEMS).map((m) => cell(y, m)).join("")}</tr>`).join("")}</tbody></table></div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label><b>כמה מטלות</b> (1–15, סך הכול) <input type="number" id="cw-count" min="1" max="15" value="${esc(W.count)}" style="width:80px"></label>
+          ${anyNew ? `<span>המספור מתחיל ב-<label><input type="radio" name="cw-start" data-cw-start="0" ${W.start === 0 ? "checked" : ""}> 0</label> <label><input type="radio" name="cw-start" data-cw-start="1" ${W.start === 1 ? "checked" : ""}> 1</label></span>` : ""}</div>
+        <div class="cw-prev"><b>מה ייפתח</b>${chk.lines.length ? `<ul>${chk.lines.map((l) => `<li>${esc(l.text)}</li>`).join("")}</ul>` : `<p class="muted" style="margin:4px 0">עוד אין מה לפתוח.</p>`}
+          ${chk.errs.length ? `<ul class="cw-err">${chk.errs.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}</div>
+      </div>
+      <div class="modal-foot"><button class="btn secondary" data-act="cw-close">ביטול</button><button class="btn primary" data-act="cw-save" ${chk.ok ? "" : "disabled"}>שמירה</button></div></div>`;
+  }
+  function cwSave() {
+    const W = S.cw, chk = cwCheck();
+    if (!chk.ok) return;
+    let c = cwCourse();
+    if (!c) {
+      const id = `x${PD.courses.length + 1}`, f = W.eng.trim();
+      c = { id, name: W.heb.trim(), students: 0, folder: f, short: f.toLowerCase().split(" ")[0], periods: {} };
+      PD.courses.push(c);
+      S.settings[id] = { ...clone(S.settings.calc), learned: [], free: { at: null, text: "", rules: [] } };
+    }
+    const msgs = chk.lines.map((l) => {
+      const [y] = l.k.split("/"), ex = c.periods[l.k];
+      if (!S.years.includes(y)) S.years.push(y);
+      if (ex) { const add = l.n - ex.count; ex.count = l.n; return `${add === 1 ? "נפתחה מטלה אחת" : `נפתחו ${add} מטלות`} ב-${periodName(l.k)}`; }
+      c.periods[l.k] = { count: l.n, start: W.start };
+      return `נפתח הקורס ${c.name} ב-${periodName(l.k)} עם ${l.n} מטלות`;
+    });
+    ensureAsgs(c);
+    S.cw = null; render();
+    msgs.forEach((m, i) => setTimeout(() => toast(m), i * 250));
+  }
   const ask = (title, text, yes, run, danger = false) => { S.confirm = { title, text, yes, run, danger }; render(); };
   // שגיאה בכרטיס: הודעה קצרה, כמו המערכת
   const accErr = (msg) => toast(msg, ICON.warn);
@@ -1217,6 +1329,12 @@
     as.innerHTML = courseAsgs().map((a) => `<option value="${a.id}" ${a.id === S.assignmentId ? "selected" : ""}>${esc(a.title)}</option>`).join("");
   }
 
+  function renderModal() {
+    const md = $("#modal"), ae = document.activeElement, keepM = ae && ae.id && md.contains(ae) ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
+    md.hidden = !S.modal && !S.confirm && !S.cw;
+    md.innerHTML = S.confirm ? confirmHTML() : S.cw ? cwHTML() : S.modal ? uploadModalHTML() : "";
+    if (keepM) { const el = document.getElementById(keepM.id); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keepM.s, keepM.e); } catch {} } }
+  }
   let lastView = "";
   function render() {
     const signed = !!me();
@@ -1237,8 +1355,7 @@
     lastView = view;
     renderNav();
     renderPickers();
-    $("#modal").hidden = !S.modal && !S.confirm;
-    $("#modal").innerHTML = S.confirm ? confirmHTML() : S.modal ? uploadModalHTML() : "";
+    renderModal();
     if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
     requestAnimationFrame(layoutMarks);
   }
@@ -1414,6 +1531,14 @@
     if (!btn) return;
     const act = btn.dataset.act, A = cur();
     if (act.startsWith("acc-")) { accAction(act, btn); return; }
+    if (act === "cedit-toggle") { if (isAdmin()) { S.cedit = !S.cedit; render(); } return; }
+    if (act === "cw-open") {
+      const cid = btn.dataset.cid;
+      S.cw = { cid, heb: "", eng: "", cells: cid ? { [periodKey()]: true } : {}, count: "", over: {}, start: 0 };
+      render(); return;
+    }
+    if (act === "cw-close") { S.cw = null; render(); return; }
+    if (act === "cw-save") { cwSave(); return; }
     switch (act) {
       case "logout": S.me = null; S.roleAs = null; S.loginErr = false; try { sessionStorage.removeItem("proto:me"); } catch {} location.hash = ""; render(); break;
       case "login": {
@@ -1550,6 +1675,11 @@
   document.addEventListener("change", (e) => {
     const t = e.target;
     if (t.id === "course-select") { S.courseId = t.value; S.assignmentId = currentOf(t.value).id; S.work = null; render(); return; }
+    if (t.id === "period-year") { S.year = t.value; render(); return; }
+    if (t.id === "period-sem") { S.sem = t.value; render(); return; }
+    if (t.id === "cw-course") { S.cw.cid = t.value; renderModal(); return; }
+    if (t.dataset.cwCell) { S.cw.cells[t.dataset.cwCell] = t.checked; if (!t.checked) delete S.cw.over[t.dataset.cwCell]; renderModal(); return; }
+    if (t.dataset.cwStart) { S.cw.start = Number(t.dataset.cwStart); renderModal(); return; }
     if (t.id === "assignment-select") { S.assignmentId = t.value; S.work = null; render(); return; }
     if (t.dataset.dlPick) { const d = rb(cur()).dilemmas.find((x) => x.id === t.dataset.dlPick); d.pick = t.value === "other" ? "other" : Number(t.value); render(); if (d.pick === "other") $(`#dl-other-${d.id}`)?.focus(); return; }
     if (t.dataset.upPick) { S.modal.pick = t.dataset.upPick; render(); return; }
@@ -1572,6 +1702,9 @@
   });
   document.addEventListener("input", (e) => {
     const t = e.target;
+    if (S.cw && t.id === "cw-count") { S.cw.count = t.value; renderModal(); return; }
+    if (S.cw && t.dataset.cwOver) { S.cw.over[t.dataset.cwOver] = t.value; renderModal(); return; }
+    if (S.cw && (t.id === "cw-heb" || t.id === "cw-eng")) { S.cw[t.id === "cw-heb" ? "heb" : "eng"] = t.value; renderModal(); return; }
     if (t.id === "rv-q") { const V = rvState(cur()); V.q = t.value; V.show = 30; render(); return; }
     if (t.id === "cs-try") { S.csTry = t.value; render(); return; }
     if (t.id === "cs-free") {
@@ -1588,7 +1721,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("#sidebar").classList.contains("open")) { menu(false); return; }
-    if (e.key === "Escape") { if (S.confirm) { S.confirm = null; render(); } else if (S.modal && S.modal.phase !== "run") { S.modal = null; render(); } else if (S.placing) { S.placing = false; render(); } }
+    if (e.key === "Escape") { if (S.cw) { S.cw = null; render(); } else if (S.confirm) { S.confirm = null; render(); } else if (S.modal && S.modal.phase !== "run") { S.modal = null; render(); } else if (S.placing) { S.placing = false; render(); } }
   });
   window.addEventListener("hashchange", () => { if (route() !== "review" && route() !== "rubric") S.work = null; render(); });
 

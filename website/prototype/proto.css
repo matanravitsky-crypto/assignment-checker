@@ -542,3 +542,13 @@ main { margin-inline: auto; }
 .page-head p.hello { margin: 0 0 6px; font: 600 18px/1.3 var(--font-display); color: var(--blue); }
 .acc-line > .acc-seg { justify-self: start; }
 .acc-hint svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--warn); }
+
+/* חלון עריכת הקורסים */
+.cw-grid { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.cw-grid th, .cw-grid td { padding: 6px 8px; border: 1px solid var(--rule); text-align: start; font-size: 14px; vertical-align: top; }
+.cw-cell { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.cw-cell.on { font-weight: 600; }
+.cw-over { width: 70px; margin-top: 4px; }
+.cw-prev { background: var(--sheet-2); border-radius: var(--r); padding: 10px 14px; }
+.cw-prev ul { margin: 6px 0 0; padding-inline-start: 20px; }
+.cw-err { color: var(--bad, #b3261e); }

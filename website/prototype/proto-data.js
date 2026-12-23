@@ -4,10 +4,15 @@
 // כל האנשים מומצאים, וכל המיילים ב-example.com.
 window.PD = (() => {
   const courses = [
-    { id: "la", name: "אלגברה לינארית להנדסה", students: 300, folder: "Linear Algebra", short: "linear" },
-    { id: "dm", name: "מתמטיקה בדידה", students: 42, folder: "Discrete Mathematics", short: "discrete" },
-    { id: "calc", name: "חשבון אינפיניטסימלי 1", students: 180, folder: "Calculus 1", short: "calculus" },
+    { id: "la", name: "אלגברה לינארית להנדסה", students: 300, folder: "Linear Algebra", short: "linear",
+      periods: { "2026-2027/A": { count: 8, start: 0 }, "2025-2026/A": { count: 6, start: 0 }, "2025-2026/B": { count: 5, start: 0 } } },
+    { id: "dm", name: "מתמטיקה בדידה", students: 42, folder: "Discrete Mathematics", short: "discrete",
+      periods: { "2026-2027/A": { count: 2, start: 0 }, "2025-2026/A": { count: 5, start: 1 } } },
+    { id: "calc", name: "חשבון דיפרנציאלי", students: 180, folder: "Differential Calculus", short: "calculus",
+      periods: { "2026-2027/A": { count: 2, start: 0 } } },
   ];
+  // השנים שקיימות (בכל שנה שלושה סמסטרים: A, B, C). הקורסים הקיימים של האב-טיפוס הם של 2026-2027 סמסטר א׳
+  const years = ["2025-2026", "2026-2027"];
 
   // רשימת ההרשאות, כמו Access/Permissions.json של המערכת (moodle/access.py). role: admin | manager | editor | viewer.
   // courses: הקורסים של האדם (לאדמין זה לא משנה: הוא רואה הכול; כאן רק בשביל "לראות כמו" של האב-טיפוס).
@@ -212,5 +217,5 @@ window.PD = (() => {
     ],
   };
 
-  return { courses, people, accessLog, assignments, settings, rubrics, materials, calibration, dilemmas, baseDecisions, pages };
+  return { courses, years, people, accessLog, assignments, settings, rubrics, materials, calibration, dilemmas, baseDecisions, pages };
 })();
