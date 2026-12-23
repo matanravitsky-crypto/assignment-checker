@@ -222,8 +222,6 @@ def build(target: Path) -> Path:
                                           "2026-11-20T23:59:00"), "2026-11-21T00:12:00", N_GRADED, seed=7)
     first, second = COPIED  # a copied work: the same file, as the copying check finds it
     (a0 / paths.TO_GRADE / f"{second}.pdf").write_bytes((a0 / paths.TO_GRADE / f"{first}.pdf").read_bytes())
-    write_rubric_json(a0, RUBRIC0)
-    write_approved_rubric(a0, RUBRIC0)
     # what #details shows as already filed: the exercise sheet (3 pages) in פדגוגי and the official solution (2 pages) next to the details
     sheet = a0 / paths.PEDAGOGY[1] / "Exercise sheet 1 - Sets.pdf"
     sheet.parent.mkdir(parents=True, exist_ok=True)
@@ -234,6 +232,7 @@ def build(target: Path) -> Path:
             seed = int(n)
             grading.grade_assignment(a0, [n], who=who, parallel=1,
                                      ask=lambda req, s=seed, u=(n in UNREADABLE): fake_answer(s, RUBRIC0, u))
+    write_approved_rubric(a0, RUBRIC0)    # approved after the works were graded, as in the real order of things
     for n, who in APPROVED.items():
         note = json.loads((a0 / paths.NOTES / f"{n}.json").read_text(encoding="utf-8"))
         row = grading.read_grades(a0)[n]
@@ -303,34 +302,29 @@ def _split(label: str) -> tuple[str, str]:
     raise ValueError(label)
 
 
-def write_rubric_json(a: Path, rubric: list[dict]) -> None:
-    """`פדגוגי/Working notes/rubric.json` of an assignment, in the shape report/sources.py reads (questions: n, sections:
-    letter, title, answer, solution): made-up wording, so report.reference has a question, a final answer and a solution."""
+def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
+    """What the rubric builder leaves in פדגוגי once a rubric is delivered and approved (rubric/deliver.py, rubric/draft.py
+    approved_after_delivery): the full `Working notes/rubric.json` (per section the points, steps and errors, and the title,
+    final answer and solution report/sources.py reads), `Rubric.md` as the skill's render_md.py renders it from that file, a
+    one-page placeholder Rubric.pdf, and the changelog with the delivery and the approval. Made-up: the same questions as the
+    details' rubric, so the new interface's rubric screen shows this assignment as "approved"."""
+    from rubric import skill
     questions = []
     for q in rubric:
         title, answer, solution = WORDING[q["label"]]
         name, letter = _split(q["label"])
-        questions.append({"n": name, "sections": [{"letter": letter, "title": title, "answer": answer, "solution": solution}]})
-    path = a / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / paths.RUBRIC_JSON
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"questions": questions}, ensure_ascii=False, indent=1), encoding="utf-8")
-
-
-def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
-    """What the rubric builder leaves in פדגוגי once a rubric is delivered and approved (rubric/deliver.py, rubric/draft.py
-    approved_after_delivery): Rubric.md as the skill's render_md.py renders it from a rubric.json, a one-page placeholder
-    Rubric.pdf, and the changelog with the delivery and the approval. Made-up: the same four questions as the details'
-    rubric, so the new interface's rubric screen shows this assignment as "approved". `Working notes/rubric.json` itself
-    is the one write_rubric_json wrote (the shape the report reads)."""
-    from rubric import skill
-    full = {"course": "אלגברה לינארית", "term": "2026", "max_grade": 100, "questions": [
-        {"n": q["label"], "points": q["points"], "sections": [{
-            "letter": "א", "points": q["points"], "title": WORDING[q["label"]][0], "answer": WORDING[q["label"]][1],
+        questions.append({"n": name, "points": q["points"], "sections": [{
+            "letter": letter, "points": q["points"], "title": title, "answer": answer, "solution": solution,
             "steps": [{"desc": "מוצא את המבנה הנכון", "points": q["points"] - 5}, {"desc": "כותב את התשובה", "points": 5}],
             "errors": [{"desc": d["text"], "type": "חישוב", "regular": str(d["points"]), "strict": str(d["points"] + 1)}
-                       for d in q["deductions"]]}]} for q in rubric]}
+                       for d in q["deductions"]]}]})
     ped = a / paths.PEDAGOGY[1]
-    (ped / paths.RUBRIC_MD).write_text(skill.load("render_md").render(full), encoding="utf-8")
+    path = ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"course": "אלגברה לינארית", "term": "2026", "max_grade": 100, "questions": questions},
+                               ensure_ascii=False, indent=1), encoding="utf-8")
+    (ped / paths.RUBRIC_MD).write_text(skill.load("render_md").render(json.loads(path.read_text(encoding="utf-8"))),
+                                       encoding="utf-8")
     pdf = pymupdf.open()
     pdf.new_page().insert_text((72, 72), "Rubric (made up)")
     pdf.save(str(ped / paths.RUBRIC_PDF))

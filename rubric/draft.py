@@ -197,9 +197,11 @@ def read_state(a_dir: Path) -> dict | None:
 
 
 def approved_after_delivery(a_dir: Path) -> bool | None:
-    """האם יש שורת "מאושר" ביומן השינויים (`Rubric PDF changelog.md`) אחרי שורת "נמסר" האחרונה. כל מסירה כותבת
-    `- נמסר (<מי>, <תאריך>)` (rubric/deliver.py) והאישור כותב `- מאושר (<מי>, <תאריך>)`, לכן מסירה חדשה מבטלת אישור קודם.
-    None כשאין ביומן אף שורת "נמסר" (יומן של הסקיל בצ'אט, או אין יומן): אז המצב הוא מה ש-actions.rubric_file_state אומר."""
+    """האם המחוון שנמסר אחרון מאושר. מאושר = יש שורת אישור (`- מאושר (<מי>, <תאריך>)`) אחרי שורת "נמסר" האחרונה, או ששורת ה-"- "
+    האחרונה שממש לפני שורת "נמסר" האחרונה היא שורת אישור (התוכן שנמסר הוא התוכן המאושר: הסקיל בצ'אט כותב "מאושר" ואז
+    מוסר בדיוק אותו, ו-`deliver` מוסיף "- נמסר" אחריו; כל שינוי, בכל אחת מהדרכים, כותב שורה ליומן, ולכן שינוי אחרי אישור שובר
+    את הצמידות). כל מסירה כותבת `- נמסר (<מי>, <תאריך>)` (rubric/deliver.py). None כשאין ביומן אף שורת "נמסר" (או אין יומן):
+    אז המצב הוא מה ש-actions.rubric_file_state אומר."""
     log = notes_dir(a_dir) / paths.RUBRIC_LOG
     try:
         lines = [l for l in log.read_text(encoding="utf-8-sig", errors="replace").splitlines() if l.startswith("- ")]
@@ -208,7 +210,11 @@ def approved_after_delivery(a_dir: Path) -> bool | None:
     delivered = [i for i, l in enumerate(lines) if l.startswith(DELIVERED)]
     if not delivered:
         return None
-    return any(APPROVED in l.lower() or "מאושר" in l for l in lines[delivered[-1] + 1:])
+
+    def approval(line: str) -> bool:
+        return APPROVED in line.lower() or "מאושר" in line
+    last = delivered[-1]
+    return any(approval(l) for l in lines[last + 1:]) or (last > 0 and approval(lines[last - 1]))
 
 
 def write_state(a_dir: Path, **fields) -> dict:

@@ -93,14 +93,29 @@ def test_the_materials_the_start_screen_lists(server, a_dir):
 
 
 def test_a_delivered_rubric_and_its_approval(server, a_dir, draft_for_hw):
+    from rubric import draft
     deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="מתן")
     got = state(server)[1]
     assert got["file"]["md"] == "rendered" and got["file"]["pdf"] is True and got["file"]["approved"] is False
     log = notes(a_dir) / paths.RUBRIC_LOG
     log.write_text(log.read_text(encoding="utf-8").rstrip("\n") + "\n- מאושר (מתן, 2026-12-23)\n", encoding="utf-8")
     assert state(server)[1]["file"]["approved"] is True
-    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="נועה")                  # a new delivery needs a new approval
+    draft.open_draft(a_dir, "נועה")                                      # a change through the site: a changelog line, then delivery
+    d = draft.draft_dir(a_dir)
+    (d / paths.RUBRIC_LOG).write_text((d / paths.RUBRIC_LOG).read_text(encoding="utf-8").rstrip("\n") + "\n- סבב 2: שינוי\n",
+                                      encoding="utf-8")
+    deliver.deliver(a_dir, deliver.from_draft(d), by="נועה")             # a new delivery needs a new approval
     assert state(server)[1]["file"]["approved"] is False
+
+
+def test_a_chat_skill_approval_before_its_delivery_shows_as_approved(server, a_dir, draft_for_hw, tmp_path):
+    w = tmp_path / "work"
+    (w / "agents").mkdir(parents=True)
+    for src, dst in (("rubric.json", "rubric.json"), ("Rubric.md", "Rubric.md"), ("Rubric.pdf", "rubric.pdf")):
+        (w / dst).write_bytes((draft_for_hw / src).read_bytes())
+    (w / "CHANGELOG.md").write_text("- סבב 1: נבנה\n- מאושר (אורי, 2026-12-23)\n", encoding="utf-8")
+    deliver.deliver(a_dir, deliver.from_work(w), by="אורי")
+    assert state(server)[1]["file"]["approved"] is True
 
 
 @pytest.fixture

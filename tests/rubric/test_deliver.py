@@ -443,18 +443,53 @@ def test_every_delivery_writes_a_delivered_line_and_the_line_of_the_caller_follo
     assert [l.split(",")[0] for l in lines(assignment)] == ["- נמסר (מתן", "- נמסר (נועה"]
 
 
+def _approve(a, by="מתן", day="2026-12-23"):
+    log = notes(a) / "Rubric PDF changelog.md"
+    log.write_text(read(log).rstrip("\n") + f"\n- מאושר ({by}, {day})\n", encoding="utf-8")
+
+
 def test_approved_is_what_comes_after_the_last_delivery(assignment, draft_files):
     from rubric import draft
     assert draft.approved_after_delivery(assignment) is None                  # no changelog at all
     deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
     assert draft.approved_after_delivery(assignment) is False
-    log = notes(assignment) / "Rubric PDF changelog.md"
-    log.write_text(read(log).rstrip("\n") + "\n- מאושר (מתן, 2026-12-23)\n", encoding="utf-8")
+    _approve(assignment)                                                       # (d) approved after the delivery
     assert draft.approved_after_delivery(assignment) is True
-    deliver.deliver(assignment, deliver.from_draft(draft_files), by="נועה")
-    assert draft.approved_after_delivery(assignment) is False                 # a new delivery is not approved yet
-    log.write_text(read(log).rstrip("\n") + "\n- מאושר (נועה, 2026-12-24)\n", encoding="utf-8")
+
+
+def test_a_site_re_delivery_after_an_approval_needs_a_new_approval(assignment, draft_files):
+    """The real flow: open_draft copies the delivered log (with its approval) into the draft, a change writes its own line,
+    deliver copies the log back and appends a new delivered line."""
+    from rubric import draft
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן", line="סבב 1")
+    _approve(assignment)
     assert draft.approved_after_delivery(assignment) is True
+    draft.open_draft(assignment, "נועה")
+    d = draft.draft_dir(assignment)
+    assert "מאושר" in read(d / "Rubric PDF changelog.md")                      # the draft carries the approved log
+    (d / "Rubric PDF changelog.md").write_text(read(d / "Rubric PDF changelog.md").rstrip("\n") + "\n- סבב 2: שינוי נקודות\n",
+                                                encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_draft(d), by="נועה")
+    assert "מאושר" in read(notes(assignment) / "Rubric PDF changelog.md")      # the old approval is still in the log...
+    assert draft.approved_after_delivery(assignment) is False                  # ...but it no longer counts
+    _approve(assignment, "נועה", "2026-12-24")
+    assert draft.approved_after_delivery(assignment) is True
+
+
+def test_a_chat_skill_approval_written_before_its_delivery_counts(assignment, tmp_path, make_draft):
+    from rubric import draft
+    w = _work_of(tmp_path, make_draft)
+    (w / "CHANGELOG.md").write_text("סבב 1\n- סבב 1: נבנה\n- מאושר (אורי, 2026-12-23)\n", encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_work(w), by="אורי")               # (a) approved, then delivered by the chat skill
+    assert draft.approved_after_delivery(assignment) is True
+
+
+def test_a_chat_skill_change_after_its_approval_is_not_approved(assignment, tmp_path, make_draft):
+    from rubric import draft
+    w = _work_of(tmp_path, make_draft)
+    (w / "CHANGELOG.md").write_text("- מאושר (אורי, 2026-12-23)\n- סבב 2: שינוי נקודות\n", encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_work(w), by="אורי")               # (b) a later round line breaks the adjacency
+    assert draft.approved_after_delivery(assignment) is False
 
 
 def test_a_chat_skill_log_with_no_delivered_line_says_nothing(assignment):

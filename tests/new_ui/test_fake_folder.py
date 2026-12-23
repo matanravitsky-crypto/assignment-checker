@@ -13,6 +13,7 @@ import pytest
 from dashboard import actions
 from grading import grade as grading
 from moodle import claude_code, claude_driver, course_settings, paths
+from rubric import skill
 from tests.new_ui import fake_folder, serve
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -534,6 +535,10 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
 def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built):
     ped = built / fake_folder.LA_ID / fake_folder.GRADED / paths.PEDAGOGY[1]
     md = (ped / paths.RUBRIC_MD).read_text(encoding="utf-8")
-    assert "rubric.json" in md[:600] and all(q["label"] in md for q in fake_folder.RUBRIC0)
+    full = json.loads((ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).read_text(encoding="utf-8"))
+    assert "rubric.json" in md[:600] and md == skill.load("render_md").render(full)       # Rubric.md is that file, rendered
+    assert [q["points"] for q in full["questions"]] == [q["points"] for q in fake_folder.RUBRIC0]
+    assert all(s["steps"] and s["errors"] and s["solution"] for q in full["questions"] for s in q["sections"])
+    assert all(q["n"] in md for q in full["questions"])
     log = (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).read_text(encoding="utf-8")
     assert "- נמסר" in log and "- מאושר" in log and log.index("- נמסר") < log.index("- מאושר")
