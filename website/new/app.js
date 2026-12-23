@@ -200,6 +200,7 @@
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
     rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
     retry: {},  // per work: a save that was written only partly (409), {body, before, why, updated}, to save again
+    hd: {},  // per work: what was handed in, changed on a graded work and not saved yet (NM.reviewHanded)
     first: {},  // per work ("<assignment id>:<work id>"): the first-grade form of a work with no points yet (NM.firstDraft), and firstBusy
     firstBusy: null,
     key: {},  // per assignment: the official key not saved yet (NM.keyDraft, and file: the File chosen); keyBusy while it saves
@@ -1814,6 +1815,7 @@
               return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
             }).join("")}</ul>` : ""}
             ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
+            ${A.coursePolicy ? handedHTML(A, s, canEdit && !W.edit && !W.placing) : ""}
             <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
               ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
             ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || W.edit || W.placing || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
@@ -1919,6 +1921,7 @@
       + (okMsg ? ` ${okMsg}` : "") + (r.not_updated && r.not_updated.length ? ` לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה).` : ""));
     if (r.sub && A) A.subs = A.subs.map((x) => (x.id === id ? r.sub : x)); else await load();
     if (S.fb[key] === body.feedback) delete S.fb[key];
+    if (body.submitted) delete S.hd[key];
     delete S.logs[key];
     delete S.retry[key];
   }
@@ -1964,6 +1967,22 @@
     if (d && (d.changed || d.base === NM.subSig(s))) return d;
     return (S.first[key] = NM.firstDraft(A, s));
   }
+  // "מה הוגש" on a graded work of an assignment whose Moodle grade is by what was handed in: the chips of the first grade
+  // (rv-handed), the grade that goes to Moodle, and a save through the same save as a note (saveWork -> POST api/review)
+  function handedHTML(A, s, can) {
+    const key = workKey(A.id, s.id), hd = S.hd[key], handed = hd ? hd.handed : NM.handedOf(A, s), groups = NM.courseGroups(A);
+    if (!handed || !groups.length) return "";
+    const course = hd ? NM.courseOf(A, s, hd) : s.courseGrade;
+    const dis = can ? "" : "disabled";
+    return `<div class="fg-handed wk-handed"><b>מה הוגש</b> <small class="muted">קובע את הציון במודל</small>
+        <div class="row-start" role="group" aria-label="אילו שאלות הוגשו" style="margin-top:6px;gap:6px">${groups.map((g, gi) => {
+          const n = g.at.filter((i) => handed[i]).length;
+          return `<button type="button" class="btn ${n ? "secondary" : "ghost"} small" data-act="rv-handed" data-which="${gi}" aria-pressed="${n > 0}" title="${n ? "הוגשה. לחיצה מסמנת שלא הוגשה" : "לא הוגשה. לחיצה מסמנת שהוגשה"}" ${dis}>${n ? ICON.check : ICON.close}${esc(/^\d+$/.test(g.name) ? `שאלה ${g.name}` : g.name)}${n && n < g.at.length ? " (חלקית)" : ""}</button>`;
+        }).join("")}<button type="button" class="link" data-act="rv-handed" data-which="all" style="background:none;border:0;padding:0" ${dis}>הכול הוגש</button></div>
+        <p class="hint">הציון שיעלה למודל: <b class="num" id="wk-course">${course == null ? "—" : num(course)}</b> מתוך ${esc(maxOf(A))}${s.courseWhy && !hd ? ` · ${esc(s.courseWhy)}` : ""}.</p>
+        ${hd ? `<div class="fb-dirty"><span>מה שסימנת כמוגש עוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="rv-handed-save" ${dis}>שמור מה הוגש</button><button type="button" class="link" data-act="rv-handed-undo" style="background:none;border:0;padding:0" ${W_busy()}>ביטול</button></div>` : ""}</div>`;
+  }
+  const W_busy = () => (S.work && S.work.busy ? "disabled" : "");
   function firstGradeHTML(A, s) {
     const d = firstOf(A, s), rubric = A.rubric || [], busy = S.work.busy, max = maxOf(A);
     const course = NM.courseOf(A, s, d), groups = NM.courseGroups(A);
@@ -2072,6 +2091,7 @@
     const s = curSub();
     if (s && NM.subSig(s) === W.base) return;
     const key = workKey(W.aid, W.id), fb = S.fb[key];
+    delete S.hd[key];
     if (W.edit || W.placing || fb !== undefined) {
       W.notice = "העבודה השתנתה במערכת בזמן ששינית אותה (נבדקה מחדש, או נשמרה במחשב אחר), ולכן מה שהיה פתוח נסגר בלי לשמור. זו העבודה כמו שהיא עכשיו."
         + (fb !== undefined ? ` המשוב שכתבת ולא נשמר: "${fb}"` : "");
@@ -2082,7 +2102,7 @@
   // nothing open and no unsaved feedback: the next change begins from the work as it is then
   const releaseBase = () => {
     const W = S.work, A = W && asg(W.aid), s = curSub();
-    if (W && !W.edit && !W.placing && !(A && s && fbOf(A, s) !== (s.feedback ?? ""))) W.base = null;
+    if (W && !W.edit && !W.placing && !(A && s && fbOf(A, s) !== (s.feedback ?? "")) && !(s && S.hd[workKey(W.aid, s.id)])) W.base = null;
   };
   const OPEN_FIRST = "קודם שומרים או מבטלים את ההערה הפתוחה.";
   // what holds the page on this work: a note open or being placed, or feedback not saved ("" = nothing). The course
@@ -2144,6 +2164,12 @@
     if (!e || e.add || W.busy || !s) return;
     const ded = Number(s.marks[e.i].deduct) || 0;
     saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded ? `, ו-${num(ded)} הנקודות חזרו לסעיף` : ""}.`);
+  }
+  function saveHanded() {
+    const W = S.work, A = W && asg(W.aid), s = curSub(), hd = W && s && S.hd[workKey(W.aid, W.id)];
+    if (!hd || W.busy || W.edit || W.placing) return;
+    touchBase();
+    saveWork({ edits: {}, adds: [], feedback: fbOf(A, s), handed: hd.handed, handedChanged: true }, "מה שהוגש נשמר.");
   }
   function saveFeedback() {
     const W = S.work, A = W && asg(W.aid), s = curSub();
@@ -2715,6 +2741,7 @@
     for (const k of NM.goneKeys(S.state, S.retry)) delete S.retry[k];
     for (const k of NM.goneKeys(S.state, S.fb)) delete S.fb[k];
     for (const k of NM.goneKeys(S.state, S.first)) delete S.first[k];
+    for (const k of NM.goneKeys(S.state, S.hd)) delete S.hd[k];
     for (const k of NM.goneAssignments(S.state, S.key)) delete S.key[k];
   }
   // every 5 s while the page is visible: NA.changes() gives {sig, version}; a new sig reloads the state, a new version the page
@@ -2728,7 +2755,7 @@
   const keyDirtyAny = () => Object.entries(S.key).some(([aid, d]) => d.changed && NM.keyDirty(asg(aid), d)) || !!S.keyBusy;
   const firstDirtyAny = () => Object.keys(S.first).some((k) => S.first[k].changed);
   const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny() || keyDirtyAny() || firstDirtyAny()
-    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.retry).length
+    || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.hd).length || Object.keys(S.retry).length
     || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
   // (which waits for this one first) all ask. pollP: the round in flight
@@ -2931,6 +2958,16 @@
       case "note-save": saveNote(); return;
       case "note-cancel": if (W && !W.busy) { W.edit = null; W.sel = null; releaseBase(); render(); } return;
       case "note-del": deleteNote(); return;
+      case "rv-handed": {
+        const A2 = W && asg(W.aid), s = W && curSub();
+        if (!A2 || !s || W.busy || W.edit || W.placing || S.retry[workKey(A2.id, s.id)]) return;
+        touchBase();
+        S.hd[workKey(A2.id, s.id)] = NM.reviewHanded(A2, s, S.hd[workKey(A2.id, s.id)] || {}, btn.dataset.which);
+        render();
+        return;
+      }
+      case "rv-handed-save": saveHanded(); return;
+      case "rv-handed-undo": if (W && !W.busy) { delete S.hd[workKey(W.aid, W.id)]; releaseBase(); render(); } return;
       case "fb-save": saveFeedback(); return;
       case "fb-undo": if (W && !W.busy) { delete S.fb[workKey(W.aid, W.id)]; releaseBase(); render(); } return;
       // the course settings

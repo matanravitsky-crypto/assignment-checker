@@ -11,6 +11,8 @@ moodle/new_folders.open_years opens them), and:
           a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
           4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
+  "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
+          any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
 2026-2027/A/Discrete Mathematics: an empty course folder.
 2025-2026/B/Linear Algebra, the same course a semester earlier: "Assignment 0 - Sets and Complex Numbers" with 6 works
@@ -43,6 +45,9 @@ GRADED = "Assignment 0 - Sets and Complex Numbers"
 PULLED = "Assignment 1 - Vectors"
 EMPTY_SLOT = 2
 EMPTY = f"Assignment {EMPTY_SLOT}"
+POLICY = "Assignment 3 - Linear Equations"                       # Moodle's grade by what was handed in, all graded by ME
+N_POLICY = 8
+PART_HANDED = {"0003", "0006"}                                   # these two did not hand in their last question
 EARLIER_HW = GRADED                                              # the same assignment, a semester earlier
 ME, OTHER = "מתן", "יוסי"
 N_GRADED, N_PULLED, N_EARLIER = 24, 18, 6
@@ -79,10 +84,12 @@ _FONTS = Path("C:/Windows/Fonts")
 _CSS = "@font-face {font-family: heb; src: url(arial.ttf);} * {font-family: heb, sans-serif; font-size: 13px; line-height: 1.6;}"
 
 
-def fake_answer(seed: int, rubric: list[dict] = RUBRIC0, unreadable: bool | None = None) -> str:
+def fake_answer(seed: int, rubric: list[dict] = RUBRIC0, unreadable: bool | None = None,
+                not_handed: tuple[int, ...] = ()) -> str:
     """What a fake Claude answers for one work, in the grading schema (tests/grading/test_grade.py answer()). The same
     seed gives the same answer. Points, marks and the feedback vary with it; `unreadable` (default: one seed in six)
-    asks for a person, the only kind the grading code queues."""
+    asks for a person, the only kind the grading code queues; `not_handed` are the indexes of the questions the work
+    did not hand in ("submitted": False)."""
     rnd = random.Random(seed)
     unreadable = (seed % 6 == 2) if unreadable is None else unreadable
     questions, marks = [], []
@@ -90,7 +97,7 @@ def fake_answer(seed: int, rubric: list[dict] = RUBRIC0, unreadable: bool | None
         lost = rnd.choice([0, 0, 0, 2, 3, 5, 8, 12])
         page, y0 = 1 + i // 2, TOPS[i % 2]  # two questions a page, where work_pdf writes them
         comment = rnd.choice(COMMENTS) if lost else "נכון"
-        questions.append({"label": q["label"], "points": q["points"] - lost, "comment": comment, "submitted": True,
+        questions.append({"label": q["label"], "points": q["points"] - lost, "comment": comment, "submitted": i not in not_handed,
                           "page": page, "x0": 80, "y0": y0, "x1": 920, "y1": y0 + 200})
         if lost:
             marks.append({"page": page, "x0": 100, "y0": y0 + 50, "x1": 900, "y1": y0 + 110, "text": comment,
@@ -168,8 +175,8 @@ def _assignment(course_dir: Path, folder: str, details: dict, pulled: str, count
     return a
 
 
-def _details(moodle_id: str, folder: str, title: str, rubric: list[dict], due: str) -> dict:
-    return {"id": moodle_id, "course": LA, "course_id": "90417", "name": folder, "title": title,
+def _details(moodle_id: str, folder: str, title: str, rubric: list[dict], due: str, by_submission: bool = False) -> dict:
+    return {**({"moodle_grade": {"basis": "submission", "per_question": "any"}} if by_submission else {}),"id": moodle_id, "course": LA, "course_id": "90417", "name": folder, "title": title,
             "course_title": "אלגברה לינארית", "questions": _questions(rubric),
             "submission_rules": ["כתב יד, קובץ PDF אחד", "כל שאלה בעמוד משלה"], "max_grade": 100,
             "rubric": {"questions": rubric}, "due": due}
@@ -204,6 +211,14 @@ def build(target: Path) -> Path:
             marked = a0 / paths.MARKED / f"{n}.pdf"
             w.writerow({"number": n, "file": marked.name, "sha256": upload_log.file_hash(marked),
                         "zip": "Graded - part 01.zip", "uploaded_at": "2026-12-01T10:30:00", "by": f"{ME} (PC)"})
+
+    a3 = _assignment(la, POLICY, _details("99000004", POLICY, "הגשה 3 - מערכות משוואות לינאריות", RUBRIC0,
+                                          "2026-11-27T23:59:00", by_submission=True), "2026-11-28T00:10:00", N_POLICY, seed=17)
+    for i in range(1, N_POLICY + 1):
+        n = f"{i:04d}"
+        last = (len(RUBRIC0) - 1,) if n in PART_HANDED else ()
+        grading.grade_assignment(a3, [n], who=ME, parallel=1,
+                                 ask=lambda req, s=i, x=last: fake_answer(s, RUBRIC0, False, x))
 
     a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)

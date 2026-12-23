@@ -60,7 +60,8 @@ def test_two_years_of_semesters_and_the_courses_in_them(state):
     assert _course(state, fake_folder.DM_ID) == []
     la = _course(state, fake_folder.LA_ID)
     assert [(a["folder"], bool(a["empty"])) for a in la] == [
-        (fake_folder.GRADED, False), (fake_folder.PULLED, False), (fake_folder.EMPTY, True)]
+        (fake_folder.GRADED, False), (fake_folder.PULLED, False), (fake_folder.EMPTY, True),
+            (fake_folder.POLICY, False)]
     assert la[fake_folder.EMPTY_SLOT]["subs"] == [] and la[fake_folder.EMPTY_SLOT]["moodleId"] is None
     assert all(a["courseFolder"] == fake_folder.LA_ID for a in la)
 
@@ -325,3 +326,14 @@ def test_claude_out_and_in_start_the_made_up_computer_as_asked():
         serve.set_claude(state)
         assert (serve.CLAUDE["installed"], serve.CLAUDE["logged_in"]) == want
     serve.set_claude("none")
+
+
+def test_slot_3_grades_moodle_by_what_was_handed_in(state):
+    a = _course(state, fake_folder.LA_ID)[3]
+    assert a["folder"] == fake_folder.POLICY and a["coursePolicy"]["perQuestion"] == "any"
+    assert len(a["subs"]) == fake_folder.N_POLICY and all(s["courseGrade"] is not None for s in a["subs"])
+    assert {s["id"] for s in a["subs"] if not all(s["submitted"])} == fake_folder.PART_HANDED
+    # a work that handed in all but its last question gets less than the full grade, one that handed in all gets 100
+    by = {s["id"]: s for s in a["subs"]}
+    assert all(by[n]["courseGrade"] < 100 for n in fake_folder.PART_HANDED)
+    assert all(s["courseGrade"] == 100 for s in a["subs"] if s["id"] not in fake_folder.PART_HANDED)

@@ -585,3 +585,7 @@ tr.slot-empty td b { font-weight: 500; }
 .ready-panel .ready-line { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .ready-panel .ready-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ready-panel .ready-ask { flex-basis: 100%; }
+
+/* "מה הוגש" on a graded work (workView): the chips under the points, apart from the feedback box */
+.wk-handed { margin: 10px 0; padding-top: 10px; border-top: 1px solid var(--rule); }
+.wk-handed .hint { margin: 6px 0 0; }

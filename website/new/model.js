@@ -288,7 +288,7 @@
   }
 
   const feedbackOf = (sub, d) => (d && typeof d.feedback === "string" ? d.feedback : (sub.feedback ?? "") || "");
-  const isChanged = (sub, d) => !!d && (markItems(sub, d).length > 0 || feedbackOf(sub, d) !== ((sub.feedback ?? "") || ""));
+  const isChanged = (sub, d) => !!d && (!!d.handedChanged || markItems(sub, d).length > 0 || feedbackOf(sub, d) !== ((sub.feedback ?? "") || ""));
 
   // An assignment whose Moodle grade is by what was handed in (coursePolicy): which questions of the rubric were, as
   // website/app.js draft().handed has it (a work without the data: all of them). Any other assignment: null
@@ -306,7 +306,7 @@
       course: a.courseFolder, assignment: a.folder, number: sub.id,
       points: pointsAfterEdits(a, sub, draftEdits(sub, d)), comments: sub.comments || [], feedback: feedbackOf(sub, d),
       marks: markItems(sub, d),
-      ...(handed && sub.courseGrade == null ? { submitted: handed } : {}),
+      ...(d && d.handedChanged && d.handed ? { submitted: d.handed.slice() } : handed && sub.courseGrade == null ? { submitted: handed } : {}),
     };
   }
 
@@ -451,6 +451,13 @@
       g.at.forEach((i) => { handed[i] = to; });
     }
     return { ...d, handed, handedChanged: true };
+  }
+  // "מה הוגש" on a graded work: the draft with what was handed in seeded from the work when it has none yet, then the
+  // question pressed (handedSet). An assignment with no course policy: the draft as it was
+  function reviewHanded(a, sub, d, which) {
+    if (d && d.handed) return handedSet(a, d, which);
+    const handed = handedOf(a, sub);
+    return handed ? handedSet(a, { ...d, handed }, which) : d;
   }
   // the grade that goes to Moodle under a course policy, as website/app.js courseOf (moodle/grades.course_grade): each
   // question an equal part, whole when any of its parts was handed in ("any") or by the share handed in ("share").
@@ -968,7 +975,7 @@
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
-    review: ["place", "note-edit", "note-save", "note-del", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
+    review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
   // this computer's Claude Code, from GET api/ready (actions.readiness): install first, then sign-in, then ready. A running
@@ -1090,7 +1097,7 @@
     gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock, FIRST_FIRST, firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero,
-    courseGroups, handedSet, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
+    courseGroups, handedSet, reviewHanded, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
     KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,

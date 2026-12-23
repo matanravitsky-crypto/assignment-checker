@@ -1425,5 +1425,34 @@ test("the four readiness buttons are the grading's: a person with no grading rol
   assert.notStrictEqual(NM.actDenied(viewer, "ready-install-yes"), "");
 });
 
+// a graded work of an assignment whose Moodle grade is by what was handed in (a real /api/state shape: rubric, coursePolicy
+// with groups per rubric row, and per work q, score, courseGrade, submitted)
+const policyA = { id: "a3", courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 3 - Linear Equations", maxGrade: 100,
+  rubric: [{ label: "דף 1", points: 25 }, { label: "דף 2", points: 25 }, { label: "דף 3", points: 25 }, { label: "דף 4", points: 25 }],
+  coursePolicy: { perQuestion: "any", groups: ["דף 1", "דף 2", "דף 3", "דף 4"] } };
+const gradedWithCourseGrade = { id: "0004", status: "graded", score: 80, q: [20, 20, 20, 20], courseGrade: 100, submitted: [true, true, true, true],
+  comments: ["", "", "", ""], marks: [], feedback: "", approved: false, reviewKind: "" };
+test("a graded work under a course policy: the toggles change the Moodle grade and are sent", () => {
+  const a = { ...policyA }, sub = gradedWithCourseGrade;
+  const d = NM.reviewHanded(a, sub, {}, "1");            // the second question off
+  assert.deepStrictEqual(d.handed, [true, false, true, true]);
+  assert.strictEqual(d.handedChanged, true);
+  assert.strictEqual(NM.courseOf(a, sub, d), 75);
+  assert.ok(NM.courseOf(a, sub, d) < 100);
+  assert.deepStrictEqual(NM.reviewBody(a, sub, d).submitted, d.handed);
+  assert.strictEqual(NM.isChanged(sub, d), true);
+});
+test("nobody touched the toggles: the body is today's (no submitted when the work has a course grade)", () => {
+  assert.strictEqual("submitted" in NM.reviewBody(policyA, gradedWithCourseGrade, {}), false);
+  assert.strictEqual(NM.isChanged(gradedWithCourseGrade, {}), false);
+});
+test("reviewHanded: turning the same question on again hands it in, and an assignment with no policy keeps the draft as it was", () => {
+  const off = NM.reviewHanded(policyA, gradedWithCourseGrade, {}, "1");
+  assert.deepStrictEqual(NM.reviewHanded(policyA, gradedWithCourseGrade, off, "1").handed, [true, true, true, true]);
+  assert.deepStrictEqual(NM.reviewHanded(policyA, gradedWithCourseGrade, off, "all").handed, [true, true, true, true]);
+  const plain = { ...policyA, coursePolicy: undefined };
+  assert.deepStrictEqual(NM.reviewHanded(plain, gradedWithCourseGrade, {}, "1"), {});
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
