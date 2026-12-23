@@ -7,7 +7,10 @@ instructions, after the assignment's own `grading_instructions` and before the r
 
 A course with no settings, or with only the defaults, gives "" and adds nothing, not even a newline: such an assignment
 is graded exactly as before 2026-12-21, the same SYSTEM and the same request byte for byte (like grading_options).
-What goes to Moodle (`moodle`) is not the grader's and never shows here.
+What goes to Moodle (`moodle`) is not the grader's and never shows here, with one exception: "רק הערות, בלי ציון"
+(mode "none", for an assignment with no `moodle_grade` of its own: grades.feedback_only) adds NO_POINTS, since the
+student then gets only the texts Claude writes and they must not name points (Task 6c ruling). The points themselves are
+given as always. Every other mode gives exactly the block it gave before.
 
 A rubric's skill package (tools/assignment_skill.py) carries the course's settings frozen at its build, as
 `Course settings.json` in its assignment folder (FROZEN). When that file is there it wins: the package grades by the
@@ -19,7 +22,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from moodle import course_settings, paths
+from moodle import course_settings, grades, paths
 
 FROZEN = "Course settings.json"   # a skill package's copy of its course's settings (tools/assignment_skill.py build)
 
@@ -38,6 +41,12 @@ IGNORE = {  # in this order
 }
 LEARNED = "- כללים שהצוות קבע לקורס:"
 FREE = "- מה שהצוות כתב על הקורס במילים שלו:"
+# "רק הערות, בלי ציון": the student gets the marked work with the comments and no grade (grading/summary.py), so the texts
+# that reach them (the answer's comment, mistakes, annotations' text, feedback) name no points; points and deduct are
+# given as always, for the team
+NO_POINTS = ('- בקורס הזה הסטודנטים מקבלים רק את ההערות, בלי ציון: ב-comment וב-mistakes של כל סעיף, ב-text של כל '
+             'הערה וב-feedback לא מזכירים נקודות, ניכויים או ציון (לא "-2", לא "ירדו 3 נקודות", לא "ציון", לא "מתוך 10"). '
+             'points ו-deduct בתשובה נקבעים כרגיל: הצוות עדיין רואה את הציונים.')
 
 
 def _lines(text: str) -> list[str]:
@@ -69,9 +78,10 @@ def _free(settings: dict) -> list[str]:
     return [f"  {line}" if line.strip() else "" for line in _lines(t)] if isinstance(t, str) else []
 
 
-def text(settings: dict) -> str:
+def text(settings: dict, no_points: bool | None = None) -> str:
     """The block Claude reads, from the merged settings (course_settings.read): only the lines that apply, in this
-    order: the level, the mistakes to ignore, what the team taught, the free text. "" when every value is its default.
+    order: the level, the mistakes to ignore, NO_POINTS, what the team taught, the free text. "" when every value is its
+    default. NO_POINTS is there when `no_points` says so; None = by the settings alone (mode exactly "none").
 
     course_settings.read lays a file over DEFAULT without validating it (a hand edit, an older file), so a value that
     is not one grading knows counts as its default, never as a rule: an unknown level is normal, an `ignore` value that
@@ -86,6 +96,8 @@ def text(settings: dict) -> str:
     ignore = settings.get("ignore")
     if isinstance(ignore, dict):
         lines += [line for key, line in IGNORE.items() if ignore.get(key) is True]
+    if course_settings.feedback_only(settings) if no_points is None else no_points:
+        lines.append(NO_POINTS)
     learned = _learned(settings)
     if learned:
         lines += [LEARNED, *learned]
@@ -121,5 +133,8 @@ def settings_for(assignment_dir: Path) -> dict:
 
 
 def for_assignment(assignment_dir: Path) -> str:
-    """The block for this assignment folder (text of settings_for): "" when its course has no settings."""
-    return text(settings_for(assignment_dir))
+    """The block for this assignment folder (text of settings_for): "" when its course has no settings. NO_POINTS when
+    its students get only comments (grades.feedback_only: the course's mode "none", from the frozen copy in a package,
+    and no `moodle_grade` of the assignment's own)."""
+    settings = settings_for(assignment_dir)
+    return text(settings, grades.feedback_only(grades.details(Path(assignment_dir)), settings))

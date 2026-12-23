@@ -26,6 +26,15 @@ COPY = ("- נתון שהועתק לא נכון מהשאלה: בודקים לפי
         "מסמנים אותה עם הערה ו-deduct 0.")
 LEARNED = "- כללים שהצוות קבע לקורס:"
 FREE = "- מה שהצוות כתב על הקורס במילים שלו:"
+# "רק הערות, בלי ציון" (Moodle mode "none", Task 6c ruling): the student gets the comments only, so no text Claude writes
+# for them names points; the points themselves are given as always (the team sees them)
+NO_POINTS = ('- בקורס הזה הסטודנטים מקבלים רק את ההערות, בלי ציון: ב-comment וב-mistakes של כל סעיף, ב-text של כל '
+             'הערה וב-feedback לא מזכירים נקודות, ניכויים או ציון (לא "-2", לא "ירדו 3 נקודות", לא "ציון", לא "מתוך 10"). '
+             'points ו-deduct בתשובה נקבעים כרגיל: הצוות עדיין רואה את הציונים.')
+NONE = {"mode": "none", "fixed": None, "table": []}
+OTHER_MODES = [{"mode": "grade", "fixed": None, "table": []}, {"mode": "fixed", "fixed": 100, "table": []},
+               {"mode": "share", "fixed": None, "table": []},
+               {"mode": "table", "fixed": None, "table": [{"from": 0, "to": 50}, {"from": 60, "to": 100}]}]
 
 COURSE, HW = "Linear Algebra", "Assignment 1 - Vectors"
 
@@ -129,6 +138,33 @@ def test_not_settings_at_all_add_nothing():
         assert course_rules.text(bad) == ""
 
 
+# ---------- "רק הערות, בלי ציון" (mode none) ----------
+def test_a_course_of_only_comments_tells_the_grader_to_write_no_points():
+    assert course_rules.text(settings(moodle=NONE)) == "\n".join([TITLE, NO_POINTS])
+
+
+def test_the_no_points_line_comes_after_the_settings_and_before_the_teams_words():
+    s = settings(level="strict", ignore={"calc": True, "copy": True}, learned=[rule("כלל")], free={"text": "מילים"},
+                 moodle=NONE)
+    assert course_rules.text(s) == "\n".join([TITLE, STRICT, CALC, COPY, NO_POINTS, LEARNED, "  - כלל", FREE, "  מילים"])
+
+
+@pytest.mark.parametrize("moodle", OTHER_MODES + [{"mode": "bogus"}, {"mode": None}, "none", None])
+def test_every_other_mode_gives_exactly_the_block_of_before(moodle):
+    """Any mode but exactly "none" (a broken one too) adds nothing: the block, and so the request, byte for byte."""
+    full = dict(level="strict", ignore={"calc": True, "copy": False}, learned=[rule("כלל")], free={"text": "מילים"})
+    assert course_rules.text(settings(**full, moodle=moodle)) == "\n".join(
+        [TITLE, STRICT, CALC, LEARNED, "  - כלל", FREE, "  מילים"])
+    assert course_rules.text(settings(moodle=moodle)) == ""
+
+
+def test_the_caller_may_say_it_without_the_settings():
+    """for_assignment says it for an assignment (its own moodle_grade wins over the course): no_points decides."""
+    assert course_rules.text(settings(moodle=NONE), no_points=False) == ""
+    assert course_rules.text(settings(level="strict"), no_points=True) == "\n".join([TITLE, STRICT, NO_POINTS])
+    assert course_rules.text(None, no_points=True) == ""   # not settings at all: nothing, as before
+
+
 # ---------- load_context ----------
 @pytest.mark.parametrize("state", ["no folder", "empty folder", "defaults saved", "broken file", "moodle only"])
 def test_a_course_without_settings_grades_exactly_as_today(course, monkeypatch, state):
@@ -188,6 +224,50 @@ def test_a_frozen_copy_wins(course):
     frozen.write_text(json.dumps({**course_settings.DEFAULT, "at": None, "by": None}), encoding="utf-8")
     assert course_rules.for_assignment(package) == ""
     assert grade.load_context(package).instructions == "הנחיה של המטלה"
+
+
+def test_only_comments_reaches_the_request_and_the_grading_rules_stay(course):
+    course_settings.save(course, "נועה", {"moodle": NONE})
+    ctx = grade.load_context(hw(course), "הנחיה של הריצה")
+    assert course_rules.for_assignment(hw(course)) == "\n".join([TITLE, NO_POINTS])
+    assert ctx.instructions == "\n".join(["הנחיה של המטלה", TITLE, NO_POINTS, "הנחיה של הריצה"])
+    system = grade.build_request(ctx, [])["system"]
+    assert NO_POINTS in system[1]["text"]
+    assert system[0]["text"] == grade.system_for(ctx) == grade.SYSTEM
+
+
+@pytest.mark.parametrize("moodle", OTHER_MODES)
+def test_any_other_mode_grades_exactly_as_with_no_settings(course, moodle):
+    plain = grade.load_context(hw(course), "הנחיה של הריצה")
+    course_settings.save(course, "נועה", {"moodle": moodle})
+    now = grade.load_context(hw(course), "הנחיה של הריצה")
+    assert course_rules.for_assignment(hw(course)) == ""
+    assert now.instructions == plain.instructions == "הנחיה של המטלה\nהנחיה של הריצה"
+    assert json.dumps(grade.build_request(now, []), ensure_ascii=False) == \
+        json.dumps(grade.build_request(plain, []), ensure_ascii=False)
+
+
+def test_an_assignment_with_a_moodle_grade_of_its_own_writes_as_before(course):
+    """Its own moodle_grade wins over the course's mode, as for the PDF and Moodle (grades.feedback_only): its students
+    get a grade, so nothing is asked of the comments."""
+    course_settings.save(course, "נועה", {"moodle": NONE})
+    info = hw(course) / paths.INFO
+    info.write_text(json.dumps({**json.loads(info.read_text(encoding="utf-8")), "moodle_grade": {"basis": "submission"}},
+                               ensure_ascii=False), encoding="utf-8")
+    assert course_rules.for_assignment(hw(course)) == ""
+    assert NO_POINTS not in grade.load_context(hw(course)).instructions
+
+
+def test_a_frozen_package_says_it_by_its_own_copy(course):
+    package = not_of_the_site(course)
+    frozen = package / course_rules.FROZEN
+    frozen.write_text(json.dumps(settings(moodle=NONE), ensure_ascii=False), encoding="utf-8")
+    assert course_rules.for_assignment(package) == "\n".join([TITLE, NO_POINTS])
+    # built before the course became "only comments": the package grades as it was built
+    course_settings.save(course, "נועה", {"moodle": NONE})
+    frozen.write_text(json.dumps(settings(level="strict"), ensure_ascii=False), encoding="utf-8")
+    assert course_rules.for_assignment(package) == "\n".join([TITLE, STRICT])
+    assert course_rules.for_assignment(hw(course)) == "\n".join([TITLE, NO_POINTS])
 
 
 def test_a_copy_in_an_assignment_folder_of_the_site_is_ignored(course):

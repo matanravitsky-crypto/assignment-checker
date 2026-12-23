@@ -1,8 +1,10 @@
 """A course of "only comments, no grade" (course_settings mode "none", Task 6c): the marked PDF the student gets has
-no grade and no points, on its first page and on the work itself; the grader is asked exactly as in any other mode.
-Every other mode, and a course with no settings, draws exactly as before."""
+no grade and no points, on its first page and on the work itself; the grader is asked as in any other mode, with one
+line more in the course's block (course_rules.NO_POINTS: no points in the texts it writes; the coordinator's ruling).
+Every other mode, and a course with no settings, draws and asks exactly as before."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -90,15 +92,19 @@ def test_a_skill_package_reads_its_frozen_copy(course):
     assert grade.load_context(course / HW).feedback_only is True
 
 
-def test_the_grader_is_asked_exactly_as_in_mode_grade(course):
+def test_the_grader_is_asked_as_in_mode_grade_with_the_no_points_line_only(course):
     course_settings.save(course, "נועה", {"moodle": {"mode": "grade"}})
     plain = grade.load_context(course / HW, "הנחיה של הריצה")
     course_settings.save(course, "נועה", {"moodle": {"mode": "none"}})
     none = grade.load_context(course / HW, "הנחיה של הריצה")
     assert none.feedback_only and not plain.feedback_only
     assert grade.system_for(none) == grade.system_for(plain) == grade.SYSTEM
-    assert grade.context_text(none) == grade.context_text(plain)
-    assert json.dumps(grade.build_request(none, []), ensure_ascii=False) == \
+    assert none.instructions == "\n".join(["הנחיה של המטלה", course_rules.TITLE, course_rules.NO_POINTS,
+                                            "הנחיה של הריצה"])
+    # everything else is the same request, byte for byte
+    same = dataclasses.replace(none, instructions=plain.instructions, feedback_only=False)
+    assert grade.context_text(same) == grade.context_text(plain)
+    assert json.dumps(grade.build_request(same, []), ensure_ascii=False) == \
         json.dumps(grade.build_request(plain, []), ensure_ascii=False)
 
 
