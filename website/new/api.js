@@ -145,6 +145,10 @@
     access: () => call("api/access"),
     accessChange: (body) => post("api/access", body),
     newCourse: (body) => post("api/courses", body),
+    // "הוספה" (ADMIN): what the dialog offers (years, courses with their assignments per period), and a year, a course or
+    // more assignments: {year, semester, name, title, count, start?} → {course, created, createdCourse, count}
+    courseOptions: () => call("api/course/options"),
+    addCourse: (body) => post("api/course", body),
     // "סנכרון": the whole folder read again, {state, sig, onedrive, at}; the state merges with NA.mergeState as api/state's does
     refresh: () => post("api/refresh", {}),
     // open a folder of the assignment in the file explorer of this computer: which = "assignment" | "inbox" (Downloads) | "upload"

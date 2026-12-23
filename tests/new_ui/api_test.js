@@ -329,6 +329,15 @@ testAsync("sync, open the folder, integrity: the four paths and their bodies", a
   assert.deepStrictEqual(JSON.parse(dry.opts.body), { course: A.courseFolder, assignment: A.folder, dryRun: true });  // a dry run says what would change
   assert.deepStrictEqual(JSON.parse(fix.opts.body), { course: A.courseFolder, assignment: A.folder, dryRun: false });
 });
+testAsync("add: the options by GET api/course/options; the new course or assignments by POST api/course with the body as given", async () => {
+  const body = { year: "2026-2027", semester: "A", name: "Calculus 1", title: "חדוא 1", count: 3, start: 1 };
+  const [get, post] = await asked(async () => { await NA.courseOptions(); await NA.addCourse(body); });
+  assert.strictEqual(get.url, "/api/course/options");
+  assert.strictEqual(get.opts.method || "GET", "GET");
+  assert.strictEqual(post.url, "/api/course");
+  assert.strictEqual(post.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(post.opts.body), body);
+});
 testAsync("new /api/new routes: 404 says the system needs an update", async () => {
   const real = global.fetch;
   global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });

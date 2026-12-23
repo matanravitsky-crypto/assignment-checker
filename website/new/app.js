@@ -75,6 +75,10 @@
       "הממשק הזה לא שומר שום מספר בעצמו: הוא שואל את המערכת שרצה במחשב הזה, והיא קוראת את התיקייה המשותפת ב-OneDrive.",
       "כשהמערכת לא עונה (המחשב רק עלה, היא מתעדכנת, או שעוד לא הותקנה כאן) אין מה להראות. כשהיא עולה, הדף מתחבר לבד תוך כמה שניות.",
       `<b>"להוראות החיבור"</b> פותח את האתר הנוכחי, שם כתוב בדיוק מה חסר במחשב הזה.`]],
+    add: ["הוספה", [
+      "<b>פותח בדרייב</b> את הקורס ואת תיקיות המטלות שלו (<span dir=\"ltr\">Assignment N</span>), בשנה ובסמסטר שבחרת. הכפתור רק לאדמין, כמו בשרת.",
+      "שנה שעוד לא קיימת נפתחת עם שלושת הסמסטרים A, B ו-C. קורס שכבר קיים בסמסטר רק גדל: אפשר להגדיל את מספר המטלות, אף פעם לא להקטין.",
+      "<b>שום דבר לא נמחק</b>. אחרי ההוספה הבוררים עוברים לקורס, למטלה הראשונה שנוצרה."]],
     courses: ["הקורסים שלי", [
       "<b>כל כרטיס</b> הוא תיקיית קורס בתיקייה המשותפת, בשנה ובסמסטר שנבחרו למעלה. לחיצה פותחת את ההגשות שלו.",
       "<b>השנה והסמסטר</b>: כמו באתר הנוכחי. הדף נפתח במטלה של המשיכה האחרונה. מעבר לשנה או לסמסטר אחרים נשאר באותו קורס ובאותה הגשה אם הם קיימים גם שם, ואם לא, הבוררים כותבים \"יש לבחור…\" ולא בוחרים במקומך. אותו קורס בסמסטר אחר הוא תיקייה נפרדת, עם ההגשות וההגדרות שלו.",
@@ -222,6 +226,7 @@
     keyBusy: null,
     newApi: null, oldSaid: false,  // the system here has /api/new/ (and so knows `deduct` and notes of my own): true / false / not known yet
     logicAll: false, logicOpen: {},
+    add: null,  // the "הוספה" window: {opts: GET api/course/options, form: NM.addInit, loading, busy, error}
     naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,
     health: null, healthErr: null,  // GET api/health, once: does the system here pull and upload by a pasted script
     cset: {},  // course folder → its settings (GET api/new/course-settings): null while it loads, {data} or {error}
@@ -330,13 +335,14 @@
     const greeting = NM.hello(person(), S.me && S.me.name);  // signed in: "שלום, <first name>" from the permissions list
     const where = periodText();
     return `<div class="page-head"><div>${greeting ? `<p class="hello">${esc(greeting)}</p>` : ""}<h1>הקורסים שלי</h1><p>אלה הקורסים שלך${where ? ` ב${esc(where)}` : ""}: בוחרים קורס, ומשם הגשה. שנה וסמסטר אחרים בבוררים למעלה.</p></div>
-        <span style="margin-inline-start:auto">${lgBtn("courses")}</span></div>${lgBox("courses", true)}
+        <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${lgBtn("courses")}
+          <button type="button" class="btn primary" data-act="add-open" title="פותח שנה, קורס או מטלות בדרייב">${ICON.plus}הוספה</button></span></div>${lgBox("courses", true)}
       ${courseCards()}`;
   }
   // the cards of the courses in the year and semester shown
   function courseCards() {
     const list = NM.coursesIn(S.state || {}, period());
-    if (!courses().length) return panel("אין קורסים", `<div class="empty"><strong>אין קורסים בתיקייה המשותפת</strong>קורס נפתח באתר הנוכחי, בכפתור ״הוספה״, בתוך שנה וסמסטר.</div>`);
+    if (!courses().length) return panel("אין קורסים", `<div class="empty"><strong>אין קורסים בתיקייה המשותפת</strong>קורס נפתח בכפתור ״הוספה״ למעלה, בתוך שנה וסמסטר.</div>`);
     if (!list.length) return panel("אין קורסים", `<div class="empty"><strong>${esc(NM.chooseLine(S.state, sel())[0])}</strong>${esc(NM.chooseLine(S.state, sel())[1])}</div>`);
     return `<div class="course-cards">${list.map((c) => {
         const real = pulledOf(c.assignments), A = currentOf(c.id), done = real.filter(NM.finished).length;
@@ -1663,7 +1669,7 @@
   function renderModal() {
     const m = $("#modal");
     if (!m) return;
-    const html = S.up.open ? uploadModalHTML() : "";
+    const html = S.add ? addModalHTML() : S.up.open ? uploadModalHTML() : "";
     m.hidden = !html;
     m.innerHTML = html;
     guard(m);
@@ -2642,6 +2648,91 @@
     }
   }
 
+  // ---------- הוספה: שנה, קורס ומטלות (website/app.js openAddDialog; the logic is NM.add*) ----------
+  // GET api/course/options and POST api/course are the admin's on the server; the button is disabled for the others (ACT_THING).
+  // Names are made on the server (moodle/new_folders.py): here a person picks what exists or types a new course
+  async function addOpen() {
+    if (S.add) return;
+    S.add = { opts: null, form: null, loading: true, busy: false, error: "" };
+    render();
+    const X = S.add;
+    try {
+      X.opts = await NA.courseOptions();
+      X.form = NM.addInit(X.opts, period());
+    } catch (e) { X.error = NA.describeError(e); }
+    X.loading = false;
+    if (S.add === X) render();
+  }
+  function addClose() { if (S.add && !S.add.busy) { S.add = null; render(); } }
+  function addModalHTML() {
+    const X = S.add, foot = (go) => `<span class="hint">פותח תיקיות בדרייב. שום דבר לא נמחק.</span>
+      <button class="btn secondary" data-act="add-close" ${X.busy ? "disabled" : ""}>ביטול</button>${go}`;
+    const head = `<div class="modal-head"><div><h2 id="add-title">הוספה</h2><p>שנה, קורס או מטלות חדשות בדרייב</p></div>
+        <span class="end" style="display:flex;gap:8px;align-items:center;margin-inline-start:auto">${lgBtn("add")}
+        ${X.busy ? "" : `<button class="icon-act" data-act="add-close" aria-label="סגירה">${ICON.close}</button>`}</span></div>${lgBox("add", true)}`;
+    if (X.loading || !X.form) {
+      return `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-title">${head}
+        <div class="modal-body">${X.loading ? `<p class="muted">${ICON.spin} טוען…</p>` : `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(X.error)}</div></div>`}</div>
+        <div class="modal-foot">${foot("")}</div></div>`;
+    }
+    const o = X.opts, f = X.form, c = NM.addCheck(o, f);
+    const years = [...new Set([...o.years, o.nextYear])].sort();
+    const sel = (v, cur) => (v === cur ? " selected" : "");
+    return `<div class="modal add-modal" role="dialog" aria-modal="true" aria-labelledby="add-title">${head}
+      <div class="modal-body add-form">
+        ${X.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(X.error)}</div></div>` : ""}
+        <div class="add-row">
+          <label>שנה<select id="add-year" data-add="year">${years.map((y) => `<option value="${esc(y)}"${sel(y, f.year)}>${esc(y)}${o.years.includes(y) ? "" : " (שנה חדשה)"}</option>`).join("")}</select></label>
+          <label>סמסטר<select id="add-semester" data-add="semester">${o.semesters.map((x) => `<option value="${esc(x.id)}"${sel(x.id, f.semester)}>${esc(x.title)}</option>`).join("")}</select></label>
+        </div>
+        <label>קורס<select id="add-course" data-add="course"><option value=""${sel("", f.course)} disabled>בחירת קורס…</option>
+          ${o.courses.map((x) => `<option value="${esc(x.name)}"${sel(x.name, f.course)}>${esc(x.title || x.name)} (${esc(x.name)})</option>`).join("")}
+          <option value="__new"${sel("__new", f.course)}>קורס חדש…</option></select></label>
+        ${f.course === "__new" ? `<div class="add-new">
+          <p class="hint">קורס שכבר קיים בשנה אחרת? כותבים את שמו או בוחרים מההצעות, והשם השני יתמלא לבד.</p>
+          <label>שם הקורס בעברית (כך הוא מוצג באתר)<input id="add-title-he" data-add="title" maxlength="60" autocomplete="off" list="add-titles" value="${esc(f.title)}" placeholder="למשל: חדוא 1"></label>
+          <label>שם הקורס באנגלית (שם התיקייה בדרייב)<input id="add-name" data-add="name" maxlength="60" dir="ltr" autocomplete="off" list="add-names" value="${esc(f.name)}" placeholder="Calculus 1"></label>
+          <datalist id="add-names">${o.courses.map((x) => `<option value="${esc(x.name)}">${esc(x.title || "")}</option>`).join("")}</datalist>
+          <datalist id="add-titles">${o.courses.filter((x) => x.title).map((x) => `<option value="${esc(x.title)}">${esc(x.name)}</option>`).join("")}</datalist></div>` : ""}
+        <div class="add-row">
+          <label>${c.have !== null ? `מספר המטלות בקורס (עכשיו ${c.have})` : "מספר מטלות צפוי"}
+            <select id="add-count" data-add="count">${c.have === null ? `<option value=""${sel("", f.count)} disabled>בחירה…</option>` : ""}
+              ${c.counts.map((n) => `<option value="${n}"${sel(String(n), String(f.count))}>${n}${c.have === n ? " (כמו עכשיו)" : ""}</option>`).join("")}</select></label>
+          ${c.have === null && f.course ? `<fieldset class="add-start"><legend>המטלות מתחילות ב-</legend>
+            ${["0", "1"].map((v) => `<label><input type="radio" name="add-start" data-add="start" value="${v}"${f.start === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset>` : ""}
+        </div>
+        <p class="add-preview muted" id="add-preview">${esc(c.preview)}</p>
+      </div>
+      <div class="modal-foot">${foot(`<button class="btn primary" id="add-go" data-act="add-go" ${c.ok && !X.busy ? "" : "disabled"}>${X.busy ? ICON.spin : ICON.plus}${X.busy ? "פותח…" : "הוספה"}</button>`)}</div></div>`;
+  }
+  // a letter typed in a name: only the preview line and the button change (the field keeps its caret)
+  function addPatch() {
+    const X = S.add, c = X && X.form ? NM.addCheck(X.opts, X.form) : null;
+    if (!c) return;
+    const p = $("#add-preview"), go = $("#add-go");
+    if (p) p.textContent = c.preview;
+    if (go) go.disabled = !c.ok || X.busy || !!NM.actDenied(person(), "add-go");
+  }
+  async function addGo() {
+    const X = S.add;
+    if (!X || !X.form || X.busy || !NM.addCheck(X.opts, X.form).ok) return;
+    X.busy = true; X.error = "";
+    render();
+    try {
+      const res = await NA.addCourse(NM.addBody(X.opts, X.form));
+      S.add = null;
+      await loadFresh();
+      setSel(NM.addLanding(S.state, sel(), res));
+      S.work = null;
+      toast(NM.addToast(res));
+      if (route() === "courses") render(); else location.hash = "#course";
+    } catch (e) {
+      X.busy = false;
+      X.error = NA.describeError(e);
+      render();
+    }
+  }
+
   // ---------- הרשאות: website/access.js in /new's look ----------
   // The same calls and bodies (NA.access / accessChange / newCourse, built by NM.acc*), the same questions before a
   // change. Every click saves at once: no edit mode, no "save". The server decides (permissions.MANAGE, moodle/access.py):
@@ -2791,7 +2882,7 @@
   }
   function accSubmit(f) {
     if (f.dataset.accForm === "course") {
-      accSend(NM.accCourseBody(ACC.course), "הקורס נוצר", true).then((ok) => { if (ok) { ACC.course = { name: "", title: "", manager: "" }; location.reload(); } });
+      accSend(NM.accCourseBody(ACC.course, period()), "הקורס נוצר", true).then((ok) => { if (ok) { ACC.course = { name: "", title: "", manager: "" }; location.reload(); } });
       return;
     }
     const r = NM.accAddBody(ACC.draft, ACC.data || {});
@@ -3051,6 +3142,7 @@
     if (pChip) { S.pull.limit = Number(pChip.dataset.pullChip); render(); return; }
     if (S.grade.pick && !t.closest(".grade-pick") && !t.closest('[data-act="grade-pick"]')) { S.grade.pick = null; render(); }
     if (S.pull.pick && !t.closest(".pull-pick") && !t.closest('[data-act="pull-pick"]')) { S.pull.pick = null; render(); }
+    if (t.id === "modal" && S.add) { addClose(); return; }
     if (t.id === "modal" && !S.up.busy) { S.up.open = false; render(); return; }  // the dimmed page around the window
 
     // the review: choosing, filtering, opening a work
@@ -3123,6 +3215,9 @@
       case "open-folder-upload": openFolderGo("upload"); return;
       case "integrity-fix": integrityFixGo(); return;
       case "integrity-fix-yes": integrityFixYes(); return;
+      case "add-open": addOpen(); return;
+      case "add-go": addGo(); return;
+      case "add-close": addClose(); return;
       case "integrity-fix-no": S.integ.fix = null; render(); return;
       case "regrade-one": if (S.work) regradeGo([S.work.id]); return;
       case "regrade-queue": if (S.rq) { S.rq.confirm = true; render(); } return;
@@ -3220,6 +3315,15 @@
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (S.add && S.add.form && t.dataset && t.dataset.add) {  // a field of the "הוספה" window
+      const X = S.add, prev = X.form;
+      let next = { ...prev, [t.dataset.add]: t.value };
+      if (t.dataset.add === "name" || t.dataset.add === "title") next = NM.addResolve(X.opts, next);
+      X.form = NM.addSettle(X.opts, prev, next);
+      X.error = "";
+      render();
+      return;
+    }
     // the course settings are per course: another assignment of the same course keeps the form, another course waits for it
     const to = t.id === "assignment-select" ? route() : undefined;
     const PICKERS = ["year-select", "semester-select", "course-select", "assignment-select"];
@@ -3280,6 +3384,7 @@
     touched(e);
     const t = e.target;
     if (t.id === "nm-name") S.nameDraft = t.value;
+    if (S.add && S.add.form && t.dataset && (t.dataset.add === "name" || t.dataset.add === "title")) { S.add.form[t.dataset.add] = t.value; addPatch(); return; }
     const accForm = t.closest && t.closest("[data-acc-form]");
     if (accForm) { const into = accForm.dataset.accForm === "course" ? ACC.course : ACC.draft; if (t.name in into) into[t.name] = t.value; }
     if (t.id === "grade-count") {
@@ -3370,6 +3475,7 @@
     }
     if (e.key === "Enter" && e.target.id === "pull-limit") { e.preventDefault(); S.pull.pick = null; startPull({ limit: S.pull.limit }); S.pull.limit = 0; return; }
     if (e.key === "Enter" && e.target.id === "grade-count") { e.preventDefault(); gradeGo(); return; }
+    if (e.key === "Escape" && S.add) { addClose(); return; }
     if (e.key === "Escape" && S.up.open && !S.up.busy) { S.up.open = false; render(); return; }
     if (e.key === "Escape" && (S.grade.pick || S.pull.pick)) { S.grade.pick = null; S.pull.pick = null; render(); return; }
     if (e.key === "Escape" && $("#sidebar").classList.contains("open")) menu(false);

@@ -948,7 +948,8 @@
     settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
     review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
     // the integrity fix (POST api/integrity/fix, ADMIN on the server): no action of the list gives it, only the admin role
-    admin: [null, "רק האדמין יכול לתקן את שלמות הנתונים."],
+    // and "הוספה" (POST api/course, ADMIN on the server too): a year, a course or assignments
+    admin: [null, "רק האדמין יכול לעשות את זה: לתקן את שלמות הנתונים, או לפתוח שנה, קורס ומטלות."],
   };
   // what a viewer may see (moodle/access.allows "sees:<what>", website/access.js sees): no list (me null) and the admin
   // see all; nobody sees outside their courses; then /api/auth's `sees`, which the server already worked out by role
@@ -1059,7 +1060,7 @@
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
-    admin: ["integrity-fix", "integrity-fix-yes"],
+    admin: ["integrity-fix", "integrity-fix-yes", "add-open", "add-go"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
@@ -1163,11 +1164,78 @@
     return { body };
   }
   // "צור קורס" (access.js addCourse): POST api/courses
-  function accCourseBody(c) {
+  // period: the year and semester being viewed, {year, semester}: the course opens there (POST api/courses takes both)
+  function accCourseBody(c, period) {
     const body = { name: String(c.name || "").trim(), title: String(c.title || "").trim() };
+    if (period && period.year && period.semester) { body.year = period.year; body.semester = period.semester; }
     if (String(c.manager || "").trim()) body.manager = c.manager.trim();
     return body;
   }
+
+  // ---------- "הוספה": a year, a course, assignments (website/app.js openAddDialog; GET api/course/options, POST api/course) ----------
+  // The form is strings, as the fields give them: {year, semester, course ("" | "__new" | an existing name), name, title,
+  // count, start ("0" | "1" | null)}. `opts` is what GET api/course/options says (moodle/new_folders.options)
+  const addInit = (opts, here) => ({
+    year: here && (opts.years || []).includes(here.year) ? here.year : opts.nextYear,
+    semester: (here && here.semester) || "A",
+    course: "", name: "", title: "", count: "", start: null,
+  });
+  // read + refresh of the current site's dialog: how many assignments the course has in the period (null: none yet), the
+  // counts that may be chosen (an existing course only grows: from what it has), whether it can be sent, the line saying what is made
+  function addCheck(opts, form) {
+    const isNew = form.course === "__new";
+    const known = (opts.courses || []).find((c) => c.name === form.course);
+    const have = known ? (known.counts || {})[`${form.year}/${form.semester}`] ?? null : null;
+    const count = Number(form.count) || 0;
+    const max = opts.maxAssignments || 15;
+    const counts = Array.from({ length: max }, (_, i) => i + 1).filter((n) => n >= (have ?? 1));
+    const name = isNew ? String(form.name || "").trim() : form.course;
+    const s = form.start == null || form.start === "" ? null : form.start;
+    const parts = [];
+    if (!(opts.years || []).includes(form.year)) parts.push(`שנה חדשה ${form.year} עם שלושת הסמסטרים`);
+    parts.push(((opts.semesters || []).find((x) => x.id === form.semester) || {}).title || "");
+    parts.push(name || "…");
+    let ok = !!form.course && (!isNew || (name && String(form.title || "").trim())) && count > 0;
+    if (have !== null) {
+      ok = ok && count > have;
+      parts.push(count > have ? `יתווספו ${count - have} מטלות` : "אין מה להוסיף");
+    } else if (form.course) {
+      ok = ok && s !== null;
+      parts.push(count ? (s !== null ? `Assignment ${s}${count > 1 ? `–${Number(s) + count - 1}` : ""}` : `${count} מטלות`) : "…");
+    }
+    return { ok: !!ok, have, counts, preview: form.course ? `ייווצרו: ${parts.join(" › ")}` : "" };
+  }
+  // refresh's rebuilding of the count list: when what the course has in the period changed (its first possible count or
+  // its `have`), the count is what the course has, or the old one if it is still among the counts, else none
+  function addSettle(opts, prev, next) {
+    const a = addCheck(opts, prev), b = addCheck(opts, next);
+    if (a.counts[0] === b.counts[0] && a.have === b.have) return next;
+    const keep = b.counts.includes(Number(next.count)) ? String(next.count) : "";
+    return { ...next, count: b.have !== null ? String(b.have) : keep };
+  }
+  // the body of POST api/course: start only for a course that is new in that period
+  function addBody(opts, form) {
+    const isNew = form.course === "__new", have = addCheck(opts, form).have;
+    const s = form.start == null || form.start === "" ? null : form.start;
+    return { year: form.year, semester: form.semester, name: isNew ? String(form.name).trim() : form.course,
+      title: isNew ? String(form.title).trim() : "", count: Number(form.count) || 0, ...(s !== null && have === null && { start: Number(s) }) };
+  }
+  // the change handler of the current site: a new course whose name (English, any case) or Hebrew name is one that exists
+  // is that course (its other name comes from it). The same object when nothing matches
+  function addResolve(opts, form) {
+    const n = String(form.name || "").trim().toLowerCase(), t = String(form.title || "").trim();
+    const cs = opts.courses || [];
+    const known = (n && cs.find((c) => c.name.toLowerCase() === n)) || (t && cs.find((c) => c.title && c.title === t));
+    return known ? { ...form, course: known.name, name: "", title: "" } : form;
+  }
+  // after POST api/course: the pickers go to the course, at the first assignment that was just made
+  function addLanding(state, sel, res) {
+    const c = coursesOf(state || {}).find((x) => x.folder === res.course);
+    if (!c) return sel;
+    const first = c.assignments.find((a) => (res.created || []).includes(a.folder)) || c.assignments[0] || null;
+    return { ...sel, year: c.year, semester: c.semester, courseId: c.id, assignmentId: first ? first.id : null, picking: !first };
+  }
+  const addToast = (res) => (res.createdCourse ? `הקורס נפתח, עם ${res.count} מטלות` : `נוספו ${(res.created || []).length} מטלות`);
   // a row of the admin's log: the role it moved from and to, or the role given on "add"
   const accLogRole = (e) => (e.from && e.to && e.from !== e.to ? `${ROLE_NAMES[e.from]} ← ${ROLE_NAMES[e.to]}`
     : e.to && e.action === "add" ? ROLE_NAMES[e.to] : "");
@@ -1190,6 +1258,6 @@
     admin, syncLines, syncWarn, integrityOf, INTEGRITY_LEVEL,
     MAY, denied, sees, NO_WORKS, ACT_THING, COPY_KIND, copyingView, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
-    accAddBody, accCourseBody, accLogRole };
+    accAddBody, accCourseBody, accLogRole, addInit, addCheck, addBody, addResolve, addSettle, addLanding, addToast };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;
 })(this);

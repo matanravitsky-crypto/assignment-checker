@@ -1592,5 +1592,114 @@ test("the fix is the admin's: its buttons are disabled, with the reason, for eve
   }
 });
 
+// ---- "הוספה" (Task 6): GET api/course/options as moodle/new_folders.options gives it (course names, Hebrew titles, assignments per period)
+const OPTS = {
+  years: ["2025-2026", "2026-2027"], nextYear: "2027-2028", maxAssignments: 15,
+  semesters: [{ id: "A", title: "סמסטר א׳" }, { id: "B", title: "סמסטר ב׳" }, { id: "C", title: "סמסטר קיץ" }],
+  courses: [
+    { name: "Discrete Mathematics", title: "מתמטיקה בדידה", counts: { "2026-2027/A": 2 } },
+    { name: "Linear Algebra", title: "אלגברה לינארית", counts: { "2025-2026/B": 5, "2026-2027/A": 4 } },
+  ],
+};
+const opts = OPTS;
+test("addInit: the year being viewed when it exists, else the next year; the semester being viewed", () => {
+  assert.deepStrictEqual(NM.addInit(opts, { year: "2026-2027", semester: "B" }),
+    { year: "2026-2027", semester: "B", course: "", name: "", title: "", count: "", start: null });
+  assert.strictEqual(NM.addInit(opts, { year: "2031-2032", semester: "A" }).year, "2027-2028");
+  assert.strictEqual(NM.addInit(opts, null).year, "2027-2028");
+  assert.strictEqual(NM.addInit(opts, null).semester, "A");
+});
+test("addCheck: a new course needs both names, a count and a start; an existing one only grows", () => {
+  const f = { ...NM.addInit(opts, { year: "2026-2027", semester: "A" }), course: "__new", name: "Calculus 1", title: "חדוא 1", count: "3" };
+  assert.strictEqual(NM.addCheck(opts, f).ok, false);                       // no start yet
+  assert.strictEqual(NM.addCheck(opts, { ...f, start: "1" }).ok, true);
+  assert.ok(NM.addCheck(opts, { ...f, start: "1" }).preview.includes("Assignment 1–3"));
+  const la = { ...f, course: "Linear Algebra", count: "4" };               // has 4 in 2026-2027/A
+  assert.strictEqual(NM.addCheck(opts, la).ok, false);
+  assert.strictEqual(NM.addCheck(opts, { ...la, count: "6" }).ok, true);
+  assert.deepStrictEqual(NM.addBody(opts, { ...f, start: "1" }),
+    { year: "2026-2027", semester: "A", name: "Calculus 1", title: "חדוא 1", count: 3, start: 1 });
+  assert.strictEqual("start" in NM.addBody(opts, { ...la, count: "6" }), false);
+});
+test("addCheck: the same answers as website/app.js openAddDialog's read/refresh (have, counts, the preview line)", () => {
+  const base = NM.addInit(opts, { year: "2026-2027", semester: "A" });
+  const none = NM.addCheck(opts, base);                                     // no course chosen: no preview, nothing to send
+  assert.deepStrictEqual([none.ok, none.have, none.preview], [false, null, ""]);
+  assert.deepStrictEqual(none.counts, Array.from({ length: 15 }, (_, i) => i + 1));
+  const la = NM.addCheck(opts, { ...base, course: "Linear Algebra", count: "6" });
+  assert.strictEqual(la.have, 4);
+  assert.deepStrictEqual(la.counts, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);   // an existing course only grows: from what it has
+  assert.strictEqual(la.preview, "ייווצרו: סמסטר א׳ › Linear Algebra › יתווספו 2 מטלות");
+  assert.strictEqual(NM.addCheck(opts, { ...base, course: "Linear Algebra", count: "4" }).preview, "ייווצרו: סמסטר א׳ › Linear Algebra › אין מה להוסיף");
+  const dm = { ...base, course: "Discrete Mathematics", semester: "B", count: "2", start: "0" };   // exists, but not in this semester
+  assert.strictEqual(NM.addCheck(opts, dm).have, null);
+  assert.strictEqual(NM.addCheck(opts, dm).ok, true);
+  assert.strictEqual(NM.addCheck(opts, dm).preview, "ייווצרו: סמסטר ב׳ › Discrete Mathematics › Assignment 0–1");
+  assert.strictEqual(NM.addCheck(opts, { ...dm, count: "1" }).preview, "ייווצרו: סמסטר ב׳ › Discrete Mathematics › Assignment 0");
+  assert.strictEqual(NM.addCheck(opts, { ...dm, start: null }).preview, "ייווצרו: סמסטר ב׳ › Discrete Mathematics › 2 מטלות");
+  assert.strictEqual(NM.addCheck(opts, { ...dm, start: null, count: "" }).preview, "ייווצרו: סמסטר ב׳ › Discrete Mathematics › …");
+  const fresh = { ...base, year: "2027-2028", course: "__new", count: "2", start: "1" };   // a year that does not exist yet, a name not typed yet
+  assert.strictEqual(NM.addCheck(opts, fresh).preview, "ייווצרו: שנה חדשה 2027-2028 עם שלושת הסמסטרים › סמסטר א׳ › … › Assignment 1–2");
+  assert.strictEqual(NM.addCheck(opts, fresh).ok, false);   // both names are needed
+  assert.strictEqual(NM.addCheck(opts, { ...fresh, name: "Calc", title: "חדוא" }).ok, true);
+  assert.strictEqual(NM.addCheck(opts, { ...fresh, name: "Calc", title: "  " }).ok, false);
+});
+test("addBody: an existing course sends its own name and no title; a new one the trimmed names; start only where the course is new in the period", () => {
+  const base = NM.addInit(opts, { year: "2026-2027", semester: "A" });
+  assert.deepStrictEqual(NM.addBody(opts, { ...base, course: "Linear Algebra", name: "x", title: "y", count: "6" }),
+    { year: "2026-2027", semester: "A", name: "Linear Algebra", title: "", count: 6 });
+  assert.deepStrictEqual(NM.addBody(opts, { ...base, course: "__new", name: " Calc ", title: " חדוא ", count: "2", start: "0" }),
+    { year: "2026-2027", semester: "A", name: "Calc", title: "חדוא", count: 2, start: 0 });
+  assert.deepStrictEqual(NM.addBody(opts, { ...base, semester: "B", course: "Linear Algebra", count: "3", start: "1" }),   // Linear Algebra has nothing in 2026-2027/B: new there
+    { year: "2026-2027", semester: "B", name: "Linear Algebra", title: "", count: 3, start: 1 });
+});
+test("addResolve: a name already used (English, ignoring case, or Hebrew) switches to that course, as the current site's change handler does", () => {
+  const f = { ...NM.addInit(opts, null), course: "__new", name: " linear algebra ", title: "" };
+  assert.deepStrictEqual(NM.addResolve(opts, f), { ...f, course: "Linear Algebra", name: "", title: "" });
+  const h = { ...f, name: "", title: "מתמטיקה בדידה" };
+  assert.strictEqual(NM.addResolve(opts, h).course, "Discrete Mathematics");
+  const other = { ...f, name: "Calculus 1", title: "חדוא 1" };
+  assert.strictEqual(NM.addResolve(opts, other), other);                    // not known: untouched
+  const empty = { ...f, name: "", title: "" };
+  assert.strictEqual(NM.addResolve(opts, empty), empty);
+});
+test("addSettle: the count follows the course and period as the current site's refresh does (what an existing course has; else what was chosen if it still can be)", () => {
+  const base = { ...NM.addInit(opts, { year: "2026-2027", semester: "A" }), count: "3" };
+  const la = { ...base, course: "Linear Algebra" };                                   // has 4 here: the count becomes 4
+  assert.strictEqual(NM.addSettle(opts, base, la).count, "4");
+  assert.strictEqual(NM.addSettle(opts, la, { ...la, count: "7" }).count, "7");         // the same course and period: what was chosen stays
+  assert.strictEqual(NM.addSettle(opts, la, { ...la, semester: "B", count: "4" }).count, "4");   // not in B: from 1, and 4 is still one of them
+  assert.strictEqual(NM.addSettle(opts, la, { ...la, course: "__new", count: "40" }).count, "");   // 40 is no count
+  const dm = { ...base, course: "Discrete Mathematics", count: "9" };                  // has 2 here: 9 is allowed but the count is set to 2
+  assert.strictEqual(NM.addSettle(opts, base, dm).count, "2");
+});
+test("addLanding: after adding, the pickers go to the first assignment that was created, in its period; the toast says what was made", () => {
+  const st = { periods: PERIODS, courses: [{ id: "n1", name: "חדוא 1", folder: "2026-2027/A/Calculus 1", year: "2026-2027", semester: "A" }],
+    assignments: [1, 2, 3].map((n) => ({ id: "n1-" + n, courseId: "n1", folder: "Assignment " + n, empty: true, subs: [] })) };
+  const got = NM.addLanding(st, { courseId: null, assignmentId: null, year: "2025-2026", semester: "B", picking: false, memory: null },
+    { course: "2026-2027/A/Calculus 1", created: ["Assignment 2", "Assignment 3"], createdCourse: true, count: 3 });
+  assert.deepStrictEqual([got.courseId, got.assignmentId, got.year, got.semester, got.picking], ["n1", "n1-2", "2026-2027", "A", false]);
+  const same = { courseId: "q", assignmentId: "z" };
+  assert.strictEqual(NM.addLanding(st, same, { course: "2026-2027/A/Other", created: [] }), same);   // not in the state yet: nothing moves
+  assert.strictEqual(NM.addToast({ createdCourse: true, count: 3, created: ["Assignment 1", "Assignment 2", "Assignment 3"] }), "הקורס נפתח, עם 3 מטלות");
+  assert.strictEqual(NM.addToast({ createdCourse: false, count: 6, created: ["Assignment 4", "Assignment 5"] }), "נוספו 2 מטלות");
+});
+test("a new course from the permissions page opens in the period being viewed", () => {
+  const b = NM.accCourseBody({ name: " Calculus 1 ", title: " חדו\"א ", manager: "" }, { year: "2025-2026", semester: "B" });
+  assert.strictEqual(b.year, "2025-2026"); assert.strictEqual(b.semester, "B");
+  assert.deepStrictEqual(b, { name: "Calculus 1", title: "חדו\"א", year: "2025-2026", semester: "B" });
+  assert.strictEqual("year" in NM.accCourseBody({ name: "C", title: "T", manager: "" }, null), false);   // no period known: as before
+});
+test("the add button is the admin's: disabled with the reason for everyone else, whatever else they may do", () => {
+  for (const a of ["add-open", "add-go"]) {
+    assert.strictEqual(NM.ACT_THING[a], "admin");
+    assert.strictEqual(NM.actDenied(ME.admin, a), "");
+    assert.strictEqual(NM.actDenied(null, a), "");
+    for (const who of ["manager", "grader", "viewer"]) assert.ok(NM.actDenied(ME[who], a).includes("אדמין"), who + " " + a);
+  }
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  for (const a of ["add-open", "add-go"]) assert.ok(app.includes(`data-act="${a}"`), a);
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

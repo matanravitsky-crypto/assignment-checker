@@ -604,3 +604,15 @@ tr.slot-empty td b { font-weight: 500; }
 .integrity-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
 .integrity-plan { margin: 6px 0 0; padding-inline-start: 20px; line-height: 1.7; }
 .warn-mark { color: var(--warn); margin-inline-start: 6px; font-weight: 700; }
+
+/* "הוספה": the window of a year, a course and its assignments */
+.add-form { display: grid; gap: 14px; }
+.add-form label { display: grid; gap: 4px; font-size: 13.5px; color: var(--ink-2); }
+.add-form select, .add-form input[type="text"], .add-form input:not([type]), .add-form input[list] { font: inherit; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-md, 8px); background: var(--sheet); color: var(--ink); }
+.add-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.add-row > label { flex: 1 1 180px; }
+.add-new { display: grid; gap: 12px; padding: 12px; border: 1px dashed var(--rule); border-radius: var(--r-md, 8px); }
+.add-start { border: 1px solid var(--rule); border-radius: var(--r-md, 8px); padding: 6px 12px; display: flex; gap: 14px; align-items: center; }
+.add-start legend { font-size: 12.5px; color: var(--ink-3); padding: 0 4px; }
+.add-start label { display: flex; align-items: center; gap: 6px; }
+.add-preview { margin: 0; min-height: 1.4em; font-weight: 600; }
