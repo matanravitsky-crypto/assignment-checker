@@ -137,7 +137,12 @@ def test_a_question_total_that_is_not_the_details_needs_a_yes_even_with_no_grade
     assert details_points(assignment) == {A_LABEL: 40, B_LABEL: 50}
     expected = copy.deepcopy(details_before)
     expected["rubric"]["questions"][0]["points"] = 40
-    assert grade.read_details(assignment) == expected          # every other key and field as it was
+    after = grade.read_details(assignment)
+    confirmed = after.pop("points_confirmed")                  # the yes at delivery confirms the points
+    assert confirmed["by"] == "מתן" and confirmed["at"]
+    assert after == expected                                   # every other key and field as it was
+    last = activity_log.read(assignment, "rubric_delivered")[-1]
+    assert last["points_from"] == {A_LABEL: 50} and last["points_to"] == {A_LABEL: 40}   # only what changed
     assert grade.load_context(assignment, send_solution=False).questions[0].points == 40
 
 
@@ -338,3 +343,86 @@ def test_a_first_rubric_needs_no_yes_for_points(assignment, make_draft):
     deliver.deliver(assignment, deliver.from_draft(make_draft()), by="מתן")
     assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}
     assert grade.load_context(assignment, send_solution=False).no_rubric == ""
+
+
+def test_the_rubric_md_that_grading_will_read_is_checked_even_when_it_is_not_delivered(
+        assignment, make_draft, md_for, tree_hash):
+    (ped(assignment) / "Rubric.md").write_text(md_for({A_LABEL: 50, B_LABEL: 50}, "מחוון ישן"), encoding="utf-8")
+    files = deliver.from_draft(make_draft((45, 55)))
+    del files["Rubric.md"]                                      # rubric.json only: the old top Rubric.md stays
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="Rubric.md לא נבנה מחדש") as e:
+        deliver.deliver(assignment, files, by="מתן")            # refused before asking for any yes
+    assert not isinstance(e.value, deliver.PointsChange)
+    assert tree_hash(assignment) == before
+
+
+def _fail_on(monkeypatch, name: str):
+    real = deliver.atomic.write_atomic
+
+    def write(path, data, **kw):
+        if Path(path).name == name:
+            raise PermissionError(f"{name} is open in a viewer")
+        return real(path, data, **kw)
+    monkeypatch.setattr(deliver.atomic, "write_atomic", write)
+    return real
+
+
+def _grading_reads(a: Path) -> dict:
+    out = {p.name: p.read_bytes() for p in ped(a).iterdir() if p.is_file() and p.suffix == ".md"}
+    out[paths.INFO] = (a / paths.INFO).read_bytes()
+    return out
+
+
+def test_a_write_that_fails_midway_is_reported_and_a_rerun_converges(assignment, make_draft, monkeypatch, tree_hash):
+    deliver.deliver(assignment, deliver.from_draft(make_draft()), by="מתן")          # the earlier delivery
+    new = make_draft((45, 55), name="newer")
+    (new / "Solutions.md").write_text("# פתרונות חדשים\n", encoding="utf-8")
+    files = deliver.from_draft(new)
+    before = _grading_reads(assignment)
+    # (a) a file grading does not read (Rubric.pdf open in a viewer): everything grading reads is as it was
+    _fail_on(monkeypatch, "Rubric.pdf")
+    with pytest.raises(deliver.PartlyDelivered) as e:
+        deliver.deliver(assignment, files, by="מתן", confirm_points=0)
+    assert isinstance(e.value, deliver.NotDelivered) and "Rubric.pdf" in e.value.not_written
+    assert "Working notes/rubric.json" in e.value.written and "Rubric.md" in e.value.not_written
+    assert _grading_reads(assignment) == before
+    assert activity_log.read(assignment, "rubric_delivery_failed")[-1]["not_written"]
+    monkeypatch.undo()
+    # (b) a file grading reads: the ones before it are written, the ones after are named
+    _fail_on(monkeypatch, "Solution methods.md")
+    with pytest.raises(deliver.PartlyDelivered) as e:
+        deliver.deliver(assignment, files, by="מתן", confirm_points=0)
+    assert "Rubric.pdf" in e.value.written and "Solutions.md" in e.value.written
+    assert {"Solution methods.md", "Rubric.md", "Assignment details.json"} <= set(e.value.not_written)
+    assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}      # the points go with Rubric.md, not before it
+    monkeypatch.undo()
+    # a rerun converges to what a clean delivery gives
+    out = deliver.deliver(assignment, files, by="מתן", confirm_points=0)
+    assert out["points"] == {A_LABEL: 45, B_LABEL: 55} and details_points(assignment) == {A_LABEL: 45, B_LABEL: 55}
+    assert read(ped(assignment) / "Solutions.md") == "# פתרונות חדשים\n"
+    assert "45" in read(ped(assignment) / "Rubric.md")
+
+
+def test_the_command_line_says_a_partial_delivery_is_partial(assignment, make_draft, tmp_path, monkeypatch, capsys):
+    _fail_on(monkeypatch, "Rubric.pdf")
+    assert cli.main(["deliver", "99000001", "--work", str(_work_of(tmp_path, make_draft))]) == 1
+    out = capsys.readouterr().out
+    assert "נמסר בחלקו" in out and "Rubric.pdf" in out and "לא נמסר:" not in out
+
+
+def test_the_details_are_written_under_the_lock_of_the_details_screen_and_only_if_unchanged(
+        assignment, make_draft, monkeypatch):
+    locks = []
+    real = deliver.atomic.process_lock
+    monkeypatch.setattr(deliver.atomic, "process_lock", lambda name, *a, **k: (locks.append(name), real(name, *a, **k))[1])
+    check = deliver.precheck(assignment, deliver.from_draft(make_draft((45, 55))))
+    # someone saved other points in the details screen after the precheck
+    d = grade.read_details(assignment)
+    d["rubric"]["questions"][0]["points"] = 47
+    (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    before = (assignment / paths.INFO).read_bytes()
+    with pytest.raises(deliver.NotDelivered, match="השתנה בינתיים"):
+        deliver._write_details_points(assignment, check, "מתן")
+    assert str((assignment / paths.INFO).resolve()) in locks
+    assert (assignment / paths.INFO).read_bytes() == before

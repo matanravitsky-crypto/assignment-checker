@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import re
 import tempfile
+from datetime import datetime
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import activity_log
 from grading import grade
-from moodle import atomic, paths
+from moodle import atomic, paths, schema
 
 from . import draft, skill
 
@@ -45,6 +46,16 @@ class PointsChange(NotDelivered):
         super().__init__(f"המחוון משנה את הניקוד ({'; '.join(changed)}), ו-{count} עבודות כבר נבדקו (או נבדקות) לפי הניקוד "
                          f"הקודם. לאשר: מספר העבודות הוא {count}")
         self.count, self.now, self.new = count, now, new
+
+
+class PartlyDelivered(NotDelivered):
+    """כתיבה נכשלה באמצע המסירה (קובץ נעול, דיסק): `written` מה שכבר נכתב ו-`not_written` מה שלא. מריצים שוב: הריצה
+    החוזרת מגיעה לאותו מצב (הדבר היחיד שיכול להיווסף הוא עותק ארכיון נוסף)."""
+
+    def __init__(self, written: list[str], not_written: list[str], cause: Exception):
+        super().__init__(("נמסר בחלקו" if written else "לא נמסר") + f": {cause}. נכתבו: {', '.join(written) or '—'}. "
+                         f"לא נכתבו: {', '.join(not_written)}. לסגור את מה שפותח את הקבצים ולהריץ שוב")
+        self.written, self.not_written, self.cause = written, not_written, cause
 
 
 @dataclass
@@ -259,9 +270,10 @@ def _check_the_result(a_dir: Path, files: dict[str, Path], staging: Path, check:
         if ctx.no_rubric:
             raise NotDelivered(ctx.no_rubric)
     rubric = _read_rubric(files)
-    if rubric is not None and "Rubric.md" in files:
+    staged = staging / "Rubric.md"                                 # מה שהבדיקה תקרא: החדש, ואם לא נמסר, הקיים
+    if rubric is not None and staged.is_file():
         expected = rubric_points(rubric, list(check.points_new))
-        table = grade.pedagogy_points(files["Rubric.md"].read_text(encoding="utf-8-sig"), list(check.points_new))
+        table = grade.pedagogy_points(staged.read_text(encoding="utf-8-sig"), list(check.points_new))
         for label, p in table.items():
             if label in expected and expected[label] != p:
                 raise NotDelivered(f"Rubric.md לא נבנה מחדש מ-rubric.json ({label}: {_fmt(p)} מול {_fmt(expected[label])})")
@@ -296,20 +308,31 @@ def _archive(a_dir: Path, files: dict[str, Path]) -> list[str]:
     return out
 
 
-def _write_details_points(a_dir: Path, new: dict[str, float]) -> None:
-    """רק ה-`points` של שאלות שיש להן שורה ב-`rubric.questions` של פרטי המטלה; כל שאר המפתחות והשדות כמו שהיו."""
+def _write_details_points(a_dir: Path, check: Check, by: str) -> None:
+    """רק ה-`points` של שאלות ששונו ויש להן שורה ב-`rubric.questions` של פרטי המטלה, ו-`points_confirmed` (האישור של אדם
+    במסירה); כל שאר המפתחות והשדות כמו שהיו. נעילה אחת עם מסך הפרטים של האתר (`new_details.save`)."""
     path = a_dir / paths.INFO
-    details = grade.read_details(a_dir)
-    rubric = details.get("rubric")
-    if not isinstance(rubric, dict) or not rubric.get("questions"):
-        return
-    changed = False
-    for i, q in enumerate((q for q in rubric["questions"] if isinstance(q, dict)), start=1):
-        label = str(q.get("label") or f"שאלה {i}")
-        if label in new and _num(q.get("points")) != new[label]:
-            q["points"] = _clean(new[label])
-            changed = True
-    if changed:
+    differ = {label: p for label, p in check.points_new.items() if p != check.points_now[label]}
+    with atomic.process_lock(str(path.resolve())):
+        details = grade.read_details(a_dir)
+        rubric = details.get("rubric")
+        if not isinstance(rubric, dict) or not rubric.get("questions"):
+            return
+        rows = {}
+        for i, q in enumerate((q for q in rubric["questions"] if isinstance(q, dict)), start=1):
+            label = str(q.get("label") or f"שאלה {i}")
+            if label in differ:
+                rows[label] = q
+        for label, q in rows.items():
+            if _num(q.get("points")) != check.points_now[label]:
+                raise NotDelivered(f"הניקוד של {label} ב-{paths.INFO} השתנה בינתיים ({_fmt(_num(q.get('points')))} במקום "
+                                   f"{_fmt(check.points_now[label])}): מריצים את המסירה שוב")
+        if not rows:
+            return
+        for label, q in rows.items():
+            q["points"] = _clean(differ[label])
+        details["points_confirmed"] = {"by": by, "at": datetime.now().isoformat(timespec="seconds")}
+        schema.require(schema.check_details(details))
         raw = path.read_bytes()
         atomic.write_json_atomic(path, details, bom=raw.startswith(b"\xef\xbb\xbf"),
                                  indent=2 if b"\n" in raw.strip() else None)
@@ -328,9 +351,9 @@ def deliver(a_dir: Path, files: dict[str, Path], *, by: str, confirm_points: int
             if check.blocking:
                 raise NotDelivered(check.blocking)
             _official_key_decides(a_dir, check)
+            _check_the_result(a_dir, files, st, check)         # לפני השאלה: אדם לא מאשר מסירה שתידחה
             if check.changes_points and confirm_points != check.graded:
                 raise PointsChange(check.graded, check.points_now, check.points_new)
-            _check_the_result(a_dir, files, st, check)
     except grade.GradingError as e:
         raise NotDelivered(str(e)) from e
     try:
@@ -341,31 +364,53 @@ def deliver(a_dir: Path, files: dict[str, Path], *, by: str, confirm_points: int
 
 
 def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Check) -> dict:
+    """קודם כל מה שהבדיקה לא קוראת (`Working notes`, הדוחות, Rubric.pdf, יומן השינויים), ואז מה שהיא קוראת בקבוצה צפופה:
+    קובצי ה-.md שבראש `פדגוגי/`, הניקוד בפרטי המטלה ו-Rubric.md אחרון. כתיבה שנכשלה באמצע = `PartlyDelivered`."""
     ped, notes = draft.pedagogy_dir(a_dir), draft.notes_dir(a_dir)
-    archived = _archive(a_dir, files)
     delivered: list[str] = []
-    order = [paths.RUBRIC_JSON, "findings.md"] + sorted(k for k in files if k.startswith(AGENTS)) \
-        + ["Solutions.md", "Solution methods.md", paths.GRADING_NOTES_MD, "Rubric.pdf", "Rubric.md"]
-    for key in order:
+    archived: list[str] = []
+    steps: list[tuple[str, object]] = []
+
+    def copy(key: str):
+        dest = _dest(a_dir, key)
+        return _label(a_dir, dest), lambda: atomic.write_atomic(dest, files[key].read_bytes())
+
+    steps.append(("ארכיון", lambda: archived.extend(_archive(a_dir, files))))
+    for key in [paths.RUBRIC_JSON, "findings.md"] + sorted(k for k in files if k.startswith(AGENTS)) + ["Rubric.pdf"]:
         if key in files:
-            dest = _dest(a_dir, key)
-            atomic.write_atomic(dest, files[key].read_bytes())
-            delivered.append(_label(a_dir, dest))
-    rules = skill.SKILL / "assets" / "manual-review-rules.md"
-    if not (ped / RULES).exists() and rules.is_file():
-        atomic.write_atomic(ped / RULES, rules.read_bytes())
-        delivered.append(RULES)
+            steps.append(copy(key))
     log = notes / paths.RUBRIC_LOG
     if CHANGELOG in files or line.strip():
-        text = files[CHANGELOG].read_text(encoding="utf-8-sig") if CHANGELOG in files else (
-            log.read_text(encoding="utf-8-sig") if log.is_file() else "")
-        if line.strip():
-            text = text.rstrip("\n") + ("\n" if text.strip() else "") + line.strip() + "\n"
-        atomic.write_atomic(log, text)
-        if _label(a_dir, log) not in delivered:
-            delivered.append(_label(a_dir, log))
+        def write_log():
+            text = files[CHANGELOG].read_text(encoding="utf-8-sig") if CHANGELOG in files else (
+                log.read_text(encoding="utf-8-sig") if log.is_file() else "")
+            if line.strip():
+                text = text.rstrip("\n") + ("\n" if text.strip() else "") + line.strip() + "\n"
+            atomic.write_atomic(log, text)
+        steps.append((_label(a_dir, log), write_log))
+    for key in ("Solutions.md", "Solution methods.md", paths.GRADING_NOTES_MD):   # מכאן: מה שהבדיקה קוראת
+        if key in files:
+            steps.append(copy(key))
+    rules = skill.SKILL / "assets" / "manual-review-rules.md"
+    if not (ped / RULES).exists() and rules.is_file():
+        steps.append((RULES, lambda: atomic.write_atomic(ped / RULES, rules.read_bytes())))
     differ = [label for label, p in check.points_new.items() if p != check.points_now[label]]
-    _write_details_points(a_dir, check.points_new)
+    if differ:
+        steps.append((paths.INFO, lambda: _write_details_points(a_dir, check, by)))
+    if "Rubric.md" in files:
+        steps.append(copy("Rubric.md"))
+    for i, (name, step) in enumerate(steps):
+        try:
+            step()
+        except (OSError, ValueError, NotDelivered) as e:      # ValueError: schema.Invalid
+            rest = [n for n, _ in steps[i:]]
+            try:
+                activity_log.record(a_dir, "rubric_delivery_failed", by, written=delivered, not_written=rest, error=str(e))
+            except OSError:
+                pass
+            raise PartlyDelivered(delivered, rest, e) from e
+        if name not in ("ארכיון", paths.INFO):
+            delivered.append(name)
     details = {"points_from": {label: check.points_now[label] for label in differ},
                "points_to": {label: check.points_new[label] for label in differ}} if differ else {}
     result = {"delivered": delivered, "archived": archived, "points": dict(check.points_new)}

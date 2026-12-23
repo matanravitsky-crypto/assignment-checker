@@ -9,5 +9,5 @@ INTERFACE = {
     "draft": ["LOCK_MINUTES", "pedagogy_dir", "notes_dir", "draft_dir", "Busy", "Conflict", "busy", "holding", "keep",
               "writing", "conflict_copies", "read_state", "write_state", "read_rubric", "save_rubric", "rubric_sha",
               "open_draft", "discard"],
-    "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "rubric_points", "deliver"],
+    "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "rubric_points", "deliver"],
 }

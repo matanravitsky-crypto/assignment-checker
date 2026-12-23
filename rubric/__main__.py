@@ -50,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {label}: {_num(e.now[label])} ← {_num(e.new[label])}")
         print(f"אחרי שאדם אישר, מריצים שוב עם --confirm-points {e.count}")
         return 2
+    except deliver.PartlyDelivered as e:
+        print(str(e))
+        return 1
     except (deliver.NotDelivered, FileNotFoundError, paths.TwoFolders, OSError) as e:
         print(f"לא נמסר: {e}")
         return 1
