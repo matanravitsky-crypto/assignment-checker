@@ -480,6 +480,8 @@ LABELS = ["דף קבוצות 11", "דף קבוצות 12", "דף מספרים מ�
 RUNNING_HERE = "בדיקה של המטלה הזאת רצה עכשיו"
 KEY_REFUSAL = "למטלה יש מכוון: הניקוד נלקח ממנו"
 TABLE_REFUSAL = "במטלה יש מחוון: הניקוד נלקח ממנו; משנים אותו שם"
+SECTIONS_IN_KEY = "הסעיפים מוגדרים גם במכוון של המטלה; משנים אותם שם"
+SECTIONS_IN_RUBRIC = "הסעיפים מוגדרים גם במחוון של המטלה; משנים אותם שם"
 TABLE = "| שאלה | ניקוד |\n|---|---|\n" + "".join(f"| {l.split(' ', 1)[1]} | 20 |\n" for l in LABELS)
 
 
@@ -508,6 +510,7 @@ def test_details_round_trip(server, root):
     st, got = get_details(server)
     assert st == 200 and got["labels"] == LABELS
     assert got["graded"] == 0 and got["approved"] == 0 and got["pointsConfirmed"] is None and got["key"] is False
+    assert got["pedagogyRubric"] is False
     assert {p["from"] for p in got["points"]} == {""} and [p["label"] for p in got["points"]] == LABELS
     assert all(p["points"] is None for p in got["points"])
     assert got["questions"] == original["questions"] and got["rules"] == [] and got["maxGrade"] == 100
@@ -662,27 +665,46 @@ def test_points_come_from_the_key_when_there_is_one(server, root):
     st, got = post_details(server, maxGrade=90)
     assert st == 200 and got["maxGrade"] == 90
     assert post_details(server, points=[20] * 5)[1]["error"] == KEY_REFUSAL
+    # the details' own rubric.questions under a key: their questions change in the key, with points or without (one
+    # answer, not "send points" and then "points come from the key")
+    before = info_bytes(root)
+    two = [{"sheet": "דף קבוצות", "numbers": [11, 12]}]
+    for extra in ({}, {"points": [50, 50]}, {"points": [50, 50], "sumAck": True, "confirm": True}):
+        st, got = post_details(server, questions=two, **extra)
+        assert st == 400 and got["error"] == SECTIONS_IN_KEY and info_bytes(root) == before, (extra, got)
+    # with no rubric.questions of their own the questions change alone: the key holds the points, none are asked for
+    write_info(root, {**read_info(root), "rubric": None})
+    st, got = post_details(server, questions=two)
+    assert st == 200 and got["labels"] == LABELS[:2] and [p["from"] for p in got["points"]] == ["key", "key"]
+    assert read_info(root)["rubric"] is None and read_info(root)["questions"] == two
 
 
 def test_points_come_from_the_rubric_in_the_pedagogy_folder(server, root):
-    """A rubric in פדגוגי is where grading takes the points from (grading.load_context): rubric.questions written in the
-    details would shadow it, so they are not written while the details have none of their own."""
+    """A rubric in פדגוגי holds the points (ruling A): with none of the details' own, grading takes the points from it
+    (grading.load_context); with them, grading still sends it to Claude as text next to the details' numbers. Either
+    way the points are not written here, and the view says so (pedagogyRubric)."""
     ped = _a_dir(root) / paths.PEDAGOGY[1]
     ped.mkdir()
     (ped / paths.RUBRIC_MD).write_text("# מחוון\n\n" + TABLE, encoding="utf-8")
     st, got = get_details(server)
     assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "table")] * 5 and got["key"] is False
+    assert got["pedagogyRubric"] is True
     before = info_bytes(root)
     st, got = post_details(server, points=[20] * 5)
     assert st == 400 and got["error"] == TABLE_REFUSAL and info_bytes(root) == before
     st, got = post_details(server, confirm=True)
     assert st == 200 and got["pointsConfirmed"] and "rubric" not in read_info(root)
+    # with no rubric.questions of their own the questions change alone: the folder holds the points, none are asked for
+    st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11, 12, 13]}])
+    assert st == 200 and len(got["labels"]) == 3 and {p["from"] for p in got["points"]} == {"table"}
+    assert post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11, 12]},
+                                           {"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}])[0] == 200
     # the committee's rubric.json alone (Rubric.md not rendered yet): still the rubric's, though no points are read
     (ped / paths.RUBRIC_MD).unlink()
     (ped / paths.RUBRIC_NOTES).mkdir()
     (ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).write_text('{"questions": []}', encoding="utf-8")
     st, got = get_details(server)
-    assert [(p["points"], p["from"]) for p in got["points"]] == [(None, "table")] * 5
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(None, "table")] * 5 and got["pedagogyRubric"] is True
     before = info_bytes(root)
     st, got = post_details(server, points=[20] * 5)
     assert st == 400 and got["error"] == TABLE_REFUSAL and info_bytes(root) == before
@@ -694,15 +716,26 @@ def test_points_come_from_the_rubric_in_the_pedagogy_folder(server, root):
     assert post_details(server, points=[20] * 5)[1]["error"] == TABLE_REFUSAL and info_bytes(root) == before
     # with no table and no rubric file, nothing gives points: they are written
     (ped / "Points.md").write_text("פתרונות בלבד", encoding="utf-8")
-    assert {p["from"] for p in get_details(server)[1]["points"]} == {""}
-    st, got = post_details(server, points=[20] * 5)
-    assert st == 200 and {p["from"] for p in got["points"]} == {"rubric"}
-    # once the details have their own rubric.questions, grading takes those (before the folder): they stay editable
-    (ped / paths.RUBRIC_MD).write_text(TABLE, encoding="utf-8")
     st, got = get_details(server)
-    assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "rubric")] * 5
-    st, got = post_details(server, points=[10, 30, 20, 20, 20])
-    assert st == 200 and [p["points"] for p in got["points"]] == [10, 30, 20, 20, 20]
+    assert {p["from"] for p in got["points"]} == {""} and got["pedagogyRubric"] is False
+    st, got = post_details(server, points=[20] * 5)
+    assert st == 200 and {p["from"] for p in got["points"]} == {"rubric"} and got["pedagogyRubric"] is False
+    # a rubric in the folder while the details have rubric.questions of their own: grading takes the numbers from the
+    # details ("rubric") and sends Claude the folder's too, so they change only there (ruling A)
+    for where, text in ((ped / paths.RUBRIC_MD, TABLE), (ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON, '{"questions": []}')):
+        where.write_text(text, encoding="utf-8")
+        st, got = get_details(server)
+        assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "rubric")] * 5 and got["pedagogyRubric"] is True
+        before = info_bytes(root)
+        st, got = post_details(server, points=[10, 30, 20, 20, 20])
+        assert st == 400 and got["error"] == TABLE_REFUSAL and info_bytes(root) == before, where.name
+        # and their questions: the rubric's questions too, changed there, with points or without
+        for extra in ({}, {"points": [50, 50]}):
+            st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11, 12]}], **extra)
+            assert st == 400 and got["error"] == SECTIONS_IN_RUBRIC and info_bytes(root) == before, (where.name, extra)
+        st, got = post_details(server, confirm=True, rules=["PDF אחד"])   # what is not points still saves
+        assert st == 200 and got["pointsConfirmed"]["by"] == "מתן" and read_info(root)["rubric"]["questions"][0]["points"] == 20
+        where.unlink()
 
 
 def test_a_string_rubric_moves_to_notes(server, root):
@@ -742,17 +775,51 @@ def test_points_keep_the_rest_of_each_question_and_follow_the_questions(server, 
     assert st == 200 and got["labels"] == [LABELS[0]] and read_info(root)["rubric"] is None
 
 
+def test_points_never_erase_the_criteria_of_a_question_whose_label_goes(server, root):
+    """Writing points rebuilds rubric.questions by label: a question whose label goes (a sheet renamed, say) would go
+    with its criteria and deductions, so that is refused and names them; one with nothing but its points just goes."""
+    extras = {LABELS[0]: {"deductions": [{"text": "חסר נימוק", "points": 2}]},
+              LABELS[1]: {"criteria": "נימוק מלא", "deductions": [{"text": "חשבון", "points": 1}]},
+              LABELS[2]: {"criteria": "הצגה קוטבית"}}
+    write_info(root, {**read_info(root), "rubric": {"questions": [{"label": l, "points": 20, **extras.get(l, {})} for l in LABELS]}})
+    renamed = [{"sheet": "דף הקבוצות", "numbers": [11, 12]}, {"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}]
+    before = info_bytes(root)
+    st, got = post_details(server, questions=renamed, points=[20] * 5)
+    assert st == 400 and got["error"] == "לסעיפים האלה יש במחוון קריטריונים והורדות שיימחקו: דף קבוצות 11, דף קבוצות 12"
+    assert info_bytes(root) == before
+    st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11, 12]}], points=[50, 50])
+    assert st == 400 and got["error"].endswith(": דף מספרים מרוכבים 6") and info_bytes(root) == before
+    # empty criteria and deductions hold nothing to lose: the rename goes through, and the kept question keeps its own
+    d = read_info(root)
+    for q in d["rubric"]["questions"][:2]:
+        q.update({"criteria": "", "deductions": []})
+    write_info(root, d)
+    st, got = post_details(server, questions=renamed, points=[20] * 5)
+    assert st == 200 and got["labels"] == ["דף הקבוצות 11", "דף הקבוצות 12"] + LABELS[2:]
+    qs = read_info(root)["rubric"]["questions"]
+    assert qs[0] == {"label": "דף הקבוצות 11", "points": 20} and qs[2] == {"label": LABELS[2], "points": 20, "criteria": "הצגה קוטבית"}
+
+
 def test_a_points_sum_other_than_the_max_grade_needs_its_own_tick(server, root):
     before = info_bytes(root)
     st, got = post_details(server, points=[20, 20, 20, 20, 25], maxGrade=100)
     assert st == 409 and got["needsSumAck"] is True and got["sum"] == 105 and got["maxGrade"] == 100, got
+    assert got["error"] == ("סכום הנקודות (105) שונה מהציון המקסימלי (100): הציון יחושב באופן יחסי — "
+                            "הנקודות שהתקבלו חלקי 105, כפול 100. לאשר?")
     assert info_bytes(root) == before
     st, got = post_details(server, points=[20, 20, 20, 20, 25])               # the max grade as it is (100 by default)
     assert st == 409 and got["sum"] == 105 and got["maxGrade"] == 100 and info_bytes(root) == before
     st, got = post_details(server, points=[10, 10, 10, 10, 10.5], maxGrade=60)  # the max grade after the change
     assert st == 409 and got["sum"] == 50.5 and got["maxGrade"] == 60 and info_bytes(root) == before
-    st, got = post_details(server, points=[20, 20, 20, 20, 25], sumAck=True)  # a bonus, ticked
+    st, got = post_details(server, points=[20, 20, 20, 20, 25], sumAck=True)  # said yes: grades scale by 100/105
     assert st == 200 and [p["points"] for p in got["points"]] == [20, 20, 20, 20, 25]
+    # the same points or max grade sent again change nothing, so the question is not asked again
+    for body in ({"points": [20, 20, 20, 20, 25]}, {"maxGrade": 100}, {"points": [20, 20, 20, 20, 25], "maxGrade": 100},
+                 {"points": [20, 20, 20, 20, 25], "rules": ["PDF אחד"], "confirm": True}):
+        st, got = post_details(server, **body)
+        assert st == 200, (body, got)
+    st, got = post_details(server, points=[20, 20, 20, 25, 20])            # the same sum, other points: asked again
+    assert st == 409 and got["sum"] == 105
     # a max grade changed under the details' own points is the same mismatch
     before = info_bytes(root)
     st, got = post_details(server, maxGrade=110)

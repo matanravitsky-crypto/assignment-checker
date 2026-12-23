@@ -4,23 +4,30 @@ grade and the points per question. They go into the assignment's Assignment deta
 
 1. a grading run of this assignment on this computer (409), before anything else is looked at;
 2. a details file that cannot be read as a JSON object (409): never replaced by a fresh one, which would drop its id;
-3. the input (400): the bounds of each field below, one number of points per question, and points only where grading
-   has no other source for them (below);
+3. the input (400): the bounds of each field below, one number of points per question, and points only where nothing
+   else holds them (below). When something else holds them and the details also have rubric.questions of their own,
+   the questions (labels) change there, not here. A question that writing the points would drop, while it carries
+   criteria or deductions, is refused rather than erased;
 4. works already graded (409): their questions (labels) never change; points or the max grade change only when the
    request names the exact count of graded works (`ack`). Nothing is regraded here;
-5. points written here (or the details' own points under a new max grade, when there is no key) that add up to another
-   number than the max grade (409), unless the request says it is on purpose (`sumAck`);
+5. points or a max grade that this request changes, so that the details' own points add up to another number than
+   the max grade (409): grading then scales every grade (earned / sum × max, grading.compute_grade), so the request
+   says yes to it (`sumAck`). Sending the same points or max grade again does not ask again; with a key it is not
+   asked (the key's points count);
 6. moodle.schema.check_details on the new details (400);
 7. one atomic write.
 A refusal raises Refused and writes nothing.
 
 Where grading takes the points (grading.load_context), and what `points[i].from` in the view says:
-- "key": the lecturer's official key, for every question it has points for. With a key, points are not written here;
+- "key": the lecturer's official key, for every question it has points for;
 - "rubric": the details' own rubric.questions, when they have any (before the folder). These are what `save` writes;
 - "table": with none of their own, the rubric in the assignment's פדגוגי folder (the rubric-builder's Rubric.md, its
-  Working notes/rubric.json before Rubric.md is rendered, or any points table grading finds there). rubric.questions
-  written here would hide it from grading, so points are not written then: they change in the rubric itself;
+  Working notes/rubric.json before Rubric.md is rendered, or any points table grading finds there);
 - "": no points yet.
+Points are written here only when there is no key and the פדגוגי folder holds none (`key` and `pedagogyRubric` in the
+view): with any rubric in the folder (Rubric.md / מחוון.md, or Working notes/rubric.json), whether or not the details
+have rubric.questions of their own, since grading sends the folder's rubric to Claude as text next to the details'
+numbers, and two numbers for one question must not differ. They change in the rubric (or the key) itself.
 
 Never written here: id, name, course, title, due, moodle_grade, grading_options, official_key_points and the top-level
 notes. A text `rubric` moves into rubric.notes when points are written. Written: the keys in WRITES.
@@ -57,6 +64,9 @@ UNREADABLE = (f"את {paths.INFO} של המטלה אי אפשר לקרוא, ול
               "קודם מתקנים את הקובץ.")
 KEY_POINTS = "למטלה יש מכוון: הניקוד נלקח ממנו"
 TABLE_POINTS = "במטלה יש מחוון: הניקוד נלקח ממנו; משנים אותו שם"
+SECTIONS_IN_KEY = "הסעיפים מוגדרים גם במכוון של המטלה; משנים אותם שם"
+SECTIONS_IN_RUBRIC = "הסעיפים מוגדרים גם במחוון של המטלה; משנים אותם שם"
+DROPS_CONTENT = "לסעיפים האלה יש במחוון קריטריונים והורדות שיימחקו: {labels}"
 POINTS_NEEDED = "השאלות השתנו, ובמחוון שבפרטי המטלה יש ניקוד לכל סעיף: שולחים גם ניקוד לסעיפים החדשים."
 NO_LABELS = "אין במטלה שאלות: קודם מגדירים אותן, ואז ניקוד לכל סעיף."
 ODD_RUBRIC = "המחוון בפרטי המטלה אינו אובייקט ואינו טקסט, ולכן לא כתבתי עליו ניקוד."
@@ -66,8 +76,8 @@ LABELS_GRADED = ("כבר נבדקו {n} עבודות לפי הסעיפים הא�
 NEEDS_ACK = ("כבר נבדקו {n} עבודות לפי הניקוד והציון המרבי הנוכחיים ({k} מהן אושרו). עבודות שאושרו נשארות כמו שהן, "
              "ועבודה שלא אושרה מקבלת את החדשים רק אם בודקים אותה שוב: שום עבודה לא נבדקת מחדש מעצמה. "
              "כדי לשמור, מאשרים שידוע שנבדקו {n} עבודות.")
-NEEDS_SUM_ACK = ("סכום הניקוד ({total:g}) שונה מהציון המרבי ({top:g}). אם זה בכוונה (בונוס, או הפרש מכוון), "
-                 "מסמנים שזה בכוונה ושומרים שוב.")
+NEEDS_SUM_ACK = ("סכום הנקודות ({total:g}) שונה מהציון המקסימלי ({top:g}): הציון יחושב באופן יחסי — "
+                 "הנקודות שהתקבלו חלקי {total:g}, כפול {top:g}. לאשר?")
 
 
 class Refused(Exception):
@@ -143,36 +153,38 @@ def _grading_points(a_dir: Path) -> dict[str, float] | None:
         return None
 
 
-def _table(a_dir: Path, d: dict, key_points: dict) -> dict[str, float] | None:
-    """When the rubric in פדגוגי is where grading takes the points from, label → its points there (0 = none); else
-    None. It is, when the details have no rubric.questions of their own and the folder has a rubric, or grading finds
-    points there for a question the key has none for. When grading cannot be asked (broken grading_options) it counts
-    as one, with no points known: points are not written blind."""
-    if _own_questions(d) is not None:
-        return None
-    now = _grading_points(a_dir)
+def _folder(a_dir: Path, d: dict, key_points: dict) -> tuple[bool, dict[str, float]]:
+    """(the פדגוגי folder holds the points, so they are not written here; label → grading's points from the folder,
+    when the details have no rubric.questions of their own). It holds them when it has a rubric (_pedagogy_rubric),
+    whatever the details hold; or, with no rubric.questions in the details, when grading finds points there for a
+    question the key has none for. When grading cannot be asked (broken grading_options) it holds them, with no points
+    known: points are not written blind."""
+    own = _own_questions(d) is not None
+    now = {} if own else _grading_points(a_dir)
     if now is None:
-        return {}
-    return now if _pedagogy_rubric(a_dir) or any(v for label, v in now.items() if label not in key_points) else None
+        return True, {}
+    return _pedagogy_rubric(a_dir) or any(v for label, v in now.items() if label not in key_points), now
 
 
-def _points(a_dir: Path, d: dict, labels: list[str]) -> tuple[list[dict], bool]:
-    """({label, points, from} per label as the view shows them, whether there is an official key)."""
+def _points(a_dir: Path, d: dict, labels: list[str]) -> tuple[list[dict], bool, bool]:
+    """({label, points, from} per label as the view shows them, whether there is an official key, whether the
+    פדגוגי folder holds the points)."""
     key = grading.official_key(a_dir)
     key_points = key.points if key else {}
-    own, table = _own_points(d), _table(a_dir, d, key_points)
+    own = _own_points(d)
+    folder, table = _folder(a_dir, d, key_points)
     out = []
     for label in labels:
         if label in key_points:
             p, src = key_points[label], "key"
         elif own is not None:
             p, src = (own[label], "rubric") if own.get(label) else (None, "")
-        elif table is not None:
+        elif folder:
             p, src = table.get(label) or None, "table"
         else:
             p, src = None, ""
         out.append({"label": label, "points": _plain(p), "from": src})
-    return out, key is not None
+    return out, key is not None, folder
 
 
 def _graded(a_dir: Path) -> tuple[int, int]:
@@ -183,12 +195,13 @@ def _graded(a_dir: Path) -> tuple[int, int]:
 
 def view(a_dir: Path) -> dict:
     """What #details shows of the assignment: its questions and their labels, the rules, the max grade, the points
-    per label and where each comes from, whether there is a key, who confirmed the points, and how many works are
-    graded (and approved) already."""
+    per label and where grading takes each from, whether there is a key and whether the פדגוגי folder holds the points
+    (either one: the points are read-only here), who confirmed the points, and how many works are graded (and
+    approved) already."""
     d = grading.read_details(a_dir)
     d = d if isinstance(d, dict) else {}
     labels = _labels(d)
-    points, key = _points(a_dir, d, labels)
+    points, key, folder = _points(a_dir, d, labels)
     graded, approved = _graded(a_dir)
     qs = d.get("questions") if isinstance(d.get("questions"), list) else []
     rules = d.get("submission_rules") if isinstance(d.get("submission_rules"), list) else []
@@ -197,7 +210,7 @@ def view(a_dir: Path) -> dict:
                            "numbers": q.get("numbers") if isinstance(q.get("numbers"), list) else []}
                           for q in qs if isinstance(q, dict)],
             "labels": labels, "rules": [str(r) for r in rules], "maxGrade": _plain(_max_grade(d)), "points": points,
-            "key": key,
+            "key": key, "pedagogyRubric": folder,
             "pointsConfirmed": {"by": confirmed.get("by"), "at": confirmed.get("at")} if isinstance(confirmed, dict) else None,
             "graded": graded, "approved": approved}
 
@@ -277,17 +290,19 @@ def _check_points(raw, labels: list[str]) -> list:
     return raw
 
 
-def _writable(a_dir: Path, old: dict) -> None:
-    """Points are written only where grading has no other source for them (see the top of this file)."""
+def _locked(a_dir: Path, d: dict) -> str | None:
+    """What holds the points instead of this screen (see the top of this file): "key", "folder" (the פדגוגי folder),
+    or None when they are written here."""
     if grading.official_key(a_dir) is not None:
-        raise Refused(KEY_POINTS, BAD)
-    if _table(a_dir, old, {}) is not None:
-        raise Refused(TABLE_POINTS, BAD)
+        return "key"
+    return "folder" if _folder(a_dir, d, {})[0] else None
 
 
 def _with_points(rubric, labels: list[str], points: list) -> dict:
     """The rubric with one question per label, in the labels' order, and its points. A question that was there keeps
-    its other keys (criteria, deductions), the rubric keeps its other keys, and a text rubric becomes its notes."""
+    its other keys (criteria, deductions), the rubric keeps its other keys, and a text rubric becomes its notes.
+    A question that would be left out (its label is gone, say a sheet renamed) while it carries anything besides its
+    label and points is refused (400) rather than erased."""
     if isinstance(rubric, dict):
         out = copy.deepcopy(rubric)
     elif rubric is None or rubric == "":
@@ -296,9 +311,19 @@ def _with_points(rubric, labels: list[str], points: list) -> dict:
         out = {"notes": rubric}
     else:
         raise Refused(ODD_RUBRIC, BAD)
+    olds = _own_questions({"rubric": out}) or []
+
+    def label_of(i: int, q: dict) -> str:
+        return str(q.get("label") or f"שאלה {i}")
+
     before: dict[str, dict] = {}
-    for i, q in enumerate(_own_questions({"rubric": out}) or [], start=1):
-        before.setdefault(str(q.get("label") or f"שאלה {i}"), q)
+    for i, q in enumerate(olds, start=1):
+        before.setdefault(label_of(i, q), q)
+    kept = {id(before[label]) for label in labels if label in before}
+    lost = [label_of(i, q) for i, q in enumerate(olds, start=1) if id(q) not in kept
+            and any(v not in (None, "", [], {}) for k, v in q.items() if k not in ("label", "points"))]
+    if lost:
+        raise Refused(DROPS_CONTENT.format(labels=", ".join(lost)), BAD)
     out["questions"] = [{**before.get(label, {}), "label": label, "points": p} for label, p in zip(labels, points)]
     return out
 
@@ -328,13 +353,17 @@ def _changed(a_dir: Path, old: dict, body: dict, by: str) -> dict:
     if "maxGrade" in given:
         new["max_grade"] = _check_grade(given["maxGrade"])
     labels, old_labels = _labels(new), _labels(old)
+    labels_changed, own_before = labels != old_labels, _own_questions(old) is not None
+    lock = _locked(a_dir, old) if "points" in given or labels_changed else None
+    if labels_changed and own_before and lock:      # the details' questions are the key's or the folder's rubric's too
+        raise Refused(SECTIONS_IN_KEY if lock == "key" else SECTIONS_IN_RUBRIC, BAD)
     if "points" in given:
-        _writable(a_dir, old)
+        if lock:
+            raise Refused(KEY_POINTS if lock == "key" else TABLE_POINTS, BAD)
         new["rubric"] = _with_points(old.get("rubric"), labels, _check_points(given["points"], labels))
-    elif labels != old_labels and _own_questions(old) is not None:
+    elif labels_changed and own_before:             # points are written here: the new labels need theirs
         raise Refused(POINTS_NEEDED, BAD)
 
-    labels_changed = labels != old_labels
     points_changed = "points" in given and _own_points(new) != _own_points(old)
     max_changed = "maxGrade" in given and _max_grade(new) != _max_grade(old)
     graded, approved = _graded(a_dir)
@@ -343,10 +372,10 @@ def _changed(a_dir: Path, old: dict, body: dict, by: str) -> dict:
     if graded and (points_changed or max_changed) and ack != graded:
         raise Refused(NEEDS_ACK.format(n=graded, k=approved), CONFLICT, {"needsAck": graded, "approved": approved})
 
-    # the points written here, or the details' own points under a new max grade (with a key, the key's points count,
-    # and they are not this screen's to change)
+    # points or a max grade this request changes: grading scales the grade by the sum (with a key, the key's points
+    # count, and they are not this screen's to change)
     own = _own_questions(new)
-    if own is not None and ("points" in given or max_changed) and grading.official_key(a_dir) is None:
+    if own is not None and (points_changed or max_changed) and grading.official_key(a_dir) is None:
         total, top = sum(grading.to_points(q.get("points")) for q in own), _max_grade(new)
         if abs(total - top) > 1e-9 and not sum_ack:
             raise Refused(NEEDS_SUM_ACK.format(total=total, top=top), CONFLICT,
