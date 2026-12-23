@@ -12,7 +12,7 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, paths, reviewed
 
-from . import actions, folder_view
+from . import actions, folder_view, new_details
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
 ACCEPTED, CONFLICT, UNPROCESSABLE = HTTPStatus.ACCEPTED, HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY
@@ -181,6 +181,22 @@ def _regrade(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return job, ACCEPTED
 
 
+def _grading_here(course: str, assignment: str) -> bool:
+    """A grading run of this assignment is going on this computer now (actions.grade_status), named as the run was
+    started and as /api/state compares it (course id and assignment folder)."""
+    st = actions.grade_status()
+    return bool(st.get("running")) and st.get("course") == course and st.get("assignment") == assignment
+
+
+def _details(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """Questions, rules, max grade and points of one assignment (new_details.save, its guards in order: a run here
+    first). The answer is the new view with `course` and `assignment` exactly as the request gave them."""
+    course, assignment = body.get("course"), body.get("assignment")
+    a_dir = _assignment(root, course, assignment)
+    saved = new_details.save(a_dir, body, actions.me()["name"], _grading_here(course, assignment))
+    return {"course": course, "assignment": assignment, **saved}, OK
+
+
 def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     """query: {name: [values]} as parse_qs gives it."""
     first = lambda k: (query.get(k) or [""])[0]
@@ -195,6 +211,9 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
                 return _err(NO_ASSIGNMENT_HERE)
             course_dir = _course_dir(root, first("course"))
             return {**course_settings.read(course_dir), "ownPolicy": _own_policy(course_dir)}, OK
+        if path == "/api/new/details":
+            a_dir = _assignment(root, first("course"), first("assignment"))
+            return {"course": first("course"), "assignment": first("assignment"), **new_details.view(a_dir)}, OK
     except FileNotFoundError as e:
         return _err(str(e), NOT_FOUND)
     except ValueError as e:
@@ -223,6 +242,10 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _err(NO_ASSIGNMENT_HERE)
             course_dir = _course_dir(root, body.get("course"))
             return course_settings.save(course_dir, actions.me()["name"], body.get("settings")), OK
+        if path == "/api/new/details":
+            return _details(root, body)
+    except new_details.Refused as e:
+        return {"error": e.text, **e.extra}, e.status
     except FileNotFoundError as e:
         return _err(str(e), NOT_FOUND)
     except ValueError as e:

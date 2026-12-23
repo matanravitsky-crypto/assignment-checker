@@ -2,6 +2,7 @@
 calling and what they may do; without one the server works as before."""
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
@@ -344,7 +345,7 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     from dashboard import new_api
     source = Path(new_api.__file__).read_text(encoding="utf-8")
     found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
-    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade"}
+    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details"}
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -802,10 +803,14 @@ def test_a_person_of_one_course_reaches_it_in_every_semester(semesters, server):
 
 # ---------- regrade (F4, F6): one work or the manual queue, "can:grade" ----------
 # (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
-NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]})]
+NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
+              ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
-                ("POST", "/api/new/regrade",                    YES, YES, NO, YES)]
+                ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
+                ("GET",  nq("/api/new/details", assignment=HW), YES, YES, YES, YES),   # signed in, of the course
+                ("POST", "/api/new/details",                    YES, NO, NO, YES)]     # can:rubric
+POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
 @pytest.fixture
@@ -820,12 +825,13 @@ def started(monkeypatch):
 def test_each_role_reaches_only_what_it_may_in_the_new_routes(managed, server, started, method, path, admin, editor, viewer, manager):
     for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
         status, got = (get(server, path, who) if method == "GET"
-                       else post(server, path, {"course": COURSE, "assignment": HW, "ids": ["0001"]}, who))
+                       else post(server, path, {"course": COURSE, "assignment": HW, **POST_BODY[path]}, who))
         if may:
             assert status in (200, 202), (who, status, got)
         else:
             assert status in (401, 403) and "הרשאה" in got["error"], (who, status, got)
-    assert len(started) == (3 if method == "POST" else 0)   # the admin, the editor and the manager started one; the viewer not
+    # the admin, the editor and the manager started a regrade; the viewer not, and the details start nothing
+    assert len(started) == (3 if (method, path) == ("POST", "/api/new/regrade") else 0)
 
 
 def _snapshot(root):
@@ -847,3 +853,22 @@ def test_new_routes_keep_to_the_course_in_every_semester(semesters, server, star
         assert ask(COURSE, f"{UP}/{target}/{HW}") == 403
         assert ask(target, f"{UP}/{COURSE}/{HW}") == 404
     assert _snapshot(root) == before and started == []
+
+
+def test_details_land_in_the_semester_asked(semesters, server):
+    """The manager of Linear Algebra saves the rules of Linear Algebra's assignment in 2025-2026/B: that semester's
+    Assignment details.json changes and no other file anywhere in the data folder (this semester's is untouched)."""
+    root, before = semesters, _snapshot(semesters)
+    status, got = post(server, "/api/new/details", {"course": OTHER_LAID, "assignment": HW, "rules": ["x"]}, MANAGER)
+    assert status == 200 and got["rules"] == ["x"] and got["course"] == OTHER_LAID, got
+    after = _snapshot(root)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert changed == {f"{OTHER_LAID}/{HW}/{paths.INFO}"}, changed
+    assert json.loads((root / OTHER_LAID / HW / paths.INFO).read_text(encoding="utf-8"))["submission_rules"] == ["x"]
+    assert "submission_rules" not in json.loads((root / COURSE / HW / paths.INFO).read_text(encoding="utf-8"))
+    assert get(server, nq("/api/new/details", course=COURSE, assignment=HW), MANAGER)[1]["rules"] == []
+    assert get(server, nq("/api/new/details", course=OTHER_LAID, assignment=HW), VIEWER)[1]["rules"] == ["x"]
+    # the editor of Discrete Mathematics (no "rubric" in Linear Algebra, and not of the course) writes neither
+    for course in (OTHER_LAID, COURSE):
+        assert post(server, "/api/new/details", {"course": course, "assignment": HW, "rules": ["y"]}, OTHER)[0] == 403
+    assert _snapshot(root) == after

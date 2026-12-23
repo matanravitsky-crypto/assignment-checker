@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
 
 from moodle import course_settings, paths
-from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw
+from tests.dashboard.helpers import BODY, COURSE, HDR, HW, MID, call, hw
 from tests.layout import DISCRETE_ID, LINEAR, PERIOD
 
 # the keys of one assignment in /api/state, copied from dashboard/actions._assignment_view on 2026-12-21; "empty" since
@@ -471,3 +472,329 @@ def test_regrade_of_an_unknown_assignment_or_course_is_404(server, root, calls):
     assert call(server, "POST", "/api/new/regrade", {"course": "x/y/z", "assignment": HW, "ids": ["0001"]}, HDR)[0] == 404
     assert call(server, "GET", f"/api/new/regrade?course={quote(COURSE)}&assignment=nope")[0] == 404
     assert calls == []
+
+
+# ---------- the assignment's details (A5, B4): questions, rules, max grade, points ----------
+# the root fixture's assignment: five labels, no rubric, no grades, and keys this route never writes (id, due, notes...)
+LABELS = ["דף קבוצות 11", "דף קבוצות 12", "דף מספרים מרוכבים 6", "דף מספרים מרוכבים 7", "דף מספרים מרוכבים 8"]
+RUNNING_HERE = "בדיקה של המטלה הזאת רצה עכשיו"
+KEY_REFUSAL = "למטלה יש מכוון: הניקוד נלקח ממנו"
+TABLE_REFUSAL = "במטלה יש מחוון: הניקוד נלקח ממנו; משנים אותו שם"
+TABLE = "| שאלה | ניקוד |\n|---|---|\n" + "".join(f"| {l.split(' ', 1)[1]} | 20 |\n" for l in LABELS)
+
+
+def get_details(server, course=COURSE, assignment=HW):
+    return call(server, "GET", f"/api/new/details?course={quote(course)}&assignment={quote(assignment)}")
+
+
+def post_details(server, **body):
+    return call(server, "POST", "/api/new/details", {**BODY, **body}, HDR)
+
+
+def read_info(root):
+    return json.loads((_a_dir(root) / paths.INFO).read_text(encoding="utf-8"))
+
+
+def write_info(root, d):
+    (_a_dir(root) / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
+def info_bytes(root):
+    return (_a_dir(root) / paths.INFO).read_bytes()
+
+
+def test_details_round_trip(server, root):
+    original = read_info(root)
+    st, got = get_details(server)
+    assert st == 200 and got["labels"] == LABELS
+    assert got["graded"] == 0 and got["approved"] == 0 and got["pointsConfirmed"] is None and got["key"] is False
+    assert {p["from"] for p in got["points"]} == {""} and [p["label"] for p in got["points"]] == LABELS
+    assert all(p["points"] is None for p in got["points"])
+    assert got["questions"] == original["questions"] and got["rules"] == [] and got["maxGrade"] == 100
+    assert got["course"] == COURSE and got["assignment"] == HW            # echoed as asked (P4)
+    st, got = post_details(server, points=[20, 20, 20, 20, 20], rules=["PDF אחד"], maxGrade=100, confirm=True)
+    assert st == 200 and [p["points"] for p in got["points"]] == [20] * 5 and got["pointsConfirmed"]["by"]
+    assert {p["from"] for p in got["points"]} == {"rubric"} and got["rules"] == ["PDF אחד"] and got["maxGrade"] == 100
+    assert got["course"] == COURSE and got["assignment"] == HW
+    d = read_info(root)
+    assert d["rubric"]["questions"][0] == {"label": "דף קבוצות 11", "points": 20} and d["submission_rules"] == ["PDF אחד"]
+    assert [q["label"] for q in d["rubric"]["questions"]] == LABELS and d["max_grade"] == 100
+    assert d["id"] == MID and d["due"] == "2026-10-26T23:59:00+02:00"           # untouched
+    for k in ("name", "course", "title", "notes", "questions", "course_title", "course_id"):
+        assert d[k] == original[k], k
+    assert d["points_confirmed"] == {"by": "מתן", "at": d["points_confirmed"]["at"]} and d["details_by"] == "מתן"
+    assert datetime.fromisoformat(d["details_at"]) and datetime.fromisoformat(d["points_confirmed"]["at"])
+    assert len(d["details_at"]) == len("2026-12-23T10:00:00")                  # to the second
+    assert get_details(server)[1]["pointsConfirmed"] == d["points_confirmed"]
+    # fields left out stay as they are
+    st, got = post_details(server, rules=["PDF אחד", "כל שאלה בעמוד משלה"])
+    assert st == 200 and read_info(root)["rubric"] == d["rubric"] and read_info(root)["max_grade"] == 100
+    assert read_info(root)["submission_rules"] == ["PDF אחד", "כל שאלה בעמוד משלה"]
+    # new questions with their points: the labels follow, and the rest stays
+    questions = [{"sheet": "  דף וקטורים ", "numbers": [3, 1]}, {"sheet": "דף מטריצות", "numbers": [2]}]
+    st, got = post_details(server, questions=questions, points=[30, 30, 40])
+    assert st == 200 and got["labels"] == ["דף וקטורים 3", "דף וקטורים 1", "דף מטריצות 2"]
+    assert got["questions"] == [{"sheet": "דף וקטורים", "numbers": [3, 1]}, {"sheet": "דף מטריצות", "numbers": [2]}]
+    assert read_info(root)["questions"] == got["questions"] and read_info(root)["id"] == MID
+
+
+def test_details_refuse_bad_input_and_write_nothing(server, root):
+    same = lambda: info_bytes(root)
+    before = same()
+    one = lambda **q: {"questions": [{"sheet": "דף קבוצות", "numbers": [11], **q}]}
+    bad = [
+        {"questions": [{"sheet": "דף קבוצות", "numbers": [11]}, {"sheet": "דף קבוצות", "numbers": [11, 12]}]},  # a label twice
+        one(numbers=[]), one(numbers=[1000]), one(numbers=[True]), one(numbers=[0]), one(numbers=[11, 11]),
+        one(numbers=["11"]), one(numbers=[1.5]), one(numbers=list(range(1, 42))), one(numbers=11),
+        one(sheet=""), one(sheet="   "), one(sheet="א" * 61), one(sheet="דף\nקבוצות"), one(sheet="דף\u2028קבוצות"),
+        one(sheet=5), {"questions": []}, {"questions": "דף קבוצות 11"}, {"questions": ["דף קבוצות"]},
+        {"questions": [{"sheet": f"דף {i}", "numbers": [1]} for i in range(41)]},
+        {"points": [0.3, 20, 20, 20, 20]}, {"points": [20, 20]}, {"points": [0, 25, 25, 25, 25]},
+        {"points": [1000.5, 20, 20, 20, 20]}, {"points": [True, 20, 20, 20, 20]}, {"points": ["20", 20, 20, 20, 20]},
+        {"points": [float("nan"), 20, 20, 20, 20]}, {"points": [float("inf"), 20, 20, 20, 20]}, {"points": 100},
+        {"questions": [{"sheet": "דף קבוצות", "numbers": [11, 12]}], "points": [20] * 5},  # five points, two labels after
+        {"maxGrade": 0}, {"maxGrade": 1001}, {"maxGrade": True}, {"maxGrade": "100"}, {"maxGrade": float("nan")},
+        {"rules": ["כלל"] * 31}, {"rules": ["א" * 501]}, {"rules": "PDF אחד"}, {"rules": [5]}, {"rules": ["   "]},
+        {"confirm": "yes"}, {"ack": "2"}, {"ack": True}, {"ack": -1}, {"sumAck": "yes"},
+        {},                                                                     # nothing to save
+    ]
+    for body in bad:
+        st, got = post_details(server, **body)
+        assert st == 400 and isinstance(got["error"], str) and got["error"], (body, st, got)
+        assert same() == before, body
+    st, got = post_details(server, questions=bad[0]["questions"])
+    assert got["error"] == "סעיף כפול: דף קבוצות 11"
+    # the bounds themselves are taken
+    edge = {"questions": [{"sheet": "א" * 60, "numbers": list(range(960, 1000))}] + [{"sheet": f"דף {i}", "numbers": [1]} for i in range(39)],
+            "rules": ["א" * 500] * 30, "maxGrade": 1000}
+    st, got = post_details(server, **edge)
+    assert st == 200 and len(got["labels"]) == 79 and got["maxGrade"] == 1000 and len(got["rules"]) == 30, got
+    st, got = post_details(server, rules=[], maxGrade=1)
+    assert st == 200 and got["rules"] == [] and got["maxGrade"] == 1
+
+
+def test_points_after_grading_need_the_count_acknowledged(server, root, monkeypatch):
+    assert post_details(server, points=[20] * 5, maxGrade=100, confirm=True)[0] == 200
+    _graded(root, "0001")
+    _graded(root, "0002", approved="יוסי (PC) 2026-12-02T09:00:00")
+    rows = grading.read_grades(_a_dir(root))
+    monkeypatch.setattr(actions, "start_grading", lambda *a, **k: pytest.fail("nothing is regraded"))
+    st, got = get_details(server)
+    assert st == 200 and got["graded"] == 2 and got["approved"] == 1
+    before = info_bytes(root)
+    new = [10, 30, 20, 20, 20]
+    st, got = post_details(server, points=new)
+    assert st == 409 and got["needsAck"] == 2 and got["approved"] == 1, got
+    assert "2 עבודות" in got["error"] and "שאושרו נשארות" in got["error"] and "לא נבדקת מחדש" in got["error"]
+    assert info_bytes(root) == before
+    for ack in (0, 1, 3):
+        st, got = post_details(server, points=new, ack=ack)
+        assert st == 409 and got["needsAck"] == 2 and info_bytes(root) == before, ack
+    st, got = post_details(server, maxGrade=90, sumAck=True)          # the max grade is the same kind of change
+    assert st == 409 and got["needsAck"] == 2 and info_bytes(root) == before
+    st, got = post_details(server, points=new, ack=2)
+    assert st == 200 and [p["points"] for p in got["points"]] == new and got["graded"] == 2
+    assert got["pointsConfirmed"] is None                               # points changed without confirm
+    assert post_details(server, points=new)[0] == 200                   # the same points again: nothing to acknowledge
+    st, got = post_details(server, maxGrade=90, sumAck=True, ack=2)
+    assert st == 200 and got["maxGrade"] == 90
+    assert post_details(server, rules=["PDF אחד"])[0] == 200            # rules never need it
+    # a change of questions (labels): refused whatever the ack
+    before = info_bytes(root)
+    two = [{"sheet": "דף קבוצות", "numbers": [11, 12]}]
+    for extra in ({}, {"ack": 0}, {"ack": 1}, {"ack": 2}, {"ack": 3}, {"ack": 2, "sumAck": True, "confirm": True}):
+        st, got = post_details(server, questions=two, points=[45, 45], **extra)
+        assert st == 409 and "כבר נבדקו 2 עבודות לפי הסעיפים האלה" in got["error"], (extra, got)
+        assert "needsAck" not in got and info_bytes(root) == before, extra
+    reordered = [{"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}, {"sheet": "דף קבוצות", "numbers": [11, 12]}]
+    st, got = post_details(server, questions=reordered, points=[20] * 5, ack=2)   # another order is another list of labels
+    assert st == 409 and info_bytes(root) == before
+    assert grading.read_grades(_a_dir(root)) == rows                    # nothing regraded, nothing re-approved
+
+
+def test_details_are_refused_while_grading_runs(server, root, monkeypatch):
+    status = {"course": COURSE, "assignment": HW, "numbers": ["0001"], "running": True, "done": {}, "report": None,
+              "summary": "", "error": "", "started_at": "2026-12-23T10:00:00", "finished_at": "", "stopping": False, "total": 1}
+    monkeypatch.setattr(actions, "grade_status", lambda: dict(status))
+    before = info_bytes(root)
+    for body in ({"rules": ["PDF אחד"]}, {"points": [20] * 5}, {"confirm": True}, {"maxGrade": 0}, {"questions": "x"}, {}):
+        st, got = post_details(server, **body)                          # before anything else, bad input too
+        assert st == 409 and got["error"].startswith(RUNNING_HERE), (body, got)
+    assert info_bytes(root) == before
+    assert get_details(server)[0] == 200                                # reading is fine
+    for other in ({"assignment": "Assignment 1"}, {"course": DISCRETE_ID}, {"running": False}):
+        status.update({"course": COURSE, "assignment": HW, "running": True, **other})
+        st, got = post_details(server, rules=["PDF אחד"])
+        assert st == 200 and got["rules"] == ["PDF אחד"], other
+
+
+def _official_key(root, points: dict):
+    (_a_dir(root) / paths.OFFICIAL_KEY_TEXT).write_text("מכוון: 20 נקודות לכל סעיף", encoding="utf-8")
+    write_info(root, {**read_info(root), "official_key_points": points})
+
+
+def test_points_come_from_the_key_when_there_is_one(server, root):
+    _official_key(root, {l: 20 for l in LABELS})
+    st, got = get_details(server)
+    assert st == 200 and got["key"] is True
+    assert [(p["label"], p["points"], p["from"]) for p in got["points"]] == [(l, 20, "key") for l in LABELS]
+    before = info_bytes(root)
+    for points in ([20] * 5, [10, 30, 20, 20, 20]):
+        st, got = post_details(server, points=points)
+        assert st == 400 and got["error"] == KEY_REFUSAL and info_bytes(root) == before
+    st, got = post_details(server, points=[20] * 5, rules=["PDF אחד"])  # nothing of a refused request is written
+    assert st == 400 and info_bytes(root) == before
+    st, got = post_details(server, confirm=True)                        # confirm alone is allowed
+    assert st == 200 and got["pointsConfirmed"]["by"] == "מתן" and {p["from"] for p in got["points"]} == {"key"}
+    d = read_info(root)
+    assert d["official_key_points"] == {l: 20 for l in LABELS} and "rubric" not in d
+    # a key with points for some questions: the others have no points source, and points are still not written here
+    _official_key(root, {LABELS[0]: 30, LABELS[1]: 30})
+    st, got = get_details(server)
+    assert [p["from"] for p in got["points"]] == ["key", "key", "", "", ""]
+    assert [p["points"] for p in got["points"]] == [30, 30, None, None, None]
+    st, got = post_details(server, points=[30, 30, 10, 15, 15])
+    assert st == 400 and got["error"] == KEY_REFUSAL
+    # the details' own points under a key are shadowed by it: a new max grade asks no sum tick for them
+    write_info(root, {**read_info(root), "rubric": {"questions": [{"label": l, "points": 20} for l in LABELS]}})
+    st, got = get_details(server)
+    assert [p["from"] for p in got["points"]] == ["key", "key", "rubric", "rubric", "rubric"]
+    st, got = post_details(server, maxGrade=90)
+    assert st == 200 and got["maxGrade"] == 90
+    assert post_details(server, points=[20] * 5)[1]["error"] == KEY_REFUSAL
+
+
+def test_points_come_from_the_rubric_in_the_pedagogy_folder(server, root):
+    """A rubric in פדגוגי is where grading takes the points from (grading.load_context): rubric.questions written in the
+    details would shadow it, so they are not written while the details have none of their own."""
+    ped = _a_dir(root) / paths.PEDAGOGY[1]
+    ped.mkdir()
+    (ped / paths.RUBRIC_MD).write_text("# מחוון\n\n" + TABLE, encoding="utf-8")
+    st, got = get_details(server)
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "table")] * 5 and got["key"] is False
+    before = info_bytes(root)
+    st, got = post_details(server, points=[20] * 5)
+    assert st == 400 and got["error"] == TABLE_REFUSAL and info_bytes(root) == before
+    st, got = post_details(server, confirm=True)
+    assert st == 200 and got["pointsConfirmed"] and "rubric" not in read_info(root)
+    # the committee's rubric.json alone (Rubric.md not rendered yet): still the rubric's, though no points are read
+    (ped / paths.RUBRIC_MD).unlink()
+    (ped / paths.RUBRIC_NOTES).mkdir()
+    (ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).write_text('{"questions": []}', encoding="utf-8")
+    st, got = get_details(server)
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(None, "table")] * 5
+    before = info_bytes(root)
+    st, got = post_details(server, points=[20] * 5)
+    assert st == 400 and got["error"] == TABLE_REFUSAL and info_bytes(root) == before
+    # a points table in another file of the folder is a source too: grading reads it
+    (ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).unlink()
+    (ped / "Points.md").write_text(TABLE, encoding="utf-8")
+    st, got = get_details(server)
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "table")] * 5
+    assert post_details(server, points=[20] * 5)[1]["error"] == TABLE_REFUSAL and info_bytes(root) == before
+    # with no table and no rubric file, nothing gives points: they are written
+    (ped / "Points.md").write_text("פתרונות בלבד", encoding="utf-8")
+    assert {p["from"] for p in get_details(server)[1]["points"]} == {""}
+    st, got = post_details(server, points=[20] * 5)
+    assert st == 200 and {p["from"] for p in got["points"]} == {"rubric"}
+    # once the details have their own rubric.questions, grading takes those (before the folder): they stay editable
+    (ped / paths.RUBRIC_MD).write_text(TABLE, encoding="utf-8")
+    st, got = get_details(server)
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(20, "rubric")] * 5
+    st, got = post_details(server, points=[10, 30, 20, 20, 20])
+    assert st == 200 and [p["points"] for p in got["points"]] == [10, 30, 20, 20, 20]
+
+
+def test_a_string_rubric_moves_to_notes(server, root):
+    write_info(root, {**read_info(root), "rubric": "טקסט"})
+    st, got = get_details(server)
+    assert {p["from"] for p in got["points"]} == {""}
+    st, got = post_details(server, points=[20] * 5)
+    assert st == 200
+    assert read_info(root)["rubric"] == {"notes": "טקסט", "questions": [{"label": l, "points": 20} for l in LABELS]}
+
+
+def test_points_keep_the_rest_of_each_question_and_follow_the_questions(server, root):
+    rubric = {"notes": "הערות", "source": "ידני",
+              "questions": [{"label": l, "points": 20, **({"criteria": "נימוק מלא", "deductions": [{"text": "חסר נימוק", "points": 2}]}
+                                                          if i == 0 else {})} for i, l in enumerate(LABELS)]}
+    write_info(root, {**read_info(root), "rubric": rubric})
+    st, got = post_details(server, points=[30, 10, 20, 20, 20])
+    assert st == 200
+    r = read_info(root)["rubric"]
+    assert r["notes"] == "הערות" and r["source"] == "ידני"
+    assert r["questions"][0] == {"label": LABELS[0], "points": 30, "criteria": "נימוק מלא",
+                                 "deductions": [{"text": "חסר נימוק", "points": 2}]}
+    assert r["questions"][1] == {"label": LABELS[1], "points": 10}
+    # the questions change while the rubric has questions: points are needed for the new labels
+    two = [{"sheet": "דף קבוצות", "numbers": [11, 12]}]
+    before = info_bytes(root)
+    st, got = post_details(server, questions=two)
+    assert st == 400 and got["error"] and info_bytes(root) == before
+    st, got = post_details(server, questions=two, points=[50, 50])
+    assert st == 200 and got["labels"] == LABELS[:2]
+    r = read_info(root)["rubric"]
+    assert [q["label"] for q in r["questions"]] == LABELS[:2] and r["questions"][0]["criteria"] == "נימוק מלא"
+    assert [q["points"] for q in r["questions"]] == [50, 50] and r["notes"] == "הערות"
+    # with no rubric questions, the questions change alone
+    write_info(root, {**read_info(root), "rubric": None})
+    st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11]}])
+    assert st == 200 and got["labels"] == [LABELS[0]] and read_info(root)["rubric"] is None
+
+
+def test_a_points_sum_other_than_the_max_grade_needs_its_own_tick(server, root):
+    before = info_bytes(root)
+    st, got = post_details(server, points=[20, 20, 20, 20, 25], maxGrade=100)
+    assert st == 409 and got["needsSumAck"] is True and got["sum"] == 105 and got["maxGrade"] == 100, got
+    assert info_bytes(root) == before
+    st, got = post_details(server, points=[20, 20, 20, 20, 25])               # the max grade as it is (100 by default)
+    assert st == 409 and got["sum"] == 105 and got["maxGrade"] == 100 and info_bytes(root) == before
+    st, got = post_details(server, points=[10, 10, 10, 10, 10.5], maxGrade=60)  # the max grade after the change
+    assert st == 409 and got["sum"] == 50.5 and got["maxGrade"] == 60 and info_bytes(root) == before
+    st, got = post_details(server, points=[20, 20, 20, 20, 25], sumAck=True)  # a bonus, ticked
+    assert st == 200 and [p["points"] for p in got["points"]] == [20, 20, 20, 20, 25]
+    # a max grade changed under the details' own points is the same mismatch
+    before = info_bytes(root)
+    st, got = post_details(server, maxGrade=110)
+    assert st == 409 and got["needsSumAck"] is True and got["sum"] == 105 and got["maxGrade"] == 110
+    assert info_bytes(root) == before
+    assert post_details(server, maxGrade=105)[0] == 200
+    st, got = post_details(server, points=[10] * 5, maxGrade=50)
+    assert st == 200 and got["maxGrade"] == 50 and post_details(server, rules=["x"])[0] == 200
+
+
+def test_a_change_of_labels_or_points_without_confirm_removes_the_confirmation(server, root):
+    confirmed = lambda: get_details(server)[1]["pointsConfirmed"]
+    assert post_details(server, points=[20] * 5, confirm=True)[0] == 200 and confirmed()
+    for body in ({"rules": ["PDF אחד"]}, {"maxGrade": 100}, {"points": [20] * 5}, {"confirm": False, "rules": []}):
+        assert post_details(server, **body)[0] == 200 and confirmed(), body   # no change of labels or points
+    assert post_details(server, points=[30, 10, 20, 20, 20])[0] == 200 and confirmed() is None
+    assert "points_confirmed" not in read_info(root) and read_info(root)["details_by"] == "מתן"
+    assert post_details(server, confirm=True)[0] == 200 and confirmed()["by"] == "מתן"
+    two = [{"sheet": "דף קבוצות", "numbers": [11, 12]}]
+    assert post_details(server, questions=two, points=[50, 50])[0] == 200 and confirmed() is None
+    st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11]}], points=[100], confirm=True)
+    assert st == 200 and got["pointsConfirmed"]["by"] == "מתן"
+
+
+def test_a_details_file_that_cannot_be_read_or_fails_the_schema_is_never_overwritten(server, root):
+    info = _a_dir(root) / paths.INFO
+    for text in ("{not json", "[1, 2]", ""):
+        info.write_text(text, encoding="utf-8")
+        st, got = post_details(server, rules=["PDF אחד"])
+        assert st == 409 and got["error"] and info.read_text(encoding="utf-8") == text, text
+    # a valid file with a value the schema refuses (an id that is not a number): no write fixes or keeps it by the way
+    info.write_text(json.dumps({"id": "x12", "questions": []}), encoding="utf-8")
+    before = info.read_bytes()
+    st, got = post_details(server, rules=["PDF אחד"])
+    assert st == 400 and "מזהה" in got["error"] and info.read_bytes() == before
+
+
+def test_details_of_an_unknown_assignment_or_without_the_header_are_refused(server, root):
+    before = info_bytes(root)
+    assert call(server, "POST", "/api/new/details", {**BODY, "rules": ["x"]})[0] == 403
+    assert post_details(server, assignment="nope", rules=["x"])[0] == 404
+    assert post_details(server, course=f"{COURSE}/..", rules=["x"])[0] == 404
+    assert get_details(server, assignment="nope")[0] == 404
+    assert get_details(server, assignment=f"../{HW}")[0] == 404
+    assert info_bytes(root) == before
