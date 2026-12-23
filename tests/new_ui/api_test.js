@@ -276,6 +276,18 @@ testAsync("grades only: how many wait (GET api/grades) and the start after the y
   });
 });
 
+testAsync("verifyStart: POST api/upload/verify/start with the course and the assignment only", async () => {
+  await withAuth({ key: KEY, until: soon() }, async () => {
+    const [v] = await asked(async () => {
+      await NA.verifyStart({ courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0", title: "x", moodleId: "1" });
+    });
+    assert.strictEqual(v.url, "/api/upload/verify/start");
+    assert.strictEqual(v.opts.method, "POST");
+    assert.deepStrictEqual(JSON.parse(v.opts.body), { course: "2026-2027/A/Linear Algebra", assignment: "Assignment 0" });
+    assert.strictEqual(v.opts.headers["X-Session"], KEY);
+  });
+});
+
 testAsync("readiness: GET api/ready for the assignment, install and sign-in by POST; never the Chrome check", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
   const seen = await asked(async () => { await NA.ready(A); await NA.claudeInstall(); await NA.claudeLogin(true); await NA.claudeLogin(false); });

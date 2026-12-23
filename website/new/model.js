@@ -891,7 +891,7 @@
   }
   // GET api/upload is the one upload of this computer: is it this assignment's
   const sendFor = (job, a) => !!(job && a && job.course === a.courseFolder && job.assignment === a.folder);
-  const sendText = (job) => (job.phase === "grades" ? "מעלה את הציונים למודל…" : `מעלה קובץ ${Math.min((job.done || 0) + 1, job.total || 1)} מתוך ${job.total}…`);
+  const sendText = (job) => (job.phase === "verify" ? "קורא ממודל מה יש אצל כל סטודנט…" : job.phase === "grades" ? "מעלה את הציונים למודל…" : `מעלה קובץ ${Math.min((job.done || 0) + 1, job.total || 1)} מתוך ${job.total}…`);
   const sendPct = (job) => (job && job.total ? Math.round((100 * (job.done || 0)) / job.total) : 0);
   // a stop that "המשך" may resume. "mismatch" (Moodle imported, the numbers are off) and "stale" are not: a person
   // checks Moodle and prepares again, so nothing is imported twice by one click (tests/moodle/test_send_run.py)
@@ -931,6 +931,14 @@
   // the return of an assignment that someone else on the team took (website/app.js ownerOf, stageButton): its button
   // is theirs until it is taken over ("העבר אליי"). The pull stays open to everyone
   const returnOwner = (a, me) => { const o = a && a.owners && a.owners.return; return o && o.who && o.who !== me ? o : null; };
+  // the pull of an assignment that someone else on the team took: shown with "העבר אליי"; mine or nobody's: null
+  const pullOwner = (a, me) => { const o = a && a.owners && a.owners.pull; return o && o.who && o.who !== me ? o : null; };
+  // the check against Moodle read only a part of the students (a filter left on in Moodle's table): the server's line says
+  // "הציגה רק N מתוך M". Not a pass: the person clears the filter and runs it again
+  function verifyAdvice(job) {
+    const m = job && job.phase === "verify" && /הציגה רק (\d+) מתוך (\d+)/.exec(job.message || "");
+    return m ? `הטבלה במודל הציגה רק ${m[1]} מתוך ${m[2]} סטודנטים, ולכן זו לא בדיקה מלאה. מנקים את הסינון בטבלת ההגשות במודל ומריצים את הבדיקה שוב.` : "";
+  }
   // the manual pull's command (CLAUDE.md): an empty slot's first ingest also names its folders
   const pullManualCmd = (a) => `python -m moodle ingest ${a.moodleId || "<מזהה>"}${a.empty ? ` --course "${a.courseFolder}" --name "${a.folder}"` : ""}`;
 
@@ -1054,9 +1062,9 @@
   // the buttons (data-act) of each thing: a page drawn with one of them disables it, with the line as its title
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
-    pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
+    pull: ["pull-take", "pull-release", "pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
     grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
-    upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
+    upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
     settings: ["cs-save", "cs-force"],
@@ -1247,7 +1255,7 @@
     gNum, moodleTry, ownMoodlePolicy, csConflict,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, regradable, regradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
-    gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullManualCmd,
+    gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullOwner, verifyAdvice, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock, FIRST_FIRST, firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero,
     courseGroups, handedSet, reviewHanded, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,

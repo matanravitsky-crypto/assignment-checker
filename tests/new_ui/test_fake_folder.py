@@ -103,6 +103,13 @@ def test_slot_1_is_pulled_and_not_graded(state):
     assert a["pulledAt"] == "2026-12-05T00:09"
 
 
+def test_slot_1_pull_is_held_by_other(state):
+    a1 = _course(state, fake_folder.LA_ID)[1]
+    assert a1["owners"]["pull"]["who"] == fake_folder.OTHER
+    assert a1["owners"]["return"] is None
+    assert _course(state, fake_folder.LA_ID)[0]["owners"]["pull"] is None  # nobody holds Assignment 0's pull
+
+
 def test_no_student_name_anywhere(built):
     for key in built.rglob(paths.KEY):
         for line in key.read_text(encoding="utf-8-sig").splitlines()[1:]:
@@ -227,6 +234,7 @@ out = {
     "pull by script": post("/api/pull", {**where, "byScript": True}),
     "upload by script": post("/api/upload/start", {**where, "batchId": "b1", "byScript": True}),
     "upload": post("/api/upload/start", {**where, "batchId": "b1"}),
+    "verify": post("/api/upload/verify/start", where),
     "open": post("/api/open", {**where, "which": "upload"}),
 }
 httpd.shutdown()
@@ -246,6 +254,8 @@ def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
     for what in ("pull script", "pull by script", "upload by script", "upload"):
         status, body = out[what]
         assert status == 422 and "שרת בדיקה" in body.get("error", ""), (what, out[what])
+    status, body = out["verify"]  # start_verify is stubbed to a RuntimeError, which the route answers as 409 (it catches only LookupError and RuntimeError)
+    assert status == 409 and "שרת בדיקה" in body.get("error", ""), out["verify"]
     assert out["open"][0] == 200 and out["opened"] == 0  # answered, and nothing opened: os.startfile is serve's no-op
 
 

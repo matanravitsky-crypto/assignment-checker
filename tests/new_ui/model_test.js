@@ -783,6 +783,33 @@ test("runBlock: one run of an assignment at a time (website/app.js stageButton b
   assert.strictEqual(NM.runBlock("grade", { grade: true }), "");  // its own run: the page shows it
   assert.strictEqual(NM.runBlock("grade", {}), "");
 });
+test("pullOwner: someone else's pull is theirs to show, mine or nobody's is null (owners.pull, key \"<slot>:pull\")", () => {
+  const A = { owners: { pull: { who: "יוסי", at: "2026-12-05T10:00:00" }, return: { who: "דנה" } } };
+  assert.deepStrictEqual(NM.pullOwner(A, "מתן"), { who: "יוסי", at: "2026-12-05T10:00:00" });
+  assert.strictEqual(NM.pullOwner(A, "יוסי"), null);
+  assert.strictEqual(NM.pullOwner({ owners: { return: { who: "דנה" } } }, "מתן"), null);
+  assert.strictEqual(NM.pullOwner({}, "מתן"), null);
+  assert.strictEqual(NM.pullOwner(null, "מתן"), null);
+});
+test("verify: the three buttons are in ACT_THING, written in app.js, and the check is the upload's thing (can:return)", () => {
+  assert.strictEqual(NM.ACT_THING["verify-go"], "upload");
+  assert.strictEqual(NM.ACT_THING["pull-take"], "pull");
+  assert.strictEqual(NM.ACT_THING["pull-release"], "pull");
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  for (const a of ["verify-go", "pull-take", "pull-release"]) assert.ok(app.includes(`data-act="${a}"`), a);
+});
+test("verifyAdvice: a table that showed N of M students is not a pass; clear Moodle's filter and run again", () => {
+  const partial = { phase: "verify", message: "וידוא מול מודל: 8 מתוך 1000 קובצי משוב נמצאים אצל הסטודנט הנכון. לבדיקה: טבלת ההגשות במודל הציגה רק 8 מתוך 1000 סטודנטים (סינון או תצוגה חלקית: דורשים ציון), ולכן רוב הקבצים לא נבדקו." };
+  const adv = NM.verifyAdvice(partial);
+  assert.ok(adv.includes("8 מתוך 1000") && adv.includes("הסינון") && adv.includes("שוב"), adv);
+  assert.strictEqual(NM.verifyAdvice({ phase: "verify", message: "וידוא מול מודל: 5 מתוך 5. אין חריגות." }), "");
+  assert.strictEqual(NM.verifyAdvice(null), "");
+});
+test("sendText: a run of the check says it reads Moodle, not that it uploads", () => {
+  assert.ok(NM.sendText({ phase: "verify", done: 0, total: 1 }).includes("קורא"));
+  assert.ok(NM.sendText({ phase: "files", done: 0, total: 3 }).startsWith("מעלה קובץ 1 מתוך 3"));
+  assert.strictEqual(NM.sendResume({ phase: "verify", batch_id: "", stopped: "error" }), null);
+});
 test("returnOwner: someone else's return keeps its button with them (website/app.js ownerOf)", () => {
   const A = { owners: { return: { who: "דנה", at: "2026-12-21T10:00:00" }, pull: { who: "יוסי", at: "x" } } };
   assert.deepStrictEqual(NM.returnOwner(A, "מתן"), { who: "דנה", at: "2026-12-21T10:00:00" });
@@ -1577,6 +1604,13 @@ test("integrityOf: errors and warnings both in the text, info lines never shown,
   assert.strictEqual(NM.integrityOf(null, IA0).problems.length, 0);
   assert.strictEqual(NM.integrityOf([doctor(SYNC_A0, [STUCK])], null).problems.length, 0);
   assert.strictEqual(NM.integrityOf([{ ...doctor(SYNC_A0, [STUCK]), course: "2026-2027/B/Linear Algebra" }], IA0).problems.length, 0);  // the same folder name in another semester
+});
+test("verify-go and the pull's take/release are disabled with a reason for a viewer, open for staff who may", () => {
+  for (const a of ["verify-go", "pull-take", "pull-release"]) {
+    assert.ok(NM.actDenied(ME.viewer, a), "viewer " + a);
+    assert.strictEqual(NM.actDenied(ME.manager, a), "", "manager " + a);
+    assert.strictEqual(NM.actDenied(null, a), "", "no list " + a);
+  }
 });
 test("the fix is the admin's: its buttons are disabled, with the reason, for everyone else; the folder buttons are staff's", () => {
   for (const a of ["integrity-fix", "integrity-fix-yes"]) {

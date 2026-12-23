@@ -104,6 +104,8 @@
     uploadStatus: () => call("api/upload"),
     uploadPrepare: (body) => post("api/upload/prepare", body),
     uploadStart: (body) => post("api/upload/start", body),  // only after a person's yes on the prepared batch
+    // only the check against Moodle, no upload (reads only): 202 with the script to paste, as uploadStart with byScript
+    verifyStart: (A) => post("api/upload/verify/start", { course: A.courseFolder, assignment: A.folder }),
     uploadStop: () => post("api/upload/stop", {}),
     // grades only, when every marked work is already in Moodle (website/app.js prepareLocalGrades, startLocalGrades):
     // how many wait, then the start, after the person's yes; with byScript the answer has the script to paste

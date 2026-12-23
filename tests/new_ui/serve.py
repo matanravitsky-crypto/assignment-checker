@@ -155,6 +155,11 @@ def patch(tmp: Path, claude: str = "none") -> None:
     console_script.build = not_connected
     console_script.build_upload = not_connected
     actions.pull_script = not_connected
+
+    def no_verify(*a, **k):  # the route catches only LookupError and RuntimeError (a UserError would not be answered)
+        raise RuntimeError("שרת בדיקה: אין כאן מודל, ולכן אין מה לבדוק מולו.")
+
+    actions.start_verify = no_verify
     actions._list_from_script = not_connected
 
     class NoScriptDriver(script_upload.ScriptDriver):  # a subclass, so isinstance checks in actions still work

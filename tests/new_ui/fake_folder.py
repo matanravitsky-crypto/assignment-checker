@@ -13,6 +13,7 @@ moodle/new_folders.open_years opens them), and:
           Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
+          OTHER holds its pull (the page offers "העבר אליי").
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
@@ -238,6 +239,8 @@ def build(target: Path) -> Path:
     a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
+    # OTHER holds this assignment's pull: the event actions.set_task writes ("<slot>:pull", claims.set_task), as OTHER
+    claims.set_task(la, claims.task_key(PULLED, "pull"), True, who=OTHER)
 
     empty = la / EMPTY  # as new_folders.add_course opens one: details with no Moodle id, the folder to grade from
     (empty / paths.TO_GRADE).mkdir(parents=True)
