@@ -261,4 +261,22 @@ def build(target: Path) -> Path:
     report = copying.report_path(a0)
     text = report.read_text(encoding="utf-8")
     report.write_text(re.sub(r'"\d(\d{15})"', r'"a\1"', text), encoding="utf-8")  # Assignment 0 has its check (with the pair); the others never ran it
+    write_usage(root)
     return root
+
+
+def write_usage(root: Path, runs: int = 30) -> None:
+    """Made-up lines of the grading cost log, in the shape grading/claude_cli.log_usage appends to paths.USAGE_LOG
+    (at, model, purpose, input, output, cache_read, cache_write, turns, cost_usd, seconds), so dashboard/usage.summary
+    reads them as it reads real ones. Every number is invented; they hold no work and no person."""
+    rnd = random.Random(5)
+    with (root / paths.USAGE_LOG).open("w", encoding="utf-8") as f:
+        for i in range(runs):
+            opus = i % 3 == 0
+            f.write(json.dumps({
+                "at": f"2026-12-{1 + i // 3:02d}T{9 + i % 3:02d}:{rnd.randrange(60):02d}:00",
+                "model": "claude-opus-5-5" if opus else "claude-sonnet-5-5", "purpose": "grade",
+                "input": rnd.randrange(20, 90), "output": rnd.randrange(1500, 4000),
+                "cache_read": rnd.randrange(80_000, 200_000), "cache_write": rnd.randrange(20_000, 60_000),
+                "turns": 12 if opus else 5, "cost_usd": round(0.97 + rnd.random() / 10, 4) if opus else round(0.16 + rnd.random() / 20, 4),
+                "seconds": round(40 + rnd.random() * 60, 1)}) + "\n")

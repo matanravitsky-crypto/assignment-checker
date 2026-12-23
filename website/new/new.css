@@ -616,3 +616,20 @@ tr.slot-empty td b { font-weight: 500; }
 .add-start legend { font-size: 12.5px; color: var(--ink-3); padding: 0 4px; }
 .add-start label { display: flex; align-items: center; gap: 6px; }
 .add-preview { margin: 0; min-height: 1.4em; font-weight: 600; }
+
+/* the cost line, ready-made comments in the note form, the activity log (Task 8) */
+.usage-line { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 13px; color: var(--ink-2); }
+.usage-line svg { width: 16px; height: 16px; flex: none; }
+.stage-stack > .usage-line { margin: 0; }
+.chips-box { display: grid; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--sheet); color: var(--ink); cursor: pointer; text-align: start; }
+.chip:hover:not(:disabled) { border-color: var(--blue); }
+.chip:disabled { opacity: .55; cursor: default; }
+.chip.rubric { border-color: var(--blue); }
+.chip b { color: var(--ink-2); unicode-bidi: isolate; }
+.chip small { color: var(--ink-2); }
+.act-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.act-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.act-list .when { color: var(--ink-2); font-size: 12.5px; min-width: 7.5em; }
+.act-list .act-by { color: var(--ink-2); font-size: 12.5px; }

@@ -1735,5 +1735,61 @@ test("the add button is the admin's: disabled with the reason for everyone else,
   for (const a of ["add-open", "add-go"]) assert.ok(app.includes(`data-act="${a}"`), a);
 });
 
+// --- Task 8: the cost line, ready-made comments, the activity log (F8, G6, H4) ---
+// shapes as /api/state gives them: a.rubric[i] = {label, points, deductions: [{text, points}]}, a.subs[] = {id, score, q, mistakes: [[text]] per question}
+const rcWork = (id, qpts, ms) => ({ id, score: 90, q: qpts, mistakes: ms });
+const rcA = {
+  rubric: [{ label: "שאלה 1", points: 10, deductions: [{ text: "חסר נימוק", points: 2 }, { text: "טעות סימן", points: 1 }] }, { label: "שאלה 2", points: 10, deductions: [] }],
+  subs: [
+    ...[1, 2, 3, 4, 5].map((i) => rcWork("a" + i, [8, 10], [["חסר נימוק"], []])),
+    ...[1, 2, 3].map((i) => rcWork("b" + i, [7, 10], [["שכחו להוכיח"], []])),
+    ...[1, 2].map((i) => rcWork("c" + i, [9, 10], [["שגיאת חישוב"], []])),
+    { id: "x", score: 70, q: [8, 10], mistakes: [[], ["רק בשאלה 2"]] },
+  ],
+};
+const rcSub = { id: "z", score: null, q: [6, 10], mistakes: [["ניסוח לא ברור"], []] };   // being reviewed: its own text is Claude's
+const rcBig = {
+  rubric: [{ label: "שאלה 1", points: 10, deductions: Array.from({ length: 8 }, (_, i) => ({ text: "ד" + i, points: 1 })) }],
+  subs: [rcWork("a", [9], [["נפוצה"]])],
+};
+test("readyComments: the rubric's deductions, then common mistakes, then Claude's own; at most six", () => {
+  const r = NM.readyComments(rcA, 0, rcSub);
+  assert.deepStrictEqual(r.map((x) => x.src), ["rubric", "rubric", "common", "common", "claude"]);
+  assert.strictEqual(r.find((x) => x.text === "חסר נימוק").n, 5);
+  // exactly what website/app.js readyComments gives for the same input
+  assert.deepStrictEqual(r, [
+    { text: "חסר נימוק", pts: 2, src: "rubric", n: 5 },
+    { text: "טעות סימן", pts: 1, src: "rubric", n: 0 },
+    { text: "שכחו להוכיח", pts: 3, src: "common", n: 3 },
+    { text: "שגיאת חישוב", pts: 1, src: "common", n: 2 },
+    { text: "ניסוח לא ברור", pts: 4, src: "claude", n: 0 },
+  ]);
+  assert.strictEqual(NM.readyComments(rcBig, 0, rcSub).length, 6);
+  assert.deepStrictEqual(NM.readyComments(rcA, 1, rcSub).map((x) => x.text), ["רק בשאלה 2"]);   // other question's mistakes stay out
+});
+test("commonMistakes: by count, then text, at most the limit", () => {
+  assert.deepStrictEqual(NM.commonMistakes(rcA, 0), [{ text: "חסר נימוק", count: 5 }, { text: "שכחו להוכיח", count: 3 }, { text: "שגיאת חישוב", count: 2 }]);
+  assert.deepStrictEqual(NM.commonMistakes(rcA, 0, 2).map((x) => x.text), ["חסר נימוק", "שכחו להוכיח"]);
+  const tie = { rubric: [{ label: "q", points: 5 }], subs: [rcWork("1", [4], [["ב"]]), rcWork("2", [4], [["א"]])] };
+  assert.deepStrictEqual(NM.commonMistakes(tie, 0), [{ text: "א", count: 1 }, { text: "ב", count: 1 }]);
+  assert.deepStrictEqual(NM.commonMistakes({ rubric: [], subs: [] }, 0), []);
+});
+test("usageLine: empty without usage, else the cost, the runs and that it is an API equivalent", () => {
+  assert.strictEqual(NM.usageLine(null), "");
+  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120 }), "עלות הבדיקה עד עכשיו: $12.3 · 120 ריצות · שווה ערך ל-API, לא חיוב");
+});
+test("activity: newest first, at most the limit, every entry has an actor", () => {
+  const a = { log: [{ at: "2026-12-01T10:00", kind: "pull", text: "p" }, { at: "2026-12-02T09:00", kind: "grade", text: "g", actor: "מתן" }, { at: "2026-11-30T09:00", kind: "return", text: "r" }] };
+  assert.deepStrictEqual(NM.activity({ log: a.log.slice(0, 2) }, 1).map((x) => x.at), ["2026-12-02T09:00"]);
+  assert.deepStrictEqual(NM.activity(a).map((x) => x.at), ["2026-12-02T09:00", "2026-12-01T10:00", "2026-11-30T09:00"]);
+  assert.deepStrictEqual(NM.activity(a, 10)[1], { at: "2026-12-01T10:00", kind: "pull", text: "p", actor: "" });
+  assert.deepStrictEqual(NM.activity({}, 5), []);
+  assert.strictEqual(a.log[0].at, "2026-12-01T10:00");   // the state's own list is not reordered
+});
+test("the usage line, the chips and the activity panel are drawn by the screens", () => {
+  for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(NEW_APP.includes(frag), frag);
+  assert.strictEqual(NM.ACT_THING["chip"], undefined);   // a chip only fills the form: not gated
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

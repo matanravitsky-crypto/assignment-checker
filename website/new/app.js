@@ -199,6 +199,10 @@
     folder: ["פתיחת התיקייה", [
       "הכפתורים פותחים בסייר הקבצים של המחשב הזה את תיקיית ההגשה, את תיקיית ההורדות (לשם מודל מוריד את ה-ZIP) או את תיקיית ההעלאה למודל.",
       "הם פותחים רק תיקייה ולא משנים בה כלום. מי שאין לו הרשאה לבדוק רואה אותם כבויים."]],
+    activity: ["יומן פעילות", [
+      "כאן כל מה שקרה בהגשה הזו בתיקייה המשותפת: משיכות, עדכוני ציונים, עריכות של ציון והעלאות למודל, מהחדש לישן.",
+      "היומן נקרא מהתיקייה: הוא לא משנה כלום, ואין בו שמות של סטודנטים, רק מספרי עבודות.",
+      "מוצגות 10 השורות האחרונות. \"הכול\" פותח את כולן."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -242,6 +246,7 @@
     // (GET api/integrity, one report per assignment, loaded after the state and never blocking it) and the admin's fix:
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
+    actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
@@ -425,6 +430,7 @@
           <footer class="stage-foot"><a class="btn ${st[k] === "now" ? "primary" : "secondary"}" href="#${href}">${go[k][0]}${go[k][1]}</a></footer>
         </article>`).join("")}
       </section>
+      ${usageHTML()}
       ${integrityHTML(A)}
       ${folderHTML(A)}
       ${copyingHTML(A)}
@@ -435,7 +441,21 @@
         <span class="sm-item"><b class="num">${NM.median(g) ?? "—"}</b><small>חציון</small></span>
         <span class="sm-item"><b class="num">${n.review}</b><small>מחכות לאדם</small></span>
         <span class="sm-item"><b class="num">${n.approved}<i>/${n.graded}</i></b><small>אושרו</small></span>
-        <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}`;
+        <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}
+      ${activityHTML(A)}`;
+  }
+
+  // the cost of grading so far (state.usage = dashboard/usage.summary): one line, an API equivalent and not a bill
+  const usageHTML = () => { const t = NM.usageLine(S.state && S.state.usage); return t ? `<p class="usage-line">${ICON.chart}<span>${esc(t)}</span></p>` : ""; };
+  // the activity log of the assignment (its state's `log`), newest first: the last 10, or all with "הכול"
+  const ACT_KIND = { pull: "משיכה", grade: "ציון", return: "העלאה", error: "שגיאה" };
+  function activityHTML(A) {
+    const all = NM.activity(A), shown = S.actAll ? all : all.slice(0, 10);
+    const body = shown.length ? `<ul class="act-list">${shown.map((e) => `<li><span class="when num">${esc(when(e.at))}</span><span class="tag ${e.kind === "error" ? "warn" : ""}">${esc(ACT_KIND[e.kind] || e.kind || "")}</span>
+          <span class="act-text">${esc(e.text)}</span>${e.actor ? `<span class="act-by">${esc(e.actor)}</span>` : ""}</li>`).join("")}</ul>
+        ${all.length > 10 ? `<div class="row-start"><button class="btn secondary small" data-act="activity-all" aria-pressed="${S.actAll}">${S.actAll ? "רק 10 אחרונות" : `הכול (${all.length})`}</button></div>` : ""}`
+      : `<p class="hint" style="margin:0">עוד לא קרה כאן כלום.</p>`;
+    return `<div style="margin-top:18px">${panel("יומן פעילות", `<div class="panel-body">${body}</div>`, { lg: "activity", meta: all.length ? `${all.length} רשומות` : "", cls: "activity" })}</div>`;
   }
 
   // ---------- שלמות הנתונים (GET api/integrity) והתיקון של האדמין (POST api/integrity/fix) ----------
@@ -1040,7 +1060,7 @@
           <p class="hint">הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
         </div></section>` : "";
     return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
-      <div class="stage-stack">${readyPanelHTML(A)}${notes}${progress}
+      <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${notes}${progress}
       ${runStepsHTML("שלבי הבדיקה", steps)}
       <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
       ${n.graded ? `<div class="row-end"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a></div>` : ""}</div>`;
@@ -1959,6 +1979,25 @@
   // the question a note is on, and its points: an edit of a note on no question changes its text only
   const questionOfEdit = (A, s, e) => (e.add ? e.qi : NM.questionOf(A, ((s.marks || [])[e.i] || {}).part));
 
+  // ready-made comments for the note being added (NM.readyComments): a click fills the text and, where points may be set, the deduction
+  const CHIP_SRC = { rubric: "מהמחוון", common: "נפוצה בהגשה", claude: "של Claude" };
+  function chipsHTML(A, s, qi, busy) {
+    const list = NM.readyComments(A, qi, s);
+    if (!list.length) return "";
+    return `<div class="chips-box"><label>הערות מוכנות</label><div class="chips" role="group" aria-label="הערות מוכנות לסעיף">${list.map((c, i) =>
+      `<button type="button" class="chip ${c.src}" data-act="chip" data-i="${i}" ${busy ? "disabled" : ""} title="${esc(CHIP_SRC[c.src])}${c.n ? `, ${c.n} עבודות` : ""}">${esc(c.text)}${c.pts != null ? ` <b class="num">−${num(c.pts)}</b>` : ""}${c.n ? ` <small class="num">×${c.n}</small>` : ""}</button>`).join("")}</div></div>`;
+  }
+  function pickChip(i) {
+    const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
+    if (!e || !e.add || W.busy || !s) return;
+    const q = (A.rubric || [])[e.qi], c = q && NM.readyComments(A, e.qi, s)[i];
+    if (!c) return;
+    e.text = c.text;
+    if (c.pts != null && canPoints()) e.deduct = Math.min(Number(c.pts) || 0, Number(q.points));
+    render();
+    $("#ne-text")?.focus();
+  }
+
   function noteEditHTML(A, s, x) {
     const e = S.work.edit, rubric = A.rubric || [], busy = S.work.busy, qi = questionOfEdit(A, s, e), q = rubric[qi];
     let after = "";
@@ -1973,6 +2012,7 @@
       <label for="ne-text">טקסט ההערה (כך יופיע על העבודה)</label>
       <textarea id="ne-text" rows="3" placeholder="מה הסטודנט צריך לדעת" ${busy ? "disabled" : ""}>${esc(e.text)}</textarea>
       ${e.add ? `<label for="ne-q">סעיף</label><select id="ne-q" ${busy ? "disabled" : ""}>${qi < 0 ? `<option value="-1" selected>בחרו סעיף</option>` : ""}${rubric.map((r, i) => `<option value="${i}" ${i === qi ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select>` : ""}
+      ${e.add && q ? chipsHTML(A, s, qi, busy) : ""}
       <label>נקודות שירדו בגלל ההערה</label>
       ${q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
         : q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
@@ -3311,7 +3351,9 @@
       case "place": if (W && !W.busy && !W.edit) { W.placing = !W.placing; if (W.placing) touchBase(); else releaseBase(); render(); } return;
       case "note-edit": openEdit(btn.dataset.key); return;
       case "pts": stepPoints(Number(btn.dataset.d)); return;
+      case "chip": pickChip(Number(btn.dataset.i)); return;
       case "note-save": saveNote(); return;
+      case "activity-all": S.actAll = !S.actAll; render(); return;
       case "note-cancel": if (W && !W.busy) { W.edit = null; W.sel = null; releaseBase(); render(); } return;
       case "note-del": deleteNote(); return;
       case "rv-handed": {

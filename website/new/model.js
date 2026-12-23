@@ -172,7 +172,49 @@
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
 
-  const FILTERS = ["all", "todo", "seen", "person", "edited", "sel"];
+  // ---------- the cost line, ready-made comments, the activity log (F8, G6, H4) ----------
+  // dashboard/usage.summary as the state carries it ({costUsd, runs, ...}) or null: one line, said once on the home and grade pages.
+  // The figure is an API equivalent: grading runs on the person's own subscription and is not billed
+  const usageLine = (u) => (u ? `עלות הבדיקה עד עכשיו: $${u.costUsd} · ${u.runs} ריצות · שווה ערך ל-API, לא חיוב` : "");
+  const halfOf = (x) => Math.round(x * 2) / 2;
+  // the mistakes the graded works of the assignment have per question, as website/app.js mistakeStats: how many works, and
+  // what a mistake cost when it was the only one of its question (the median of those losses, in half points)
+  function mistakeRows(a) {
+    const qs = a.rubric || [], map = new Map();
+    (a.subs || []).filter((s) => s.score != null && Array.isArray(s.mistakes) && s.mistakes.length).forEach((s) => s.mistakes.forEach((ms, qi) => (ms || []).forEach((text) => {
+      const k = `${qi}|${text}`, e = map.get(k) || { q: qi, text, n: 0, losses: [] };
+      e.n += 1;
+      if (ms.length === 1 && s.q && qs[qi]) e.losses.push(Number(qs[qi].points) - Number(s.q[qi]));
+      map.set(k, e);
+    })));
+    return [...map.values()].map((e) => {
+      const known = ((qs[e.q] || {}).deductions || []).find((d) => d.text === e.text);
+      return { q: e.q, text: e.text, count: e.n, ded: known ? known.points : e.losses.length ? halfOf(median(e.losses)) : null };
+    }).sort((x, y) => y.count - x.count);   // stable: equal counts stay in the order they were first seen
+  }
+  // the common mistakes of one question: [{text, count}], the most common first, then by text
+  const commonMistakes = (a, qi, limit = 8) => mistakeRows(a).filter((m) => m.q === qi)
+    .map((m) => ({ text: m.text, count: m.count })).sort((x, y) => y.count - x.count || (x.text < y.text ? -1 : x.text > y.text ? 1 : 0)).slice(0, limit);
+  // what a TA can pick for a note on question qi of work `sub`: the rubric's deductions, the assignment's common mistakes
+  // (with their count), then the text Claude itself wrote on this work. At most 6. The same as website/app.js readyComments
+  function readyComments(a, qi, sub) {
+    const q = (a.rubric || [])[qi] || {}, out = new Map();
+    (q.deductions || []).forEach((d) => out.set(d.text, { text: d.text, pts: d.points, src: "rubric", n: 0 }));
+    mistakeRows(a).filter((m) => m.q === qi).slice(0, 8).forEach((m) => {
+      if (out.has(m.text)) out.get(m.text).n = m.count;
+      else out.set(m.text, { text: m.text, pts: m.ded, src: "common", n: m.count });
+    });
+    const mine = ((sub || {}).mistakes || [])[qi] || [];
+    mine.forEach((t) => {
+      if (!out.has(t)) out.set(t, { text: t, pts: mine.length === 1 && sub.q ? Number(q.points) - Number(sub.q[qi]) : null, src: "claude", n: 0 });
+    });
+    return [...out.values()].slice(0, 6);
+  }
+  // the assignment's log (actions._activity: pulls, grade files, returns, grade edits), newest first
+  const activity = (a, limit = Infinity) => ((a && a.log) || []).map((l) => ({ at: l.at, kind: l.kind, text: l.text, actor: l.actor || "" }))
+    .sort((x, y) => String(y.at || "").localeCompare(String(x.at || ""))).slice(0, limit);
+
+  const FILTERS =["all", "todo", "seen", "person", "edited", "sel"];
   function filterWorks(subs, { filter, query, seen, sel }) {
     seen = seen || new Set(); sel = sel || new Set();
     const q = String(query || "").trim();
@@ -1251,6 +1293,7 @@
     : e.to && e.action === "add" ? ROLE_NAMES[e.to] : "");
 
   const NM = { courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
+    usageLine, commonMistakes, readyComments, activity,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,

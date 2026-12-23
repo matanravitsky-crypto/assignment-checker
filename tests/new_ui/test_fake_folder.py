@@ -390,3 +390,18 @@ def test_slot_0_has_a_stuck_lock_for_the_integrity_banner(built):
     assert rep["fixable"] == ["stale_lock"] and rep["summary"]["warn"] >= 1
     other = doctor.check(built / fake_folder.LA_ID / fake_folder.PULLED).as_dict()
     assert [p for p in other["problems"] if "lock" in p["code"]] == []
+
+
+def test_the_state_has_usage(state):
+    usage = state["usage"]
+    assert usage is not None and usage["runs"] > 0
+    assert usage["costUsd"] > 0 and set(usage["models"]) == {"claude-sonnet-5-5", "claude-opus-5-5"}
+
+
+def test_the_made_up_usage_lines_have_the_shape_claude_cli_writes(built, tmp_path, monkeypatch):
+    from grading import claude_cli
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
+    claude_cli.log_usage(json.dumps({"usage": {"input_tokens": 1}, "num_turns": 2, "total_cost_usd": 0.5, "duration_ms": 1000}), "m")
+    real = json.loads((tmp_path / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
+    made = json.loads((built / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
+    assert set(made) == set(real)
