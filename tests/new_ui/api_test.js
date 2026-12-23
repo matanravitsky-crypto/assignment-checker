@@ -305,7 +305,8 @@ testAsync("readiness: GET api/ready for the assignment, install and sign-in by P
 
 const NEW_API_CALLS = [[NA.regrade, { course: "c", assignment: "a", ids: ["0001"] }], [NA.regradeQueue, { courseFolder: "c", folder: "a" }],
   [NA.details, { courseFolder: "c", folder: "a" }], [NA.saveDetails, { course: "c", assignment: "a", maxGrade: 90 }],
-  [NA.material, { courseFolder: "c", folder: "a" }], [NA.uploadMaterial, { course: "c", assignment: "a", kind: "sheet" }]];
+  [NA.material, { courseFolder: "c", folder: "a" }], [NA.uploadMaterial, { course: "c", assignment: "a", kind: "sheet" }],
+  [NA.rubric, { courseFolder: "c", folder: "a" }]];
 testAsync("regrade: POST api/new/regrade with the body as given; the queue by GET with the course and the assignment", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
   const body = { course: A.courseFolder, assignment: A.folder, ids: ["0002"], model: "claude-opus-5-5", parallel: 5, sendSolution: true, instructions: "x" };
@@ -404,6 +405,13 @@ testAsync("understand: POST api/new/course-settings/understand with the course a
   try {
     await assert.rejects(NA.understand("c", "x"), (e) => e.status === 422 && NA.describeError(e) === "שרת בדיקה: אין כאן Claude.");
   } finally { global.fetch = real; }
+});
+testAsync("rubric: GET api/new/rubric with the course and the assignment, and nothing else", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
+  const [r] = await asked(async () => { await NA.rubric(A); });
+  assert.strictEqual(r.url, "/api/new/rubric?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%202");
+  assert.strictEqual(r.opts.method || "GET", "GET");
+  assert.strictEqual(r.opts.body, undefined);
 });
 testAsync("details and material: GET with the course and the assignment, POST with the body as given", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };

@@ -2206,5 +2206,76 @@ test("#details: every path that drops the prompt goes through detDrop, which als
   }
   assert.ok(app.includes("${esc(s.file)}"), "the sheet's file name is listed");
 });
+
+// ---------- the rubric screen's state (Plan B, Task 4) ----------
+test("rubricPhase: the job here, the draft's step, and the files when there is no draft", () => {
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "build" } }), "building");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "approve" } }), "publishing");
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: null }), "interrupted");       // a restart lost the job
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: { running: false, kind: "build" } }), "interrupted");
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "dilemmas" } }), "dilemmas");
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "samples" } }), "samples");
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "approve" } }), "approve");
+  assert.strictEqual(NM.rubricPhase({ draft: null, file: { md: "rendered", approved: true } }), "approved");
+  assert.strictEqual(NM.rubricPhase({ draft: null, file: { md: "council", approved: false } }), "delivered");
+  assert.strictEqual(NM.rubricPhase({ draft: null, file: { md: "rendered", approved: false } }), "delivered");
+  assert.strictEqual(NM.rubricPhase({ draft: null, file: { md: null } }), "start");
+  assert.strictEqual(NM.rubricPhase({ draft: null, file: { md: null, pdf: true, approved: false } }), "delivered");
+  assert.strictEqual(NM.rubricPhase({}), "start");
+});
+test("rubricPhase: a draft that cannot be read does not decide; the files do", () => {
+  assert.strictEqual(NM.rubricPhase({ draft: { error: "State.json לא נקרא" }, file: { md: "rendered", approved: true } }), "approved");
+  assert.strictEqual(NM.rubricPhase({ draft: { error: "x" }, file: { md: null } }), "start");
+});
+test("rubricPhase: another computer's fresh lock with no job here is elsewhere, in front of the draft's step", () => {
+  const lock = { who: "נועה (PC-2)", since: "2026-12-23T10:00:00" };
+  assert.strictEqual(NM.rubricPhase({ lock, job: null, draft: { step: "building" } }), "elsewhere");
+  assert.strictEqual(NM.rubricPhase({ lock, draft: null, file: { md: null } }), "elsewhere");
+  assert.strictEqual(NM.rubricPhase({ lock, draft: { step: "approve" }, file: { md: "rendered" } }), "elsewhere");
+  // my own running job wins over a lock (it is mine), and without the lock the same draft is interrupted
+  assert.strictEqual(NM.rubricPhase({ lock, job: { running: true, kind: "build" } }), "building");
+  assert.strictEqual(NM.rubricPhase({ lock: null, job: null, draft: { step: "building" } }), "interrupted");
+});
+test("lockLine: who, since when and how long ago", () => {
+  const lock = { who: "נועה (PC-2)", since: "2026-12-23T10:00:00" };
+  const now = new Date("2026-12-23T10:12:00").getTime();
+  assert.strictEqual(NM.lockAgeMinutes(lock, now), 12);
+  assert.strictEqual(NM.lockAgeMinutes({ since: "garbage" }, now), null);
+  assert.strictEqual(NM.lockAgeMinutes(null, now), null);
+  const line = NM.lockLine(lock, now);
+  assert.ok(line.includes("נועה (PC-2)") && line.includes("10:00") && line.includes("12 דקות"), line);
+  assert.ok(NM.lockLine({ who: "נועה", since: "2026-12-23T07:00:00" }, now).includes("3 שעות"));
+});
+test("buildDefaultY: none below 5, every one below 50, 30 above", () => {
+  assert.deepStrictEqual([NM.buildDefaultY(3), NM.buildDefaultY(40), NM.buildDefaultY(200)], [0, 40, 30]);
+  assert.deepStrictEqual([NM.buildDefaultY(0), NM.buildDefaultY(4), NM.buildDefaultY(5), NM.buildDefaultY(49), NM.buildDefaultY(50)], [0, 0, 5, 49, 30]);
+  assert.strictEqual(NM.buildDefaultY(undefined), 0);
+});
+test("rubricSteps: four steps with their labels, and which one is now", () => {
+  const labels = ["חומרים ובנייה", "דילמות (רשות)", "5 עבודות לדוגמה (רשות)", "אישור"];
+  const states = (phase) => NM.rubricSteps(phase).map((s) => s.state);
+  assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.label), labels);
+  assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.key), ["build", "dilemmas", "samples", "approve"]);
+  assert.deepStrictEqual(states("start"), ["now", "wait", "wait", "wait"]);
+  for (const p of ["building", "interrupted", "elsewhere"]) assert.deepStrictEqual(states(p), ["now", "wait", "wait", "wait"], p);
+  assert.deepStrictEqual(states("dilemmas"), ["done", "now", "wait", "wait"]);
+  assert.deepStrictEqual(states("samples"), ["done", "done", "now", "wait"]);
+  for (const p of ["approve", "publishing", "delivered"]) assert.deepStrictEqual(states(p), ["done", "done", "done", "now"], p);
+  assert.deepStrictEqual(states("approved"), ["done", "done", "done", "done"]);
+});
+test("startItems: what the start screen lists, and where each missing one is fixed", () => {
+  const ok = { sheet: ["Exercise sheet 1 - Sets.pdf"], solution: "Official solution.pdf", key: false, points: true, pointsBy: { a: 10 }, pointsConfirmed: { by: "x" }, submissions: 40 };
+  let s = NM.startItems(ok);
+  assert.deepStrictEqual(s.items.map((i) => i.key), ["sheet", "solution", "points", "confirmed", "submissions"]);
+  assert.deepStrictEqual([s.ready, s.missing], [true, []]);
+  assert.ok(s.items.every((i) => i.ok));
+  s = NM.startItems({ sheet: [], solution: null, key: false, points: false, pointsBy: {}, pointsConfirmed: null, submissions: 0 });
+  assert.strictEqual(s.ready, false);
+  assert.deepStrictEqual(s.missing, ["דף התרגיל", "הפתרון הרשמי", "ניקוד לכל סעיף", "אישור הניקוד", "עבודות שנמשכו"]);
+  assert.deepStrictEqual(s.items.map((i) => i.link), ["#details", "#details", "#details", "#details", "#pull"]);
+  s = NM.startItems({ ...ok, points: false, pointsConfirmed: true });         // confirmed by the key or a delivered rubric
+  assert.deepStrictEqual(s.missing, ["ניקוד לכל סעיף"]);
+  assert.strictEqual(NM.startItems(null).ready, false);
+});
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

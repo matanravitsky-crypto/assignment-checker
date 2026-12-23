@@ -380,14 +380,14 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
         if key in files:
             steps.append(copy(key))
     log = notes / paths.RUBRIC_LOG
-    if CHANGELOG in files or line.strip():
-        def write_log():
-            text = files[CHANGELOG].read_text(encoding="utf-8-sig") if CHANGELOG in files else (
-                log.read_text(encoding="utf-8-sig") if log.is_file() else "")
-            if line.strip():
-                text = text.rstrip("\n") + ("\n" if text.strip() else "") + line.strip() + "\n"
-            atomic.write_atomic(log, text)
-        steps.append((_label(a_dir, log), write_log))
+    def write_log():                           # every delivery says so (draft.approved_after_delivery reads it)
+        text = files[CHANGELOG].read_text(encoding="utf-8-sig") if CHANGELOG in files else (
+            log.read_text(encoding="utf-8-sig") if log.is_file() else "")
+        for added in (f"- נמסר ({by}, {datetime.now():%Y-%m-%d})", line.strip()):   # the delivery first: the caller's line (an approval) follows it
+            if added:
+                text = text.rstrip("\n") + ("\n" if text.strip() else "") + added + "\n"
+        atomic.write_atomic(log, text)
+    steps.append((_label(a_dir, log), write_log))
     for key in ("Solutions.md", "Solution methods.md", paths.GRADING_NOTES_MD):   # מכאן: מה שהבדיקה קוראת
         if key in files:
             steps.append(copy(key))

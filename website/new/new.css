@@ -684,3 +684,15 @@ tr.slot-empty td b { font-weight: 500; }
 .det-row input[type=text] { flex: 1 1 10em; min-width: 6em; }
 .det-up { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; align-items: flex-start; }
 .det-confirm { display: inline-flex; gap: 6px; align-items: center; margin: 8px 0; }
+
+/* the rubric engine's state panel (#rubric): the four steps, the materials list */
+.rb-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.rb-steps li { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2, #f3f4f6); color: var(--muted, #6b7280); font-size: 13px; }
+.rb-steps li.now { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.rb-steps li.done { color: var(--green, #15803d); }
+.rb-n { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; font-size: 12px; }
+.rb-n svg { width: 15px; height: 15px; }
+.rb-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rb-list li { display: flex; align-items: center; gap: 8px; }
+.rb-list li.missing { color: var(--amber, #b45309); }
+.rb-list li.ok { color: var(--green, #15803d); }

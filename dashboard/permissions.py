@@ -58,6 +58,8 @@ GET = {
     "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
     "/api/new/material": SIGNED,   # דף התרגילים והפתרון הרשמי של מטלה (קריאה): כמו פרטי המטלה
     "/api/new/course-settings/understand": "can:rubric",  # POST בלבד (GET עונה 404); כמו שמירת הגדרות הקורס
+    "/api/new/rubric": SIGNED,     # מצב המחוון של מטלה (dashboard/new_rubric.py): קריאה בלבד, כמו פרטי המטלה
+    "/api/new/tex": SIGNED,        # נוסח ה-tex של המחוון (Plan B): קריאה, כמו המחוון עצמו
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
     "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
     "/api/course/options": ADMIN,  # החלון "הוספה": קורס חדש או מטלות לקורס, כמו "קורס חדש" שהוא של האדמין
@@ -107,6 +109,10 @@ POST = {
     "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון
     "/api/new/material": "can:rubric",  # דף תרגילים ופתרון רשמי שהבדיקה קוראת: כמו המחוון והמכוון
     "/api/new/course-settings/understand": "can:rubric",  # Claude קורא את המלל החופשי: מי ששומר את ההגדרות (Task 6c)
+    # מנוע המחוון (dashboard/new_rubric.py): בנייה, אישור והערות משנים מה שהבדיקה קוראת, כמו המחוון והמכוון. עד שנכתב להן
+    # POST הכתובות עונות 404 גם כאן, כמו שכתובת של POST בלבד עונה 404 ב-GET: הטבלה מכסה כל כתובת, וכל משימה מוסיפה את שלה
+    "/api/new/rubric": "can:rubric",
+    "/api/new/tex": "can:rubric",
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)

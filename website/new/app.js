@@ -222,6 +222,34 @@
       "אחרי שנבדקו עבודות הסעיפים נעולים. ניקוד או ציון מרבי משתנים רק באישור שמציין כמה עבודות כבר נבדקו.",
       "<b>הפתרון הרשמי</b> נחתך לעמודים שבוחרים ונשלח ל-Claude עם כל עבודה. דף התרגיל נשמר בתיקיית פדגוגי, ו-Claude לא קורא אותו בבדיקה.",
       "קובץ שמוחלף לא נמחק: הוא עובר ל-Earlier material."]],
+    rubricStart: ["מתחילים מחוון", [
+      "מכינים מחוון מהחומרים ומ-Y עבודות של סטודנטים. Claude רץ במחשב הזה, מהמנוי שלך, והמחוון נכנס לבדיקה רק אחרי אישור.",
+      "כאן רואים מה כבר יש: דף תרגיל, פתרון רשמי, ניקוד מאושר לכל סעיף ועבודות שנמשכו. מה שחסר מקושר למקום שבו משלימים אותו.",
+      "כל מה שמוצג נקרא מהתיקייה המשותפת. עד כאן שום דבר לא נכתב."]],
+    rubricBuilding: ["בונים מחוון", [
+      "הבנייה רצה עכשיו <b>במחשב הזה</b>, מהמנוי שלך: Claude קורא את הפתרון ואת העבודות שנבחרו וכותב טיוטה.",
+      "הטיוטה נשמרת בתיקייה המשותפת בנפרד מהמחוון שהבדיקה קוראת. שום דבר לא נכנס לבדיקה לפני אישור.",
+      "אם המחשב הופעל מחדש באמצע, הבנייה נעצרת והדף אומר זאת."]],
+    rubricElsewhere: ["מחשב אחר בונה", [
+      "בתיקייה המשותפת יש נעילה טרייה של <b>מחשב אחר</b>: הוא בונה מחוון למטלה הזאת עכשיו.",
+      "ריצה אחת בכל פעם, בכל המחשבים, כדי ששני בודקים לא יכתבו על אותם קבצים. כאן אין מה להתחיל.",
+      "נעילה ישנה מ-24 שעות נחשבת תקועה ונעלמת מעצמה."]],
+    rubricDilemmas: ["דילמות", [
+      "הוועדה לא תמיד מחליטה לבד: דילמה היא שאלה על המחוון שאדם צריך להכריע בה (למשל על חלוקת נקודות).",
+      "שלב רשות: אפשר לדלג, והוועדה תחליט לפי הכללים שלה.",
+      "ההכרעות נשמרות בטיוטה ונכנסות לגרסה הבאה של המחוון."]],
+    rubricSamples: ["5 עבודות לדוגמה", [
+      "שלב רשות: בודקים כמה עבודות לפי הטיוטה, כדי לראות איך המחוון מתנהג לפני שמאשרים.",
+      "זו בדיקה על העתק: שום ציון לא נשמר ושום דבר לא עולה למודל.",
+      "אפשר לדלג ולעבור ישר לאישור."]],
+    rubricApprove: ["אישור המחוון", [
+      "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה.",
+      "המחוון הקודם נשמר כגרסה. שינוי של ניקוד אחרי שנבדקו עבודות דורש אישור מפורש עם מספר העבודות.",
+      "מחוון שנמסר וטרם אושר נשאר \"ממתין לאישור\", ומסירה חדשה מבטלת אישור קודם."]],
+    rubricApproved: ["מחוון מאושר", [
+      "המחוון נמסר ואושר: הבדיקה הולכת לפיו (Rubric.md), והצוות קורא אותו ב-Rubric.pdf.",
+      "הערה על המחוון, גם אחרי האישור, פותחת סבב חדש מהמחוון הנוכחי ולא בונה מאפס.",
+      "עבודות שכבר נבדקו לא משתנות מעצמן."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -271,6 +299,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
+    rb: { aid: null, data: null, error: "", loading: false, timer: null },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -676,15 +705,92 @@
   function rubricView() {
     const A = cur();
     if (!A) return chooseView();
+    if (S.rb.aid !== A.id) rbLoad(A);
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
     const kind = A.noRubric || (!rubric.length && !k) ? "todo" : "done";
     const status = A.noRubric ? "אין מחוון" : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
     const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
     return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
+      ${rbHTML(A)}
       <div class="split wide-first">
         <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
         <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
       </div>`;
+  }
+  // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
+  const RB_POLL_MS = 3000;
+  const rbForget = () => { S.rb.aid = null; S.rb.data = null; S.rb.error = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  async function rbLoad(A) {
+    clearTimeout(S.rb.timer);
+    S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
+    await rbRead(A);
+  }
+  // reads the state; while a job runs here, or another computer holds the lock, it asks again in a few seconds
+  async function rbRead(A) {
+    try {
+      const r = await NA.rubric(A);
+      if (S.rb.aid !== A.id) return;
+      S.rb.data = r; S.rb.error = "";
+    } catch (e) {
+      if (S.rb.aid === A.id) S.rb.error = NA.describeError(e);
+    } finally {
+      if (S.rb.aid === A.id) {
+        S.rb.loading = false;
+        const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
+        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph)) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
+      }
+    }
+  }
+  // the phase → its title, its "מה קורה כאן" and what it shows
+  const RUBRIC_PHASES = {
+    start: { title: "מחוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r) },
+    building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
+    interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
+    elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
+    dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDraftHTML(r, "יש דילמות שאדם צריך להכריע בהן. המסך שלהן יבוא בהמשך.") },
+    samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.") },
+    approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbDraftHTML(r, "הטיוטה מוכנה לאישור. כפתור האישור יבוא בהמשך.") },
+    publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: () => `<p class="lead-line" style="margin:0">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: () => `<p class="lead-line" style="margin:0">המחוון מאושר, והבדיקה הולכת לפיו.</p>` },
+  };
+  const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
+      <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
+  function rbStartHTML(r) {
+    const m = NM.startItems(r.materials);
+    const rows = m.items.map((i) => `<li class="${i.ok ? "ok" : "missing"}"><span class="rb-n">${i.ok ? ICON.check : ICON.warn}</span>
+        <span>${esc(i.label)}</span>${i.ok ? "" : `<a class="link" href="${i.link}">להשלים</a>`}</li>`).join("");
+    const w = r.work || {};
+    return `<ul class="rb-list">${rows}</ul>
+      <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`} עבודות לדוגמה לבנייה: ${esc(NM.buildDefaultY((r.materials || {}).submissions))} (ברירת המחדל).</p>
+      ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}
+      <p class="hint">כפתור ההתחלה יבוא בהמשך: עד אז מחוון חדש בונים בסקיל rubric-builder.</p>`;
+  }
+  function rbJobHTML(r, fallback) {
+    const j = r.job || {};
+    const bar = j.total ? ` (${esc(j.current)} מתוך ${esc(j.total)})` : "";
+    return `<div class="banner">${ICON.spin}<div>${esc(j.message || fallback)}${bar}</div></div>`;
+  }
+  const rbBuildingHTML = (r) => rbJobHTML(r, "הוועדה בונה את הטיוטה…");
+  const rbInterruptedHTML = () => `<div class="banner warn" role="alert">${ICON.warn}<div>הבנייה נקטעה, כנראה כי המחשב הופעל מחדש. הטיוטה נשארה כמו שהייתה, והבנייה לא ממשיכה מעצמה.</div></div>`;
+  const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>
+    <p class="hint">ריצה אחת בכל פעם. כשהיא מסתיימת הדף מתעדכן מעצמו.</p>`;
+  function rbDraftHTML(r, text) {
+    const d = r.draft || {};
+    return `<p class="lead-line" style="margin:0 0 6px">${esc(text)}</p>
+      <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
+  }
+  function rbHTML(A) {
+    const R = S.rb;
+    if (!R.data) {
+      return panel("מחוון חדש", `<div class="panel-body">${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>`
+        : `<div class="banner">${ICON.spin}<div>קורא את מצב המחוון…</div></div>`}</div>`);
+    }
+    const r = R.data, phase = NM.rubricPhase(r), P = RUBRIC_PHASES[phase];
+    const bad = r.draft && r.draft.error
+      ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.draft.error)}<br><small>אם הקובץ לא נקרא גם אחרי שהסנכרון נגמר, צריך לזרוק את הטיוטה (הכפתור יבוא בהמשך).</small></div></div>` : "";
+    return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase)}${bad}${P.body(r)}</div>`,
+      { lg: P.lg, end: `<span class="tag ${phase === "approved" ? "ok" : phase === "start" ? "" : "warn"}">${esc(P.title)}</span>`, cls: "rb-panel" });
   }
   function rubricPanel(A) {
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0);
@@ -4102,7 +4208,8 @@
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
-    if (route() === "rubric" && was !== "rubric") refForget();  // read again each time the page opens, unless a draft waits
+    if (route() === "rubric" && was !== "rubric") { refForget(); rbForget(); }  // read again each time the page opens, unless a draft waits
+    if (route() !== "rubric" && was === "rubric") clearTimeout(S.rb.timer);
     if (route() === "details" && was !== "details") detForget();  // read again each time the page opens, unless a draft waits
     if (route() === "stats" && was !== "stats") { S.stats = null; S.statsErr = null; S.statsSig = ""; }  // read again each time the screen opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }

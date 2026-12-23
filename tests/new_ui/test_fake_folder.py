@@ -144,12 +144,14 @@ def test_serve_refuses_the_real_port(capsys):
 
 
 def test_serve_points_this_process_only_into_its_temp_dir(tmp_path, monkeypatch):
-    for k in ("ASSIGNMENT_CHECKER_ROOT", "ASSIGNMENT_DATA", "ASSIGNMENT_WORK", "DOWNLOADS_DIR", "INSTALL_SKILLS",
+    for k in ("ASSIGNMENT_CHECKER_ROOT", "ASSIGNMENT_DATA", "ASSIGNMENT_WORK", "RUBRIC_WORK", "DOWNLOADS_DIR", "INSTALL_SKILLS",
               "AUTO_UPDATE", "SCHEDULE_PULL", "PUBLIC_STATUS_GIST", "ANTHROPIC_API_KEY", "GRADER_NAME"):
         monkeypatch.setenv(k, "kept by monkeypatch")
     serve.isolate(tmp_path, None)
     assert serve.inside(paths.data_dir(), tmp_path) and serve.inside(paths.work_dir(), tmp_path)
     assert serve.inside(paths.downloads_dir(), tmp_path)
+    from rubric import work
+    assert serve.inside(work.root(), tmp_path)             # the rubric engine's pages never go to ~/.rubric-work
     import os
     assert "GRADER_NAME" not in os.environ and "ANTHROPIC_API_KEY" not in os.environ
     assert os.environ["SCHEDULE_PULL"] == "off" and os.environ["AUTO_UPDATE"] == "off"
@@ -497,3 +499,41 @@ def test_slot_0_has_a_sheet_and_a_solution(built, state):
     v = new_material.view(built / fake_folder.LA_ID / fake_folder.GRADED)
     assert v["sheets"][0]["sheet"] == 1 and v["solution"]["pages"] == 2
     assert not new_material.view(built / fake_folder.LA_ID / fake_folder.EMPTY)["sheets"]   # the empty slot starts from nothing
+
+
+def _phase(r: dict) -> str:
+    """What website/new/model.js says the rubric screen shows for this state (the real NM.rubricPhase, in Node)."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs Node.js")
+    script = ("const NM = require(process.argv[1]); process.stdout.write(NM.rubricPhase(JSON.parse(process.argv[2])));")
+    out = subprocess.run([node, "-e", script, str(ROOT / "website" / "new" / "model.js"), json.dumps(r)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+    return out.stdout
+
+
+def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_start(built):
+    """Plan B, Task 4: the made-up folder holds an approved rubric for Assignment 0 and none for Assignment 1."""
+    from dashboard import new_rubric
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ASSIGNMENT_DATA", str(built))
+        mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
+        a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
+        a1 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.PULLED)
+    assert a0["file"]["md"] == "rendered" and a0["file"]["pdf"] is True and a0["file"]["approved"] is True
+    assert a0["draft"] is None and a0["lock"] is None and a0["job"] is None and _phase(a0) == "approved"
+    assert a0["materials"]["sheet"] == ["Exercise sheet 1 - Sets.pdf"] and a0["materials"]["solution"] == "Official solution.pdf"
+    assert a0["materials"]["points"] is True and a0["materials"]["pointsConfirmed"] is True
+    assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "start"
+    assert a1["materials"]["sheet"] == [] and a1["materials"]["solution"] is None
+    assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"] is None
+
+
+def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built):
+    ped = built / fake_folder.LA_ID / fake_folder.GRADED / paths.PEDAGOGY[1]
+    md = (ped / paths.RUBRIC_MD).read_text(encoding="utf-8")
+    assert "rubric.json" in md[:600] and all(q["label"] in md for q in fake_folder.RUBRIC0)
+    log = (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).read_text(encoding="utf-8")
+    assert "- נמסר" in log and "- מאושר" in log and log.index("- נמסר") < log.index("- מאושר")

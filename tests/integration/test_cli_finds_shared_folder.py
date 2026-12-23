@@ -128,10 +128,11 @@ def test_everything_the_server_starts_works_in_the_synced_folder(synced, monkeyp
     for module in (web_server.scheduler, web_server.updater, web_server.public_status, web_server.skills):
         monkeypatch.setattr(module, "start", record(module.__name__))
     monkeypatch.setattr(web_server.actions, "refresh_status_soon", record("refresh_status_soon"))
+    monkeypatch.setattr(web_server.new_jobs, "start_sweep", record("new_jobs.start_sweep"))   # the rubric work folder's sweep
     monkeypatch.setattr(web_server, "connect_stores", lambda: None)
     monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
     web_server.serve(port=0, open_browser=False)
-    assert len(seen) == 5
+    assert len(seen) == 6
     assert set(seen.values()) == {paths.root_of(synced)}, seen
 
 
@@ -157,3 +158,53 @@ def test_no_shared_folder_is_said_not_silent(tmp_path, monkeypatch):
     out = skills.assignment_skills(tmp_path / "skills")
     assert [r["action"] for r in out] == ["error"]
     assert "סקילי המטלות לא הותקנו" in out[0]["error"]
+
+
+def test_the_server_starts_the_sweep_and_it_stays_in_the_home_folder(synced, monkeypatch):
+    """The rubric part's work folder (rendered student pages) is swept by a job the server starts. In a test it never
+    touches the real home folder: the sweep is started for the folder RUBRIC_WORK names, and the default one is poisoned."""
+    import os
+    from pathlib import Path
+
+    from dashboard import web_server
+    from rubric import work
+
+    _no_data_variable(monkeypatch)
+    poison = synced.parent / "home" / ".rubric-work"
+    monkeypatch.setattr(work, "ROOT", poison)
+    for module in (web_server.scheduler, web_server.updater, web_server.public_status, web_server.skills):
+        monkeypatch.setattr(module, "start", lambda *a, **k: None)
+    monkeypatch.setattr(web_server.actions, "refresh_status_soon", lambda: None)
+    started = []
+    monkeypatch.setattr(web_server.new_jobs, "start_sweep", lambda *a, **k: started.append(work.root()))
+    monkeypatch.setattr(web_server, "connect_stores", lambda: None)
+    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    web_server.serve(port=0, open_browser=False)
+    assert started == [Path(os.environ["RUBRIC_WORK"])] and started[0] != poison and not poison.exists()
+
+
+def test_the_self_update_waits_for_a_rubric_job(synced, monkeypatch):
+    """What the updater asks (`busy`) is web_server._busy_jobs: the grading, pull and upload jobs, the rubric jobs and the
+    night pull. A rubric build that a restart would cut off (it holds the committee's work) stops the update."""
+    from dashboard import web_server
+
+    _no_data_variable(monkeypatch)
+    monkeypatch.setattr(web_server.actions, "running_jobs", lambda: ["grading"])
+    monkeypatch.setattr(web_server.new_jobs, "running_jobs", lambda: ["rubric build"])
+    monkeypatch.setattr(web_server.scheduler, "in_night_window", lambda: True)
+    assert web_server._busy_jobs() == ["grading", "rubric build", "night pull"]
+    monkeypatch.setattr(web_server.actions, "running_jobs", lambda: [])
+    monkeypatch.setattr(web_server.new_jobs, "running_jobs", lambda: [])
+    monkeypatch.setattr(web_server.scheduler, "in_night_window", lambda: False)
+    assert web_server._busy_jobs() == []
+    # and serve gives exactly it to the updater
+    given = []
+    for module in (web_server.scheduler, web_server.public_status, web_server.skills):
+        monkeypatch.setattr(module, "start", lambda *a, **k: None)
+    monkeypatch.setattr(web_server.updater, "start", lambda port, stop, lock, busy: given.append(busy))
+    monkeypatch.setattr(web_server.actions, "refresh_status_soon", lambda: None)
+    monkeypatch.setattr(web_server.new_jobs, "start_sweep", lambda *a, **k: None)
+    monkeypatch.setattr(web_server, "connect_stores", lambda: None)
+    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    web_server.serve(port=0, open_browser=False)
+    assert given == [web_server._busy_jobs]

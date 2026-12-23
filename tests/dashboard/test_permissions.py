@@ -340,13 +340,16 @@ def test_every_address_of_the_server_is_in_the_table():
 
 
 def test_every_address_of_the_new_interface_is_in_the_table():
-    """/api/new/* is dispatched by its prefix (web_server → dashboard/new_api.py), so the scan above does not see its
-    addresses: each one new_api.py answers must be in both tables, or it is the admin's only."""
-    from dashboard import new_api
-    source = Path(new_api.__file__).read_text(encoding="utf-8")
-    found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
-    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
-                     "/api/new/course-settings/understand", "/api/new/material"}
+    """/api/new/* is dispatched by its prefix (web_server → dashboard/new_api.py, and from there /api/new/rubric* and
+    /api/new/tex* to dashboard/new_rubric.py), so the scan above does not see its addresses: each one those two files
+    answer must be in BOTH tables (a GET-only address is listed in POST too, and answers 404 there), or it is the
+    admin's only. Later tasks add their addresses to new_rubric.py and to both tables."""
+    from dashboard import new_api, new_rubric
+    found = set()
+    for module in (new_api, new_rubric):
+        found |= set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', Path(module.__file__).read_text(encoding="utf-8")))
+    assert {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
+            "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex"} <= found
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -837,14 +840,16 @@ ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b6
 # (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
 NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
               ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
-              ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET)]
+              ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET),
+              ("GET", "/api/new/rubric", None), ("GET", "/api/new/tex", None)]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
                 ("GET",  nq("/api/new/details", assignment=HW), YES, YES, YES, YES),   # signed in, of the course
                 ("POST", "/api/new/details",                    YES, NO, NO, YES),     # can:rubric
                 ("GET",  nq("/api/new/material", assignment=HW), YES, YES, YES, YES),  # signed in, of the course
-                ("POST", "/api/new/material",                   YES, NO, NO, YES)]     # can:rubric
+                ("POST", "/api/new/material",                   YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/rubric", assignment=HW),  YES, YES, YES, YES)]   # signed in, of the course
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -922,3 +927,21 @@ def test_material_lands_in_the_semester_asked(semesters, server):
     for course in (OTHER_LAID, COURSE):
         assert post(server, "/api/new/material", {"course": course, "assignment": HW, **ONE_PAGE_SHEET}, OTHER)[0] == 403
     assert _snapshot(root) == after
+
+
+def test_another_course_and_path_spellings_are_refused(managed, server):
+    """The rubric state of another course, in any semester and any spelling, is refused before anything is read: no
+    state (no moodleId) comes back. (test_new_routes_keep_to_the_course_in_every_semester runs the same spellings over
+    every route, rubric included, and checks that nothing on disk changed; this one reads what comes back.)"""
+    root = managed
+    (root / DMID / HW).mkdir(parents=True, exist_ok=True)
+    (root / DMID / HW / paths.INFO).write_text('{"id": "99000009"}', encoding="utf-8")
+    for spelled in _spellings(DMID, root):
+        status, got = get(server, nq("/api/new/rubric", course=spelled, assignment=HW), MANAGER)
+        assert status in (403, 404) and "moodleId" not in got, (spelled, status)
+    for climbing in (f"{UP}/{DMID}/{HW}", f"{UP}\\{DMID}\\{HW}"):
+        status, got = get(server, nq("/api/new/rubric", assignment=climbing), MANAGER)
+        assert status in (403, 404) and "moodleId" not in got, climbing
+    # the one the person may read answers, and the editor of another course gets nothing of it
+    assert get(server, nq("/api/new/rubric", assignment=HW), MANAGER)[0] == 200
+    assert get(server, nq("/api/new/rubric", assignment=HW), OTHER)[0] == 403

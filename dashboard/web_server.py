@@ -30,7 +30,7 @@ from datastore import ledger
 from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
 
-from . import actions, auth, folder_view, new_api, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, new_api, new_jobs, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -908,6 +908,12 @@ def connect_stores() -> None:
     grade_edit.connect_moodle_table(moodle_table.build)
 
 
+def _busy_jobs() -> list[str]:
+    """מה רץ עכשיו במחשב הזה, וההתעדכנות העצמית (dashboard/updater.py) לא מפעילה מחדש באמצעו: משיכה, בדיקה, העלאה, העתקות,
+    ריצת מחוון (new_jobs) והמשיכה של הלילה."""
+    return actions.running_jobs() + new_jobs.running_jobs() + (["night pull"] if scheduler.in_night_window() else [])
+
+
 def serve(port: int = 8765, open_browser: bool = True) -> None:
     cfg.load_env()
     connect_stores()
@@ -924,12 +930,13 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     scheduler.start(_lock)  # משיכה מתוזמנת ביום שההגשה נגמרת (dashboard/scheduler.py)
     # מתעדכנת לבד מ-GitHub כשאף אחד לא עובד עליה (dashboard/updater.py): נעצרת, ו-autostart.vbs מעלה אותה מעודכנת
-    updater.start(port, httpd.shutdown, _lock,
-                  lambda: actions.running_jobs() + (["night pull"] if scheduler.in_night_window() else []))
+    updater.start(port, httpd.shutdown, _lock, _busy_jobs)
     # לוח המספרים הציבורי באתר: רק במחשב שיש ב-.env שלו PUBLIC_STATUS_GIST (dashboard/public_status.py)
     public_status.start()
     # הסקיל exercise-grader נבנה מהקוד של המחשב הזה, כך שכל אחד בצוות מקבל את הגרסה שב-main (dashboard/skills.py)
     skills.start()
+    # תיקיית העבודה של בניית מחוון (עמודי הסטודנטים שצוירו) מתנקה מעצמה אחרי 14 ימים בלי נגיעה (rubric/work.py)
+    new_jobs.start_sweep()
     actions.refresh_status_soon()  # כבר עכשיו, כדי שהתשובה תהיה מוכנה כשהאתר נפתח
     url = f"http://localhost:{port}/"
     print(f"\nבודק חכם פועל: {url}\nכדי לעצור: Ctrl+C או לסגור את החלון.")

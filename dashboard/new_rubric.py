@@ -1,0 +1,122 @@
+"""/api/new/rubric*, /api/new/tex*: the rubric engine of the new interface (the rubric screen, `#rubric`).
+
+`new_api.get/post` hand every path of these two prefixes (`handles`) to `get` and `post` here, with the same arguments and
+the same answers: (body, status), errors as {"error": <Hebrew text>}. The course and the assignment are checked by
+`new_api._assignment`, the one check of every route of the new interface.
+
+`state(root, a_dir)` is what the screen reads, and it only reads (nothing is written, nothing is started):
+- `moodleId`: the assignment's, or None;
+- `materials`: rubric.materials (the one "ready" rule): sheet, solution, key, points, pointsBy, pointsConfirmed, submissions;
+- `file`: actions.rubric_file_state (the delivered rubric: pdf, md, rounds...), whose `approved` is "a מאושר line AFTER the
+  last נמסר line" when the changelog has delivery lines (rubric.draft.approved_after_delivery), so a new delivery needs a
+  new approval;
+- `draft`: None, or {"kind", "step", "by", "at", "y", "rendered", "report"} of Draft/State.json, or {"error": <text>} when that
+  file exists and cannot be read (the state still answers: the screen shows the text);
+- `lock`: None, or {"who", "since"} of another computer's (or process's) fresh run lock;
+- `job`: None, or the Job view of this computer's job of the assignment (dashboard/new_jobs.py);
+- `work`: {"pages": the page files kept in the local work folder, "deletesOn": when they will be deleted, or None}.
+Later tasks add `tex`, `dilemmas`, `remarks`, `rounds`, `samples`, `skill` and `calibration`.
+"""
+from __future__ import annotations
+
+from http import HTTPStatus
+from pathlib import Path
+
+from grading import grade as grading
+from rubric import deliver, draft, materials, work
+
+from . import actions, new_jobs
+
+OK, BAD, NOT_FOUND, CONFLICT = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT
+RUBRIC, TEX = "/api/new/rubric", "/api/new/tex"
+NOT_HERE = "הכתובת לא נמצאה"
+
+
+def handles(path: str) -> bool:
+    """The paths that are answered here: the two addresses and what is under them."""
+    return any(path == p or path.startswith(p + "/") for p in (RUBRIC, TEX))
+
+
+def _err(text: str, status=BAD, **extra):
+    return {"error": text, **extra}, status
+
+
+def error_of(e: Exception):
+    """(body, status) of the errors of the rubric engine, or None for any other exception (the caller raises it).
+    FileNotFoundError 404, ValueError 400; a run held by someone else (`draft.Busy`: who, since), an OneDrive conflict copy
+    (`draft.Conflict`: names), a job running here (`new_jobs.Running`), a delivery that did not happen (`NotDelivered`),
+    one that happened in part (`PartlyDelivered`: written, notWritten) and one that changes the points of graded works
+    (`PointsChange`: count, now, new) are all 409."""
+    if isinstance(e, draft.Busy):
+        return _err(str(e), CONFLICT, who=e.who, since=e.since.isoformat(timespec="seconds"))
+    if isinstance(e, draft.Conflict):
+        return _err(str(e), CONFLICT, names=e.names)
+    if isinstance(e, new_jobs.Running):
+        return _err(str(e), CONFLICT)
+    if isinstance(e, deliver.PointsChange):
+        return _err(str(e), CONFLICT, count=e.count, now=e.now, new=e.new)
+    if isinstance(e, deliver.PartlyDelivered):
+        return _err(str(e), CONFLICT, written=e.written, notWritten=e.not_written)
+    if isinstance(e, deliver.NotDelivered):
+        return _err(str(e), CONFLICT)
+    if isinstance(e, FileNotFoundError):
+        return _err(str(e), NOT_FOUND)
+    if isinstance(e, ValueError):
+        return _err(str(e))
+    return None
+
+
+def _draft_view(a_dir: Path) -> dict | None:
+    try:
+        s = draft.read_state(a_dir)
+    except ValueError as e:
+        return {"error": str(e)}
+    if s is None:
+        return None
+    return {"kind": s.get("kind"), "step": s.get("step"), "by": s.get("by"), "at": s.get("opened_at"), "y": s.get("y"),
+            "rendered": bool(s.get("rendered_from")), "report": s.get("report")}
+
+
+def _lock_view(a_dir: Path) -> dict | None:
+    held = draft.busy(a_dir)
+    return {"who": held[0], "since": held[1].isoformat(timespec="seconds")} if held else None
+
+
+def _work_view(moodle_id: str | None) -> dict:
+    try:
+        folder = work.pages_dir(moodle_id) if moodle_id else None
+        pages = sum(1 for p in folder.rglob("*") if p.is_file()) if folder is not None and folder.is_dir() else 0
+        return {"pages": pages, "deletesOn": work.deletes_on(moodle_id) if moodle_id else None}
+    except (ValueError, OSError):
+        return {"pages": 0, "deletesOn": None}       # an id that is not digits has no folder here
+
+
+def state(root: Path, a_dir: Path) -> dict:
+    moodle_id = (grading.read_details(a_dir) or {}).get("id")
+    moodle_id = str(moodle_id) if moodle_id else None
+    file = actions.rubric_file_state(a_dir, root)
+    approved = draft.approved_after_delivery(a_dir)
+    if approved is not None:
+        file["approved"] = approved
+    job = new_jobs.get(new_jobs.key_of(a_dir))
+    return {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
+            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id)}
+
+
+def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
+    from . import new_api            # new_api hands its paths to this module, so it is read here and not at the top
+    first = lambda k: (query.get(k) or [""])[0]
+    try:
+        if path == RUBRIC:
+            return state(root, new_api._assignment(root, first("course"), first("assignment"))), OK
+    except Exception as e:
+        told = error_of(e)
+        if told is None:
+            raise
+        return told
+    return _err(NOT_HERE, NOT_FOUND)
+
+
+def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
+    """Nothing is written from here yet: the build, the approval and the rest come with their tasks."""
+    return _err(NOT_HERE, NOT_FOUND)

@@ -1579,7 +1579,59 @@
     return { sheet, solution, points, missing };
   }
 
-  const NM = { labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+
+  // ---------- the rubric screen's state (GET api/new/rubric, dashboard/new_rubric.py; Plan B) ----------
+  // The phase the screen is in. A build or an approval running on THIS computer is "building" / "publishing"; another
+  // computer's fresh run lock with no job here is "elsewhere" (nothing is started over it); then the draft's step, where a
+  // draft that was building with no job and no lock is "interrupted" (a restart lost the job); a draft that cannot be read
+  // (draft.error) decides nothing and the files do; with no draft, the delivered files: approved, delivered, or start.
+  function rubricPhase(r) {
+    r = r || {};
+    const job = r.job, d = r.draft && !r.draft.error ? r.draft : null, f = r.file || {};
+    if (job && job.running && job.kind === "build") return "building";
+    if (job && job.running && job.kind === "approve") return "publishing";
+    if (r.lock && !(job && job.running)) return "elsewhere";
+    if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
+    if (!f.md && !f.pdf) return "start";
+    return f.approved ? "approved" : "delivered";
+  }
+  // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
+  const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : n < 50 ? n : 30; };
+  const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
+  // which of the four steps is done, now or waits in each phase
+  const STEP_NOW = { start: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
+  function rubricSteps(phase) {
+    const now = STEP_NOW[phase] ?? 0;
+    return RUBRIC_STEPS.map(([key, label], i) => ({ key, label, state: i < now ? "done" : i === now ? "now" : "wait" }));
+  }
+  // what the start screen lists (rubric.materials): each item, whether it is there and where a missing one is fixed. The points
+  // are "confirmed" when the details say so, or the key / a delivered rubric holds them (the server says true)
+  function startItems(m) {
+    m = m || {};
+    const items = [
+      { key: "sheet", label: "דף התרגיל", ok: !!(m.sheet && m.sheet.length), link: "#details" },
+      { key: "solution", label: "הפתרון הרשמי", ok: !!m.solution, link: "#details" },
+      { key: "points", label: "ניקוד לכל סעיף", ok: !!m.points, link: "#details" },
+      { key: "confirmed", label: "אישור הניקוד", ok: !!m.pointsConfirmed, link: "#details" },
+      { key: "submissions", label: "עבודות שנמשכו", ok: Number(m.submissions) > 0, link: "#pull" },
+    ];
+    const missing = items.filter((i) => !i.ok).map((i) => i.label);
+    return { items, missing, ready: !missing.length };
+  }
+  // how long another computer's run lock has been held, in minutes (null when the time cannot be read)
+  function lockAgeMinutes(lock, now) {
+    const t = lock && lock.since ? new Date(lock.since).getTime() : NaN;
+    return Number.isFinite(t) ? Math.max(0, Math.round((now - t) / 60000)) : null;
+  }
+  function lockLine(lock, now) {
+    const t = lock && lock.since ? new Date(lock.since) : null, age = lockAgeMinutes(lock, now);
+    if (age == null) return `${lock && lock.who ? lock.who : "מחשב אחר"} בונה את המחוון עכשיו.`;
+    const hh = String(t.getHours()).padStart(2, "0"), mm = String(t.getMinutes()).padStart(2, "0");
+    const ago = age < 60 ? `${age} דקות` : `${Math.floor(age / 60)} שעות`;
+    return `${lock.who} בונה את המחוון, מאז ${hh}:${mm} (לפני ${ago}).`;
+  }
+
+  const NM = { rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

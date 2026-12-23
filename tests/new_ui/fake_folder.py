@@ -223,6 +223,7 @@ def build(target: Path) -> Path:
     first, second = COPIED  # a copied work: the same file, as the copying check finds it
     (a0 / paths.TO_GRADE / f"{second}.pdf").write_bytes((a0 / paths.TO_GRADE / f"{first}.pdf").read_bytes())
     write_rubric_json(a0, RUBRIC0)
+    write_approved_rubric(a0, RUBRIC0)
     # what #details shows as already filed: the exercise sheet (3 pages) in פדגוגי and the official solution (2 pages) next to the details
     sheet = a0 / paths.PEDAGOGY[1] / "Exercise sheet 1 - Sets.pdf"
     sheet.parent.mkdir(parents=True, exist_ok=True)
@@ -313,6 +314,29 @@ def write_rubric_json(a: Path, rubric: list[dict]) -> None:
     path = a / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / paths.RUBRIC_JSON
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"questions": questions}, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
+    """What the rubric builder leaves in פדגוגי once a rubric is delivered and approved (rubric/deliver.py, rubric/draft.py
+    approved_after_delivery): Rubric.md as the skill's render_md.py renders it from a rubric.json, a one-page placeholder
+    Rubric.pdf, and the changelog with the delivery and the approval. Made-up: the same four questions as the details'
+    rubric, so the new interface's rubric screen shows this assignment as "approved". `Working notes/rubric.json` itself
+    is the one write_rubric_json wrote (the shape the report reads)."""
+    from rubric import skill
+    full = {"course": "אלגברה לינארית", "term": "2026", "max_grade": 100, "questions": [
+        {"n": q["label"], "points": q["points"], "sections": [{
+            "letter": "א", "points": q["points"], "title": WORDING[q["label"]][0], "answer": WORDING[q["label"]][1],
+            "steps": [{"desc": "מוצא את המבנה הנכון", "points": q["points"] - 5}, {"desc": "כותב את התשובה", "points": 5}],
+            "errors": [{"desc": d["text"], "type": "חישוב", "regular": str(d["points"]), "strict": str(d["points"] + 1)}
+                       for d in q["deductions"]]}]} for q in rubric]}
+    ped = a / paths.PEDAGOGY[1]
+    (ped / paths.RUBRIC_MD).write_text(skill.load("render_md").render(full), encoding="utf-8")
+    pdf = pymupdf.open()
+    pdf.new_page().insert_text((72, 72), "Rubric (made up)")
+    pdf.save(str(ped / paths.RUBRIC_PDF))
+    pdf.close()
+    (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).write_text(
+        f"- סבב 1: נבנה\n- נמסר ({ME}, 2026-11-19)\n- מאושר ({ME}, 2026-11-19)\n", encoding="utf-8")
 
 
 def write_usage(root: Path, runs: int = 30) -> None:

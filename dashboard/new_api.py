@@ -224,6 +224,9 @@ def _understand(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
 
 def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     """query: {name: [values]} as parse_qs gives it."""
+    from . import new_rubric         # the rubric engine's addresses (/api/new/rubric*, /api/new/tex*); new_rubric reads _assignment from here
+    if new_rubric.handles(path):
+        return new_rubric.get(root, path, query)
     first = lambda k: (query.get(k) or [""])[0]
     try:
         if path == "/api/new/reviewed":
@@ -250,8 +253,11 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
 
 
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
+    from . import new_rubric
     if not isinstance(body, dict):
         return _err("גוף הבקשה לא תקין")
+    if new_rubric.handles(path):
+        return new_rubric.post(root, path, body)
     try:
         if path == "/api/new/reviewed":
             numbers, seen = body.get("numbers"), body.get("seen")

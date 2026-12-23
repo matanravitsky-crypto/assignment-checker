@@ -142,6 +142,8 @@
     regrade: (body) => post("api/new/regrade", body),
     // the wording of the questions and solutions the manual review prints (report.reference): GET → {questions: [{label, question,
     // final, solution(s), edits}]}; POST saves the team's wording of one field of one question, text "" gives the lecturer's back
+    // the rubric engine's state of an assignment (dashboard/new_rubric.py): materials, the delivered file, the draft, the run lock, this computer's job, the work folder
+    rubric: (A) => call(withQ("api/new/rubric", { course: A.courseFolder, assignment: A.folder })),
     reference: (A) => call(withQ("api/reference", { course: A.courseFolder, assignment: A.folder })),
     saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
     // the assignment's details (questions, rules, max grade, points) and its exercise sheet and official solution (dashboard/new_details.py,

@@ -64,6 +64,7 @@ def isolate(tmp: Path, name: str | None) -> None:
         "ASSIGNMENT_CHECKER_ROOT": str(shared),
         "ASSIGNMENT_DATA": str(shared / "Exercise Checking System"),
         "ASSIGNMENT_WORK": str(tmp / "work"),
+        "RUBRIC_WORK": str(tmp / "rubric-work"),     # the rubric engine's local work folder (rubric/work.py), never ~/.rubric-work
         "DOWNLOADS_DIR": str(tmp / "downloads"),
         "INSTALL_SKILLS": "off", "AUTO_UPDATE": "off", "SCHEDULE_PULL": "off", "PUBLIC_STATUS_GIST": "",
     })

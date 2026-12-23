@@ -15,6 +15,8 @@ NEW_KEYS |= {"stats"}
 NEW_KEYS |= {"reference"}
 NEW_KEYS |= {"understand"}
 NEW_KEYS |= {"details"}
+RUBRIC_KEYS = {"rubricStart", "rubricBuilding", "rubricElsewhere", "rubricDilemmas", "rubricSamples", "rubricApprove", "rubricApproved"}
+NEW_KEYS |= RUBRIC_KEYS
 
 
 def lg_keys(src: str) -> tuple[set[str], set[str]]:
@@ -57,3 +59,24 @@ def test_the_what_happens_here_of_the_details_is_four_lines_at_most():
     entry = src[start:src.index("]],\n", start)]
     lines = re.findall(r'^\s+["`]', entry.split("[", 2)[2], re.M)
     assert 1 <= len(lines) <= 4, entry
+
+
+def test_the_what_happens_here_of_the_rubric_screen_are_four_lines_at_most():
+    """Plan B, Task 4: one for each phase of the rubric screen, 2 to 4 short lines (the rule of every "מה קורה כאן")."""
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    for key in sorted(RUBRIC_KEYS):
+        start = src.index(f"    {key}: [")
+        entry = src[start:src.index("]],\n", start)]
+        lines = re.findall(r'^\s+["`]', entry.split("[", 2)[2], re.M)
+        assert 2 <= len(lines) <= 4, (key, entry)
+
+
+def test_every_phase_of_the_rubric_screen_has_a_panel_and_a_text():
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    defined, used = lg_keys(src)
+    start = src.index("const RUBRIC_PHASES = {")
+    table = src[start:src.index("\n  };", start)]
+    phases = re.findall(r"^    (\w+): \{ title", table, re.M)
+    assert phases == ["start", "building", "interrupted", "elsewhere", "dilemmas", "samples", "approve", "publishing",
+                      "delivered", "approved"]
+    assert set(re.findall(r'lg: "(\w+)"', table)) <= defined

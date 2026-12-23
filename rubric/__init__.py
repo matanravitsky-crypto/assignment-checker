@@ -8,6 +8,7 @@ INTERFACE = {
     "work": ["ROOT", "IDLE_DAYS", "root", "folder", "pages_dir", "delete_pages", "deletes_on", "sweep"],
     "draft": ["LOCK_MINUTES", "pedagogy_dir", "notes_dir", "draft_dir", "Busy", "Conflict", "busy", "holding", "keep",
               "writing", "conflict_copies", "read_state", "write_state", "read_rubric", "save_rubric", "rubric_sha",
-              "open_draft", "discard"],
+              "open_draft", "discard", "approved_after_delivery"],
+    "materials": ["materials"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "rubric_points", "deliver"],
 }

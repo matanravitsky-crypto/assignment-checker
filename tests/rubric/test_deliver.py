@@ -426,3 +426,40 @@ def test_the_details_are_written_under_the_lock_of_the_details_screen_and_only_i
         deliver._write_details_points(assignment, check, "מתן")
     assert str((assignment / paths.INFO).resolve()) in locks
     assert (assignment / paths.INFO).read_bytes() == before
+
+
+# ---------- delivered, and approved after it (Task 4) ----------
+def lines(a):
+    return [l for l in read(notes(a) / "Rubric PDF changelog.md").splitlines() if l.startswith("- ")]
+
+
+def test_every_delivery_writes_a_delivered_line_and_the_line_of_the_caller_follows_it(assignment, draft_files):
+    from datetime import date
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן", line="סבב 2: אושר")
+    log = read(notes(assignment) / "Rubric PDF changelog.md")
+    assert f"- נמסר (מתן, {date.today():%Y-%m-%d})" in log
+    assert log.rstrip().endswith("סבב 2: אושר") and log.index("- נמסר") < log.index("סבב 2: אושר")
+    deliver.deliver(assignment, {"Rubric.md": draft_files / "Rubric.md"}, by="נועה")        # no line, no changelog file
+    assert [l.split(",")[0] for l in lines(assignment)] == ["- נמסר (מתן", "- נמסר (נועה"]
+
+
+def test_approved_is_what_comes_after_the_last_delivery(assignment, draft_files):
+    from rubric import draft
+    assert draft.approved_after_delivery(assignment) is None                  # no changelog at all
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert draft.approved_after_delivery(assignment) is False
+    log = notes(assignment) / "Rubric PDF changelog.md"
+    log.write_text(read(log).rstrip("\n") + "\n- מאושר (מתן, 2026-12-23)\n", encoding="utf-8")
+    assert draft.approved_after_delivery(assignment) is True
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="נועה")
+    assert draft.approved_after_delivery(assignment) is False                 # a new delivery is not approved yet
+    log.write_text(read(log).rstrip("\n") + "\n- מאושר (נועה, 2026-12-24)\n", encoding="utf-8")
+    assert draft.approved_after_delivery(assignment) is True
+
+
+def test_a_chat_skill_log_with_no_delivered_line_says_nothing(assignment):
+    from rubric import draft
+    log = notes(assignment) / "Rubric PDF changelog.md"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("סבב 1: נבנה\n- מאושר (אורי)\n", encoding="utf-8")
+    assert draft.approved_after_delivery(assignment) is None
