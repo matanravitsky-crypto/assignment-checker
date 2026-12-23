@@ -38,3 +38,13 @@ def test_every_what_happens_here_key_is_written():
 def test_lg_keys_reads_the_map_and_its_users():
     src = 'const LG = {\n    a: ["t", ["x"]],\n    b: ["t", ["x"]],\n  };\nlgBtn("a"); lgBox("c", true); panel("x", y, { lg: "b" });'
     assert lg_keys(src) == ({"a", "b"}, {"a", "c", "b"})
+
+
+def test_the_what_happens_here_of_claude_reading_the_free_text_is_four_lines_at_most():
+    """The rule of every "מה קורה כאן": at most 4 lines (Task 6c review)."""
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    start = src.index('    understand: ["Claude, מה הבנת?", [')
+    entry = src[start:src.index("]],\n", start)]
+    lines = re.findall(r'^\s+["`]', entry.split("[", 2)[2], re.M)
+    assert 1 <= len(lines) <= 4, entry
+

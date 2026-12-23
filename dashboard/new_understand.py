@@ -7,19 +7,18 @@ This computer's Claude Code reads the text the person wrote (saved or not) and s
 - "question" (לא ברור): a question, or something unclear, with a short note saying what.
 
 Nothing is saved by asking, and nothing is read from the course: Claude gets only the prompt (new_understand.md), the list
-of KNOWN settings with their values, and the text. It runs like report/suggest.ask_claude: one `claude -p` with no tools
-(`--tools ""`), in an empty temp folder, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources project`,
-a JSON schema, a small budget and Sonnet. Its answer is checked here: a setting that is not exactly a KNOWN key with one
+of KNOWN settings with their values, and the text. It runs through report.ask_claude, the report's own locked-down call
+(one `claude -p` with no tools, `--tools ""`, in an empty temp folder, `--strict-mcp-config`, `--no-session-persistence`,
+`--setting-sources project`), with this part's schema, a small budget, its time and Sonnet: the flags live in one place. Its answer is checked here: a setting that is not exactly a KNOWN key with one
 of its values (the points or the rubric never are) comes back as a question, so the page can never set anything else.
 """
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
+import report
 from moodle import claude_code, course_settings
 
 PROMPT_FILE = Path(__file__).with_name("new_understand.md")
@@ -73,27 +72,10 @@ def prompt(text: str) -> str:
 
 
 def ask(text: str, run=None) -> dict:
-    """One run of Claude Code with no tools, in an empty temp folder: its structured answer. RuntimeError in Hebrew when
-    it is not installed, not signed in, or did not answer."""
-    run = run or subprocess.run   # looked up now, so a test (or the test server) that replaces it is the one used
-    claude = claude_code.find_claude()
-    if not claude:
-        raise RuntimeError(claude_code.NOT_INSTALLED)
-    folder = Path(tempfile.mkdtemp(prefix="understand-")).absolute()
-    try:
-        cmd = [claude, "-p", "--no-chrome", "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
-               "--tools", "", "--output-format", "json", "--max-budget-usd", str(BUDGET_USD),
-               "--json-schema", json.dumps(SCHEMA, separators=(",", ":")), "--model", MODEL]
-        try:
-            proc = run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S, cwd=folder)
-        except Exception as e:
-            raise RuntimeError(claude_code.failure_message(e, TIMEOUT_S)) from e
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-    answer, problem = claude_code.read_run(proc)
-    if answer is None:
-        raise RuntimeError(problem)
-    return answer
+    """One run of Claude Code with no tools, in an empty temp folder (report.ask_claude): its structured answer.
+    RuntimeError in Hebrew when it is not installed, not signed in, or did not answer."""
+    return report.ask_claude(text, run=run or subprocess.run,   # looked up now: a test's (or test server's) run is used
+                             schema=SCHEMA, model=MODEL, budget_usd=BUDGET_USD, timeout_s=TIMEOUT_S, prefix="understand-")
 
 
 def _value(key: str, raw):

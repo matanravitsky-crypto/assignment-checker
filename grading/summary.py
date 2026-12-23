@@ -336,11 +336,12 @@ def course_text(g: Graded, ctx: Context) -> str:
 NOTICE_SIZE = 13.0  # ההערה הטכנית: מודגשת וגדולה מכל טקסט אחר בעמוד חוץ מהכותרת (הצוות הפדגוגי, 1.12.2026)
 
 
-def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded) -> float:
+def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded, not_graded: str | None = None) -> float:
     """Right under the two grades, bold and large: why the work was not graded, and the technical note on a
     submission that is not in order. Once, here, and not as a small note on the work. Returns where it ends (`top`
-    when there is nothing to say)."""
-    lines = [t for t in (g.not_graded, g.technical_note, getattr(g, "pasted_note", "")) if t]
+    when there is nothing to say). `not_graded`: what to print instead of g.not_graded (_comments_page)."""
+    why = g.not_graded if not_graded is None else not_graded
+    lines = [t for t in (why, g.technical_note, getattr(g, "pasted_note", "")) if t]
     if not lines:
         return top
     pad, gap, lh = 10.0, 6.0, 1.3
@@ -451,6 +452,17 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
 
 BODY_READABLE = 0.85  # החלק התחתון בגודל הזה (8.5 נקודות) עוד נקרא בנוחות: המפה מפנה לו מקום עד לשם
 
+# the grade in a reason for not grading (options.NOT_GRADED_LONG_PAGE "..., ולכן הציון הוא 0.", NOT_GRADED_TYPED
+# "... (ציון 0)."): a course of only comments prints the reason without it (fix round 1 of Task 6c). The texts themselves
+# stay as they are, for every other course and for the grading notes
+_GRADE_IN_REASON = re.compile(r",?\s*ולכן הציון הוא\s*0(?=\s*\.)|\s*\(\s*ציון\s*0\s*\)")
+
+
+def reason_only(why: str) -> str:
+    """Why the work was not graded, with no grade in it: "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה." """
+    return _GRADE_IN_REASON.sub("", why)
+
+
 COMMENTS_LINE = "בעבודה הזו אין ציון: ההערות והמשוב כתובים כאן, והסימונים על העבודה עצמה."
 
 
@@ -487,7 +499,7 @@ def _comments_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extr
         {"text": ctx.course, "size": 9.5, "color": INK3},
         {"text": ctx.title, "size": 16, "color": INK, "bold": True, "mt": 2},
         {"text": "העבודה לא נבדקה." if g.not_graded else COMMENTS_LINE, "size": 10.5, "color": INK2, "mt": 8}], lh=1.3)
-    top = _notice(page, pen, head.y1, g)
+    top = _notice(page, pen, head.y1, g, reason_only(g.not_graded))
     if g.not_graded:
         return
 

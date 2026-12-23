@@ -12,7 +12,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from grading import course_rules, grade
+from grading import course_rules, grade, options
 from moodle import course_settings, paths
 from tests.sample_files import homework_pdf
 
@@ -150,3 +150,52 @@ def test_a_work_that_was_not_graded_says_so_with_no_grade():
     summary.summary_page(doc, g, ctx_of(True), grade._archive())
     t = text(doc[0])
     assert "דף אחד ארוך" in t and "85" not in t and "מתוך" not in t and "חסר נימוק למעבר השני" not in t
+
+
+# the reasons grading writes for a work it did not grade (grading/options.py), and what a course of only comments
+# prints of them: the reason, without its grade (the coordinator's ruling, fix round 1 of Task 6c)
+KEPT = {
+    "NOT_GRADED_LONG_PAGE": "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה.",
+    "NOT_GRADED_TYPED": ("רוב הפתרון הוגש כצילום של פתרון שהסטודנט לא כתב בעצמו, ולא בכתב ידו כנדרש בכללי "
+                         "ההגשה, ולכן העבודה אינה נבדקת."),
+}
+EVERY_REASON = sorted({getattr(options, n) for n in dir(options) if n.startswith("NOT_GRADED_") and isinstance(getattr(options, n), str)}
+                      | set(options.NOT_GRADED_WHY.values()))
+
+
+def squeezed(page_text: str) -> str:
+    """The page's text with no spaces, and its parentheses the right way round: the extraction of a right-to-left
+    line puts a space before a "." after a digit and mirrors "(" and ")"."""
+    return "".join(page_text.split()).translate(str.maketrans("()", ")("))
+
+
+def not_graded_first_page(why: str, feedback_only: bool) -> str:
+    """The first page the student gets for a work grading did not grade, for this reason (set_not_graded + mark_pdf)."""
+    g, ctx = graded(), ctx_of(feedback_only)
+    grade.set_not_graded(g, ctx, why)
+    with pymupdf.open(stream=grade.mark_pdf(homework_pdf("x", "t", pages=1), g, ctx), filetype="pdf") as out:
+        return text(out[0])
+
+
+def test_the_real_reasons_still_carry_their_grade_so_the_test_means_something():
+    assert "ולכן הציון הוא 0" in options.NOT_GRADED_LONG_PAGE and "(ציון 0)" in options.NOT_GRADED_TYPED
+
+
+@pytest.mark.parametrize("name", sorted(KEPT))
+def test_only_comments_keeps_the_reason_for_not_grading_and_drops_its_grade(name):
+    t = not_graded_first_page(getattr(options, name), True)
+    assert "".join(KEPT[name].split()) in squeezed(t)
+    assert "ציון" not in t and "נקוד" not in t and "0" not in t
+    assert "העבודה לא נבדקה." in t
+
+
+@pytest.mark.parametrize("name", sorted(KEPT))
+def test_mode_grade_prints_the_reason_exactly_as_today(name):
+    assert "".join(getattr(options, name).split()) in squeezed(not_graded_first_page(getattr(options, name), False))
+
+
+@pytest.mark.parametrize("why", EVERY_REASON)
+def test_no_reason_grading_writes_names_a_grade_or_points_in_a_course_of_only_comments(why):
+    t = not_graded_first_page(why, True)
+    assert "ציון" not in t and "נקוד" not in t and "0" not in t
+

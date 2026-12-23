@@ -84,6 +84,19 @@ def test_claude_runs_with_no_tools_in_an_empty_folder_and_gets_only_the_prompt(i
     assert c["input"] == nu.prompt(TEXT) and c["timeout"] == nu.TIMEOUT_S
 
 
+def test_the_call_is_the_reports_one_locked_down_call_with_its_own_numbers(monkeypatch):
+    """The flags that lock Claude down live in one place (report.ask_claude): this part gives only its schema, model,
+    budget, time and folder name."""
+    import report
+    seen = []
+    monkeypatch.setattr(report, "ask_claude", lambda text, **kw: seen.append((text, kw)) or {"items": []})
+    run = FakeRun({"items": []})
+    assert nu.ask("הטקסט", run=run) == {"items": []}
+    ((text, kw),) = seen
+    assert text == "הטקסט" and kw == {"run": run, "schema": nu.SCHEMA, "model": nu.MODEL, "budget_usd": nu.BUDGET_USD,
+                                      "timeout_s": nu.TIMEOUT_S, "prefix": "understand-"}
+
+
 def test_the_prompt_holds_the_text_and_the_allowed_values_only():
     p = nu.prompt(TEXT)
     assert TEXT in p and p.startswith(nu.PROMPT_FILE.read_text(encoding="utf-8").strip()[:40])

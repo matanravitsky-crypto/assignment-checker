@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -131,6 +133,51 @@ def test_claude_failure_is_a_hebrew_message_not_a_crash(monkeypatch):
     monkeypatch.setattr(suggest.claude_code, "find_claude", lambda: None)
     with pytest.raises(RuntimeError, match="לא מותקן"):
         suggest.ask_claude("x")
+
+
+class Run:
+    """Stands for subprocess.run of the claude CLI: keeps what it was given and answers `answer`."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def __call__(self, cmd, **kw):
+        cwd = Path(kw["cwd"])
+        self.calls.append({"cmd": cmd, **kw, "folder": cwd.name, "files": sorted(p.name for p in cwd.iterdir())})
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"type": "result", "structured_output": self.answer}), "")
+
+
+def test_the_defaults_build_exactly_todays_command_line(monkeypatch):
+    """ask_claude is also every other part's one locked-down call to Claude Code (report.ask_claude): with no arguments
+    beyond the text it runs exactly as it did for the report."""
+    monkeypatch.setattr(suggest.claude_code, "find_claude", lambda: "claude")
+    monkeypatch.delenv("REPORT_MODEL", raising=False)
+    monkeypatch.setattr(suggest.settings, "get", lambda name, default=None: default)
+    run = Run({"problems": [], "less": [], "skip": []})
+    assert suggest.ask_claude("הטקסט", run=run) == {"problems": [], "less": [], "skip": []}
+    (c,) = run.calls
+    assert c["cmd"] == ["claude", "-p", "--no-chrome", "--no-session-persistence", "--setting-sources", "project",
+                        "--strict-mcp-config", "--tools", "", "--output-format", "json", "--max-budget-usd", "1.0",
+                        "--json-schema", json.dumps(suggest.SCHEMA, separators=(",", ":")),
+                        "--model", "claude-sonnet-5-5"]
+    assert c["input"] == "הטקסט" and c["timeout"] == 300 and c["capture_output"] is True and c["text"] is True
+    assert c["encoding"] == "utf-8" and c["folder"].startswith("report-suggest-") and c["files"] == []
+    assert not Path(c["cwd"]).exists()
+
+
+def test_another_part_gives_its_own_model_budget_time_and_folder_and_keeps_the_same_lock(monkeypatch):
+    monkeypatch.setattr(suggest.claude_code, "find_claude", lambda: "claude")
+    run = Run({"items": []})
+    schema = {"type": "object", "properties": {"items": {"type": "array"}}, "required": ["items"]}
+    assert report.ask_claude("שאלה", run=run, schema=schema, model="claude-haiku-5-5", budget_usd=0.25, timeout_s=90,
+                             prefix="understand-") == {"items": []}
+    (c,) = run.calls
+    cmd = c["cmd"]
+    assert cmd[:11] == ["claude", "-p", "--no-chrome", "--no-session-persistence", "--setting-sources", "project",
+                        "--strict-mcp-config", "--tools", "", "--output-format", "json"]
+    assert cmd[cmd.index("--max-budget-usd") + 1] == "0.25" and cmd[cmd.index("--model") + 1] == "claude-haiku-5-5"
+    assert json.loads(cmd[cmd.index("--json-schema") + 1]) == schema
+    assert c["timeout"] == 90 and c["folder"].startswith("understand-") and c["files"] == []
 
 
 def full_model(sm):

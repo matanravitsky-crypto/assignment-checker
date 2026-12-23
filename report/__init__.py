@@ -32,7 +32,7 @@ from . import tex as _tex
 INTERFACE = {
     "": ["view", "generate", "saved", "saved_pdf", "is_complete", "filename", "DEFAULT_OPTIONS",
          "NothingToReport", "NoBrowser", "PdfFailed", "save_edits", "summary_view", "save_summary", "suggest_summary",
-         "reference", "save_reference_edit", "REFERENCE_FIELDS"],
+         "reference", "save_reference_edit", "REFERENCE_FIELDS", "ask_claude"],
 }
 
 DEFAULT_OPTIONS = _model.DEFAULT_OPTIONS
@@ -86,6 +86,16 @@ def suggest_summary(assignment_dir: Path, by: str | None = None, ask=None) -> di
     maybe: list = []
     _suggest.suggest(a, sm, by or claims.me() or "", ask, maybe)
     return {**summary_view(a), "maybe": maybe}   # maybe: איחודים ש-Claude לא בטוח בהם, לאישור אדם
+
+
+def ask_claude(text: str, run=None, schema: dict | None = None, model: str | None = None, budget_usd: float | None = None,
+               timeout_s: float | None = None, prefix: str | None = None) -> dict:
+    """One call to this computer's Claude Code, locked down (`suggest.ask_claude`: no tools, an empty temp folder that is
+    removed, strict MCP, no session, a JSON schema), for another part that asks Claude a question of its own
+    (dashboard/new_understand.py): the flags are written once. `RuntimeError` in Hebrew when it did not answer."""
+    given = {"run": run, "prefix": prefix}
+    return _suggest.ask_claude(text, schema=schema, model=model, budget_usd=budget_usd, timeout_s=timeout_s,
+                               **{k: v for k, v in given.items() if v is not None})
 
 
 def is_complete(st: dict) -> bool:

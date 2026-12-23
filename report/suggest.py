@@ -103,20 +103,26 @@ def prompt(sm: dict) -> str:
             + ("\n\nקבוצות נושאים מאותו סוג (כל אחת חייבת להיות בעיה מרכזית או חלק ממנה):\n" + json.dumps(fams, ensure_ascii=False, indent=1) if fams else ""))
 
 
-def ask_claude(text: str, run=subprocess.run, schema: dict | None = None) -> dict:
-    """קריאה אחת ל-Claude Code בלי כלים, בתיקייה זמנית ריקה. מרים RuntimeError עם הודעה בעברית כשלא הצליחה."""
+def ask_claude(text: str, run=subprocess.run, schema: dict | None = None, model: str | None = None,
+               budget_usd: float | None = None, timeout_s: float | None = None, prefix: str = "report-suggest-") -> dict:
+    """קריאה אחת ל-Claude Code בלי כלים, בתיקייה זמנית ריקה. מרים RuntimeError עם הודעה בעברית כשלא הצליחה.
+    זו גם הקריאה של חלקים אחרים (`report.ask_claude`, למשל dashboard/new_understand.py), כדי שהדגלים שנועלים את Claude
+    יהיו כתובים במקום אחד. בלי model / budget_usd / timeout_s / prefix: בדיוק כמו בדוח (REPORT_MODEL, BUDGET_USD, TIMEOUT_S)."""
     claude = claude_code.find_claude()
     if not claude:
         raise RuntimeError(claude_code.NOT_INSTALLED)
-    folder = Path(tempfile.mkdtemp(prefix="report-suggest-")).absolute()
+    budget = BUDGET_USD if budget_usd is None else budget_usd
+    timeout = TIMEOUT_S if timeout_s is None else timeout_s
+    folder = Path(tempfile.mkdtemp(prefix=prefix)).absolute()
     try:
         cmd = [claude, "-p", "--no-chrome", "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
-               "--tools", "", "--output-format", "json", "--max-budget-usd", str(BUDGET_USD),
-               "--json-schema", json.dumps(schema or SCHEMA, separators=(",", ":")), "--model", settings.get("REPORT_MODEL", DEFAULT_MODEL)]
+               "--tools", "", "--output-format", "json", "--max-budget-usd", str(budget),
+               "--json-schema", json.dumps(schema or SCHEMA, separators=(",", ":")),
+               "--model", model or settings.get("REPORT_MODEL", DEFAULT_MODEL)]
         try:
-            proc = run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S, cwd=folder)
+            proc = run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", timeout=timeout, cwd=folder)
         except Exception as e:
-            raise RuntimeError(claude_code.failure_message(e, TIMEOUT_S)) from e
+            raise RuntimeError(claude_code.failure_message(e, timeout)) from e
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     answer, problem = claude_code.read_run(proc)
