@@ -16,6 +16,6 @@
 | | |
 |---|---|
 | **נכנס** | `references/roles.md`, `SKILL.md` ו-`scripts/` של הסקיל; תיקיית המטלה (`פדגוגי/`, `Working notes/`); מזהה מודל לתיקיית העבודה |
-| **יוצא** | `~/.rubric-work/<id>/` (עמודים, דוחות סוכנים), `פדגוגי/Working notes/Draft/` (`rubric.json`, `state.json`, עותקים של המאושר), `Rubric run in progress.txt` בזמן ריצה. הטיוטה לא נשלחת לבדיקה: בדיקה קוראת רק את ראש `פדגוגי/` |
+| **יוצא** | `~/.rubric-work/<id>/` (עמודים, דוחות סוכנים), `פדגוגי/Working notes/Draft/` (`rubric.json`, `State.json`, עותקים של המאושר), `Rubric run in progress.txt` בזמן ריצה. הטיוטה לא נשלחת לבדיקה: בדיקה קוראת רק את ראש `פדגוגי/` |
 | **פייתון** | רק מה שב-`INTERFACE` ב-`rubric/__init__.py`: `skill`, `work`, `draft` |
 | **תלוי ב** | הליבה (`moodle.lock`, `atomic`, `paths`) ו-`grading.claude_cli.run_bounded`. את כלל עותקי ה-OneDrive יש לו בעותק משלו (`datastore` מעליו); `tests/integration/test_rubric_conflicts.py` שומר שהוא זהה לשל `datastore/doctor.py` |

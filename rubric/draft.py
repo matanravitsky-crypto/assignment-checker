@@ -24,7 +24,7 @@ from pathlib import Path
 from moodle import atomic, lock, paths
 
 LOCK_MINUTES = 24 * 60            # הכלל של הסקיל: נעילה צעירה מ-24 שעות היא ריצה
-STATE = "state.json"              # בתיקיית הטיוטה: באיזה שלב היא, מי פתח אותה ומה נבנה ממנה
+STATE = "State.json"              # בתיקיית הטיוטה: באיזה שלב היא, מי פתח אותה ומה נבנה ממנה
 AGENTS = "Agents"
 FINDINGS = "findings.md"
 SOLUTIONS = "Solutions.md"
@@ -179,9 +179,19 @@ def writing(a_dir: Path):
 
 
 def read_state(a_dir: Path) -> dict | None:
-    """מצב הטיוטה (`Draft/state.json`), או None כשאין טיוטה פתוחה."""
-    state = atomic.read_json(draft_dir(a_dir) / STATE)
-    return state if isinstance(state, dict) else None
+    """מצב הטיוטה (`Draft/State.json`), או None כשאין קובץ כזה. קובץ שקיים ולא נקרא עכשיו (OneDrive מחליף אותו,
+    JSON שבור) הוא שגיאה, לא "אין טיוטה": ValueError בעברית."""
+    path = draft_dir(a_dir) / STATE
+    if not path.exists():
+        return None
+    try:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{STATE} בתיקיית הטיוטה קיים ולא נקרא עכשיו ({type(e).__name__}). אולי OneDrive עוד מסנכרן אותו: "
+                         "חכו לסנכרון ונסו שוב, ואם זה נשאר, מישהו צריך לבדוק את הקובץ או לזרוק את הטיוטה") from e
+    if not isinstance(state, dict):
+        raise ValueError(f"{STATE} בתיקיית הטיוטה אינו אובייקט JSON. מישהו צריך לבדוק את הקובץ או לזרוק את הטיוטה")
+    return state
 
 
 def write_state(a_dir: Path, **fields) -> dict:
@@ -231,8 +241,11 @@ def open_draft(a_dir: Path, by: str) -> dict:
         approved = atomic.read_json(notes / paths.RUBRIC_JSON)
         if not isinstance(approved, dict):
             raise ValueError("אין מחוון מאושר (Working notes/rubric.json) שאפשר לפתוח ממנו טיוטה")
-        if draft_dir(a_dir).exists():          # שארית של פתיחה שנקטעה: בלי מצב היא לא טיוטה
-            shutil.rmtree(draft_dir(a_dir))
+        if draft_dir(a_dir).exists():
+            # קבצים בלי State.json: אולי OneDrive עוד מביא טיוטה שמחשב אחר פתח, אולי פתיחה שנקטעה. לא מוחקים כאן אף פעם:
+            # מחיקה היא `discard`, פעולה מפורשת של אדם
+            raise ValueError(f"בתיקיית הטיוטה יש קבצים בלי {STATE} — אולי OneDrive עוד מביא אותה. "
+                             "חכו לסנכרון, או זרקו את הטיוטה")
         sha = save_rubric(a_dir, approved)
         for name in (FINDINGS, paths.RUBRIC_LOG):
             if (notes / name).is_file():

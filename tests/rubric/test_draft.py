@@ -247,13 +247,63 @@ def test_a_draft_that_is_open_stays_as_it_is(assignment, rubric_json):
     assert again["by"] == "מתן" and draft.read_rubric(assignment) == {"edited": 1}
 
 
-def test_a_leftover_without_state_is_not_a_draft(assignment, rubric_json):
+def test_files_without_a_state_file_are_never_deleted_by_opening(assignment, rubric_json):
     _approved(assignment, rubric_json)
     left = draft.draft_dir(assignment)
-    left.mkdir(parents=True)
+    (left / "Agents").mkdir(parents=True)
     (left / "stale.md").write_text("x", encoding="utf-8")
+    (left / "Agents" / "solver-DESKTOP1.md").write_text("y", encoding="utf-8")
+    with pytest.raises(ValueError) as e:
+        draft.open_draft(assignment, "מתן")
+    assert "State.json" in str(e.value) and "OneDrive" in str(e.value)
+    assert (left / "stale.md").read_text(encoding="utf-8") == "x"
+    assert (left / "Agents" / "solver-DESKTOP1.md").read_text(encoding="utf-8") == "y"
+    assert draft.read_state(assignment) is None
+    draft.discard(assignment)                       # only a person's explicit discard removes it
+    assert draft.open_draft(assignment, "מתן")["by"] == "מתן"
+
+
+def _break_state(a):
+    f = draft.draft_dir(a) / draft.STATE
+    f.write_bytes(b'{"kind": "reopened", "by"')
+    return f
+
+
+def test_the_state_file_is_called_State_json(assignment):
+    draft.write_state(assignment, step="x")
+    assert sorted(p.name for p in draft.draft_dir(assignment).iterdir()) == ["State.json"]
+
+
+def test_an_unreadable_state_file_is_an_error_not_no_draft(assignment, rubric_json):
+    _approved(assignment, rubric_json)
     draft.open_draft(assignment, "מתן")
-    assert not (left / "stale.md").exists() and draft.read_rubric(assignment) == rubric_json
+    f = _break_state(assignment)
+    with pytest.raises(ValueError) as e:
+        draft.read_state(assignment)
+    assert "State.json" in str(e.value)
+    f.write_text("[1, 2]", encoding="utf-8")               # valid JSON, not an object
+    with pytest.raises(ValueError):
+        draft.read_state(assignment)
+
+
+def test_write_state_does_not_overwrite_a_state_it_cannot_read(assignment, rubric_json):
+    _approved(assignment, rubric_json)
+    draft.open_draft(assignment, "מתן")
+    f = _break_state(assignment)
+    before = f.read_bytes()
+    with pytest.raises(ValueError):
+        draft.write_state(assignment, step="build")
+    assert f.read_bytes() == before
+
+
+def test_open_draft_with_an_unreadable_state_deletes_nothing(assignment, rubric_json):
+    _approved(assignment, rubric_json)
+    draft.open_draft(assignment, "מתן")
+    f = _break_state(assignment)
+    files = {p: p.read_bytes() for p in draft.draft_dir(assignment).rglob("*") if p.is_file()}
+    with pytest.raises(ValueError):
+        draft.open_draft(assignment, "דנה")
+    assert {p: p.read_bytes() for p in draft.draft_dir(assignment).rglob("*") if p.is_file()} == files and f.exists()
 
 
 def test_the_draft_is_never_sent_to_grading(assignment, rubric_json):
