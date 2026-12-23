@@ -383,6 +383,15 @@ testAsync("stats: GET api/stats; reportCtx: the course and assignment of A, and 
     assert.strictEqual(urls[0].opts.headers["X-Assignment-Checker"], "1");
   } finally { global.fetch = real; }
 });
+testAsync("reference: GET asks by course and assignment, saveReference posts label, field and text ('' restores the lecturer's)", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0 - Sets and Complex Numbers" };
+  const seen = await asked(async () => { await NA.reference(A); await NA.saveReference(A, "דף קבוצות 11", "final", "x = 5"); await NA.saveReference(A, "דף קבוצות 11", "final", ""); });
+  assert.deepStrictEqual(seen.map((x) => [x.url, x.opts.method || "GET"]), [
+    ["/api/reference?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%200%20-%20Sets%20and%20Complex%20Numbers", "GET"],
+    ["/api/reference", "POST"], ["/api/reference", "POST"]]);
+  assert.deepStrictEqual(JSON.parse(seen[1].opts.body), { course: A.courseFolder, assignment: A.folder, label: "דף קבוצות 11", field: "final", text: "x = 5" });
+  assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { course: A.courseFolder, assignment: A.folder, label: "דף קבוצות 11", field: "final", text: "" });
+});
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

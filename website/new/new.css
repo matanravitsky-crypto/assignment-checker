@@ -639,3 +639,13 @@ tr.slot-empty td b { font-weight: 500; }
 .st-warn { color: var(--warn); font-weight: 700; }
 .st-table .track { min-width: 90px; }
 .mk-row { cursor: default; }
+
+/* the team's wording of the questions and solutions (B6): a folded panel on the rubric page */
+.ref-panel > summary { cursor: pointer; font-weight: 700; padding: 14px 18px; display: flex; gap: 10px; align-items: baseline; }
+.ref-panel > summary .meta { font-weight: 400; color: var(--ink-3); font-size: 13px; }
+.ref-q { border-top: 1px solid var(--line, #e5e7eb); padding: 12px 0; }
+.ref-q h4 { margin: 0 0 8px; font-size: 15px; }
+.ref-f { margin: 0 0 12px; }
+.ref-fh { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.ref-text { white-space: pre-wrap; background: var(--surface-2, #f6f7f9); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
+.ref-f.editing textarea { font: inherit; }

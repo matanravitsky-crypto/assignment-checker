@@ -1132,6 +1132,31 @@
     return { state, text, pairs, warnPolicy: policy && behind };
   }
 
+  // ---------- the team's wording of the questions and solutions (report.reference, GET/POST api/reference) ----------
+  // The three fields report/reference_edits.py keeps a team wording for (a test compares them with report.REFERENCE_FIELDS)
+  const REF_FIELDS = ["question", "final", "solution"];
+  const REF_TITLES = { question: "השאלה", final: "התשובה הסופית", solution: "הפתרון" };
+  // one row per question of the rubric, in its order, with what api/reference answered for it (matched without spaces,
+  // as a mark's part is: the server's label may have another spacing) or null when it answered nothing for it
+  function refRows(a, questions) {
+    const by = new Map();
+    (Array.isArray(questions) ? questions : []).forEach((r) => { const k = normLabel(r && r.label); if (!by.has(k)) by.set(k, r); });
+    return ((a && a.rubric) || []).map((q) => ({ label: q.label, ref: by.get(normLabel(q.label)) || null }));
+  }
+  // the server's wording is HTML-escaped text (the formulas stay between $...$): as plain text for a person and a textarea
+  const htmlPlain = (h) => String(h ?? "").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+  const plainList = (l, sep) => (Array.isArray(l) ? l : []).map(htmlPlain).filter(Boolean).join(sep);
+  // one field of one question: {lecturer: the lecturer's wording, team: {text, by, at} | null, text: what is shown and what
+  // the textarea opens with}. The lecturer's final answer is the sheet's boxed ones, or the rubric's answer when there is no sheet
+  function refField(ref, field) {
+    const r = ref || {}, team = (r.edits && r.edits[field]) || null;
+    const lecturer = field === "question" ? htmlPlain(r.question)
+      : field === "final" ? (plainList(r.final, "\n") || htmlPlain(r.answer))
+      : (plainList(r.solutions, "\n\n") || htmlPlain(r.outline));
+    return { lecturer, team, text: team ? team.text : lecturer };
+  }
+
   // the buttons (data-act) of each thing: a page drawn with one of them disables it, with the line as its title
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
@@ -1139,7 +1164,7 @@
     grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
       "grades-flow", "grades-confirm"],
-    key: ["key-save", "key-remove"],
+    key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],
     settings: ["cs-save", "cs-force"],
     admin: ["integrity-fix", "integrity-fix-yes", "add-open", "add-go"],
     reports: ["report-open"],
@@ -1339,6 +1364,7 @@
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
     READY_POLL_MS, READY_GIVE_UP_MS, readyStep,
     admin, syncLines, syncWarn, integrityOf, INTEGRITY_LEVEL,
+    REF_FIELDS, REF_TITLES, refRows, refField,
     MAY, denied, sees, NO_WORKS, ACT_THING, COPY_KIND, copyingView, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole, addInit, addCheck, addBody, addResolve, addSettle, addLanding, addToast };

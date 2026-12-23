@@ -140,6 +140,10 @@
     // the manual queue of an assignment, {queue: [numbers]}, and a new check of some works (the grade body plus ids; 202, the run is then followed with gradeStatus)
     regradeQueue: (a) => call(withQ("api/new/regrade", { course: a.courseFolder, assignment: a.folder })),
     regrade: (body) => post("api/new/regrade", body),
+    // the wording of the questions and solutions the manual review prints (report.reference): GET → {questions: [{label, question,
+    // final, solution(s), edits}]}; POST saves the team's wording of one field of one question, text "" gives the lecturer's back
+    reference: (A) => call(withQ("api/reference", { course: A.courseFolder, assignment: A.folder })),
+    saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
     // the "הרשאות" page, as website/access.js calls them: the list (GET api/access), one change of it (POST api/access,

@@ -434,3 +434,40 @@ def test_the_made_up_usage_lines_have_the_shape_claude_cli_writes(built, tmp_pat
     real = json.loads((tmp_path / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
     made = json.loads((built / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
     assert set(made) == set(real)
+
+
+def test_reference_fields_are_reports():
+    """The three fields the wording panel offers are the ones report.reference_edits accepts, in the same order."""
+    import shutil
+    import subprocess
+
+    import report
+
+    node = shutil.which("node")
+    assert node, "node is needed for the model tests"
+    r = subprocess.run([node, "-e", 'console.log(JSON.stringify(require("./website/new/model.js").REF_FIELDS))'],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == list(report.REFERENCE_FIELDS)
+
+
+def test_slot_0_has_wording_for_its_questions(built):
+    """Assignment 0 has a made-up rubric.json, so report.reference (what GET api/reference answers) has a question, a final
+    answer and a solution for the rubric's questions; the lecturer's tex sheets are not in the made-up folder."""
+    import report
+
+    a0 = built / fake_folder.LA_ID / fake_folder.GRADED
+    labels = [q["label"] for q in fake_folder.RUBRIC0]
+    got = report.reference(a0, labels)
+    assert [g["label"] for g in got] == labels
+    assert all(g["source"] == "rubric" and g["question"].strip() and g["answer"].strip() and g["outline"].strip() for g in got)
+    assert got[0]["edits"] == {}
+
+
+def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
+    """The same through the action the server's GET api/reference calls, in the course the state shows."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ASSIGNMENT_DATA", str(built))
+        got = actions.reference(built, fake_folder.LA_ID, fake_folder.GRADED)
+    assert [g["label"] for g in got] == [q["label"] for q in fake_folder.RUBRIC0]
+    assert sum(1 for g in got if g["question"].strip()) >= 1

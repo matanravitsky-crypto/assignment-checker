@@ -207,6 +207,10 @@
       "מספרים בלבד על ההגשה הזו: כמה נבדקו, הממוצע, ההתפלגות, ההצלחה בכל שאלה והטעויות הנפוצות. בלי שום פרט מזהה של סטודנט.",
       "המספרים מחושבים מחדש אחרי כל בדיקה ואישור, ונקראים ממסד הנתונים בתיקייה המשותפת. המסך לא משנה כלום.",
       "<b>הפקת דוח לסגל</b> פותחת את חלון הדוח: קובץ PDF למרצים, שנבנה במחשב הזה ולא נשלח לאף אחד."]],
+    reference: ["נוסח השאלות והפתרונות", [
+      "<b>הבדיקה הידנית</b> מציגה ליד כל עבודה את נוסח השאלה, את התשובה הסופית ואת הפתרון של כל סעיף: כאן אפשר לתקן אותם. הדוח לסגל ממשיך להציג את נוסח המרצה.",
+      "העריכה היא <b>של הצוות</b>: היא נשמרת בתיקייה המשותפת וכולם רואים אותה, עם שם מי שערך ומתי. נוסח המרצה עצמו לא משתנה.",
+      `<b>"חזרה לנוסח המרצה"</b> מבטלת עריכה אחת, וגם שמירה של טקסט ריק עושה את זה.`]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -251,6 +255,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
+    ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
@@ -656,7 +661,7 @@
     const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
     return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
       <div class="split wide-first">
-        <div class="stack">${rubricPanel(A)}${keyPanel(A)}${instrPanel()}</div>
+        <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
         <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
       </div>`;
   }
@@ -673,6 +678,74 @@
         <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
         <p class="hint">מחוון חדש עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), לא מכאן. כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p></div>`,
       { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
+  }
+  // ---------- the team's wording of the questions and solutions (GET/POST api/reference), folded on the rubric page ----------
+  const refKey = (label, field) => `${label}|${field}`;
+  const refDirty = () => Object.keys(S.ref.edit).length > 0 || !!S.ref.busy;
+  // read again each time the page opens, unless a draft waits
+  function refForget() { if (!refDirty()) { S.ref.data = null; S.ref.error = ""; S.ref.aid = null; } }
+  function refLoad(A) {
+    if (S.ref.aid !== A.id) { S.ref = { ...S.ref, aid: A.id, data: null, error: "", edit: {}, busy: "" }; }
+    if (S.ref.data || S.ref.error || S.ref.loading) return;
+    S.ref.loading = true;
+    NA.reference(A).then((r) => { S.ref.data = r; }, (e) => { S.ref.error = NA.describeError(e); })
+      .then(() => { S.ref.loading = false; if (route() === "rubric" && S.ref.aid === A.id) render(); });
+  }
+  function refPanel(A) {
+    const R = S.ref, no = mayNot("key");
+    const head = `<summary>נוסח השאלות והפתרונות<span class="meta">${esc(A.title)}</span></summary>`;
+    let body;
+    if (!R.open) body = "";
+    else {
+      if (R.aid !== A.id || (!R.data && !R.error && !R.loading)) refLoad(A);
+      const rows = R.data ? NM.refRows(A, R.data.questions) : [];
+      body = `<div class="panel-body"><div class="row-start" style="gap:8px;margin-bottom:8px">${lgBtn("reference")}</div>${lgBox("reference")}
+        ${no ? denyBanner(no) : ""}
+        ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>`
+          : !R.data ? `<div class="banner">${ICON.spin}<div>טוען את הנוסח…</div></div>`
+          : !rows.length ? `<p class="lead-line">אין מחוון למטלה הזו, ולכן אין שאלות.</p>`
+          : rows.map(refRowHTML).join("")}</div>`;
+    }
+    return `<details class="panel ref-panel" data-ref-open${S.ref.open ? " open" : ""}>${head}${body}</details>`;
+  }
+  function refRowHTML(r) {
+    if (!r.ref) return `<div class="ref-q"><h4>${esc(r.label)}</h4><p class="muted">השרת לא החזיר נוסח לסעיף הזה.</p></div>`;
+    return `<div class="ref-q"><h4>${esc(r.label)}</h4>${NM.REF_FIELDS.map((f) => refFieldHTML(r.label, r.ref, f)).join("")}</div>`;
+  }
+  function refFieldHTML(label, ref, field) {
+    const v = NM.refField(ref, field), k = refKey(label, field), draft = S.ref.edit[k], editing = draft !== undefined, busy = S.ref.busy === k;
+    const who = v.team ? `<span class="tag ok">נוסח הצוות${v.team.by ? `: ${esc(v.team.by)}` : ""}${v.team.at ? `, ${esc(when(v.team.at))}` : ""}</span>` : `<span class="tag">נוסח המרצה</span>`;
+    const at = `data-label="${esc(label)}" data-field="${esc(field)}"`;
+    const restore = v.team ? `<button class="btn ghost small" data-act="ref-restore" ${at} ${busy ? "disabled" : ""}>חזרה לנוסח המרצה</button>` : "";
+    if (!editing) {
+      return `<div class="ref-f"><div class="ref-fh"><b>${esc(NM.REF_TITLES[field])}</b>${who}</div>
+        <div class="ref-text" dir="auto">${v.text ? esc(v.text) : `<span class="muted">אין נוסח</span>`}</div>
+        <div class="row-start" style="gap:8px"><button class="btn secondary small" data-act="ref-edit" ${at}>${ICON.pen}עריכה</button>${restore}</div></div>`;
+    }
+    return `<div class="ref-f editing"><div class="ref-fh"><b>${esc(NM.REF_TITLES[field])}</b>${who}</div>
+      <label class="sr" for="ref-t">${esc(NM.REF_TITLES[field])}: ${esc(label)}</label>
+      <textarea id="ref-t" rows="5" dir="auto" data-ref-draft="${esc(k)}" style="width:100%;box-sizing:border-box">${esc(draft)}</textarea>
+      <p class="hint">נוסחאות בין $...$, שורה חדשה היא שורה חדשה. טקסט ריק מחזיר את נוסח המרצה.</p>
+      <div class="row-start" style="gap:8px"><button class="btn primary small" data-act="ref-save" ${at} ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}שמור</button>
+        <button class="btn ghost small" data-act="ref-cancel" ${at}>ביטול</button>${restore}</div></div>`;
+  }
+  // "שמור" and "חזרה לנוסח המרצה" (text ""): POST api/reference; the answer is the wording as it is now
+  async function refSave(A, label, field, text, restored) {
+    const k = refKey(label, field);
+    if (!A || S.ref.busy) return;
+    S.ref.busy = k;
+    render();
+    try {
+      const r = await NA.saveReference(A, label, field, text);
+      S.ref.data = r;
+      delete S.ref.edit[k];
+      toast(restored || !String(text).trim() ? "הנוסח של המרצה חזר." : "הנוסח של הצוות נשמר.");
+    } catch (e) {
+      toast(`הנוסח לא נשמר: ${NA.describeError(e)}`, ICON.warn);
+    } finally {
+      S.ref.busy = "";
+      render();
+    }
   }
   function rubricFileHTML(A) {
     const r = A.rubricFile || {};
@@ -3194,7 +3267,7 @@
   // official key changed and not saved, a first grade being given
   const keyDirtyAny = () => Object.entries(S.key).some(([aid, d]) => d.changed && NM.keyDirty(asg(aid), d)) || !!S.keyBusy;
   const firstDirtyAny = () => Object.keys(S.first).some((k) => S.first[k].changed);
-  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny() || keyDirtyAny() || firstDirtyAny()
+  const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny() || keyDirtyAny() || refDirty() || firstDirtyAny()
     || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.hd).length || Object.keys(S.retry).length
     || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
@@ -3253,6 +3326,8 @@
   // ---------- האזנה אחת לכל סוג אירוע ----------
   document.addEventListener("click", (e) => {
     const t = e.target;
+    const rsm = t.closest("details[data-ref-open] > summary");  // folded until opened; stays as it was on the next drawing
+    if (rsm) { S.ref.open = !rsm.parentElement.open; if (S.ref.open) { const A = cur(); if (A) refLoad(A); } return; }
     const lg = t.closest("[data-logic]");
     if (lg) { e.preventDefault(); const k = lg.dataset.logic; S.logicOpen[k] = !lgOpen(k); if (S.logicAll && !S.logicOpen[k]) { S.logicAll = false; Object.keys(LG).forEach((x) => (S.logicOpen[x] = x !== k)); } render(); return; }
     if (t.closest("#logic-all")) { S.logicAll = !S.logicAll; if (!S.logicAll) S.logicOpen = {}; render(); return; }
@@ -3407,6 +3482,10 @@
       // the rubric page
       case "key-save": saveKey(false); return;
       case "key-remove": saveKey(true); return;
+      case "ref-edit": { const f = NM.refField(((S.ref.data && NM.refRows(A, S.ref.data.questions).find((r) => r.label === btn.dataset.label)) || {}).ref, btn.dataset.field); S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)] = f.text; render(); return; }
+      case "ref-cancel": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; render(); return;
+      case "ref-save": refSave(A, btn.dataset.label, btn.dataset.field, S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)] ?? "", false); return;
+      case "ref-restore": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; refSave(A, btn.dataset.label, btn.dataset.field, "", true); return;
       case "instr-reset": store.set("instr.grade", NM.GRADE_INSTR); render(); toast("ההנחיות חזרו לברירת המחדל"); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
       case "pages-retry": if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } return;
@@ -3556,6 +3635,7 @@
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
     // the rubric page: the key's draft, and what the current site keeps in this browser (the same keys, website/app.js)
     if (t.matches && t.matches("[data-key-text]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.text = t.value; d.changed = true; } return; }
+    if (t.dataset && t.dataset.refDraft != null) { S.ref.edit[t.dataset.refDraft] = t.value; return; }
     if (t.dataset && t.dataset.keyPt != null) { const A = cur(); if (A) { const d = keyDraftOf(A); d.points[t.dataset.keyPt] = t.value; d.changed = true; } return; }
     if (t.dataset && t.dataset.instr === "grade") {
       store.set("instr.grade", t.value);
@@ -3649,6 +3729,7 @@
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
+    if (route() === "rubric" && was !== "rubric") refForget();  // read again each time the page opens, unless a draft waits
     if (route() === "stats" && was !== "stats") { S.stats = null; S.statsErr = null; S.statsSig = ""; }  // read again each time the screen opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits

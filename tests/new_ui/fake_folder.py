@@ -79,6 +79,15 @@ RUBRIC1 = [
     {"label": "דף וקטורים 5", "points": 30, "deductions": [{"text": "חסר נימוק לאי-תלות", "points": 5}]},
     {"label": "דף וקטורים 8", "points": 40, "deductions": [{"text": "טעות בהיטל", "points": 5}]},
 ]
+# The made-up wording of Assignment 0's questions, as the rubric builder keeps it in פדגוגי/Working notes/rubric.json
+# (report/sources.py reads it): per rubric question the title (what was asked), the final answer and the solution lines.
+# The server's api/reference shows them (the made-up folder has no lecturer tex), so the wording panel has something to edit.
+WORDING = {
+    "דף קבוצות 11": ("הוכיחו כי $A \\cap B \\subseteq A$ לכל שתי קבוצות.", "$A \\cap B \\subseteq A$", "x \\in A \\cap B \\Rightarrow x \\in A"),
+    "דף קבוצות 12": ("הפריכו: אם $A \\cup B = A \\cup C$ אז $B = C$.", "$A = \\{1\\},\\ B = \\emptyset,\\ C = \\{1\\}$", "A \\cup B = A = A \\cup C,\\ B \\ne C"),
+    "דף מספרים מרוכבים 6": ("רשמו את $z = 1 + i$ בצורה קוטבית.", "$z = \\sqrt{2}\\,e^{i\\pi/4}$", "|z| = \\sqrt{2},\\ \\arg z = \\pi/4"),
+    "דף מספרים מרוכבים 7": ("מצאו את כל הפתרונות של $z^4 = -4$.", "$z = \\pm 1 \\pm i$", "z^4 = 4 e^{i\\pi} \\Rightarrow z = \\sqrt{2}\\,e^{i(\\pi + 2\\pi k)/4}"),
+}
 COMMENTS = ["חסר נימוק", "טעות חישוב בשורה השנייה", "ההכלה בכיוון אחד בלבד", "חסר מקרה של קבוצה ריקה",
             "הזווית בצורה הקוטבית שגויה"]
 FEEDBACK = ["עבודה טובה ומסודרת.", "רוב הפתרונות נכונים, שימו לב לנימוקים.", "כדאי לבדוק שוב את החישובים.",
@@ -202,6 +211,7 @@ def build(target: Path) -> Path:
                                           "2026-11-20T23:59:00"), "2026-11-21T00:12:00", N_GRADED, seed=7)
     first, second = COPIED  # a copied work: the same file, as the copying check finds it
     (a0 / paths.TO_GRADE / f"{second}.pdf").write_bytes((a0 / paths.TO_GRADE / f"{first}.pdf").read_bytes())
+    write_rubric_json(a0, RUBRIC0)
     for who, numbers in ((ME, MINE), (OTHER, THEIRS)):
         for n in numbers:
             seed = int(n)
@@ -263,6 +273,30 @@ def build(target: Path) -> Path:
     report.write_text(re.sub(r'"\d(\d{15})"', r'"a\1"', text), encoding="utf-8")  # Assignment 0 has its check (with the pair); the others never ran it
     write_usage(root)
     return root
+
+
+def _split(label: str) -> tuple[str, str]:
+    """A rubric question's label as report.sources.blocks writes it: the question's name and the section's letter, joined with
+    nothing between them (both are stripped). The made-up rubric labels end in a number, so the cut is made inside them,
+    at the first place that leaves no space at either edge."""
+    for k in range(1, len(label)):
+        name, letter = label[:-k], label[-k:]
+        if name == name.strip() and letter == letter.strip():
+            return name, letter
+    raise ValueError(label)
+
+
+def write_rubric_json(a: Path, rubric: list[dict]) -> None:
+    """`פדגוגי/Working notes/rubric.json` of an assignment, in the shape report/sources.py reads (questions: n, sections:
+    letter, title, answer, solution): made-up wording, so report.reference has a question, a final answer and a solution."""
+    questions = []
+    for q in rubric:
+        title, answer, solution = WORDING[q["label"]]
+        name, letter = _split(q["label"])
+        questions.append({"n": name, "sections": [{"letter": letter, "title": title, "answer": answer, "solution": solution}]})
+    path = a / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / paths.RUBRIC_JSON
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"questions": questions}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def write_usage(root: Path, runs: int = 30) -> None:
