@@ -3005,7 +3005,7 @@
         <span class="track"><i style="width:${(m.count / most2) * 100}%"></i></span><span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
       ${all.length > top.length ? `<p class="hint">ועוד ${all.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
     return `<div class="stat-row">${tiles}</div>
-      ${panel("התפלגות ציונים", `<div class="panel-body">${g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`}</div>`, { lg: "stats", meta: g.n ? `${g.n} ציונים · מינימום ${num(g.min)} · מקסימום ${num(g.max)}` : "", cls: "st-panel" })}
+      ${panel("התפלגות ציונים", `<div class="panel-body">${g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`}</div>`, { meta: g.n ? `${g.n} ציונים · מינימום ${num(g.min)} · מקסימום ${num(g.max)}` : "", cls: "st-panel" })}
       ${qRows ? panel("לפי שאלה", `<div class="table-wrap"><table class="st-table"><thead><tr><th>שאלה</th><th>נקודות</th><th>ממוצע</th><th>הצלחה</th><th></th><th>לא בטוח</th></tr></thead><tbody>${qRows}</tbody></table></div>`, { cls: "st-panel" }) : ""}
       ${panel("הטעויות הנפוצות", `<div class="panel-body">${mk}</div>`, { meta: "15 הנפוצות ביותר", cls: "st-panel" })}`;
   }
@@ -3013,7 +3013,7 @@
     const A = cur();
     if (!A) return chooseView();
     const head = `<div class="page-head"><div><h1>סטטיסטיקה</h1><p>${esc(A.title)}</p></div>
-      <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center">${reportBtn(A)}</span></div>`;
+      <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center">${reportBtn(A)}${lgBtn("stats")}</span></div>${lgBox("stats", true)}`;
     if (!NM.sees(person(), "stats", A.courseFolder)) return `${head}<div class="banner perm-note" role="note">${ICON.warn}<div>אין לך הרשאה לראות סטטיסטיקה בקורס הזה. אפשר לבקש אותה מהאדמין או ממנהל הקורס.</div></div>`;
     if (S.stats == null) {
       if (!S.statsErr) loadStats();

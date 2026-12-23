@@ -1862,7 +1862,13 @@ test("reports: report-open is gated by can:reports, with the reason, and is lite
 test("the statistics screen: a route, a nav item for whoever sees stats, the usage line and the 'what happens here' text", () => {
   assert.ok(/VIEWS = \{[^}]*\bstats: statsView/.test(NEW_APP));
   assert.ok(NEW_APP.includes(`NM.sees(person(), "stats"`));
-  assert.ok(NEW_APP.includes(`lg: "stats"`));
+  // the help is in the page head, which every state of the screen starts with (loading, error, no permission, empty): exactly once
+  const head = NEW_APP.slice(NEW_APP.indexOf("function statsView()"));
+  const headCode = head.slice(0, head.indexOf("const head = `") + head.slice(head.indexOf("const head = `")).indexOf("`;") + 2);
+  assert.ok(headCode.includes('lgBtn("stats")') && headCode.includes('lgBox("stats", true)'));
+  assert.strictEqual((NEW_APP.match(/lg(?:Btn|Box)\("stats"|\blg: "stats"/g) || []).length, 2);   // the head's button and box, nowhere else
+  assert.ok(!head.slice(headCode.length).split("function reportOpen")[0].replace(/return `\$\{head\}/g, "").includes("lgBtn"));   // every return starts with ${head}
+  assert.strictEqual(((head.split("function reportOpen")[0]).match(/return `\$\{head\}/g) || []).length, 5);   // the five returns: no permission, loading or error, E.error, empty, data
   assert.ok(NEW_APP.includes("NM.statsTiles(") && NEW_APP.includes("NM.histBars(") && NEW_APP.includes("NM.topMistakes("));
   assert.ok(NEW_APP.includes("NA.stats()"));
   assert.ok(!/NM\.sees\(me, "stats"/.test(NEW_APP));
