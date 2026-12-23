@@ -180,6 +180,10 @@
       "הבדיקה רצה דרך <b>Claude Code במחשב הזה</b>, עם החשבון שלך: כל אחד בצוות מתקין אותו ומתחבר פעם אחת, והבדיקות שלו נספרות במנוי שלו.",
       "<b>התקנה</b>: ההתקנה הרשמית של Anthropic, כדקה, ורק אחרי שאישרת. <b>התחברות</b>: נפתח דף בדפדפן, מתחברים בו לחשבון Claude שלך, וזה מתעדכן כאן לבד.",
       "לבדיקה לא צריך את מודל ולא את Chrome: הם נחוצים רק למשיכה ולהעלאה."]],
+    copying: ["העתקות", [
+      "הבדיקה משווה את ההגשות זו לזו: אותו קובץ, אותו מסמך מקור, אותו עמוד סרוק, או עמודים מוקלדים עם אותו טקסט נדיר.",
+      "היא רצה במחשב הזה, <b>בלי Claude ובלי טוקנים</b>, ומתחילה רק כשלוחצים על הכפתור.",
+      "התוצאה היא מספרי עבודות בלבד, וזוג הוא <b>חשד</b>: אדם צריך לפתוח את שתי העבודות ולהחליט."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -217,6 +221,7 @@
     csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
+    copy: { job: null, busy: false, follow: false },  // the copying check: the job of this computer (GET api/copying)
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
@@ -398,6 +403,7 @@
           <footer class="stage-foot"><a class="btn ${st[k] === "now" ? "primary" : "secondary"}" href="#${href}">${go[k][0]}${go[k][1]}</a></footer>
         </article>`).join("")}
       </section>
+      ${copyingHTML(A)}
       ${n.graded ? `<a class="stats-mini" href="#review" style="margin-top:18px">
         <span class="sm-icon" aria-hidden="true">${ICON.chart}</span>
         <span class="sm-item"><b class="num">${n.graded}<i>/${n.pulled}</i></b><small>נבדקו</small></span>
@@ -406,6 +412,66 @@
         <span class="sm-item"><b class="num">${n.review}</b><small>מחכות לאדם</small></span>
         <span class="sm-item"><b class="num">${n.approved}<i>/${n.graded}</i></b><small>אושרו</small></span>
         <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}`;
+  }
+
+  // ---------- העתקות: לחצן, אף פעם לא אוטומטי (copying/check.py, GET/POST api/copying) ----------
+  // a pair's number is a link to its work when that work can be opened on the review page (graded, or waiting for a person)
+  function copyingHTML(A) {
+    const C = S.copy, sj = S.state && S.state.copyCheck;
+    if (sj && sj.running && !C.follow) { C.job = sj; setTimeout(followCopying, 0); }  // a check already running when the page opened
+    const v = NM.copyingView(A, C.job), rep = A.copying, no = mayNot("grade");
+    const openIds = new Set(NM.reviewable(A).map((x) => x.id));
+    const num = (id) => (openIds.has(id) ? `<a class="link num" href="#review" data-copy-open="${esc(id)}">${esc(id)}</a>` : `<span class="num">${esc(id)}</span>`);
+    const elsewhere = C.job && C.job.running && v.state !== "running";
+    const busy = v.state === "running" || C.busy || elsewhere;
+    const why = elsewhere ? ` title="בדיקת העתקות רצה עכשיו במטלה אחרת. אפשר להמשיך כשהיא תסתיים."` : "";
+    const err = C.job && !C.job.running && C.job.error && C.job.course === A.courseFolder && C.job.assignment === A.folder ? C.job.error : "";
+    const strong = v.pairs.filter((p) => p.strong).length;
+    const pairs = v.pairs.length ? `<ul class="copy-pairs">${v.pairs.map((p) => `<li><span class="tag ${p.strong ? "warn" : ""}">${p.strong ? "חשד חזק" : "חשד חלש"}</span>
+        ${num(p.a)} ו-${num(p.b)} <small class="muted">${esc(p.why)}</small></li>`).join("")}</ul>`
+      : "";
+    const warn = v.warnPolicy ? `<div class="banner warn" role="note">${ICON.warn}<div>במטלה הזו עבודה זהה לאחרת מקבלת 0 במודל, ובדיקת ההעתקות ${rep ? "לא כוללת הגשות שהגיעו מאז" : "לא רצה"}: אף עבודה לא מאופסת בגלל העתקה עד שבודקים.</div></div>` : "";
+    const meta = rep && rep.checkedAt ? `נבדק ${esc(when(rep.checkedAt))}${rep.by ? ` על ידי ${esc(rep.by)}` : ""}` : "";
+    return `<div style="margin-top:18px">${panel("העתקות", `<div class="panel-body">${warn}
+        ${err ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(err)}</div></div>` : ""}
+        <p class="lead-line" style="margin:0 0 10px" ${v.state === "running" ? `aria-live="polite"` : ""}>${esc(v.text)}</p>${pairs}
+        <div class="row-start"><button class="btn ${v.state === "never" || v.state === "stale" ? "primary" : "secondary"}" data-act="copying-go" ${busy ? "disabled" : ""}${why}>${v.state === "running" ? ICON.spin : ICON.eye}${v.state === "never" ? "בדוק העתקות" : "בדוק העתקות שוב"}</button>
+          ${strong ? `<span class="hint">זוג חשוד הוא סיבה לבדוק, לא הוכחה.</span>` : ""}</div></div>`,
+      { lg: "copying", meta })}</div>`;
+  }
+  async function copyingGo() {
+    const A = cur(), C = S.copy;
+    if (!A || C.busy || (C.job && C.job.running)) return;
+    C.busy = true; render();
+    try {
+      C.job = await NA.copyingStart(A);
+      followCopying();
+    } catch (e) {
+      toast(NA.describeError(e), ICON.warn);
+    } finally {
+      C.busy = false; render();
+    }
+  }
+  async function followCopying() {
+    const C = S.copy;
+    if (C.follow) return;
+    C.follow = true;
+    let job = C.job, failures = 0;
+    try {
+      while (job && job.running) {
+        await sleep(COPY_POLL_MS);
+        try { job = await NA.copyingStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
+        C.job = job;
+        if (route() === "home") render();
+      }
+    } catch (e) {
+      toast(`אי אפשר לקבל את מצב בדיקת ההעתקות: ${NA.describeError(e)}`, ICON.warn);
+      C.job = null; job = null;
+    } finally {
+      C.follow = false;
+    }
+    await loadFresh();
+    if (job && !job.running) toast(job.error || job.summary || "בדיקת ההעתקות הסתיימה", job.error ? ICON.warn : ICON.check);
   }
 
   // ---------- שלב 2: המחוון, המכוון של המרצה וההנחיות לבדיקה (website/app.js gradeInstr) ----------
@@ -548,7 +614,7 @@
   const savedGrade = () => ({ claude: store.get("claude", null), instr: store.get("instr.grade", null) });
   const myName = () => (S.me && S.me.name) || "";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const GRADE_POLL_MS = 2000, PULL_POLL_MS = 1000, SEND_POLL_MS = 2000;
+  const COPY_POLL_MS = 2000, GRADE_POLL_MS = 2000, PULL_POLL_MS = 1000, SEND_POLL_MS = 2000;
   const asgOf = (course, folder) => (S.state ? S.state.assignments.find((a) => a.courseFolder === course && a.folder === folder) : null);
 
   // the prototype's stage head (heroHTML), and the steps under it
@@ -2855,6 +2921,8 @@
     if (t.closest("[data-sel-all]") && A) { const V = rvOf(A), on = t.checked; visibleWorks(A).slice(0, V.show).forEach((s) => { V.sel[s.id] = on; }); render(); return; }
     const fl = t.closest("[data-filter]");
     if (fl && A) { const V = rvOf(A); V.filter = fl.dataset.filter; V.show = 30; render(); return; }
+    const cp = t.closest("[data-copy-open]");
+    if (cp && A) { e.preventDefault(); openAfter = cp.dataset.copyOpen; location.hash = "#review"; return; }
     const row = t.closest("[data-open]");
     if (row && A) { openWork(A, row.dataset.open); return; }
     // one work: the arrows, the history, a note placed on the page, a mark
@@ -2908,6 +2976,7 @@
       case "grade-pick-close": S.grade.pick = null; render(); return;
       case "grade-go": gradeGo(); return;
       case "grade-stop": gradeStop(); return;
+      case "copying-go": copyingGo(); return;
       case "regrade-one": if (S.work) regradeGo([S.work.id]); return;
       case "regrade-queue": if (S.rq) { S.rq.confirm = true; render(); } return;
       case "regrade-queue-no": if (S.rq) { S.rq.confirm = false; render(); } return;
@@ -3168,6 +3237,7 @@
     e.returnValue = "";
   });
   let lastHash = location.hash;
+  let openAfter = null;  // a work asked for from the copying panel: opened once the review page is up
   window.addEventListener("hashchange", () => {
     const why = openFirst(route());
     if (why) { history.replaceState(null, "", lastHash || location.pathname + location.search); toast(why, ICON.warn); return; }
@@ -3177,6 +3247,8 @@
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits
+    const want = openAfter; openAfter = null;
+    if (want && route() === "review" && cur()) { openWork(cur(), want); return; }
     render();
   });
 

@@ -302,6 +302,15 @@ testAsync("regrade: POST api/new/regrade with the body as given; the queue by GE
   assert.strictEqual(get.url, "/api/new/regrade?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%200");
   assert.strictEqual(get.opts.method || "GET", "GET");
 });
+testAsync("copying: POST api/copying with the course and the assignment; the status by GET api/copying", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
+  const [post, get] = await asked(async () => { await NA.copyingStart(A); await NA.copyingStatus(); });
+  assert.strictEqual(post.url, "/api/copying");
+  assert.strictEqual(post.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(post.opts.body), { course: A.courseFolder, assignment: A.folder });
+  assert.strictEqual(get.url, "/api/copying");
+  assert.strictEqual(get.opts.method || "GET", "GET");
+});
 testAsync("new /api/new routes: 404 says the system needs an update", async () => {
   const real = global.fetch;
   global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });

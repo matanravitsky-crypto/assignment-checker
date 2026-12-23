@@ -966,11 +966,40 @@
     if (!me || !m || me.role === "admin" || (Array.isArray(me.can) && me.can.includes(m[0]))) return "";
     return `${m[1]} ${ASK_FOR_IT}`;
   }
+  // ---------- the copying check (copying/check.py, GET/POST api/copying): a button, never automatic ----------
+  // the words of copying/check.py KIND_TEXT, same keys in the same order (a test compares them)
+  const COPY_KIND = {
+    file: "אותו קובץ בדיוק",
+    doc_id: "אותו מזהה מסמך פנימי (נוצרו מאותו מסמך)",
+    author: "אותו מחבר במטא-דאטה של ה-PDF",
+    created: "אותו רגע יצירה במטא-דאטה של ה-PDF",
+    page: "עמוד זהה (אותה סריקה או תמונה)",
+    text: "עמוד עם כמעט אותו טקסט",
+  };
+  // What the copying panel shows: a = the assignment ({copying, coursePolicy, courseFolder, folder}), job = GET api/copying
+  // ({running, done, total, course, assignment}). state: "running" (the job is this assignment's), "never" (no report),
+  // "stale" (files came or changed since it ran), else "done". warnPolicy: in a course whose Moodle grade is by what was
+  // handed in (identical work = 0), a check that never ran or is behind means no work is zeroed for copying (plan ruling H1)
+  function copyingView(a, job) {
+    const rep = (a && a.copying) || null, policy = !!(a && a.coursePolicy);
+    const mine = !!(job && job.running && job.course === a.courseFolder && job.assignment === a.folder);
+    const behind = !rep || !!rep.stale;
+    const state = mine ? "running" : !rep ? "never" : rep.stale ? "stale" : "done";
+    const text = state === "running" ? `נבדקו ${job.done || 0} מתוך ${job.total || 0}…`
+      : state === "never" ? "בדיקת ההעתקות עוד לא רצה במטלה הזו."
+      : state === "stale" ? `הגיעו הגשות או שינויים מאז הבדיקה האחרונה: ${rep.summary || ""}` : (rep.summary || "");
+    const pairs = ((rep && rep.pairs) || []).map((p) => ({
+      a: p.a, b: p.b, strong: p.level === "strong",
+      why: (p.reasons || []).map((r) => COPY_KIND[r.kind] || r.kind).join(", "),
+    })).sort((x, y) => Number(y.strong) - Number(x.strong));  // stable: the server's order inside each level
+    return { state, text, pairs, warnPolicy: policy && behind };
+  }
+
   // the buttons (data-act) of each thing: a page drawn with one of them disables it, with the line as its title
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
     pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-    grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
+    grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
@@ -1102,7 +1131,7 @@
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
     READY_POLL_MS, READY_GIVE_UP_MS, readyStep,
-    MAY, denied, sees, NO_WORKS, ACT_THING, actDenied, ROLE_NAMES, roleName, firstName, hello,
+    MAY, denied, sees, NO_WORKS, ACT_THING, COPY_KIND, copyingView, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole };
   if (typeof module === "object") module.exports = NM; else root.NM = NM;

@@ -128,6 +128,9 @@
     ready: (A) => call(`api/ready?course=${enc(A.courseFolder)}&assignment=${enc(A.folder)}`),
     claudeInstall: () => post("api/claude/install", {}),  // only after a person's yes
     claudeLogin: (restart) => post("api/claude/login", { restart: !!restart }),
+    // the copying check (no Claude): POST starts it (202, or 409 when one runs), GET says how far it is: {running, done, total, summary, error, course, assignment}
+    copyingStart: (A) => post("api/copying", { course: A.courseFolder, assignment: A.folder }),
+    copyingStatus: () => call("api/copying"),
     // take (or release) the pull or the return of an assignment: {course, assignment, stage: "pull"|"return", take}
     task: (body) => post("api/tasks", body),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),

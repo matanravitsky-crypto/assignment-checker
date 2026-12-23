@@ -337,3 +337,26 @@ def test_slot_3_grades_moodle_by_what_was_handed_in(state):
     by = {s["id"]: s for s in a["subs"]}
     assert all(by[n]["courseGrade"] < 100 for n in fake_folder.PART_HANDED)
     assert all(s["courseGrade"] == 100 for s in a["subs"] if s["id"] not in fake_folder.PART_HANDED)
+
+
+def test_slot_0_has_a_copying_pair(state):
+    a0 = _course(state, fake_folder.LA_ID)[0]
+    assert a0["folder"] == fake_folder.GRADED and a0["copying"] and not a0["copying"]["stale"]
+    a, b = fake_folder.COPIED
+    assert {"a": a, "b": b, "level": "strong"} in [{k: p[k] for k in ("a", "b", "level")} for p in a0["copying"]["pairs"]]
+    # the other assignments never ran the check
+    assert all(x["copying"] is None for x in _course(state, fake_folder.LA_ID)[1:])
+
+
+def test_copy_kinds_are_the_checks_kinds():
+    import shutil
+    import subprocess
+
+    from copying import check
+
+    node = shutil.which("node")
+    assert node, "node is needed for the model tests"
+    r = subprocess.run([node, "-e", 'console.log(JSON.stringify(Object.keys(require("./website/new/model.js").COPY_KIND)))'],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == list(check.KIND_TEXT)

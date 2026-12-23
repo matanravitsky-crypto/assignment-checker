@@ -10,6 +10,7 @@ moodle/new_folders.open_years opens them), and:
   "Assignment 0 - Sets and Complex Numbers": 24 works, all graded by the real grading.grade_assignment with
           a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
           4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
+          Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
@@ -29,11 +30,13 @@ import csv
 import json
 import os
 import random
+import re
 from pathlib import Path
 
 import pymupdf
 
 from grading import grade as grading
+from copying import check as copying
 from moodle import claims, course_settings, new_folders, paths, upload_log
 
 SYSTEM = "Exercise Checking System"
@@ -51,6 +54,7 @@ PART_HANDED = {"0003", "0006"}                                   # these two did
 EARLIER_HW = GRADED                                              # the same assignment, a semester earlier
 ME, OTHER = "מתן", "יוסי"
 N_GRADED, N_PULLED, N_EARLIER = 24, 18, 6
+COPIED = ("0011", "0012")                                        # Assignment 0: the second file is the first one's bytes
 EARLIER_LEVEL = "strict"                                         # the earlier semester's course settings
 
 MINE = [f"{i:04d}" for i in range(1, 15)]            # graded by ME
@@ -192,6 +196,8 @@ def build(target: Path) -> Path:
 
     a0 = _assignment(la, GRADED, _details("99000001", GRADED, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
                                           "2026-11-20T23:59:00"), "2026-11-21T00:12:00", N_GRADED, seed=7)
+    first, second = COPIED  # a copied work: the same file, as the copying check finds it
+    (a0 / paths.TO_GRADE / f"{second}.pdf").write_bytes((a0 / paths.TO_GRADE / f"{first}.pdf").read_bytes())
     for who, numbers in ((ME, MINE), (OTHER, THEIRS)):
         for n in numbers:
             seed = int(n)
@@ -232,4 +238,15 @@ def build(target: Path) -> Path:
     _assignment(earlier, EARLIER_HW, _details("99000003", EARLIER_HW, "הגשה 0 - קבוצות ומספרים מרוכבים", RUBRIC0,
                                               "2026-03-20T23:59:00"), "2026-03-21T00:05:00", N_EARLIER, seed=13)
     course_settings.save(earlier, OTHER, {"level": EARLIER_LEVEL})
+    # the check keeps each file's size and mtime in ns (Copying check.json, how it knows later that files came): real ns
+    # are 19 digits, which test_no_student_name_anywhere reads as an ID number, so these made-up files get small ones
+    for i, f in enumerate(sorted((a0 / paths.TO_GRADE).iterdir()), start=1):
+        os.utime(f, ns=(i * 100, i * 100))
+    with _as(ME):
+        copying.check_assignment(a0)
+    # its fingerprints are 16 hex digits and a new PDF's are random: one in two thousand is digits only, which that test
+    # would read as an ID number. A letter in front of such a fingerprint keeps it a made-up one (nothing compares it again)
+    report = copying.report_path(a0)
+    text = report.read_text(encoding="utf-8")
+    report.write_text(re.sub(r'"\d(\d{15})"', r'"a\1"', text), encoding="utf-8")  # Assignment 0 has its check (with the pair); the others never ran it
     return root
