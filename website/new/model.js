@@ -1361,8 +1361,16 @@
     if (opts.nextYear && !years.includes(opts.nextYear)) rows.push({ year: opts.nextYear, isNew: true });
     return rows;
   }
+  // the highest assignment number a course has in a period, from the state; null when the state does not hold the course there
+  function highestNumber(state, key, name) {
+    const c = state && coursesOf(state).find((x) => x.folder === `${key}/${name}`);
+    const nums = c ? c.assignments.map(slotOf).filter((n) => n !== null) : [];
+    return nums.length ? Math.max(...nums) : null;
+  }
   // what is ticked, what each cell would make, and every refusal (the server checks again): {ok, errs, lines}
-  function editCheck(opts, form0) {
+  // state: GET /api/state, which holds the assignment numbers (options only has counts): the server numbers a grown course on
+  // from its highest number + 1 (moodle/new_folders.add_course), so the label uses that; unknown there: no numbers in the label
+  function editCheck(opts, form0, state) {
     const form = addResolve(opts, form0);           // a new course typed with a name that exists is that course
     const isNew = form.course === "__new";
     const known = (opts.courses || []).find((c) => c.name === form.course);
@@ -1385,7 +1393,8 @@
       let text;
       if (have !== null) {
         if (count <= have) errs.push(`${at}: אפשר רק להגדיל: שום דבר לא נמחק (יש ${have}).`);
-        text = `${at} — יתווספו ${count - have === 1 ? `Assignment ${have}` : `Assignment ${have}–${count - 1}`}`;
+        const top = highestNumber(state, key, name), a = top === null ? null : top + 1, z = top === null ? null : top + (count - have);
+        text = `${at} — יתווספו ${top === null ? `${count - have} מטלות` : a === z ? `Assignment ${a}` : `Assignment ${a}–${z}`}`;
       } else {
         needStart = true;
         const range = s === null ? `${count} מטלות` : count === 1 ? `Assignment ${s}` : `Assignment ${s}–${s + count - 1}`;
@@ -1398,11 +1407,11 @@
     return { ok: errs.length === 0, errs: [...new Set(errs)], lines };
   }
   // the bodies of POST api/course, one per line of the check, in its order
-  function editBodies(opts, form0) {
+  function editBodies(opts, form0, state) {
     const form = addResolve(opts, form0);
     const known = (opts.courses || []).find((c) => c.name === form.course);
     const s = form.start == null || form.start === "" ? null : Number(form.start);
-    return editCheck(opts, form).lines.map((l) => {
+    return editCheck(opts, form, state).lines.map((l) => {
       const b = addBody(opts, { ...form, year: l.year, semester: l.semester, count: String(l.count) });
       // addBody sends no start where the course "has" 0 assignments (an empty folder): the server needs it there
       return known && (known.counts || {})[l.key] === 0 && s !== null ? { ...b, start: s } : b;

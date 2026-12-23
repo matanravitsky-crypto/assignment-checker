@@ -2842,7 +2842,7 @@
         <div class="modal-body">${X.loading ? `<p class="muted">${ICON.spin} טוען…</p>` : `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(X.error)}</div></div>`}</div>
         <div class="modal-foot">${foot("")}</div></div>`;
     }
-    const o = X.opts, f = NM.addResolve(X.opts, X.form), c = NM.editCheck(o, f);
+    const o = X.opts, f = NM.addResolve(X.opts, X.form), c = NM.editCheck(o, f, S.state);
     const known = o.courses.find((x) => x.name === f.course);
     const sel = (v, cur) => (v === cur ? " selected" : "");
     const max = o.maxAssignments || 15;
@@ -2884,7 +2884,7 @@
   }
   // a letter typed in a name: only the preview and the button change (the field keeps its caret)
   function editPatch() {
-    const X = S.add, c = X && X.form ? NM.editCheck(X.opts, X.form) : null;
+    const X = S.add, c = X && X.form ? NM.editCheck(X.opts, X.form, S.state) : null;
     if (!c) return;
     const p = $("#add-preview"), e = $("#add-errs"), go = $("#add-go");
     if (p) p.innerHTML = c.lines.map((l) => `<li>${esc(l.text)}</li>`).join("");
@@ -2894,9 +2894,9 @@
   async function editGo() {
     const X = S.add;
     if (!X || !X.form || X.busy) return;
-    const form = NM.addResolve(X.opts, X.form), check = NM.editCheck(X.opts, form);
+    const form = NM.addResolve(X.opts, X.form), check = NM.editCheck(X.opts, form, S.state);
     if (!check.ok) return;
-    const bodies = NM.editBodies(X.opts, form);
+    const bodies = NM.editBodies(X.opts, form, S.state);
     X.busy = true; X.error = ""; X.summary = null;
     render();
     const results = [];

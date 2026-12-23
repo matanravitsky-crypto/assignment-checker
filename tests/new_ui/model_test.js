@@ -1939,6 +1939,9 @@ const EOPTS = {
     { name: "Discrete Mathematics", title: "מתמטיקה בדידה", counts: { "2026-2027/A": 2 } },
   ],
 };
+// /api/state holding a course's assignments by folder number
+const stateOf = (period, name, nums) => ({ courses: [{ id: `${period}/${name}`, name, folder: `${period}/${name}` }],
+  assignments: nums.map((n) => ({ courseId: `${period}/${name}`, folder: `Assignment ${n}` })) });
 const eform = (o) => ({ ...NM.editInit(EOPTS, null), ...o });
 test("editRows: every year that exists, then the next one marked new, once", () => {
   assert.deepStrictEqual(NM.editRows(EOPTS), [{ year: "2025-2026", isNew: false }, { year: "2026-2027", isNew: false }, { year: "2027-2028", isNew: true }]);
@@ -1952,12 +1955,30 @@ test("editInit: no course, or a course with the period shown ticked", () => {
 });
 test("editCheck: growing Linear Algebra in 2026-2027/A to 10 is one line and one body with count 10", () => {
   const f = eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "10" });
-  const c = NM.editCheck(EOPTS, f);
+  const st = stateOf("2026-2027/A", "Linear Algebra", [0, 1, 2, 3, 4, 5, 6]);
+  const c = NM.editCheck(EOPTS, f, st);
   assert.strictEqual(c.ok, true);
   assert.deepStrictEqual(c.errs, []);
   assert.strictEqual(c.lines.length, 1);
   assert.strictEqual(c.lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו Assignment 7–9");
-  assert.deepStrictEqual(NM.editBodies(EOPTS, f), [{ year: "2026-2027", semester: "A", name: "Linear Algebra", title: "", count: 10 }]);
+  assert.deepStrictEqual(NM.editBodies(EOPTS, f, st), [{ year: "2026-2027", semester: "A", name: "Linear Algebra", title: "", count: 10 }]);
+});
+test("editCheck: a course numbered 1-7 (have 7) grown to 10 previews Assignment 8-10, as the server numbers from the highest + 1", () => {
+  const f = eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "10" });
+  const c = NM.editCheck(EOPTS, f, stateOf("2026-2027/A", "Linear Algebra", [1, 2, 3, 4, 5, 6, 7]));
+  assert.strictEqual(c.lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו Assignment 8–10");
+});
+test("editCheck: a gap (0, 1, 5: have 3) grown by 2 previews Assignment 6-7; a single new one has no range", () => {
+  const st = stateOf("2026-2027/A", "Linear Algebra", [0, 1, 5]);
+  const o = { ...EOPTS, courses: [{ name: "Linear Algebra", title: "אלגברה לינארית", counts: { "2026-2027/A": 3 } }] };
+  const f = { ...NM.editInit(o, null), course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "5" };
+  assert.strictEqual(NM.editCheck(o, f, st).lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו Assignment 6–7");
+  assert.strictEqual(NM.editCheck(o, { ...f, count: "4" }, st).lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו Assignment 6");
+});
+test("editCheck: when the state does not hold the course in that period the label has no numbers", () => {
+  const f = eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "10" });
+  assert.strictEqual(NM.editCheck(EOPTS, f).lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו 3 מטלות");
+  assert.strictEqual(NM.editCheck(EOPTS, f, stateOf("2026-2027/B", "Linear Algebra", [0])).lines[0].text, "2026-2027 · סמסטר א׳ — יתווספו 3 מטלות");
 });
 test("editCheck: a count that is not above what the course has in a ticked cell is refused with the exact text; 16 is refused", () => {
   const c7 = NM.editCheck(EOPTS, eform({ course: "Linear Algebra", cells: { "2026-2027/A": true }, count: "7" }));
