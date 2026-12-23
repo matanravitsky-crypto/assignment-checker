@@ -144,6 +144,12 @@
     // final, solution(s), edits}]}; POST saves the team's wording of one field of one question, text "" gives the lecturer's back
     reference: (A) => call(withQ("api/reference", { course: A.courseFolder, assignment: A.folder })),
     saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
+    // the assignment's details (questions, rules, max grade, points) and its exercise sheet and official solution (dashboard/new_details.py,
+    // new_material.py). The saves answer with the new view; a refusal is a 400 / 409 with its text, and a 409 may carry {needsAck} or {needsSumAck, sum, maxGrade}
+    details: (A) => call(withQ("api/new/details", { course: A.courseFolder, assignment: A.folder })),
+    saveDetails: (body) => post("api/new/details", body),
+    material: (A) => call(withQ("api/new/material", { course: A.courseFolder, assignment: A.folder })),
+    uploadMaterial: (body) => post("api/new/material", body),  // {course, assignment, kind: "sheet"|"solution", fileName, data (base64), sheet?, topic?, pages?}
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
     // "Claude, מה הבנת?": this computer's Claude reads the free text (saved or not) and says what each line is

@@ -678,3 +678,9 @@ tr.slot-empty td b { font-weight: 500; }
 .edit-preview, .edit-errs { margin: 0; padding-inline-start: 18px; font-size: 13.5px; }
 .edit-preview:empty, .edit-errs:empty { display: none; }
 .edit-summary p { margin: 2px 0; font-size: 13.5px; }
+
+/* #details */
+.det-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
+.det-row input[type=text] { flex: 1 1 10em; min-width: 6em; }
+.det-up { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; align-items: flex-start; }
+.det-confirm { display: inline-flex; gap: 6px; align-items: center; margin: 8px 0; }

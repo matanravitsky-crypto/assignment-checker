@@ -145,6 +145,17 @@ def work_pdf(number: str, title: str, pages: int = 2) -> bytes:
     return data
 
 
+def _material_pdf(title: str, pages: int) -> bytes:
+    """A made-up exercise sheet or official solution: a few pages, a heading and one line each. No name."""
+    doc = pymupdf.open()
+    for i in range(1, pages + 1):
+        doc.new_page(width=595, height=842).insert_text((72, 100), f"{title} - page {i} of {pages}", fontsize=14)
+    try:
+        return doc.tobytes()
+    finally:
+        doc.close()
+
+
 @contextlib.contextmanager
 def _as(name: str):
     """GRADER_NAME for a moment: an approval is written into the file of whoever is "on this computer"."""
@@ -212,6 +223,11 @@ def build(target: Path) -> Path:
     first, second = COPIED  # a copied work: the same file, as the copying check finds it
     (a0 / paths.TO_GRADE / f"{second}.pdf").write_bytes((a0 / paths.TO_GRADE / f"{first}.pdf").read_bytes())
     write_rubric_json(a0, RUBRIC0)
+    # what #details shows as already filed: the exercise sheet (3 pages) in פדגוגי and the official solution (2 pages) next to the details
+    sheet = a0 / paths.PEDAGOGY[1] / "Exercise sheet 1 - Sets.pdf"
+    sheet.parent.mkdir(parents=True, exist_ok=True)
+    sheet.write_bytes(_material_pdf("Exercise sheet 1 - Sets", 3))
+    (a0 / grading.SOLUTION).write_bytes(_material_pdf("Official solution", 2))
     for who, numbers in ((ME, MINE), (OTHER, THEIRS)):
         for n in numbers:
             seed = int(n)

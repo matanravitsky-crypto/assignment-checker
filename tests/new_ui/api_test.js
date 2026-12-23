@@ -303,7 +303,9 @@ testAsync("readiness: GET api/ready for the assignment, install and sign-in by P
   assert.ok(!fs.readFileSync(API_JS, "utf8").includes("ready/check"));
 });
 
-const NEW_API_CALLS = [[NA.regrade, { course: "c", assignment: "a", ids: ["0001"] }], [NA.regradeQueue, { courseFolder: "c", folder: "a" }]];
+const NEW_API_CALLS = [[NA.regrade, { course: "c", assignment: "a", ids: ["0001"] }], [NA.regradeQueue, { courseFolder: "c", folder: "a" }],
+  [NA.details, { courseFolder: "c", folder: "a" }], [NA.saveDetails, { course: "c", assignment: "a", maxGrade: 90 }],
+  [NA.material, { courseFolder: "c", folder: "a" }], [NA.uploadMaterial, { course: "c", assignment: "a", kind: "sheet" }]];
 testAsync("regrade: POST api/new/regrade with the body as given; the queue by GET with the course and the assignment", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
   const body = { course: A.courseFolder, assignment: A.folder, ids: ["0002"], model: "claude-opus-5-5", parallel: 5, sendSolution: true, instructions: "x" };
@@ -402,6 +404,23 @@ testAsync("understand: POST api/new/course-settings/understand with the course a
   try {
     await assert.rejects(NA.understand("c", "x"), (e) => e.status === 422 && NA.describeError(e) === "שרת בדיקה: אין כאן Claude.");
   } finally { global.fetch = real; }
+});
+testAsync("details and material: GET with the course and the assignment, POST with the body as given", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
+  const body = { course: A.courseFolder, assignment: A.folder, maxGrade: 90, points: [45, 45], ack: 3, sumAck: true };
+  const up = { course: A.courseFolder, assignment: A.folder, kind: "solution", fileName: "s.pdf", data: "JVBERi0=", pages: [1, 2] };
+  const [d, sd, m, um] = await asked(async () => { await NA.details(A); await NA.saveDetails(body); await NA.material(A); await NA.uploadMaterial(up); });
+  const q = "?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%202";
+  assert.strictEqual(d.url, "/api/new/details" + q);
+  assert.strictEqual(d.opts.method || "GET", "GET");
+  assert.strictEqual(sd.url, "/api/new/details");
+  assert.strictEqual(sd.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(sd.opts.body), body);
+  assert.strictEqual(m.url, "/api/new/material" + q);
+  assert.strictEqual(m.opts.method || "GET", "GET");
+  assert.strictEqual(um.url, "/api/new/material");
+  assert.strictEqual(um.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(um.opts.body), up);
 });
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }

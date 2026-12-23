@@ -14,6 +14,7 @@ NEW_KEYS |= {"activity"}
 NEW_KEYS |= {"stats"}
 NEW_KEYS |= {"reference"}
 NEW_KEYS |= {"understand"}
+NEW_KEYS |= {"details"}
 
 
 def lg_keys(src: str) -> tuple[set[str], set[str]]:
@@ -48,3 +49,11 @@ def test_the_what_happens_here_of_claude_reading_the_free_text_is_four_lines_at_
     lines = re.findall(r'^\s+["`]', entry.split("[", 2)[2], re.M)
     assert 1 <= len(lines) <= 4, entry
 
+
+
+def test_the_what_happens_here_of_the_details_is_four_lines_at_most():
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    start = src.index('    details: ["')
+    entry = src[start:src.index("]],\n", start)]
+    lines = re.findall(r'^\s+["`]', entry.split("[", 2)[2], re.M)
+    assert 1 <= len(lines) <= 4, entry

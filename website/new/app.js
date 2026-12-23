@@ -217,6 +217,11 @@
       "<b>הבדיקה הידנית</b> מציגה ליד כל עבודה את נוסח השאלה, את התשובה הסופית ואת הפתרון של כל סעיף: כאן אפשר לתקן אותם. הדוח לסגל ממשיך להציג את נוסח המרצה.",
       "העריכה היא <b>של הצוות</b>: היא נשמרת בתיקייה המשותפת וכולם רואים אותה, עם שם מי שערך ומתי. נוסח המרצה עצמו לא משתנה.",
       `<b>"חזרה לנוסח המרצה"</b> מבטלת עריכה אחת, וגם שמירה של טקסט ריק עושה את זה.`]],
+    details: ["פרטי המטלה", [
+      "<b>הבדיקה קוראת מכאן</b> את הסעיפים, כללי ההגשה, הציון המרבי והניקוד לכל סעיף: הם נשמרים בקובץ Assignment details.json של המטלה, ובלי שינוי שום עבודה לא נבדקת מחדש.",
+      "אחרי שנבדקו עבודות הסעיפים נעולים. ניקוד או ציון מרבי משתנים רק באישור שמציין כמה עבודות כבר נבדקו.",
+      "<b>הפתרון הרשמי</b> נחתך לעמודים שבוחרים ונשלח ל-Claude עם כל עבודה. דף התרגיל נשמר בתיקיית פדגוגי, ו-Claude לא קורא אותו בבדיקה.",
+      "קובץ שמוחלף לא נמחק: הוא עובר ל-Earlier material."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -259,6 +264,7 @@
     und: {}, undReady: {},
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
+    det: { aid: null, view: null, mat: null, draft: null, error: "", matError: "", loading: false, busy: false, matBusy: "", prompt: null, ack: null, sumTick: false, raw: {}, sheet: { no: "", topic: "" }, pages: "" },  // #details: the view of GET api/new/details and api/new/material, the draft, the 409 being asked (prompt)
     copy: { job: null, busy: false, follow: false },  // the copying check: the job of this computer (GET api/copying)
     // "סנכרון": busy while POST api/refresh runs, box = what it said {lines, warn} (dismissible). The integrity check
     // (GET api/integrity, one report per assignment, loaded after the state and never blocking it) and the admin's fix:
@@ -454,6 +460,7 @@
           <footer class="stage-foot"><a class="btn ${st[k] === "now" ? "primary" : "secondary"}" href="#${href}">${go[k][0]}${go[k][1]}</a></footer>
         </article>`).join("")}
       </section>
+      <p class="hint" style="margin:10px 0 0"><a class="link" href="#details">פרטי המטלה</a>: סעיפים, ניקוד, ציון מרבי, דף התרגיל והפתרון הרשמי.</p>
       ${usageHTML()}
       ${n.graded ? `<div class="row-start" style="margin-top:14px">${reportBtn(A)}<a class="btn ghost" href="#stats">${ICON.chart}סטטיסטיקה</a></div>` : ""}
       ${integrityHTML(A)}
@@ -690,7 +697,8 @@
       : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
     return panel("המחוון", `<div class="panel-body">${body}
         <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
-        <p class="hint">מחוון חדש עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), לא מכאן. כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p></div>`,
+        <p class="hint">מחוון חדש עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), לא מכאן. כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
+        <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, הניקוד והציון המרבי, דף התרגיל והפתרון הרשמי.</p></div>`,
       { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
   }
   // ---------- the team's wording of the questions and solutions (GET/POST api/reference), folded on the rubric page ----------
@@ -3228,11 +3236,226 @@
     window.ReportDialog.open(NA.reportCtx(A));
   }
 
+  // ---------- "פרטי המטלה" (#details): the questions, rules, max grade and points; the exercise sheet and the official solution ----------
+  const DET_WHY = { key: NM.POINTS_KEY, table: NM.POINTS_TABLE };
+  const detDirty = () => !!(S.det.view && S.det.draft && (NM.detailsDirty(S.det.draft, S.det.view) || S.det.draft.confirm)) || !!S.det.busy || !!S.det.matBusy;
+  function detForget() { if (!detDirty()) { S.det.aid = null; } }
+  function detReset(A) {
+    S.det = { ...S.det, aid: A.id, view: null, mat: null, draft: null, error: "", matError: "", loading: true, busy: false, matBusy: "", prompt: null, ack: null, sumTick: false, raw: {}, sheet: { no: "", topic: "" }, pages: "" };
+  }
+  async function detLoad(A) {
+    detReset(A);
+    try {
+      const [view, mat] = await Promise.all([NA.details(A), NA.material(A)]);
+      if (S.det.aid !== A.id) return;
+      S.det.view = view; S.det.mat = mat; S.det.draft = NM.detailsDraft(view);
+    } catch (e) {
+      if (S.det.aid === A.id) S.det.error = NA.describeError(e);
+    } finally {
+      if (S.det.aid === A.id) { S.det.loading = false; if (route() === "details") render(); }
+    }
+  }
+  function detailsView() {
+    const A = cur();
+    if (!A) return chooseView();
+    if (S.det.aid !== A.id) detLoad(A);
+    const D = S.det, v = D.view, d = D.draft, no = mayNot("material");
+    const head = `<div class="page-head"><div><h1>פרטי המטלה</h1><p>${esc(course() ? course().name : "")} · ${esc(A.title)}. מה שהבדיקה קוראת על המטלה, ודף התרגיל והפתרון הרשמי שלה.</p></div>
+        <span style="margin-inline-start:auto">${lgBtn("details")}</span></div>${lgBox("details", true)}`;
+    if (!v || !d) {
+      return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : `<div class="banner">${ICON.spin}<div>טוען את פרטי המטלה…</div></div>`}`;
+    }
+    const lockedQ = v.graded ? `כבר נבדקו ${v.graded} עבודות לפי הסעיפים האלה, ולכן הם לא משתנים.` : "";
+    const qRows = d.questions.map((q, i) => `<div class="det-row">
+        <label class="sr" for="det-sheet-${i}">שם הדף, שורה ${i + 1}</label>
+        <input id="det-sheet-${i}" type="text" dir="auto" data-det="sheet" data-i="${i}" value="${esc(q.sheet)}" placeholder="דף קבוצות" ${lockedQ ? "disabled" : ""}>
+        <label class="sr" for="det-nums-${i}">מספרי השאלות, שורה ${i + 1}</label>
+        <input id="det-nums-${i}" type="text" dir="ltr" data-det="nums" data-i="${i}" value="${esc(D.raw["n" + i] ?? q.numbers.join(", "))}" placeholder="11, 12" ${lockedQ ? "disabled" : ""}>
+        <button type="button" class="btn ghost small" data-act="details-del-q" data-i="${i}" ${lockedQ ? "disabled" : ""} title="הסרת הדף">${ICON.trash}</button></div>`).join("");
+    const questions = panel("הסעיפים", `<div class="panel-body">${no ? denyBanner(no) : ""}
+        ${lockedQ ? `<div class="banner">${ICON.warn}<div>${esc(lockedQ)} שום עבודה לא נבדקת מחדש מעצמה.</div></div>` : ""}
+        <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. כל מספר הוא סעיף אחד.</p>
+        <div id="det-q">${qRows}</div>
+        <div class="row-start" style="gap:8px"><button type="button" class="btn secondary small" data-act="details-add-q" ${lockedQ ? "disabled" : ""}>${ICON.plus}דף שאלות</button></div></div>`);
+    const rules = panel("כללי ההגשה", `<div class="panel-body">
+        <label class="sr" for="det-rules">כללי ההגשה</label>
+        <textarea id="det-rules" rows="4" dir="auto" data-det="rules" style="width:100%;box-sizing:border-box">${esc(d.rules.join("\n"))}</textarea>
+        <p class="hint">כלל בכל שורה. הבדיקה שולחת אותם ל-Claude עם כל עבודה.</p></div>`);
+    const max = panel("ציון מרבי", `<div class="panel-body">
+        <label class="sr" for="det-max">ציון מרבי</label>
+        <input id="det-max" type="number" min="1" max="1000" step="any" dir="ltr" data-det="max" value="${esc(d.maxGrade)}" style="width:8em">
+        <p class="hint">הציון הסופי נקבע לפי הנקודות שהתקבלו חלקי סכום הנקודות, כפול הציון המרבי. אין בונוס: אי אפשר לקבל יותר ממנו.</p></div>`);
+    const ready = NM.materialsReady(v, D.mat || {});
+    const readyLine = ready.missing.length ? `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מחוון: ${esc(ready.missing.join(", "))}.</div></div>`
+      : `<div class="banner">${ICON.check}<div>יש דף תרגיל, פתרון רשמי וניקוד מאושר.</div></div>`;
+    return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}${readyLine}
+      <div class="split wide-first">
+        <div class="stack">${questions}${rules}${max}<div id="det-points-box">${detPointsHTML(A)}</div>${detSaveHTML(A)}</div>
+        <div class="stack">${detSheetHTML(A)}${detSolutionHTML(A)}</div>
+      </div>`;
+  }
+  // the points of each question, read-only when a key or a rubric holds them (with the server's reason)
+  function detPointsHTML(A) {
+    const D = S.det, v = D.view, d = D.draft, why = NM.pointsLocked(v), labels = NM.labelsOf(d.questions);
+    const rows = labels.map((l, i) => {
+      const src = (v.points.find((p) => p.label === l) || {}).from;
+      return `<div class="det-row"><span class="rq">${esc(l)}</span>
+        <label class="sr" for="det-pt-${i}">ניקוד: ${esc(l)}</label>
+        <input id="det-pt-${i}" type="number" min="0.5" max="1000" step="0.5" dir="ltr" data-det="pt" data-i="${i}" value="${esc(d.points[i] ?? "")}" ${why ? "readonly" : ""} style="width:7em" placeholder="—">
+        <span class="muted">נק׳</span>${src ? `<span class="tag">${src === "key" ? "מהמכוון" : src === "table" ? "מהמחוון" : "מפרטי המטלה"}</span>` : ""}</div>`;
+    }).join("");
+    const by = v.pointsConfirmed ? `<span class="tag ok">הניקוד אושר${v.pointsConfirmed.by ? `: ${esc(v.pointsConfirmed.by)}` : ""}${v.pointsConfirmed.at ? `, ${esc(when(v.pointsConfirmed.at))}` : ""}</span>` : `<span class="tag">הניקוד עוד לא אושר</span>`;
+    return panel("הניקוד לכל סעיף", `<div class="panel-body">
+        ${why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : ""}
+        ${labels.length ? rows : `<p class="lead-line">${NM.detailsCheck(d) ? "קודם מגדירים סעיפים." : "אין סעיפים."}</p>`}
+        <div id="det-sum" class="total-line">${detSumHTML()}</div>
+        <label class="det-confirm"><input type="checkbox" data-det="confirm" ${d.confirm ? "checked" : ""}> הניקוד נכון: מאשר/ת אותו לפי המטלה</label> ${by}</div>`);
+  }
+  function detSumHTML() {
+    const d = S.det.draft, v = S.det.view;
+    const all = d.points.length && d.points.every((p) => p !== "" && p != null && Number.isFinite(Number(p)));
+    const sum = d.points.reduce((t, p) => t + (Number(p) || 0), 0);
+    return all || sum ? `<span>סך הכל</span><span class="num">${sum} נק׳${Number(d.maxGrade) && sum !== Number(d.maxGrade) ? ` · ציון מרבי ${esc(d.maxGrade)}: הציון יחושב באופן יחסי` : ""}</span>` : "";
+  }
+  // the save bar: the first problem, and the two questions the server may ask (409)
+  function detSaveHTML(A) {
+    const D = S.det, p = D.prompt;
+    let ask = "";
+    if (p && p.type === "ack") {
+      ask = `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(`${p.n} עבודות נבדקו לפי הניקוד הקודם${p.approved ? ` (${p.approved} מהן אושרו, ונשארות כמו שהן)` : ""}. הן לא נבדקות מחדש מעצמן. לשמור?`)}</div>
+        <button type="button" class="btn primary small" data-act="details-ack-yes">${ICON.check}כן, לשמור</button>
+        <button type="button" class="btn ghost small" data-act="details-ack-no">ביטול</button></div>`;
+    } else if (p && p.type === "sum") {
+      ask = `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(`סכום הנקודות (${p.sum}) שונה מהציון המרבי (${p.maxGrade}): הציון יחושב באופן יחסי, הנקודות שהתקבלו חלקי ${p.sum}, כפול ${p.maxGrade}. אין בונוס מעבר ל-${p.maxGrade}.`)}
+        <label class="det-confirm"><input type="checkbox" data-det="sumtick" ${D.sumTick ? "checked" : ""}> הבנתי, הציון יחושב ביחס</label></div></div>`;
+    }
+    return `<div id="det-save" class="stack">${ask}<div id="det-status"></div>
+      <div class="row-start" style="gap:8px"><button type="button" class="btn primary" data-act="details-save">${D.busy ? ICON.spin : ICON.check}${D.busy ? "שומר…" : "שמירה"}</button>
+        <button type="button" class="btn ghost" data-act="details-reset">ביטול שינויים</button></div></div>`;
+  }
+  // the status line and the buttons, with no new page (so a field keeps its focus while it is typed in)
+  function detPatch(points) {
+    const D = S.det;
+    if (!D.view || !D.draft) return;
+    if (points) { const b = $("#det-points-box"); if (b) b.innerHTML = detPointsHTML(cur()); }
+    const sum = $("#det-sum"); if (sum) sum.innerHTML = detSumHTML();
+    const bad = NM.detailsCheck(D.draft, D.view), dirty = NM.detailsDirty(D.draft, D.view) || D.draft.confirm;
+    const st = $("#det-status");
+    if (st) st.innerHTML = bad ? `<p class="hint" role="alert">${ICON.warn} ${esc(bad)}</p>` : "";
+    const save = document.querySelector('[data-act="details-save"]');
+    if (save) {
+      const waits = D.prompt && (D.prompt.type === "ack" || (D.prompt.type === "sum" && !D.sumTick));
+      const denied = NM.actDenied(person(), "details-save");
+      save.disabled = !!(D.busy || !dirty || bad || waits || denied);
+      save.title = denied || (!dirty ? "אין שינוי לשמור" : bad || (waits ? "קודם עונים על השאלה למעלה" : ""));
+    }
+  }
+  // a field of the form: the draft follows each key; `final` (the field was left) re-reads the numbers and draws the points again
+  function detEdit(t, final) {
+    const D = S.det, d = D.draft, i = Number(t.dataset.i);
+    if (!d) return;
+    const kind = t.dataset.det;
+    if (kind === "sheet") { d.questions[i].sheet = t.value; if (final) detPatch(true); else detPatch(false); }
+    else if (kind === "nums") {
+      D.raw["n" + i] = t.value;
+      const toks = t.value.split(/[,\s]+/).filter(Boolean);
+      const nums = toks.map((x) => (/^\d+$/.test(x) ? Number(x) : NaN));
+      const next = NM.detailsQuestions(d, d.questions.map((q, k) => (k === i ? { ...q, numbers: nums } : q)));
+      D.draft = next;
+      if (final) { delete D.raw["n" + i]; if (!nums.some(Number.isNaN)) t.value = nums.join(", "); }
+      detPatch(final);
+    } else if (kind === "rules") { d.rules = t.value.split("\n").map((r) => r.trim()).filter(Boolean); detPatch(false); }
+    else if (kind === "max") { d.maxGrade = t.value === "" ? "" : Number(t.value); detPatch(false); }
+    else if (kind === "pt") { d.points[i] = t.value === "" ? "" : Number(t.value); detPatch(false); }
+    else if (kind === "confirm") { d.confirm = t.checked; detPatch(false); }
+    else if (kind === "sumtick") { D.sumTick = t.checked; detPatch(false); return; }
+    if (kind !== "confirm") { D.prompt = null; D.ack = null; D.sumTick = false; const box = $("#det-save"); if (box) { const had = box.querySelector(".banner"); if (had) { box.outerHTML = detSaveHTML(cur()); detPatch(false); } } }
+  }
+  async function detSave() {
+    const A = cur(), D = S.det;
+    if (!A || D.busy || !D.draft) return;
+    const bad = NM.detailsCheck(D.draft, D.view);
+    if (bad) { D.error = bad; render(); return; }
+    D.busy = true; D.error = "";
+    render();
+    try {
+      const body = NM.detailsBody(D.draft, D.view, D.ack, D.sumTick);
+      const view = await NA.saveDetails(body);
+      D.view = view; D.draft = NM.detailsDraft(view); D.prompt = null; D.ack = null; D.sumTick = false; D.raw = {};
+      toast("פרטי המטלה נשמרו. שום עבודה לא נבדקה מחדש.");
+      loadFresh();
+    } catch (e) {
+      const x = (e && e.data) || {};
+      if (e.status === 409 && x.needsAck != null) D.prompt = { type: "ack", n: x.needsAck, approved: x.approved || 0 };
+      else if (e.status === 409 && x.needsSumAck) { D.prompt = { type: "sum", sum: x.sum, maxGrade: x.maxGrade }; D.sumTick = false; }
+      else D.error = NA.describeError(e);
+    } finally {
+      D.busy = false;
+      render();
+    }
+  }
+  // ----- the exercise sheet and the official solution (POST api/new/material) -----
+  function detSheetHTML(A) {
+    const D = S.det, m = D.mat || { sheets: [], solution: null, earlier: 0 }, no = mayNot("material");
+    const list = m.sheets.length ? m.sheets.map((s) => `<div class="det-row"><span class="rq">דף ${esc(s.sheet)}</span><span dir="auto">${esc(s.topic)}</span></div>`).join("") : `<p class="lead-line">עוד לא הועלה דף תרגיל.</p>`;
+    return panel("דף התרגיל", `<div class="panel-body">${list}
+        <div class="det-up"><label for="det-sheet-file">קובץ PDF</label><input id="det-sheet-file" type="file" accept="application/pdf,.pdf">
+          <div class="det-row"><label class="sr" for="det-sheet-no">מספר הדף</label><input id="det-sheet-no" type="number" min="0" max="99" dir="ltr" data-det-mat="no" value="${esc(D.sheet.no)}" placeholder="מספר" style="width:6em">
+            <label class="sr" for="det-sheet-topic">נושא הדף</label><input id="det-sheet-topic" type="text" dir="auto" data-det-mat="topic" value="${esc(D.sheet.topic)}" placeholder="נושא" ></div>
+          <button type="button" class="btn secondary" data-act="material-sheet" ${D.matBusy ? "disabled" : ""}>${D.matBusy === "sheet" ? ICON.spin : ICON.upload}העלאת דף תרגיל</button></div>
+        <p class="hint">דף במספר שכבר קיים מוחלף, והקודם נשמר ב-Earlier material. רק PDF.</p>
+        ${D.matError && D.matKind === "sheet" ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.matError)}</div></div>` : ""}</div>`);
+  }
+  function detSolutionHTML(A) {
+    const D = S.det, m = D.mat || { solution: null, earlier: 0 }, sol = m.solution;
+    const now = sol ? `<p class="lead-line"><b dir="ltr">${esc(sol.file)}</b> · ${esc(sol.pages)} עמודים · ${esc(when(sol.at))}</p>` : `<p class="lead-line">עוד לא הועלה פתרון רשמי.</p>`;
+    return panel("הפתרון הרשמי", `<div class="panel-body">${now}
+        <div class="det-up"><label for="det-sol-file">קובץ PDF</label><input id="det-sol-file" type="file" accept="application/pdf,.pdf">
+          <div class="det-row"><label for="det-sol-pages">עמודים</label><input id="det-sol-pages" type="text" dir="ltr" data-det-mat="pages" value="${esc(D.pages)}" placeholder="1-2, 5 (ריק: כולו)" style="width:12em"></div>
+          <button type="button" class="btn secondary" data-act="material-solution" ${D.matBusy ? "disabled" : ""}>${D.matBusy === "solution" ? ICON.spin : ICON.upload}העלאת פתרון רשמי</button></div>
+        <p class="hint">נשמרים רק העמודים שנבחרו. הפתרון נקרא בכל בדיקה, ולכן לא מחליפים אותו בזמן שבדיקה של המטלה רצה.${m.earlier ? ` ${esc(m.earlier)} קבצים קודמים שמורים ב-Earlier material.` : ""}</p>
+        ${D.matError && D.matKind === "solution" ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.matError)}</div></div>` : ""}</div>`);
+  }
+  async function detUpload(kind) {
+    const A = cur(), D = S.det;
+    if (!A || D.matBusy) return;
+    const input = $(kind === "sheet" ? "#det-sheet-file" : "#det-sol-file");
+    const f = input && input.files && input.files[0];
+    D.matKind = kind; D.matError = "";
+    const fail = (t) => { D.matError = t; render(); };
+    if (!f) return fail("בוחרים קובץ PDF.");
+    if (f.size > 30_000_000) return fail("הקובץ גדול מדי (עד 30 MB)");
+    const body = { course: A.courseFolder, assignment: A.folder, kind, fileName: f.name };
+    if (kind === "sheet") {
+      const no = Number(D.sheet.no), topic = String(D.sheet.topic || "").trim();
+      if (D.sheet.no === "" || !Number.isInteger(no) || no < 0 || no > 99) return fail("מספר הדף צריך להיות מספר שלם בין 0 ל-99.");
+      if (!topic) return fail("כותבים את נושא הדף.");
+      Object.assign(body, { sheet: no, topic });
+    } else if (String(D.pages).trim()) {
+      const pages = NM.parsePages(D.pages);
+      if (!pages) return fail("העמודים נכתבים כך: 1-3, 7 (מספרים מ-1, וטווח עולה).");
+      body.pages = pages;
+    }
+    D.matBusy = kind;
+    render();
+    try {
+      body.data = NM.b64(new Uint8Array(await f.arrayBuffer()));
+      D.mat = await NA.uploadMaterial(body);
+      D.matError = "";
+      toast(kind === "sheet" ? "דף התרגיל נשמר." : "הפתרון הרשמי נשמר.");
+    } catch (e) {
+      D.matError = NA.describeError(e);
+    } finally {
+      D.matBusy = "";
+      render();
+    }
+  }
+
   // ---------- ניווט ----------
   const VIEWS = {
     courses: coursesView, course: courseView, home: homeView,
     pull: pullView,
-    rubric: rubricView,
+    rubric: rubricView, details: detailsView,
     grade: gradeView,
     review: reviewView,
     stats: statsView,
@@ -3313,6 +3536,7 @@
       const view = `${route()}|${S.assignmentId}|${S.work ? S.work.id : ""}`, y = window.scrollY;
       main.innerHTML = VIEWS[route()]();
       guard(main);
+      if (route() === "details") detPatch(false);
       window.scrollTo({ top: view === lastView ? y : 0, behavior: "instant" });
       lastView = view;
       renderNav();
@@ -3612,6 +3836,14 @@
       case "key-save": saveKey(false); return;
       case "key-remove": saveKey(true); return;
       case "ref-edit": { const f = NM.refField(((S.ref.data && NM.refRows(A, S.ref.data.questions).find((r) => r.label === btn.dataset.label)) || {}).ref, btn.dataset.field); S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)] = f.text; render(); return; }
+      case "details-save": detSave(); return;
+      case "details-reset": if (S.det.view) { S.det.draft = NM.detailsDraft(S.det.view); S.det.prompt = null; S.det.ack = null; S.det.sumTick = false; S.det.raw = {}; S.det.error = ""; render(); } return;
+      case "details-add-q": if (S.det.draft) { S.det.draft.questions.push({ sheet: "", numbers: [] }); S.det.raw = {}; S.det.prompt = null; render(); $("#det-sheet-" + (S.det.draft.questions.length - 1))?.focus(); } return;
+      case "details-del-q": if (S.det.draft) { const i = Number(btn.dataset.i); S.det.draft = NM.detailsQuestions(S.det.draft, S.det.draft.questions.filter((_, k) => k !== i)); S.det.raw = {}; S.det.prompt = null; render(); } return;
+      case "details-ack-yes": if (S.det.prompt) { S.det.ack = S.det.prompt.n; S.det.prompt = null; detSave(); } return;
+      case "details-ack-no": S.det.prompt = null; S.det.ack = null; render(); return;
+      case "material-sheet": detUpload("sheet"); return;
+      case "material-solution": detUpload("solution"); return;
       case "ref-cancel": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; render(); return;
       case "ref-save": refSave(A, btn.dataset.label, btn.dataset.field, S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)] ?? "", false); return;
       case "ref-restore": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; refSave(A, btn.dataset.label, btn.dataset.field, "", true); return;
@@ -3676,6 +3908,8 @@
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.det) { detEdit(t, true); return; }
+    if (t.dataset && t.dataset.detMat) { const k = t.dataset.detMat; if (k === "pages") S.det.pages = t.value; else S.det.sheet[k] = t.value; return; }
     if (S.add && S.add.form && t.dataset && (t.dataset.add || t.dataset.cell || t.dataset.over)) {  // a field of the course window
       const X = S.add;
       let next = { ...X.form };
@@ -3748,6 +3982,8 @@
   document.addEventListener("input", (e) => {
     touched(e);
     const t = e.target;
+    if (t.dataset && t.dataset.det && t.dataset.det !== "sumtick") { detEdit(t, false); return; }
+    if (t.dataset && t.dataset.detMat) { const k = t.dataset.detMat; if (k === "pages") S.det.pages = t.value; else S.det.sheet[k] = t.value; return; }
     if (t.id === "nm-name") S.nameDraft = t.value;
     if (S.add && S.add.form && t.dataset && (t.dataset.add === "name" || t.dataset.add === "title")) { S.add.form[t.dataset.add] = t.value; editPatch(); return; }
     const accForm = t.closest && t.closest("[data-acc-form]");
@@ -3865,6 +4101,7 @@
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
     if (route() === "rubric" && was !== "rubric") refForget();  // read again each time the page opens, unless a draft waits
+    if (route() === "details" && was !== "details") detForget();  // read again each time the page opens, unless a draft waits
     if (route() === "stats" && was !== "stats") { S.stats = null; S.statsErr = null; S.statsSig = ""; }  // read again each time the screen opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits

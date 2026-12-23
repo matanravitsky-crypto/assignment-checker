@@ -486,3 +486,14 @@ def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
         got = actions.reference(built, fake_folder.LA_ID, fake_folder.GRADED)
     assert [g["label"] for g in got] == [q["label"] for q in fake_folder.RUBRIC0]
     assert sum(1 for g in got if g["question"].strip()) >= 1
+
+
+def test_slot_0_has_a_sheet_and_a_solution(built, state):
+    """Assignment 0 holds a made-up exercise sheet (3 pages) and official solution (2 pages): #details shows them."""
+    from dashboard import new_material
+
+    a0 = _course(state, fake_folder.LA_ID)[0]
+    assert a0["solution"] is True
+    v = new_material.view(built / fake_folder.LA_ID / fake_folder.GRADED)
+    assert v["sheets"][0]["sheet"] == 1 and v["solution"]["pages"] == 2
+    assert not new_material.view(built / fake_folder.LA_ID / fake_folder.EMPTY)["sheets"]   # the empty slot starts from nothing
