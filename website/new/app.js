@@ -148,8 +148,9 @@
       "<b>ציון קבוע</b>: כל עבודה שהציון שלה מעל 0 מקבלת במודל את המספר שבחרתם, ועבודה עם 0 מקבלת 0.",
       `<b>לפי החלק שהוגש</b>: לכל שאלה חלק שווה מהציון, לפי החלק מהסעיפים שלה שהוגש. עבודה מוקלדת, או זהה לעבודה אחרת, מקבלת 0. הציון הזה נקבע בזמן הבדיקה, ולכן ${CS_SHARE}`,
       `<b>טבלת המרה</b>: כל שורה היא "מציון X ומעלה" והציון שעולה למודל. ציון בבדיקה מקבל את השורה הגבוהה ביותר שהוא מגיע אליה, וציון מתחת לשורה הראשונה עולה כמו שהוא.`,
+      `<b>רק הערות, בלי ציון</b>: הסטודנטים מקבלים את העבודה המסומנת עם ההערות, בלי ציון ובלי נקודות (בעמוד הראשון ועל העבודה עצמה), ושום ציון לא עולה למודל, גם של עבודות שכבר נבדקו. הצוות עדיין רואה את הציונים באתר ובסטטיסטיקה. עבודה שכבר נבדקה שומרת את דף הסיכום שלה, עם הציון, עד שבודקים אותה שוב.`,
       "ציון קבוע וטבלת המרה חלים על כל עבודה שנבדקה, גם לפני השמירה, מההעלאה הבאה. ציון גבוה מהציון המרבי של ההגשה (בדרך כלל 100) לא עולה למודל.",
-      "בקובצי הציונים וב-PDF שהסטודנט מקבל נשאר הציון של המחוון. הגשה עם מדיניות ציון משלה לא משתנה."]],
+      "בקובצי הציונים נשאר הציון של המחוון, וכך גם ב-PDF שהסטודנט מקבל (חוץ מ\"רק הערות, בלי ציון\"). הגשה עם מדיניות ציון משלה לא משתנה."]],
     csLearned: ["כללים לקורס", [
       `כל כלל נשלח לבודק כמו שנכתב, תחת "כללים שהצוות קבע לקורס", בכל בדיקה שמתחילה בקורס אחרי השמירה.`,
       `<b>"הוספת הגדרה"</b> מוסיפה כלל לטופס, עם השם שלך והשעה. הוא בתוקף רק אחרי "שמור", וכך גם עריכה ומחיקה.`,
@@ -159,6 +160,13 @@
       `<b>"הטקסט, שורה אחרי שורה"</b> רק עוזר לקרוא: הוא מפרק את הטקסט לשורות כדי שיהיה קל לבדוק כל אחת. הבודק מקבל את הטקסט כולו, ושורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
       `שורה שנגמרת ב-? או שכתוב בה "לא בטוח" נשמעת כמו שאלה. הבודק מקבל אותה כמו שהיא, ולכן כדאי לכתוב מה עושים.`,
       `נשמר עם שאר ההגדרות ב"שמור". עד 5000 תווים.`]],
+    understand: ["Claude, מה הבנת?", [
+      "הכפתור שולח את הטקסט שבתיבה, גם אם עוד לא נשמר, ל-Claude Code של המחשב הזה. Claude רואה רק את הטקסט ואת ההגדרות שבדף \"ההגדרות\" עם הערכים שלהן: לא עבודות, לא ציונים, לא שמות ולא שום קובץ.",
+      "Claude לא משנה כלום בעצמו, ושום דבר לא נשמר מהשאלה. הוא רק אומר מה כל שורה:",
+      "<b>כלל לבדיקה</b>: הוראה לבודק שאין לה מקום בדף ההגדרות. היא נשארת בטקסט.",
+      `<b>הגדרה</b>: אחת ההגדרות שבדף, למשל "מה הסטודנטים מקבלים → רק הערות, בלי ציון". "להחיל" מסמן אותה בטופס, והיא בתוקף רק אחרי "שמור". ניקוד ומחוון לא משתנים מכאן אף פעם.`,
+      "<b>לא ברור</b>: שאלה, או שורה שאפשר להבין ביותר מדרך אחת, עם משפט שאומר מה לא ברור. כדאי לנסח אותה מחדש.",
+      "הבודק מקבל את הטקסט כולו בכל מקרה, כמו שנשמר: השאלה ל-Claude רק עוזרת לוודא שהוא ברור. היא רצה במנוי של מי שלוחץ, כמו הבדיקה."]],
     rvStats: ["ממוצע וחציון", [
       "לפי הציון של המחוון (הציון שבטבלה), לא לפי הציון שיופיע במודל.",
       "מתעדכנים אחרי כל שמירה בעבודה, ולבד כשמישהו אחר בצוות משנה ציון.",
@@ -248,6 +256,9 @@
     // being written, editI/editText: a rule being changed}; csTry: the grade typed into the Moodle preview
     csEdit: {}, csTry: 73,
     csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
+    // "Claude, מה הבנת?", per course folder: {busy, error, rows (NM.understandRows), asked: the text Claude read}; undReady:
+    // per course folder, this computer's Claude Code (GET api/ready of one of its assignments): {loading, data, error}
+    und: {}, undReady: {},
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
     ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
     copy: { job: null, busy: false, follow: false },  // the copying check: the job of this computer (GET api/copying)
@@ -983,9 +994,11 @@
     if (known !== undefined) return known;
     S.cset[key] = null;
     NA.courseSettings(key).then((r) => { S.cset[key] = { data: r }; }, (e) => { S.cset[key] = { error: NA.describeError(e) }; })
-      .then(() => { if (route() === "grade") render(); });
+      .then(() => { if (route() === "grade" || S.up.open) render(); });
     return null;
   }
+  // the course says "רק הערות, בלי ציון" for A (NM.feedbackOnly): the return draws its grades line from it
+  const feedbackOnlyOf = (A) => { const cs = settingsOf(A), d = cs && cs.data; return !!d && NM.feedbackOnly(d, d.ownPolicy || S.csOwn[A.courseFolder], A.folder); };
 
   // "כמה לבדוק עכשיו?" (website/app.js gradePickHTML): first my works not graded yet, then free ones, taken by the server
   function gradePickHTML(A, I) {
@@ -1030,7 +1043,8 @@
       : rubric.length ? `${rubric.length} סעיפים, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
     const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
       key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
-    const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}` : esc(NM.settingsLine(cs.data));
+    const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}`
+      : esc(NM.settingsLine(cs.data) + (feedbackOnlyOf(A) ? " · רק הערות, בלי ציון" : ""));
     return panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv basis">
         <div><dt>המחוון</dt><dd>${rubricText}</dd></div>
         <div><dt>המכוון של המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">${key ? "לשנות" : "להעלות"}</a></dd></div>
@@ -1587,7 +1601,9 @@
   // "העלה N ציונים" (website/app.js gradesButton → prepareLocalGrades): how many wait, and the confirm panel
   async function gradesPrepare() {
     const A = upAsg(), U = S.up;
-    if (!A || U.busy || (U.job && U.job.running) || upLock(A)) return;
+    // feedbackOnlyOf: the count of grades waiting may be older than the course's settings (the server's view of an
+    // assignment does not watch the course's settings folder); its button is off, and the click is refused here too
+    if (!A || U.busy || (U.job && U.job.running) || upLock(A) || feedbackOnlyOf(A)) return;
     U.busy = true; U.batch = null; U.ended = null; render();
     try {
       const g = await NA.grades(A.courseFolder, A.folder);
@@ -1640,8 +1656,9 @@
     await loadFresh();
     if (job && !job.running) {
       const verifying = job.phase === "verify";
-      const text = [job.message || (verifying ? (job.stopped ? "הבדיקה נעצרה" : "הבדיקה הסתיימה") : job.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), NM.verifyAdvice(job)].filter(Boolean).join(" ");
+      let text = [job.message || (verifying ? (job.stopped ? "הבדיקה נעצרה" : "הבדיקה הסתיימה") : job.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), NM.verifyAdvice(job)].filter(Boolean).join(" ");
       const A = asgOf(job.course, job.assignment);
+      if (A && !verifying && !job.dry_run && feedbackOnlyOf(A)) text = `${text} ${NM.NO_GRADES_LINE}.`;
       if (A) U.ended = { aid: A.id, text, warn: !!job.stopped || (verifying && !(job.verify && job.verify.ok && job.verify.complete)) };
       if (!job.stopped) U.script = null;
       render();
@@ -1758,6 +1775,7 @@
           </dl></div>
           <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span>${esc(z.count)} files, ${esc(z.mb)} MB</span></li>`).join("")}</ul>
           ${noteList}
+          ${feedbackOnlyOf(A) ? `<p class="send-line">${esc(NM.NO_GRADES_LINE)}</p>` : ""}
           ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך, ואחריהם את הציונים. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}
           <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>`,
         foot: `<span class="tag warn">ממתין לאישור</span>
@@ -1790,14 +1808,15 @@
           <div><dt>עולות למודל</dt><dd>${ok && pick.length ? "עד " : ""}${plural(pick.length, "עבודה אחת", "עבודות")}${ok ? ": רק מה שחדש או השתנה מאז ההעלאה האחרונה" : ""}</dd></div>
           <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : "אין: עברת על כולן"}</dd></div>
           <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות</dd></div>
-          <div><dt>הציונים</dt><dd>עולים אחרי הקבצים, באותה הדבקה${A.gradesToSend ? ` · ${esc(A.gradesToSend)} ציונים של עבודות שכבר במודל מחכים להעלאה` : ""}</dd></div>
+          <div><dt>הציונים</dt><dd>${feedbackOnlyOf(A) ? esc(NM.NO_GRADES_LINE) : `עולים אחרי הקבצים, באותה הדבקה${A.gradesToSend ? ` · ${esc(A.gradesToSend)} ציונים של עבודות שכבר במודל מחכים להעלאה` : ""}`}</dd></div>
           <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}${A.moodleId ? ` (<span dir="ltr">${esc(A.moodleId)}</span>)` : ""}</dd></div>
         </dl></div>
         <p class="hint">"הכנת הקבצים" בונה במחשב הזה את קובצי ה-ZIP ומראה בדיוק מה יעלה. עוד לא עולה כלום.</p>`,
       foot: `<span class="hint">שום דבר לא עולה לפני "כן, להעלות".</span>
         <button class="btn secondary" data-act="modal-close">ביטול</button>
         <button class="btn secondary" data-act="verify-go" ${busy || locked || !(S.health && S.health.uploadByScript) ? "disabled" : ""} title="${esc(upLock(A) || "קורא ממודל מה יש אצל כל סטודנט ומשווה למה שנשלח. לא מעלה כלום")}">בדיקה מול מודל</button>
-        ${A.gradesToSend ? `<button class="btn secondary" data-act="grades-flow" ${busy || locked ? "disabled" : ""} title="הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל">${ICON.upload}העלה ${esc(A.gradesToSend)} ציונים</button>` : ""}
+        ${A.gradesToSend && feedbackOnlyOf(A) ? `<button class="btn secondary" data-act="grades-flow" disabled title="${esc(NM.NO_GRADES_LINE)}">${ICON.upload}העלה ציונים</button>`
+          : A.gradesToSend ? `<button class="btn secondary" data-act="grades-flow" ${busy || locked ? "disabled" : ""} title="הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל">${ICON.upload}העלה ${esc(A.gradesToSend)} ציונים</button>` : ""}
         <button class="btn primary" data-act="send-prepare" ${ok && pick.length && !busy && !locked ? "" : "disabled"}>${busy ? ICON.spin : ICON.upload}${busy ? "מכין…" : "הכנת הקבצים"}</button>` };
   }
   function uploadModalHTML() {
@@ -2575,7 +2594,10 @@
   // GET course-settings says which assignments keep their own Moodle policy; the save's answer doesn't, so it is kept apart
   const csKeepOwn = (folder, r) => { S.csOwn[folder] = r && Array.isArray(r.ownPolicy) ? r.ownPolicy : null; };
   // coming to the page from elsewhere reads the settings again (another computer's save doesn't reload the state)
-  const csForget = () => Object.keys(S.csEdit).forEach((k) => { const E = S.csEdit[k]; if (!E.loading && !csDirtyOf(E)) delete S.csEdit[k]; });
+  const csForget = () => {
+    Object.keys(S.csEdit).forEach((k) => { const E = S.csEdit[k]; if (!E.loading && !csDirtyOf(E)) delete S.csEdit[k]; });
+    Object.keys(S.undReady).forEach((k) => { if (!S.undReady[k].loading) delete S.undReady[k]; });  // installed or signed in meanwhile
+  };
   function csLoad(folder) {
     S.csEdit[folder] = { loading: true };
     NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; csKeepOwn(folder, r); },
@@ -2608,10 +2630,21 @@
   function csPreviewHTML(E) {
     const s = NM.csBody(E.draft), m = s.moodle, own = ownPolicyHTML();
     if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>${own}`;
+    if (m.mode === "none") return `<p class="cs-share">${ICON.warn}<span>${noneText(E)}</span></p>${own}`;
     if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>${own}`;
     if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>${own}`;
     return `<div class="cs-samples">${NM.moodleSamples(s).map((x) => `<span class="cs-sample">${nums(x.grade)} בבדיקה ← <b>${nums(x.moodle)}</b> במודל</span>`).join("")}</div>
       <div class="example">נסו ציון: <input type="number" id="cs-try" value="${esc(S.csTry)}" min="0" max="100" step="any" aria-label="ציון לדוגמה"> בבדיקה ← <span id="cs-try-out">${tryOutHTML(s, S.csTry)}</span></div>${own}`;
+  }
+
+  // "רק הערות, בלי ציון" chosen: what it does, and (before it is saved) how many works already graded keep their pages
+  // with the grade: there is no redraw of the summary page alone, they change when they are graded again
+  function noneText(E) {
+    const was = NM.csDraft(E.base).moodle.mode === "none";
+    const n = was ? 0 : NM.gradedBefore(courseAsgs(), S.csOwn[courseFolder()]);
+    const kept = n === 1 ? " עבודה אחת שכבר נבדקה בקורס שומרת את דף הסיכום שלה, עם הציון והניקוד, וכך היא תעלה למודל עד שבודקים אותה שוב."
+      : n ? ` ${n} עבודות שכבר נבדקו בקורס שומרות את דף הסיכום שלהן, עם הציון והניקוד, וכך הן יעלו למודל עד שבודקים אותן שוב.` : "";
+    return `שום ציון לא עולה למודל, גם של עבודות שכבר נבדקו. עבודה שנבדקת אחרי השמירה יוצאת בלי ציון ובלי נקודות.${kept}`;
   }
 
   function csSettingsHTML(E) {
@@ -2638,6 +2671,7 @@
             ${md("fixed", "ציון קבוע לכל הגשה שהציון שלה לא 0", "כל עבודה שהציון שלה מעל 0 מקבלת במודל את אותו ציון, ועבודה עם 0 מקבלת 0.", fixedExtra)}
             ${md("share", "לפי החלק שהוגש", "לכל שאלה חלק שווה מהציון, לפי החלק מהסעיפים שלה שהוגש (כמו בהגשה 0 באלגברה לינארית). עבודה מוקלדת או זהה לעבודה אחרת מקבלת 0.")}
             ${md("table", "טבלת המרה (כלל כללי)", "כל טווח של ציונים בבדיקה מקבל ציון במודל, כמו שתגדירו.", tableExtra)}
+            ${md("none", "רק הערות, בלי ציון", "הסטודנטים מקבלים את העבודה המסומנת עם ההערות, בלי ציון ובלי נקודות. שום ציון לא עולה למודל. הצוות עדיין רואה את הציונים באתר ובסטטיסטיקה.")}
           </div>
           <div class="cs-preview" id="cs-preview">${csPreviewHTML(E)}</div></div>`, { lg: "csMoodle", cls: "full" })}
         ${csLearnedHTML(E)}
@@ -2679,7 +2713,70 @@
           <div class="free-foot">${freeCountHTML(text)}</div>
         </div>`, { lg: "csFree", cls: "full" })}
       ${panel("הטקסט, שורה אחרי שורה", `<div class="panel-body tight" id="cs-free-rules">${freeRulesHTML(lines)}</div>`, { cls: "full", meta: `<span id="cs-free-meta">${freeMeta(lines)}</span>` })}
+      ${panel("Claude, מה הבנת?", `<div class="panel-body" id="cs-und">${undHTML(E)}</div>`, { lg: "understand", cls: "full" })}
     </div>`;
+  }
+
+  // "Claude, מה הבנת?" (NA.understand): this computer's Claude reads the text in the box (saved or not) and says what each
+  // line is; "להחיל" puts a setting into the form, and "שמור" saves it as always. Nothing is saved by asking
+  function undReady(folder) {
+    if (S.undReady[folder]) return S.undReady[folder];
+    const R = S.undReady[folder] = { loading: true, data: null, error: "" };
+    const A = courseAsgs().find((a) => a.courseFolder === folder && !a.empty) || courseAsgs().find((a) => a.courseFolder === folder);
+    if (!A) { R.loading = false; return R; }  // no assignment to ask by: the server says it when Claude is not ready
+    NA.ready(A).then((d) => { R.data = d; }, (e) => { R.error = NA.describeError(e); })
+      .then(() => { R.loading = false; if (route() === "course-free") render(); });
+    return R;
+  }
+  // why the button is off now ("": it is on), and whether the reason is Claude Code of this computer
+  function undWhy(folder, text) {
+    const t = text.trim();
+    if (!t) return { why: "כתבו קודם משהו במלל החופשי, ואז Claude יקרא אותו." };
+    if ([...t].length > NM.CS_MAX.freeText) return { why: `המלל החופשי ארוך מדי: ${[...t].length} תווים, עד ${NM.CS_MAX.freeText}.` };
+    const R = undReady(folder);
+    if (R.loading) return { why: "בודק אם Claude Code מותקן ומחובר במחשב הזה…", claude: true };
+    const st = R.data ? NM.readyStep(R.data) : null;  // no answer (an older system, no assignment): the server says why
+    return st && st.step !== "ok" ? { why: st.text, claude: true } : { why: "" };
+  }
+  function undHTML(E) {
+    const folder = courseFolder(), U = S.und[folder] || {}, text = E.draft.free.text;
+    const W = undWhy(folder, text), off = !!W.why || U.busy || E.busy;
+    const rows = U.rows || [];
+    const list = rows.length ? `<ul class="free-rules und-rows">${rows.map((r, i) => `<li class="${r.kind}">
+        <span class="fr-n">${i + 1}</span>
+        <div class="fr-t">${esc(r.line)}<small><span class="tag ${r.kind === "question" ? "warn" : r.kind === "rule" ? "ok" : "info"}">${r.kind === "question" ? ICON.q : ICON.check}${esc(r.label)}</span>${r.setting ? `<b class="und-set">${esc(r.text)}</b>` : ""}${r.note ? `<span>${esc(r.note)}</span>` : ""}</small></div>
+        ${r.setting ? (NM.settingIn(E.draft, r.setting) ? `<span class="tag ok und-in">${ICON.check}בטופס</span>`
+          : `<button type="button" class="btn secondary small" data-act="free-apply" data-i="${i}" ${E.busy ? "disabled" : ""}>להחיל</button>`) : ""}</li>`).join("")}</ul>`
+      : U.rows ? `<div class="empty slim">Claude לא מצא בטקסט שורות לסווג.</div>` : "";
+    const stale = U.rows && U.asked !== text.trim() ? `<p class="hint">הטקסט השתנה מאז ש-Claude קרא אותו. אפשר לשאול שוב.</p>` : "";
+    return `<div class="und-head">
+        <button type="button" class="btn secondary" data-act="free-understand" ${off ? "disabled" : ""} ${W.why ? `title="${esc(W.why)}"` : ""}>${U.busy ? ICON.spin : ICON.q}${U.busy ? "Claude קורא…" : "Claude, מה הבנת?"}</button>
+        <span class="muted">${W.why ? `${esc(W.why)}${W.claude && !U.busy ? ` <a class="link" href="#grade">ללוח "המחשב הזה מוכן לבדיקה"</a>` : ""}` : "Claude קורא את הטקסט שבתיבה ואומר מה כל שורה. שום דבר לא נשמר מהשאלה."}</span>
+      </div>
+      ${U.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>Claude לא קרא את הטקסט.</b> ${esc(U.error)}</div></div>` : ""}
+      ${stale}${list}`;
+  }
+  async function undAsk() {
+    const folder = courseFolder(), E = csOf(folder);
+    if (!folder || !E || !E.draft || E.busy) return;
+    const U = S.und[folder] || (S.und[folder] = {}), text = E.draft.free.text.trim();
+    if (U.busy || undWhy(folder, text).why) return;
+    U.busy = true; U.error = ""; render();
+    try {
+      const r = await NA.understand(folder, text);
+      U.rows = NM.understandRows(r); U.asked = text;
+    } catch (e) {
+      U.error = NA.describeError(e);
+    } finally {
+      U.busy = false; render();
+    }
+  }
+  function undApply(i) {
+    const folder = courseFolder(), E = csOf(folder), U = S.und[folder], r = U && U.rows && U.rows[i];
+    if (!E || !E.draft || E.busy || !r || !r.setting) return;
+    E.draft = NM.applySetting(E.draft, r.setting);
+    csChanged(E); render();
+    toast(`${r.text}: סומן בטופס. בתוקף אחרי "שמור".`);
   }
 
   // the bar under both tabs: someone else's save since the form was read, a refusal, and "שמור"
@@ -2735,6 +2832,8 @@
     const lines = NM.freeLines(E.draft.free.text);
     set("cs-free-rules", freeRulesHTML(lines));
     set("cs-free-meta", freeMeta(lines));
+    const und = document.getElementById("cs-und");  // only on "במילים שלי" (it asks about Claude Code once drawn)
+    if (und) { und.innerHTML = undHTML(E); guard(und); }
     const n = $("#cs-free-n");
     if (n) n.outerHTML = freeCountHTML(E.draft.free.text);
     const c = $("#cs-free-count");
@@ -3554,6 +3653,8 @@
       }
       case "cs-retry": delete S.csEdit[courseFolder()]; render(); return;
       case "cs-notice-close": { const E = csOf(); if (E) { E.notice = ""; render(); } return; }
+      case "free-understand": undAsk(); return;
+      case "free-apply": undApply(Number(btn.dataset.i)); return;
       case "map-add": {
         const E = csOf();
         if (!E || !E.draft || E.busy) return;

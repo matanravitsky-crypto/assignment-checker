@@ -72,10 +72,11 @@ def compute(assignment_dir: Path) -> tuple[list[dict], dict[str, list[str]]]:
     rows: list[dict] = []
     left: dict[str, list[str]] = {"no_participant": [], "key_problem": [], "invalid_grade": [], "before_share": []}
     share = grades.course_share(a)  # the course says "by what was handed in": a row graded before has no course_grade
+    none = grades.course_feedback_only(a)  # the course says "only comments, no grade": no row goes, and none is wrong
     for n in sorted(results):
         r = results[n]
-        if not (r.get("grade") or "").strip():
-            continue  # no grade yet (a failed grading): nothing to give
+        if not (r.get("grade") or "").strip() or none:
+            continue  # no grade yet (a failed grading), or a course that gives none: nothing to give
         g = schema.valid_grade(sent[n], top)
         if g is None:  # also a row graded before the policy, with no course_grade: never the rubric's grade instead
             left["before_share" if share and not (r.get("course_grade") or "").strip() else "invalid_grade"].append(n)

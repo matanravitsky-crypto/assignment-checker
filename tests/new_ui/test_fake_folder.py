@@ -260,6 +260,17 @@ out.update({
     "verify": post("/api/upload/verify/start", where),
     "open": post("/api/open", {**where, "which": "upload"}),
 })
+# "Claude, what did you understand?" (dashboard/new_understand.py) runs the claude CLI by subprocess.run: Claude is
+# "installed" here, so only serve's replacement stands between the route and a process; any start is counted
+import subprocess
+real_run, runs, popen_before = subprocess.run, [], len(started)
+def counting_run(*a, **k):
+    runs.append(a)
+    raise RuntimeError("a process was started")
+subprocess.run = counting_run
+out["understand"] = post("/api/new/course-settings/understand", {"course": fake_folder.LA_ID, "text": "only comments, no grade"})
+subprocess.run = real_run
+out["understand started"] = len(runs) + len(started) - popen_before
 httpd.shutdown()
 out["opened"] = len(opened)
 print(json.dumps(out, ensure_ascii=False))
@@ -286,6 +297,10 @@ def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
     for what in ("suggest route", "report route"):  # this assignment has no graded work, so the routes stop earlier still: never a 200
         assert out[what][0] in (404, 409, 422) and out[what][1].get("error"), (what, out[what])
     assert out["report started"] == 0, out["report started"]
+    # Claude reading the free text: refused with the test server's own words, shown by the page (not a blank answer)
+    status, body = out["understand"]
+    assert status == 422 and "שרת בדיקה" in body.get("error", ""), out["understand"]
+    assert out["understand started"] == 0, out["understand started"]
 
 
 # The made-up Claude Code of `--claude none`: installing and signing in flip what GET /api/ready says, after two polls in

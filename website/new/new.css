@@ -412,6 +412,17 @@
 .fr-t { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.6; }
 .fr-t small { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
 .fr-t .tag svg { width: 13px; height: 13px; }
+/* "Claude, מה הבנת?" (Task 6c): the button and its line, then a row per line of the text, a setting with "להחיל" at its end */
+.und-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.und-head .muted { font-size: 13px; }
+.und-head svg { width: 16px; height: 16px; }
+.fr-t .tag { display: inline-flex; align-items: center; gap: 5px; }
+.fr-t .tag.info { background: var(--blue-soft); color: var(--blue); }
+.free-rules li.setting .fr-n { background: var(--blue-soft); color: var(--blue); }
+.und-set { color: var(--ink); font-weight: 600; }
+.und-rows li > .btn, .und-rows li > .und-in { flex: none; align-self: center; }
+.und-in { display: inline-flex; align-items: center; gap: 5px; }
+.und-in svg { width: 13px; height: 13px; }
 
 /* ---------- התפריט בצד: סגור, ונפתח רק בכפתור ☰ (בכל רוחב מסך) ---------- */
 .shell { grid-template-columns: minmax(0, 1fr); }

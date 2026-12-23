@@ -13,6 +13,7 @@ NEW_KEYS |= {"courses-edit"}
 NEW_KEYS |= {"activity"}
 NEW_KEYS |= {"stats"}
 NEW_KEYS |= {"reference"}
+NEW_KEYS |= {"understand"}
 
 
 def lg_keys(src: str) -> tuple[set[str], set[str]]:

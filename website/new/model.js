@@ -653,7 +653,7 @@
   function moodleGrade(settings, grade, max) { // eslint-disable-line no-unused-vars
     const m = settings && typeof settings === "object" && settings.moodle && typeof settings.moodle === "object" ? settings.moodle : {};
     const g = Number(grade);
-    if (m.mode === "share") return null;
+    if (m.mode === "share" || m.mode === "none") return null;
     if (m.mode === "fixed" && isNum(m.fixed)) return g > 0 ? m.fixed : 0;
     if (m.mode === "table" && Array.isArray(m.table)) {
       let best = null;
@@ -666,7 +666,7 @@
   }
 
   // ---------- the course settings page (moodle/course_settings.py: DEFAULT, LEVELS, MODES, save) ----------
-  const CS_LEVELS = ["lenient", "normal", "strict"], CS_MODES = ["grade", "fixed", "share", "table"];
+  const CS_LEVELS = ["lenient", "normal", "strict"], CS_MODES = ["grade", "fixed", "share", "table", "none"];
   const CS_MAX = { learned: 200, learnedText: 500, freeText: 5000 };
   const chars = (s) => [...String(s)].length;  // as Python's len: an emoji is one
 
@@ -778,6 +778,58 @@
     return list.filter((x) => x && typeof x === "object").map((x) => (Number.isInteger(x.slot) && x.slot >= 0 ? `הגשה ${x.slot}`
       : String(x.title || "").split(" - ")[0].trim() || String(x.folder || "")));
   }
+
+  // ---------- "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only) ----------
+  // The return draws its grades line from the course's settings, not from the server: no grade goes up, and that is no error
+  const NO_GRADES_LINE = "הקורס מוגדר 'רק הערות': לא עולים ציונים למודל";
+  // the course says "only comments" for this assignment: mode none, and the assignment has no Moodle policy of its own
+  // (`own`: ownPolicy of GET course-settings; none known = none of its own, as the server's list says when it is there)
+  const feedbackOnly = (settings, own, folder) => !!settings && typeof settings === "object" && !!settings.moodle
+    && settings.moodle.mode === "none" && !(Array.isArray(own) && own.some((x) => x && x.folder === folder));
+  // the works already graded in the course's assignments that follow its setting: their marked PDFs keep the summary page
+  // they were drawn with (grade and points) until they are graded again
+  const gradedBefore = (asgs, own) => (Array.isArray(asgs) ? asgs : [])
+    .filter((A) => A && !(Array.isArray(own) && own.some((x) => x && x.folder === A.folder)))
+    .reduce((n, A) => n + countsOf(A).graded, 0);
+
+  // ---------- "Claude, מה הבנת?" (POST api/new/course-settings/understand, dashboard/new_understand.py) ----------
+  // the settings Claude may name, as the server checks them (new_understand.KNOWN): the key, and the values save takes
+  const UND_KEYS = { level: CS_LEVELS, "ignore.calc": [true, false], "ignore.copy": [true, false], "moodle.mode": CS_MODES };
+  const UND_KIND = { rule: "כלל לבדיקה", setting: "הגדרה", question: "לא ברור" };
+  const UND_UNCLEAR = "לא ברור מה הכוונה בשורה הזו.";
+  const undSetting = (x) => (!!x && typeof x === "object" && Object.prototype.hasOwnProperty.call(UND_KEYS, x.key)
+    && UND_KEYS[x.key].includes(x.value) ? x : null);
+  // the server's answer as rows: {line, kind, label (the kind's word), note, setting (or null), text ("setting → value")}.
+  // What the page can't apply is unclear, never a setting (the server already checks it; this page does not trust a
+  // bad answer either); a line with no text is left out
+  function understandRows(answer) {
+    const items = answer && typeof answer === "object" && Array.isArray(answer.items) ? answer.items : [];
+    return items.filter((x) => x && typeof x === "object" && nonBlank(x.line)).map((x) => {
+      const setting = x.kind === "setting" ? undSetting(x.setting) : null;
+      const kind = setting ? "setting" : x.kind === "rule" ? "rule" : "question";
+      const note = typeof x.note === "string" && x.note.trim() ? x.note.trim() : kind === "question" ? UND_UNCLEAR : "";
+      return { line: x.line.trim(), kind, label: UND_KIND[kind], note, setting,
+        text: setting ? `${setting.label} → ${setting.valueLabel}` : "" };
+    });
+  }
+  const undPath = (key) => key.split(".");
+  // the form with exactly that setting in it ("להחיל"): a copy, the draft given is not changed; anything the page does
+  // not know changes nothing. The person still presses "שמור"
+  function applySetting(draft, setting) {
+    const d = JSON.parse(JSON.stringify(draft));
+    const s = undSetting(setting);
+    if (!s) return d;
+    const [a, b] = undPath(s.key);
+    if (b) d[a] = { ...(d[a] || {}), [b]: s.value }; else d[a] = s.value;
+    return d;
+  }
+  // the form already says it (the button is then not needed)
+  const settingIn = (draft, setting) => {
+    const s = undSetting(setting);
+    if (!s || !draft) return false;
+    const [a, b] = undPath(s.key);
+    return (b ? (draft[a] || {})[b] : draft[a]) === s.value;
+  };
 
   // what the page finds when it reads the settings again before a save: "" nobody saved since `base` was read, "mine"
   // a newer save under my name (another tab, or a save whose answer was lost), "theirs" someone else's (or no name)
@@ -1165,7 +1217,7 @@
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],
-    settings: ["cs-save", "cs-force"],
+    settings: ["cs-save", "cs-force", "free-understand", "free-apply"],
     admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
     reports: ["report-open"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
@@ -1436,6 +1488,7 @@
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
+    NO_GRADES_LINE, feedbackOnly, gradedBefore, UND_KIND, understandRows, applySetting, settingIn,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,
     gNum, moodleTry, ownMoodlePolicy, csConflict,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, regradable, regradeBody, gradeProgress, gradeEnd,

@@ -3,7 +3,10 @@ what the team taught the grader, and free text. Who reads what:
 - grading (grading/course_rules.py) reads the level, ignore, learned and free text;
 - grades.course_policy reads the Moodle mode (mode() below) for "share": the policy by what was handed in, which grading
   then writes as course_grade, like LA Assignment 0;
-- grades.to_moodle uses moodle_grade() below for "fixed" and "table", on the rubric's grade of each row.
+- grades.to_moodle uses moodle_grade() below for "fixed" and "table", on the rubric's grade of each row;
+- "none" ("רק הערות, בלי ציון"): no grade goes to Moodle at all (grades.to_moodle blanks every row) and the marked PDF
+  shows no grade and no points (grading reads feedback_only() below at the start of a run). The team still sees the
+  grades on the site and in the statistics.
 
 Every person who saves has one file in the course's "Course settings" folder, "<name>.json", written only by them
 (the same way as claims.py), and it holds the whole settings plus "at" and "by". Everyone reads all the files and the
@@ -21,7 +24,7 @@ DEFAULT = {"level": "normal", "ignore": {"calc": False, "copy": False},
            "moodle": {"mode": "grade", "fixed": None, "table": []},
            "learned": [], "free": {"text": ""}}
 LEVELS = ("lenient", "normal", "strict")
-MODES = ("grade", "fixed", "share", "table")
+MODES = ("grade", "fixed", "share", "table", "none")
 _NESTED = ("ignore", "moodle", "free")
 MAX_LEARNED, MAX_LEARNED_TEXT, MAX_FREE_TEXT = 200, 500, 5000
 
@@ -85,13 +88,14 @@ def mode(settings) -> str | None:
 def moodle_grade(settings: dict, grade: float) -> float | None:
     """What Moodle gets for a work graded `grade`, by the course's setting (settings["moodle"]): "grade" the grade itself;
     "fixed" the fixed number for any grade above 0, else 0; "table" the "to" of the row with the largest "from" not above
-    the grade (the grade itself when no row fits); "share" None (the grade is by what was handed in, not computed here).
+    the grade (the grade itself when no row fits); "share" None (the grade is by what was handed in, not computed here);
+    "none" None (no grade goes to Moodle at all).
     read() does not validate a file, so a bad one is tolerated: an unknown mode, or a fixed value that is not a number,
     is "grade", and a table row that is not a dict with a numeric from and to is skipped."""
     m = settings.get("moodle") if isinstance(settings, dict) else None
     m = m if isinstance(m, dict) else {}
     mode = m.get("mode")
-    if mode == "share":
+    if mode in ("share", "none"):
         return None
     if mode == "fixed" and _num(m.get("fixed")):
         return m["fixed"] if grade > 0 else 0
@@ -102,6 +106,12 @@ def moodle_grade(settings: dict, grade: float) -> float | None:
         if fits:
             return fits[-1]
     return grade
+
+
+def feedback_only(settings) -> bool:
+    """True only when the course's Moodle mode is exactly "none": the students get the marked work with its comments,
+    with no grade and no points, and no grade goes to Moodle. Anything else, a broken file included, is False."""
+    return mode(settings) == "none"
 
 
 def _number(v, what: str) -> None:

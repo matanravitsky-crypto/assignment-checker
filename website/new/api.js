@@ -146,6 +146,9 @@
     saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
+    // "Claude, מה הבנת?": this computer's Claude reads the free text (saved or not) and says what each line is
+    // (dashboard/new_understand.py, {items}); nothing is saved by asking. 422: Claude is not ready, with its Hebrew message
+    understand: (courseFolder, text) => post("api/new/course-settings/understand", { course: courseFolder, text }),
     // the "הרשאות" page, as website/access.js calls them: the list (GET api/access), one change of it (POST api/access,
     // NM.accBody / accAddBody), a new course (POST api/courses, the admin). Each answers with the list as it is now
     access: () => call("api/access"),

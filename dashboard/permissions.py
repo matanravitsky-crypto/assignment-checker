@@ -56,6 +56,7 @@ GET = {
     "/api/new/course-settings": SIGNED,
     "/api/new/regrade": "can:grade",
     "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
+    "/api/new/course-settings/understand": "can:rubric",  # POST בלבד (GET עונה 404); כמו שמירת הגדרות הקורס
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
     "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
     "/api/course/options": ADMIN,  # החלון "הוספה": קורס חדש או מטלות לקורס, כמו "קורס חדש" שהוא של האדמין
@@ -103,6 +104,7 @@ POST = {
     "/api/new/course-settings": "can:rubric",
     "/api/new/regrade": "can:grade",
     "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון
+    "/api/new/course-settings/understand": "can:rubric",  # Claude קורא את המלל החופשי: מי ששומר את ההגדרות (Task 6c)
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)

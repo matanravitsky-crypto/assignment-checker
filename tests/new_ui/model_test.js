@@ -462,7 +462,7 @@ test("csCheck: the refusals of course_settings.save, in Hebrew, before anything 
   assert.strictEqual(NM.csCheck(ok), "");
   assert.strictEqual(NM.csCheck({ ...ok, level: "harsh" }), "רמת הבדיקה לא תקינה: lenient / normal / strict");
   assert.strictEqual(NM.csCheck({ ...ok, ignore: { calc: 1, copy: false } }), "ההגדרה ״התעלמות״ (calc) צריכה להיות כן או לא");
-  assert.strictEqual(NM.csCheck(with_({ mode: "x" })), "מצב ההעלאה למודל לא תקין: grade / fixed / share / table");
+  assert.strictEqual(NM.csCheck(with_({ mode: "x" })), "מצב ההעלאה למודל לא תקין: grade / fixed / share / table / none");
   assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: 150 })), "הציון הקבוע: צריך להיות מספר בין 0 ל-100");
   assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: -1 })), "הציון הקבוע: צריך להיות מספר בין 0 ל-100");
   assert.strictEqual(NM.csCheck(with_({ mode: "fixed", fixed: 100 })), "");
@@ -2047,5 +2047,91 @@ test("course editing is the admin's: the three acts are disabled with the reason
   assert.ok(!app.includes('data-act="add-open"'), "the old button is replaced");
 });
 
+
+// ---------- "רק הערות, בלי ציון" and "Claude, מה הבנת?" (Task 6c) ----------
+test("mode none: Moodle gets no grade, the form keeps it, save takes it, the samples say nothing", () => {
+  const none = { moodle: { mode: "none", fixed: null, table: [] } };
+  for (const g of [0, 50, 100]) assert.strictEqual(NM.moodleGrade(none, g, 100), null);
+  assert.strictEqual(NM.moodleTry(none, "80"), null);
+  assert.strictEqual(NM.moodleSamples(none), null);
+  assert.ok(NM.CS_MODES.includes("none") && NM.CS_MODES.indexOf("none") === NM.CS_MODES.length - 1);
+  const d = NM.csDraft(csRead(none));
+  assert.strictEqual(d.moodle.mode, "none");
+  assert.strictEqual(NM.csCheck(NM.csBody(d)), "");
+});
+test("feedbackOnly: mode none, for an assignment with no Moodle policy of its own", () => {
+  const s = (mode) => ({ moodle: { mode } });
+  assert.strictEqual(NM.feedbackOnly(s("none"), [], "Assignment 1"), true);
+  assert.strictEqual(NM.feedbackOnly(s("none"), [{ folder: "Assignment 0", slot: 0 }], "Assignment 1"), true);
+  assert.strictEqual(NM.feedbackOnly(s("none"), [{ folder: "Assignment 0", slot: 0 }], "Assignment 0"), false);
+  assert.strictEqual(NM.feedbackOnly(s("none"), null, "Assignment 0"), true);
+  for (const m of ["grade", "fixed", "share", "table", "x", undefined]) assert.strictEqual(NM.feedbackOnly(s(m), [], "Assignment 1"), false, m);
+  assert.strictEqual(NM.feedbackOnly(null, [], "Assignment 1"), false);
+  assert.strictEqual(NM.NO_GRADES_LINE, "הקורס מוגדר 'רק הערות': לא עולים ציונים למודל");
+});
+test("gradedBefore: the graded works of the course's assignments, without those with a policy of their own", () => {
+  const asgs = [{ folder: "Assignment 0", subs: [sub("0001", "graded"), sub("0002", "returned")] },
+    { folder: "Assignment 1", subs: [sub("0001", "graded"), sub("0002", "pulled")] }, { folder: "Assignment 2", empty: true, subs: [] }];
+  assert.strictEqual(NM.gradedBefore(asgs, []), 3);
+  assert.strictEqual(NM.gradedBefore(asgs, [{ folder: "Assignment 0" }]), 1);
+  assert.strictEqual(NM.gradedBefore(asgs, null), 3);
+  assert.strictEqual(NM.gradedBefore(null, null), 0);
+});
+const UND = { items: [
+  { line: "בהגשה 3 לא להוריד על סדר השורות.", kind: "rule" },
+  { line: "לא לתת ציון, רק הערות.", kind: "setting", setting: { key: "moodle.mode", value: "none", label: "מה הסטודנטים מקבלים", valueLabel: "רק הערות, בלי ציון" } },
+  { line: "להחמיר.", kind: "setting", setting: { key: "level", value: "strict", label: "רמת הבדיקה", valueLabel: "מחמירה" } },
+  { line: "טעות חישוב לא מורידה.", kind: "setting", setting: { key: "ignore.calc", value: true, label: "להתעלם מטעויות חישוב", valueLabel: "כן" } },
+  { line: "מה עושים עם דף לא נכון?", kind: "question", note: "לא ברור אם הכוונה לכל המטלות או רק להגשה 3" },
+] };
+test("understandRows: one row per line, with the three kinds' words", () => {
+  const r = NM.understandRows(UND);
+  assert.deepStrictEqual(r.map((x) => [x.kind, x.label]), [["rule", "כלל לבדיקה"], ["setting", "הגדרה"], ["setting", "הגדרה"],
+    ["setting", "הגדרה"], ["question", "לא ברור"]]);
+  assert.strictEqual(r[0].line, "בהגשה 3 לא להוריד על סדר השורות.");
+  assert.strictEqual(r[0].setting, null);
+  assert.deepStrictEqual(r[1].setting, UND.items[1].setting);
+  assert.strictEqual(r[1].text, "מה הסטודנטים מקבלים → רק הערות, בלי ציון");
+  assert.strictEqual(r[3].text, "להתעלם מטעויות חישוב → כן");
+  assert.strictEqual(r[4].note, "לא ברור אם הכוונה לכל המטלות או רק להגשה 3");
+  assert.strictEqual(r[0].note, "");
+});
+test("understandRows: what the page can't use is unclear, never a setting; a bad answer is no rows", () => {
+  const r = NM.understandRows({ items: [
+    { line: "a", kind: "setting", setting: { key: "rubric.points", value: 5, label: "x", valueLabel: "y" } },
+    { line: "b", kind: "setting", setting: { key: "level", value: "harsh", label: "x", valueLabel: "y" } },
+    { line: "c", kind: "setting" }, { line: "d", kind: "weird" }, null, "x", { line: "  ", kind: "rule" }] });
+  assert.deepStrictEqual(r.map((x) => [x.line, x.kind, x.setting]), [["a", "question", null], ["b", "question", null], ["c", "question", null], ["d", "question", null]]);
+  assert.ok(r.every((x) => x.note));
+  assert.deepStrictEqual(NM.understandRows(null), []);
+  assert.deepStrictEqual(NM.understandRows({ items: "x" }), []);
+});
+test("applySetting: a copy with exactly that key set; settingIn says when the form already has it", () => {
+  const d = NM.csDraft(csRead({ learned: [{ text: "כלל", at: "", by: "" }], free: { text: "טקסט" } }));
+  const before = JSON.stringify(d);
+  const rows = NM.understandRows(UND);
+  const a = NM.applySetting(d, rows[1].setting);
+  assert.strictEqual(JSON.stringify(d), before);  // the draft given is not changed
+  assert.deepStrictEqual(a, { ...JSON.parse(before), moodle: { ...JSON.parse(before).moodle, mode: "none" } });
+  assert.deepStrictEqual(NM.applySetting(d, rows[2].setting), { ...JSON.parse(before), level: "strict" });
+  assert.deepStrictEqual(NM.applySetting(d, rows[3].setting), { ...JSON.parse(before), ignore: { calc: true, copy: false } });
+  assert.deepStrictEqual(NM.applySetting(d, { key: "rubric.points", value: 5 }), JSON.parse(before));
+  assert.deepStrictEqual(NM.applySetting(d, { key: "level", value: "harsh" }), JSON.parse(before));
+  assert.strictEqual(NM.settingIn(d, rows[1].setting), false);
+  assert.strictEqual(NM.settingIn(a, rows[1].setting), true);
+  assert.strictEqual(NM.settingIn(d, { key: "level", value: "normal" }), true);
+  assert.strictEqual(NM.csDirty(a, csRead({ learned: [{ text: "כלל", at: "", by: "" }], free: { text: "טקסט" } })), true);  // "שמור" still saves it
+});
+test("Claude reading the free text: its two buttons are the settings' (can:rubric), written in app.js", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  for (const a of ["free-understand", "free-apply"]) {
+    assert.strictEqual(NM.ACT_THING[a], "settings", a);
+    assert.ok(app.includes(`data-act="${a}"`), a);
+    assert.strictEqual(NM.actDenied(ME.viewer, a), NM.denied(ME.viewer, "settings"));
+    assert.strictEqual(NM.actDenied(ME.gradeReview, a), NM.denied(ME.gradeReview, "settings"));
+    assert.strictEqual(NM.actDenied(ME.manager, a), "");
+  }
+  assert.ok(app.includes("Claude, מה הבנת?") && app.includes("רק הערות, בלי ציון") && app.includes("להחיל"));
+});
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

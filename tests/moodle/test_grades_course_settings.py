@@ -156,3 +156,51 @@ def test_an_assignment_policy_of_its_own_keeps_invalid_grade_for_a_missing_cours
     grades.write_file(a / paths.GRADES, {**r, "0002": {**r["0002"], "course_grade": ""}})
     (a / paths.KEY).write_text("number,participant_id,original_folder\n0002,12,b_12_assignsubmission_file\n", encoding="utf-8")
     assert moodle_table.compute(a)[1] == {"invalid_grade": ["0002"]}
+
+
+# ---- "none": only comments, no grade (Task 6c) ----
+NONE = {"moodle": {"mode": "none"}}
+
+
+def test_none_sends_no_grade_for_any_row(tmp_path):
+    a = make(tmp_path, {}, rows={"0001": "0", "0002": "55", "0003": "100", "0004": "", "0005": "abc"}, settings=NONE)
+    assert sent(a) == {"0001": "", "0002": "", "0003": "", "0004": "", "0005": ""}
+    assert grades.read(a)["0002"]["grade"] == "55"          # the grades files keep the rubric's grade
+    assert grades.course_policy({}, cs.read(a.parent)) is None
+    assert grades.feedback_only({}, cs.read(a.parent)) is True and grades.course_feedback_only(a) is True
+
+
+def test_none_gives_way_to_an_assignment_moodle_grade_of_its_own(tmp_path):
+    a = make(tmp_path, {"moodle_grade": SUBMISSION}, settings=NONE)
+    assert sent(a) == {"0001": "40", "0002": "40", "0003": "40", "0004": "40", "0005": "40"}
+    b = make(tmp_path / "b", {"moodle_grade": {"basis": "rubric"}}, settings=NONE)
+    assert sent(b)["0002"] == "55"
+    assert grades.feedback_only({"moodle_grade": {"basis": "rubric"}}, cs.read(b.parent)) is False
+    assert grades.course_feedback_only(a) is False and grades.course_feedback_only(b) is False
+
+
+def test_feedback_only_is_false_for_every_other_mode_and_for_no_settings(tmp_path):
+    for mode in ({"mode": "grade"}, {"mode": "fixed", "fixed": 90}, {"mode": "share"},
+                 {"mode": "table", "table": [{"from": 0, "to": 50}]}):
+        assert grades.feedback_only({}, {"moodle": mode}) is False
+    assert grades.feedback_only({}, None) is False and grades.feedback_only(None, {}) is False
+    assert grades.course_feedback_only(make(tmp_path, {})) is False
+
+
+def test_back_from_none_to_grade_sends_exactly_what_no_settings_sends(tmp_path):
+    plain = make(tmp_path / "plain", {})
+    a = make(tmp_path / "a", {}, settings=NONE)
+    cs.save(a.parent, "dana", {"moodle": {"mode": "grade"}})
+    rows = grades.read(a)
+    assert grades.to_moodle(a, rows) is rows and sent(a) == sent(plain)
+
+
+def test_the_table_leaves_out_every_row_of_a_none_course_and_reports_none_of_them(tmp_path):
+    from moodle import moodle_table
+    a = make(tmp_path, {}, settings=NONE)
+    (a / paths.KEY).write_text("number,participant_id,original_folder\n" + "".join(
+        f"000{i},1{i},s_1{i}_assignsubmission_file\n" for i in range(1, 6)), encoding="utf-8")
+    assert moodle_table.compute(a) == ([], {})   # nothing is an error: the course gives no grade
+    # the same rows in mode grade: all five go
+    cs.save(a.parent, "dana", {"moodle": {"mode": "grade"}})
+    assert [r["number"] for r in moodle_table.compute(a)[0]] == ["0001", "0002", "0003", "0004", "0005"]

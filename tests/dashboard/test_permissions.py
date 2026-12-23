@@ -345,7 +345,8 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     from dashboard import new_api
     source = Path(new_api.__file__).read_text(encoding="utf-8")
     found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
-    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details"}
+    assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
+                     "/api/new/course-settings/understand"}
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -629,6 +630,28 @@ def test_each_role_reaches_only_what_it_may_in_the_new_interface(managed, server
             assert status == 200, (who, status, got)
         else:
             assert status == 403 and "הרשאה" in got["error"], (who, status, got)
+
+
+UNDERSTAND = {"course": COURSE, "text": "לא לתת ציון, רק הערות."}
+#                   admin editor viewer manager: like saving the course's settings (can:rubric)
+UNDERSTAND_MATRIX = (YES, NO, NO, YES)
+
+
+def test_asking_claude_about_the_free_text_is_for_who_may_save_the_settings(managed, server, monkeypatch):
+    from dashboard import new_understand
+    asked = []
+    monkeypatch.setattr(new_understand, "ask", lambda text, run=None: asked.append(text) or {"items": []})
+    for who, may in zip((ADMIN, EDITOR, VIEWER, MANAGER), UNDERSTAND_MATRIX):
+        status, got = post(server, "/api/new/course-settings/understand", UNDERSTAND, who)
+        if may:
+            assert status == 200 and got == {"items": []}, (who, status, got)
+        else:
+            assert status == 403 and "הרשאה" in got["error"], (who, status, got)
+    assert len(asked) == UNDERSTAND_MATRIX.count(YES)   # a refused person never reaches Claude
+    assert post(server, "/api/new/course-settings/understand", {**UNDERSTAND, "course": DMID}, MANAGER)[0] == 403
+    assert post(server, "/api/new/course-settings/understand", UNDERSTAND, OTHER)[0] == 403
+    assert len(asked) == UNDERSTAND_MATRIX.count(YES)
+    _nothing_new_written(managed)
 
 
 def test_a_refused_write_of_the_new_interface_writes_nothing(team, server):

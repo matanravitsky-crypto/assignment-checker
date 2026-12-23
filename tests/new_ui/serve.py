@@ -86,7 +86,7 @@ def fake_ask(req: dict) -> str:
 def patch(tmp: Path, claude: str = "none") -> None:
     """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests)."""
     set_claude(claude)
-    from dashboard import actions, onedrive_check, script_upload, updater
+    from dashboard import actions, new_understand, onedrive_check, script_upload, updater
     from grading import grade as grading
     from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
@@ -181,6 +181,11 @@ def patch(tmp: Path, claude: str = "none") -> None:
 
     report.pdf.html_to_pdf = no_print
     report.suggest.ask_claude = no_suggestion
+
+    def no_understanding(*a, **k):  # "Claude, מה הבנת?" runs the claude CLI; the route answers a RuntimeError as 422
+        raise RuntimeError("שרת בדיקה: אין כאן Claude, ולכן אף אחד לא קורא את הטקסט.")
+
+    new_understand.ask = no_understanding
     onedrive_check._cloud_files = lambda: None
     onedrive_check.running = lambda: True
     onedrive_check.needs_signin = lambda: False

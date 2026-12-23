@@ -143,3 +143,22 @@ def test_moodle_grade_skips_table_rows_that_are_not_numeric_pairs():
                            {"from": 10, "to": 20}])
     assert cs.moodle_grade(s, 15) == 20
     assert cs.moodle_grade(s, 5) == 5            # the only good row starts at 10
+
+
+# ---- "none": only comments, no grade (Task 6c) ----
+def test_none_is_a_mode_that_saves_and_reads_back(tmp_path):
+    got = cs.save(tmp_path, "dana", {"moodle": {"mode": "none"}})
+    assert got["moodle"]["mode"] == "none" and cs.read(tmp_path)["moodle"]["mode"] == "none"
+    assert "none" in cs.MODES and cs.MODES[:4] == ("grade", "fixed", "share", "table")
+
+
+def test_moodle_grade_none_gives_no_grade_for_any_grade():
+    for g in (0, 0.5, 64, 100):
+        assert cs.moodle_grade(_m("none"), g) is None
+
+
+def test_feedback_only_is_true_only_for_the_mode_none():
+    assert cs.feedback_only(_m("none")) is True
+    for s in (_m("grade"), _m("fixed", 90), _m("share"), _m("table", table=[{"from": 0, "to": 50}]), cs.DEFAULT,
+              None, {}, {"moodle": None}, {"moodle": {"mode": "None"}}, {"moodle": {"mode": 0}}, "none"):
+        assert cs.feedback_only(s) is False, s

@@ -166,6 +166,9 @@ class Context:
     policy: dict | None = None  # ציון הקורס לפי מה שהוגש ולא לפי המחוון (grades.course_policy); None = ציון המחוון
     # הכרעות של המטלה שסותרות את ברירת המחדל של השלד (grading_options ב-Assignment details.json; options.py)
     options: dict = field(default_factory=lambda: dict(_options.DEFAULTS))
+    # "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only): the marked PDF shows no grade and no
+    # points. Only the drawing reads it; what is sent to Claude is the same in every mode
+    feedback_only: bool = False
 
 
 def require_rubric(ctx: Context) -> None:
@@ -416,6 +419,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         opts = _options.read(d)
     except _options.BadOptions as e:  # שגיאת כתיב לא בודקת מטלה שלמה לפי ברירת המחדל
         raise GradingError(f"ב-{paths.INFO} יש אפשרות בדיקה שגויה, ולכן לא בדקתי: {e}") from e
+    course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
     return Context(
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
@@ -424,7 +428,8 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
                                                     course_rules.for_assignment(assignment_dir), instructions)
                                if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
-        no_rubric=no_rubric, policy=grades.course_policy(d, course_rules.settings_for(assignment_dir)), options=opts,
+        no_rubric=no_rubric, policy=grades.course_policy(d, course), options=opts,
+        feedback_only=grades.feedback_only(d, course),
     )
 
 
@@ -2415,7 +2420,10 @@ GREEN, ORANGE = (0, 0.55, 0.1), (0.95, 0.5, 0)
 
 def deduct_tags(g: "Graded", ctx: "Context") -> dict[int, str]:
     """"-N" ליד כל הערה שהורידה נקודות (נדב, 2026-11-15: "ליד כל הערה כמה ניקוד ירד"), לפי המקום שלה ב-g.marks.
-    רק בסעיף שסכום ההורדות של הסימונים שלו שווה בדיוק למה שירד בו, כדי שהמספרים על העבודה יתאימו לציון."""
+    רק בסעיף שסכום ההורדות של הסימונים שלו שווה בדיוק למה שירד בו, כדי שהמספרים על העבודה יתאימו לציון.
+    בקורס של "רק הערות, בלי ציון" (ctx.feedback_only) אין אף אחד: בלי נקודות על העבודה."""
+    if ctx.feedback_only:
+        return {}
     lost = {" ".join(q.label.split()): q.points - p for q, p in zip(ctx.questions, g.points)}
     sums: dict[str, float] = {}
     for m in g.marks:
@@ -2559,9 +2567,11 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
                            place.x1 / 1000 * shown.width, place.y1 / 1000 * shown.height)
         kind = check_kind(p, q.points)
         d = 24 * scale * big  # ליד כתב גדול גם העיגול גדל קצת, עד פי 1.25
-        # ניקוד מלא: ✓. חלקי או אפס: הניקוד של הסעיף, "2/3" (נדב, 2026-11-15: "VX זה כתיב מוזר")
-        score = None if kind == "check" else f"{_pts(p)}/{_pts(q.points)}"
-        w = d if score is None else max(d * 1.5, pymupdf.get_text_length(score, fontname="hebo", fontsize=d * 0.5) + d * 0.7)
+        # ניקוד מלא: ✓. חלקי או אפס: הניקוד של הסעיף, "2/3" (נדב, 2026-11-15: "VX זה כתיב מוזר"). בקורס של "רק
+        # הערות, בלי ציון" אין נקודות על העבודה: ✓, ✗ או ✓✗ בלבד
+        score = None if kind == "check" or ctx.feedback_only else f"{_pts(p)}/{_pts(q.points)}"
+        w = (d if kind != "half" else d * 1.7) if score is None else \
+            max(d * 1.5, pymupdf.get_text_length(score, fontname="hebo", fontsize=d * 0.5) + d * 0.7)
         gap = 5 * scale
         mine = taken.setdefault(place.page, [])
         ink = _page_ink(doc, inks, place.page)  # בלי מסכה: המקום הראשון שפנוי מסימנים אחרים

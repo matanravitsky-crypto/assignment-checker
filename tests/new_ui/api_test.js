@@ -392,6 +392,17 @@ testAsync("reference: GET asks by course and assignment, saveReference posts lab
   assert.deepStrictEqual(JSON.parse(seen[1].opts.body), { course: A.courseFolder, assignment: A.folder, label: "דף קבוצות 11", field: "final", text: "x = 5" });
   assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { course: A.courseFolder, assignment: A.folder, label: "דף קבוצות 11", field: "final", text: "" });
 });
+testAsync("understand: POST api/new/course-settings/understand with the course and the text, nothing else", async () => {
+  const [one] = await asked(async () => { await NA.understand("2026-2027/A/Linear Algebra", "לא לתת ציון, רק הערות."); });
+  assert.strictEqual(one.url, "/api/new/course-settings/understand");
+  assert.strictEqual(one.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(one.opts.body), { course: "2026-2027/A/Linear Algebra", text: "לא לתת ציון, רק הערות." });
+  const real = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 422, json: async () => ({ error: "שרת בדיקה: אין כאן Claude." }) });
+  try {
+    await assert.rejects(NA.understand("c", "x"), (e) => e.status === 422 && NA.describeError(e) === "שרת בדיקה: אין כאן Claude.");
+  } finally { global.fetch = real; }
+});
 chain.then(() => {
   if (failed) { console.log(failed + " failed"); process.exit(1); }
   console.log("all passed");

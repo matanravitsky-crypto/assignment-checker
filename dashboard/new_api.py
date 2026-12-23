@@ -12,7 +12,7 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, paths, reviewed
 
-from . import actions, folder_view, new_details
+from . import actions, folder_view, new_details, new_understand
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
 ACCEPTED, CONFLICT, UNPROCESSABLE = HTTPStatus.ACCEPTED, HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY
@@ -197,6 +197,24 @@ def _details(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"course": course, "assignment": assignment, **saved}, OK
 
 
+def _understand(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """"Claude, מה הבנת?" (dashboard/new_understand.py): the course's free text, line by line, as this computer's Claude
+    reads it. Only `course` and `text` (1 to MAX_TEXT characters after strip); nothing is read from the course and
+    nothing is written. Claude not installed, not signed in or failing: 422 with its Hebrew message."""
+    if "assignment" in body:
+        return _err(NO_ASSIGNMENT_HERE)
+    _course_dir(root, body.get("course"))   # a course the site shows, the one the gate checked
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return _err(new_understand.EMPTY)
+    if len(text.strip()) > new_understand.MAX_TEXT:
+        return _err(new_understand.too_long(text.strip()))
+    try:
+        return {"items": new_understand.understand(text.strip())}, OK
+    except RuntimeError as e:
+        return _err(str(e), UNPROCESSABLE)
+
+
 def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     """query: {name: [values]} as parse_qs gives it."""
     first = lambda k: (query.get(k) or [""])[0]
@@ -244,6 +262,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             return course_settings.save(course_dir, actions.me()["name"], body.get("settings")), OK
         if path == "/api/new/details":
             return _details(root, body)
+        if path == "/api/new/course-settings/understand":
+            return _understand(root, body)
     except new_details.Refused as e:
         return {"error": e.text, **e.extra}, e.status
     except FileNotFoundError as e:

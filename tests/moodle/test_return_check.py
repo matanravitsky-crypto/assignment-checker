@@ -173,3 +173,23 @@ def test_under_the_submission_policy_the_worksheet_carries_the_course_grade_and_
     with open(assignment / paths.UPLOAD / GRADES_FOR_MOODLE, encoding="utf-8-sig", newline="") as f:
         filled = {row[0]: row[2] for row in list(csv.reader(f))[1:]}
     assert filled == {"משתתף 100": "100", "משתתף 200": "95", "משתתף 300": "60"}
+
+
+def test_a_course_of_only_comments_builds_the_zips_fills_no_grade_and_passes(assignment, tmp_path):
+    """Course setting "רק הערות, בלי ציון" (Task 6c): the marked files go up as always, and no grade at all."""
+    from moodle import course_settings, moodle_table, send_grades
+    course_settings.save(assignment.parent, "dana", {"moodle": {"mode": "none"}})
+    sheet = tmp_path / "ציונים-c-הגשה 1-555.csv"
+    worksheet(sheet, {"100": "", "200": "", "300": ""})
+    s = prepare_batch(assignment, max_bytes=10_000_000, worksheet=sheet)
+    assert len(s.zips) == 1 and s.files == 3 and s.students == 3
+    assert s.grades_filled == 0
+    assert s.verified["ok"] and s.verified["grades_matched"] == 0 and s.verified["grades_blank"] == 3
+    with open(assignment / paths.UPLOAD / GRADES_FOR_MOODLE, encoding="utf-8-sig", newline="") as f:
+        filled = {row[0]: row[2] for row in list(csv.reader(f))[1:]}
+    assert filled == {"משתתף 100": "", "משתתף 200": "", "משתתף 300": ""}
+    assert moodle_table.read(assignment) == []
+    # once the files are in Moodle, no grade waits to go up
+    assert send_grades.pending(assignment, returned={"0001", "0002", "0003"}) == {}
+    course_settings.save(assignment.parent, "dana", {"moodle": {"mode": "grade"}})
+    assert sorted(send_grades.pending(assignment, returned={"0001", "0002", "0003"})) == ["0001", "0002", "0003"]

@@ -198,6 +198,19 @@ def course_share(assignment_dir: Path) -> bool:
             and course_settings.mode(course_settings.read(Path(assignment_dir).resolve().parent)) == "share")
 
 
+def feedback_only(details: dict | None, settings: dict | None) -> bool:
+    """True when the course says "only comments, no grade" (course_settings mode "none") and the assignment has no
+    `moodle_grade` of its own (its own word wins, as over every other mode of the course): no grade goes to Moodle
+    (to_moodle) and the marked PDF shows no grade and no points (grading's Context.feedback_only)."""
+    own = details.get("moodle_grade") if isinstance(details, dict) else None
+    return not own and course_settings.feedback_only(settings)
+
+
+def course_feedback_only(assignment_dir: Path) -> bool:
+    """feedback_only of an assignment folder of the site, by its course's settings as saved now."""
+    return feedback_only(details(assignment_dir), course_settings.read(Path(assignment_dir).resolve().parent))
+
+
 def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     """`rows` (number -> row, as read() gives them) with each graded row's "grade" replaced by the one that goes to
     Moodle (for_moodle) when the assignment has a course_policy; unchanged without one. Every path to Moodle reads
@@ -207,12 +220,15 @@ def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     An assignment with no `moodle_grade` of its own follows the course's setting: "share" is the policy above (course_policy
     reads it), "fixed" and "table" convert each grade (course_settings.moodle_grade), but only a grade Moodle would take
     as it is (schema.valid_grade: a number from 0 to the assignment's max_grade): any other row stays as it is, so the
-    table still holds it back and reports it. "grade", no settings or a broken file: as before. Reading the settings
-    raises on an OS error rather than quietly sending the rubric's grade where the course says otherwise."""
+    table still holds it back and reports it. "none" (feedback_only): every row's grade is blank, so no path sends
+    one. "grade", no settings or a broken file: as before. Reading the settings raises on an OS error rather than
+    quietly sending the rubric's grade where the course says otherwise."""
     d = details(assignment_dir)
     settings = course_settings.read(Path(assignment_dir).resolve().parent)  # uploads never run from a skill package
     policy = course_policy(d, settings)
     if policy is None:
+        if feedback_only(d, settings):
+            return {n: ({**r, "grade": ""} if (r.get("grade") or "").strip() else r) for n, r in rows.items()}
         if d.get("moodle_grade") or course_settings.mode(settings) not in ("fixed", "table"):
             return rows  # the assignment's own word, even when it is not a policy, or a mode that converts nothing
         top = _max_grade(d)
