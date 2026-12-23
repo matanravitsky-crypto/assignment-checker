@@ -3327,7 +3327,12 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     const rsm = t.closest("details[data-ref-open] > summary");  // folded until opened; stays as it was on the next drawing
-    if (rsm) { S.ref.open = !rsm.parentElement.open; if (S.ref.open) { const A = cur(); if (A) refLoad(A); } return; }
+    if (rsm) {  // the body is drawn only while open (refPanel), so every toggle draws the page again: the loading line, or the cached wording
+      e.preventDefault();  // the page is redrawn: the browser must not fold the old <details> as well
+      S.ref.open = !S.ref.open;
+      if (S.ref.open) { const A = cur(); if (A) refLoad(A); }
+      render(); return;
+    }
     const lg = t.closest("[data-logic]");
     if (lg) { e.preventDefault(); const k = lg.dataset.logic; S.logicOpen[k] = !lgOpen(k); if (S.logicAll && !S.logicOpen[k]) { S.logicAll = false; Object.keys(LG).forEach((x) => (S.logicOpen[x] = x !== k)); } render(); return; }
     if (t.closest("#logic-all")) { S.logicAll = !S.logicAll; if (!S.logicAll) S.logicOpen = {}; render(); return; }

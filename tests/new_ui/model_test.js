@@ -1929,6 +1929,15 @@ test("the rubric page carries the wording panel: folded, with 'מה קורה כ�
   assert.ok(NEW_APP.includes("NA.saveReference(A, label, field, text)"));   // and refSave posts the text it is given as it is
   assert.ok(NEW_APP.includes("NA.reference("));
 });
+test("the wording panel's summary click: open is toggled from the state (not the DOM), the load starts, then the page is drawn, so a closed-then-reopened panel is never blank", () => {
+  const h = NEW_APP.split('const rsm = t.closest("details[data-ref-open] > summary");')[1].split("\n    const lg = ")[0];
+  const order = ["e.preventDefault()", "S.ref.open = !S.ref.open", "refLoad(A)", "render(); return;"].map((x) => h.indexOf(x));
+  assert.ok(order.every((i) => i >= 0), "the handler lost a step: " + order);
+  assert.deepStrictEqual(order, order.slice().sort((a, b) => a - b));   // preventDefault, toggle, load, render
+  // refPanel draws its body from S.ref.open and from the loading state, which is what the redraw shows on the first open
+  const panelCode = NEW_APP.split("function refPanel")[1].split("\n  }\n")[0];
+  assert.ok(panelCode.includes("if (!R.open) body = \"\"") && panelCode.includes("טוען את הנוסח…") && panelCode.includes("refLoad(A)"));
+});
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
