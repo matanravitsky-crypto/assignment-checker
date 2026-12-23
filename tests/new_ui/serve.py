@@ -1,6 +1,6 @@
 """Try the new interface (website/new) against the real server, on a made-up folder (tests/new_ui/fake_folder.py).
 
-    python -m tests.new_ui.serve [--port 8766] [--no-name] [--access ROLE [--course NAME] [--can a,b]]
+    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]]
 
 Builds the folder in a temp dir, in the year/semester layout (2025-2026 and 2026-2027, A/B/C; about a minute: the 24
 works are graded by the real grading code with a fake Claude),
@@ -9,7 +9,9 @@ current site at http://localhost:8766/). Never port 8765, where the real system 
 web_server.serve(): no scheduler, no self-update, no skills, no public board. Nothing here reaches Claude, Chrome,
 Moodle, OneDrive, the desktop or the repo's .env:
   - grading asks a fake Claude (fake_folder.fake_answer, seeded by the work's pages), so "בדוק" grades for real;
-  - `claude` is "not installed"; every pull and upload answers "not connected", by Claude in Chrome and by a pasted
+  - `claude` is "not installed" (--claude none, the default), installed but signed out (out) or signed in (in); the
+    install and the sign-in buttons are fakes that flip it after two polls of GET /api/ready and run nothing;
+    every pull and upload answers "not connected", by Claude in Chrome and by a pasted
     script alike: no pull or upload script is built (POST /api/pull {script} or {byScript}, POST /api/upload/start
     {byScript} skip require_moodle, so those are refused on their own), and the fake folder's Moodle ids (99000001,
     99000002) can't be real ones;
@@ -44,6 +46,17 @@ PEOPLE = {"admin": ADMIN, "manager": ("manager@example.com", "מנהלת קור�
 SIGN_IN_PATH = "/test-sign-in"
 
 
+# The made-up Claude Code of this computer (--claude): what GET /api/ready and the grading page see. "pending" is a fake
+# install or sign-in that still runs: [which, polls left], so a page polling /api/ready sees it busy before it ends
+CLAUDE: dict = {"installed": False, "logged_in": False, "pending": None}
+PENDING_POLLS = 2
+STATES = {"none": (False, False), "out": (True, False), "in": (True, True)}
+
+
+def set_claude(state: str) -> None:
+    CLAUDE.update(installed=STATES[state][0], logged_in=STATES[state][1], pending=None)
+
+
 def isolate(tmp: Path, name: str | None) -> None:
     """This process's settings, before anything from the dashboard is imported: every folder inside `tmp`."""
     shared = tmp / "shared"
@@ -70,8 +83,9 @@ def fake_ask(req: dict) -> str:
     return fake_folder.fake_answer(zlib.crc32(images.encode("ascii")), rubric)
 
 
-def patch(tmp: Path) -> None:
+def patch(tmp: Path, claude: str = "none") -> None:
     """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests)."""
+    set_claude(claude)
     from dashboard import actions, onedrive_check, script_upload, updater
     from grading import grade as grading
     from moodle import claude_code, claude_driver, console_script, ingest, settings
@@ -93,10 +107,42 @@ def patch(tmp: Path) -> None:
 
     settings.load_env = lambda: None
     settings.save_env = save_env
-    claude_code.find_claude = lambda: None
-    claude_driver.find_claude = lambda: None
-    claude_code.auth_status = lambda *a, **k: {"logged_in": False, "message": "שרת בדיקה: אין כאן Claude Code."}
-    claude_driver.auth_status = claude_code.auth_status
+    def find_claude():
+        return "claude-fake" if CLAUDE["installed"] else None
+
+    def auth_status(*a, **k):
+        if CLAUDE["logged_in"]:
+            return {"logged_in": True, "message": "שרת בדיקה: Claude Code מחובר (מדומה)."}
+        return {"logged_in": False, "message": "שרת בדיקה: Claude Code לא מחובר (מדומה)." if CLAUDE["installed"]
+                else "שרת בדיקה: אין כאן Claude Code."}
+
+    def fake_start(which: str, then: dict):
+        """The install and the sign-in: nothing is run; CLAUDE flips after PENDING_POLLS polls of /api/ready."""
+        CLAUDE["pending"] = [which, PENDING_POLLS, then]
+        actions._drop_status_cache()
+        return {"started": True, "running": False, "message": f"שרת בדיקה: {'ההתקנה' if which == 'install' else 'ההתחברות'} מדומה."}
+
+    real_readiness = actions.readiness
+
+    def readiness(*a, **k):
+        pend = CLAUDE["pending"]
+        if pend and pend[1] <= 0:  # the fake run ended: what it did is now true
+            CLAUDE.update(pend[2], pending=None)
+            actions._drop_status_cache()
+            pend = None
+        out = real_readiness(*a, **k)
+        if pend:
+            pend[1] -= 1
+            out["installing" if pend[0] == "install" else "login_running"] = True
+        return out
+
+    claude_code.find_claude = find_claude
+    claude_driver.find_claude = find_claude
+    claude_code.auth_status = auth_status
+    claude_driver.auth_status = auth_status
+    actions.start_claude_install = lambda: fake_start("install", {"installed": True})
+    actions.start_claude_login = lambda restart=False: fake_start("login", {"logged_in": True})
+    actions.readiness = readiness
     claude_driver.ClaudeChromeDriver = not_connected
     claude_driver.open_chrome = lambda *a, **k: False
     actions._make_downloader = not_connected
@@ -181,6 +227,8 @@ def handler_with_sign_in(key: str, until: float):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tests.new_ui.serve", description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--claude", choices=sorted(STATES), default="none",
+                    help="this computer's made-up Claude Code: not installed (none), signed out (out), signed in (in)")
     ap.add_argument("--no-name", action="store_true", help="start with no GRADER_NAME (the name panel)")
     ap.add_argument("--access", choices=sorted(PEOPLE), help="behind the sign-in, as a made-up person of this role")
     ap.add_argument("--course", default="Linear Algebra",
@@ -194,12 +242,13 @@ def main(argv: list[str] | None = None) -> int:
 
     tmp = Path(tempfile.mkdtemp(prefix="bodek-new-ui-"))
     try:
-        return _serve(tmp, args.port, None if args.no_name else NAME, args.access and (args.access, args.course, can))
+        return _serve(tmp, args.port, None if args.no_name else NAME, args.access and (args.access, args.course, can),
+                      args.claude)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # Ctrl+C or an error; a process that is killed leaves it in %TEMP%
 
 
-def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None) -> int:
+def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none") -> int:
     isolate(tmp, name)
 
     from http.server import ThreadingHTTPServer
@@ -208,7 +257,7 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None) -> 
     from moodle import paths, shared_folder
     from tests.new_ui import fake_folder
 
-    patch(tmp)
+    patch(tmp, claude)
     if not (inside(paths.data_dir(), tmp) and inside(paths.work_dir(), tmp)):
         print(f"עצירה: התיקייה לא בתוך {tmp} ({paths.data_dir()}, {paths.work_dir()}).", file=sys.stderr)
         return 1

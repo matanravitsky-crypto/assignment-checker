@@ -1,0 +1,33 @@
+"""The "מה קורה כאן" texts of website/new/app.js: every key that a screen asks for is written, and each task's new
+panel has its own (NEW_KEYS grows with the tasks of the plan)."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NEW_KEYS = {"ready"}
+
+
+def lg_keys(src: str) -> tuple[set[str], set[str]]:
+    """(the keys of `const LG = {...}`, the keys used by lgBtn("k") / lgBox("k") / `lg: "k"`)."""
+    start = src.index("const LG = {")
+    end = src.index("\n  };", start)
+    body = src[start + len("const LG = {"):end]
+    defined = set(re.findall(r"^    (\w+): \[", body, re.M))
+    used = set(re.findall(r"lg(?:Btn|Box)\(\s*[\"']([\w]+)[\"']", src[end:]))
+    used |= set(re.findall(r"\blg:\s*[\"'](\w+)[\"']", src))
+    return defined, used
+
+
+def test_every_what_happens_here_key_is_written():
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    defined, used = lg_keys(src)
+    assert defined and used, "lg_keys found nothing: its patterns no longer match app.js"
+    assert used - defined == set()
+    assert NEW_KEYS <= defined
+
+
+def test_lg_keys_reads_the_map_and_its_users():
+    src = 'const LG = {\n    a: ["t", ["x"]],\n    b: ["t", ["x"]],\n  };\nlgBtn("a"); lgBox("c", true); panel("x", y, { lg: "b" });'
+    assert lg_keys(src) == ({"a", "b"}, {"a", "c", "b"})

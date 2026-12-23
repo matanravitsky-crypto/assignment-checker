@@ -40,6 +40,7 @@ python -m tests.new_ui.serve --port 8766
 `http://localhost:8766/new/`. לעולם לא לבדוק על פורט 8765: שם רצה המערכת האמיתית.
 עם `--access admin|manager|editor|viewer` (ו-`--can grade,review`, `--course`) השרת עובד עם רשימת הרשאות מומצאת
 (`@example.com`) ונכנסים בלי Google דרך הכתובת `/test-sign-in` שהוא מדפיס.
+עם `--claude none|out|in` (ברירת מחדל `none`) ה-Claude Code של המחשב המומצא לא מותקן, מותקן אבל לא מחובר, או מחובר: בלוח "המחשב הזה מוכן לבדיקה" ב-`#grade` ההתקנה וההתחברות מדומות (לא מריצות כלום) ומתעדכנות אחרי שתי שאלות של הלוח.
 
 ## המעבר
 

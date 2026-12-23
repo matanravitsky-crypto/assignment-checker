@@ -123,6 +123,11 @@
       } catch (e) { /* the system did not answer: the script asks again */ }
       return out;
     },
+    // this computer's Claude Code (actions.readiness; website/app.js readyUrl, startReadyInstall, startReadyLogin). Never
+    // the Chrome check (it runs Claude in Chrome): /new never asks for it
+    ready: (A) => call(`api/ready?course=${enc(A.courseFolder)}&assignment=${enc(A.folder)}`),
+    claudeInstall: () => post("api/claude/install", {}),  // only after a person's yes
+    claudeLogin: (restart) => post("api/claude/login", { restart: !!restart }),
     // take (or release) the pull or the return of an assignment: {course, assignment, stage: "pull"|"return", take}
     task: (body) => post("api/tasks", body),
     reviewed: (o) => call(withQ("api/new/reviewed", o)),

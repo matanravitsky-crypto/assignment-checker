@@ -246,3 +246,82 @@ def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
         status, body = out[what]
         assert status == 422 and "שרת בדיקה" in body.get("error", ""), (what, out[what])
     assert out["open"][0] == 200 and out["opened"] == 0  # answered, and nothing opened: os.startfile is serve's no-op
+
+
+# The made-up Claude Code of `--claude none`: installing and signing in flip what GET /api/ready says, after two polls in
+# which they still run, and no process is ever started
+_CLAUDE_CHECK = r"""
+import json, os, sys, threading, urllib.error, urllib.request
+from pathlib import Path
+from urllib.parse import quote
+from tests.new_ui import fake_folder, serve
+tmp = Path(sys.argv[1])
+serve.isolate(tmp, "Tester")
+from http.server import ThreadingHTTPServer
+from dashboard import actions, web_server
+from moodle import paths
+serve.patch(tmp, "none")
+started = []
+refused = actions.subprocess.Popen  # serve's refuse
+def counting(*a, **k):
+    started.append(a)
+    return refused(*a, **k)
+actions.subprocess.Popen = counting
+root = tmp / "shared" / fake_folder.SYSTEM
+a = root / fake_folder.LA_ID / fake_folder.GRADED
+a.mkdir(parents=True)
+(a / paths.INFO).write_text(json.dumps(fake_folder._details("99000001", fake_folder.GRADED, "Assignment 0", fake_folder.RUBRIC0,
+                                                           "2026-11-20T23:59:00")), encoding="utf-8")
+web_server.connect_stores()
+actions._use_root(root)
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{httpd.server_address[1]}"
+def call(path, body=None):
+    req = urllib.request.Request(base + path, method="POST" if body is not None else "GET",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"X-Assignment-Checker": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+ready = lambda: call(f"/api/ready?course={quote(fake_folder.LA_ID)}&assignment={quote(fake_folder.GRADED)}")[1]
+pick = lambda d: {k: d[k] for k in ("installed", "installing", "logged_in", "login_running")}
+out = {"start": pick(ready())}
+out["install"] = call("/api/claude/install", {})[0]
+out["installing"] = [pick(ready()) for _ in range(2)]
+out["installed"] = pick(ready())
+out["login"] = call("/api/claude/login", {"restart": False})[0]
+out["logging"] = [pick(ready()) for _ in range(2)]
+out["logged"] = pick(ready())
+httpd.shutdown()
+out["started"] = len(started)
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def test_the_test_server_fakes_claude_install_and_sign_in(tmp_path):
+    import os
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", _CLAUDE_CHECK, str(tmp_path)], cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", timeout=180, check=False, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["start"] == {"installed": False, "installing": False, "logged_in": False, "login_running": False}
+    assert out["install"] == 200
+    # two polls in which the install still runs (so the page's busy branch and its polling show), then it is done
+    assert out["installing"] == [{"installed": False, "installing": True, "logged_in": False, "login_running": False}] * 2
+    assert out["installed"] == {"installed": True, "installing": False, "logged_in": False, "login_running": False}
+    assert out["login"] == 200
+    assert out["logging"] == [{"installed": True, "installing": False, "logged_in": False, "login_running": True}] * 2
+    assert out["logged"] == {"installed": True, "installing": False, "logged_in": True, "login_running": False}
+    assert out["started"] == 0, "no process may be started: serve's refuse stands for Popen"
+
+
+def test_claude_out_and_in_start_the_made_up_computer_as_asked():
+    for state, want in (("none", (False, False)), ("out", (True, False)), ("in", (True, True))):
+        serve.set_claude(state)
+        assert (serve.CLAUDE["installed"], serve.CLAUDE["logged_in"]) == want
+    serve.set_claude("none")

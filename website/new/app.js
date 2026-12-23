@@ -176,6 +176,10 @@
       "אם העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), שום דבר לא נשמר: הדף אומר את זה וטוען את העבודה כמו שהיא עכשיו.",
       `<b>"נשמר חלקית"</b>: חלק מהמקומות נכתבו (למשל ההערות) ואחרים לא. הדף אומר אם הציון עצמו כבר נשמר (בקובץ הציונים, שממנו הוא עולה למודל). <b>"שמור שוב"</b> שולח שוב את אותו ניקוד ומשלים, בלי להוסיף הערה פעמיים.`,
       `<b>ציון ראשון</b>: עבודה שעוד אין לה ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה) מקבלת כאן ציון מאדם, כמו בבדיקה הידנית באתר הנוכחי: ניקוד לכל סעיף, הערה לכל סעיף ומשוב. אחרי השמירה אפשר לערוך בה הערות כמו בכל עבודה.`]],
+    ready: ["המחשב הזה מוכן לבדיקה", [
+      "הבדיקה רצה דרך <b>Claude Code במחשב הזה</b>, עם החשבון שלך: כל אחד בצוות מתקין אותו ומתחבר פעם אחת, והבדיקות שלו נספרות במנוי שלו.",
+      "<b>התקנה</b>: ההתקנה הרשמית של Anthropic, כדקה, ורק אחרי שאישרת. <b>התחברות</b>: נפתח דף בדפדפן, מתחברים בו לחשבון Claude שלך, וזה מתעדכן כאן לבד.",
+      "לבדיקה לא צריך את מודל ולא את Chrome: הם נחוצים רק למשיכה ולהעלאה."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -211,6 +215,7 @@
     csEdit: {}, csTry: 73,
     csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
     // the grading page: the pick ("כמה לבדוק") open on an assignment, how many, the run of this computer (GET api/grade)
+    ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
     // script waiting for its button, the pull running (GET api/pull) and its last report
@@ -720,6 +725,70 @@
       </dl></div>`, { lg: "gradeBasis" });
   }
 
+  // ---------- המחשב הזה מוכן לבדיקה: Claude Code מותקן ומחובר (GET api/ready, NM.readyStep) ----------
+  // Asked when the grading page opens for an assignment, and again every READY_POLL_MS while an install or a sign-in
+  // runs; it stops when the page is left, after READY_GIVE_UP_MS, or when nothing runs any more. Never api/ready/check
+  const readyStep = () => NM.readyStep(S.ready.data);
+  function readyReset() {
+    clearTimeout(S.ready.timer);
+    S.ready = { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false };
+  }
+  async function readyLoad(A) {
+    const R = S.ready;
+    if (R.busy) return;
+    R.busy = true;
+    try { R.data = await NA.ready(A); R.error = null; } catch (e) { R.error = NA.describeError(e); }
+    if (S.ready !== R) return;  // the page was left (or the assignment changed) meanwhile
+    R.busy = false;
+    render();
+    readyPoll(A);
+  }
+  function readyPoll(A) {
+    const R = S.ready;
+    clearTimeout(R.timer);
+    if (!readyStep().busy) { R.since = 0; return; }
+    R.since = R.since || Date.now();
+    if (Date.now() - R.since >= NM.READY_GIVE_UP_MS) { R.gaveUp = true; render(); return; }
+    R.timer = setTimeout(() => { if (route() === "grade" && cur() && cur().id === A.id) readyLoad(A); }, NM.READY_POLL_MS);
+  }
+  // the panel: nothing for a person who may not grade (api/ready is for staff), and nothing once Claude Code is ready
+  function readyPanelHTML(A) {
+    if (mayNot("grade")) return "";
+    const R = S.ready;
+    if (R.aid !== A.id) { readyReset(); S.ready.aid = A.id; setTimeout(() => readyLoad(A), 0); }
+    const st = readyStep();
+    if (st.step === "ok") return "";
+    const off = R.busy && !st.busy ? "disabled" : "";
+    let acts = "";
+    if (st.step === "install") {
+      acts = R.ask ? `<span class="ready-ask">להתקין את Claude Code במחשב הזה? ההתקנה הרשמית של Anthropic, כדקה.</span>
+          <button class="btn primary small" data-act="ready-install-yes" ${off}>כן, התקן</button><button class="btn ghost small" data-act="ready-install-no">לא</button>`
+        : `<button class="btn primary small" data-act="ready-install" ${off}>התקנת Claude Code</button>`;
+    } else if (st.step === "login") acts = `<button class="btn primary small" data-act="ready-login" ${off}>התחברות ל-Claude</button>`;
+    else if (st.step === "logging") acts = `<button class="btn secondary small" data-act="ready-login-again" ${off}>נסה שוב</button>`;
+    const spin = st.busy ? ICON.spin : st.step === "unknown" ? "" : ICON.warn;
+    return panel("המחשב הזה מוכן לבדיקה", `<div class="panel-body"><p class="ready-line">${spin}<b>${esc(st.text)}</b></p>
+      ${R.error ? `<p class="hint">${esc(R.error)}</p>` : ""}${R.msg ? `<p class="hint">${esc(R.msg)}</p>` : ""}
+      ${R.gaveUp ? `<p class="hint">זה לא התעדכן תוך כמה דקות. אפשר לרענן את הדף ולבדוק שוב.</p>` : ""}
+      ${acts ? `<div class="row ready-acts">${acts}</div>` : ""}</div>`, { lg: "ready", cls: "ready-panel" });
+  }
+  // after the person's click: the install (only after "כן, התקן") or the sign-in; the page then asks until it is done
+  async function readyAct(A, run, flag) {
+    const R = S.ready;
+    if (R.busy) return;
+    R.ask = false; R.msg = ""; R.busy = true;
+    render();
+    try {
+      const r = await run();
+      if (!r.started && !r.running) R.msg = r.message || "";
+      else R.data = { ...(R.data || {}), [flag]: true };  // until the next answer of the system
+    } catch (e) { R.msg = NA.describeError(e); }
+    if (S.ready !== R) return;
+    R.busy = false; R.since = 0; R.gaveUp = false;
+    render();
+    readyPoll(A);
+  }
+
   function gradeView() {
     const A = cur();
     if (!A) return chooseView();
@@ -760,7 +829,7 @@
           <p class="hint">הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
         </div></section>` : "";
     return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
-      <div class="stage-stack">${notes}${progress}
+      <div class="stage-stack">${readyPanelHTML(A)}${notes}${progress}
       ${runStepsHTML("שלבי הבדיקה", steps)}
       <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
       ${n.graded ? `<div class="row-end"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a></div>` : ""}</div>`;
@@ -2487,9 +2556,9 @@
       : `<span class="avatar">${esc(initials(name))}</span><span class="me-text"><b>${esc(NM.greeting(name))}</b><small>בודק/ת תרגילים</small></span>
       <button type="button" class="link" data-act="rename">שינוי שם</button>`;
     const s = S.state || {};
-    const conn = (ok, label, text) => `<a class="conn ${ok ? "ok" : ""}" href="../"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
+    const conn = (ok, label, text, href = "../") => `<a class="conn ${ok ? "ok" : ""}" href="${href}"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
-      ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה")}
+      ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה", "#grade")}
       <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
       <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. מחוון חדש עדיין בונים כמו היום, ואת השאר אפשר גם <a href="../">באתר הנוכחי</a>.</p>`;
   }
@@ -2761,6 +2830,11 @@
       case "grade-pick-close": S.grade.pick = null; render(); return;
       case "grade-go": gradeGo(); return;
       case "grade-stop": gradeStop(); return;
+      case "ready-install": S.ready.ask = true; render(); return;
+      case "ready-install-no": S.ready.ask = false; render(); return;
+      case "ready-install-yes": if (A && S.ready.ask) readyAct(A, () => NA.claudeInstall(), "installing"); return;  // only after the in-place yes
+      case "ready-login": if (A) readyAct(A, () => NA.claudeLogin(false), "login_running"); return;
+      case "ready-login-again": if (A) readyAct(A, () => NA.claudeLogin(true), "login_running"); return;
       case "claim-next": changeClaims({ next: Math.max(1, S.grade.teamCount || 1) }); return;
       case "release-mine": if (A) changeClaims({ release: NM.gradeInfo(A, myName()).myLeft }); return;
       // the pull page
@@ -3008,7 +3082,7 @@
     const was = lastHash.replace(/^#/, "");
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
-    if (route() === "grade") S.cset = {};
+    if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
     if (route() === "access" && was !== "access") { ACC.data = null; ACC.error = ""; }
     if (CS_ROUTES.includes(route()) && !CS_ROUTES.includes(was)) csForget();  // read again, unless a form waits
     render();

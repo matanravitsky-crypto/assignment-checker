@@ -954,7 +954,7 @@
   const ACT_THING = {};
   for (const [thing, acts] of Object.entries({
     pull: ["pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-    grade: ["grade-pick", "grade-go", "grade-stop", "claim-next", "release-mine"],
+    grade: ["grade-pick", "grade-go", "grade-stop", "claim-next", "release-mine", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
     upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy",
       "grades-flow", "grades-confirm"],
     key: ["key-save", "key-remove"],
@@ -962,6 +962,19 @@
     review: ["place", "note-edit", "note-save", "note-del", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const actDenied = (me, act) => (ACT_THING[act] ? denied(me, ACT_THING[act]) : "");
+  // this computer's Claude Code, from GET api/ready (actions.readiness): install first, then sign-in, then ready. A running
+  // install or sign-in is busy (the panel asks again every READY_POLL_MS, and stops after READY_GIVE_UP_MS = LOGIN_MINUTES)
+  const READY_POLL_MS = 3000, READY_GIVE_UP_MS = 600000;
+  function readyStep(d) {
+    const x = (step, text, busy = false) => ({ step, text, busy });
+    if (!d) return x("unknown", "בודק אם Claude Code מותקן ומחובר במחשב הזה…");
+    if (!d.installed) return d.installing ? x("installing", "מתקין את Claude Code… (כדקה)", true) : x("install", "Claude Code לא מותקן במחשב הזה.");
+    if (!d.logged_in) {
+      return d.login_running ? x("logging", "נפתח דף התחברות בדפדפן. אחרי ההתחברות זה יתעדכן לבד.", true)
+        : x("login", "Claude Code מותקן, אבל לא מחובר לחשבון שלך.");
+    }
+    return x("ok", "Claude Code מחובר. אפשר לבדוק עבודות מהמחשב הזה.");
+  }
   // who is signed in, in the sidebar (website/auth.js ROLES); with no permissions list, as before
   const ROLE_NAMES = { admin: "אדמין", manager: "מנהל קורס", editor: "בודק תרגילים", viewer: "צופה" };
   const roleName = (me) => (me ? ROLE_NAMES[me.role] || String(me.role || "") : "בודק/ת תרגילים");
@@ -1072,6 +1085,7 @@
     KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
     GRADE_MODELS, claudeOf, claudeWith, parallelOf, ltrParts,
     MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
+    READY_POLL_MS, READY_GIVE_UP_MS, readyStep,
     MAY, denied, sees, NO_WORKS, ACT_THING, actDenied, ROLE_NAMES, roleName, firstName, hello,
     accManages, accToggled: toggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick, accRoleAsks, accAsk,
     accAddBody, accCourseBody, accLogRole };

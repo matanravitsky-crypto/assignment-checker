@@ -2,6 +2,8 @@
 // and the sign-in of website/auth.js (the session key in every call and in every address the browser asks by itself).
 const assert = require("assert");
 const path = require("path");
+const fs = require("fs");
+const API_JS = path.join(__dirname, "..", "..", "website", "new", "api.js");
 const NA = require(path.join(__dirname, "..", "..", "website", "new", "api.js"));
 
 let failed = 0;
@@ -272,6 +274,21 @@ testAsync("grades only: how many wait (GET api/grades) and the start after the y
     assert.deepStrictEqual(JSON.parse(start.opts.body), { course: "Linear Algebra", assignment: "Assignment 0", byScript: true });
     assert.ok([g, start].every((x) => x.opts.headers["X-Session"] === KEY));
   });
+});
+
+testAsync("readiness: GET api/ready for the assignment, install and sign-in by POST; never the Chrome check", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
+  const seen = await asked(async () => { await NA.ready(A); await NA.claudeInstall(); await NA.claudeLogin(true); await NA.claudeLogin(false); });
+  assert.strictEqual(seen[0].url, "/api/ready?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%200");
+  assert.strictEqual(seen[0].opts.method || "GET", "GET");
+  assert.strictEqual(seen[1].url, "/api/claude/install");
+  assert.strictEqual(seen[1].opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(seen[1].opts.body), {});
+  assert.strictEqual(seen[2].url, "/api/claude/login");
+  assert.strictEqual(seen[2].opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(seen[2].opts.body), { restart: true });
+  assert.deepStrictEqual(JSON.parse(seen[3].opts.body), { restart: false });
+  assert.ok(!fs.readFileSync(API_JS, "utf8").includes("ready/check"));
 });
 
 chain.then(() => {
