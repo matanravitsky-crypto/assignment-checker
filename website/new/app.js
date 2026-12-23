@@ -3240,6 +3240,8 @@
   const DET_WHY = { key: NM.POINTS_KEY, table: NM.POINTS_TABLE };
   const detDirty = () => !!(S.det.view && S.det.draft && (NM.detailsDirty(S.det.draft, S.det.view) || S.det.draft.confirm)) || !!S.det.busy || !!S.det.matBusy;
   function detForget() { if (!detDirty()) { S.det.aid = null; } }
+  // every path that drops the question being asked also drops what was answered to it: a tick or an ack never outlives the sum / count it was given for
+  function detDrop() { S.det.prompt = null; S.det.ack = null; S.det.sumTick = false; }
   function detReset(A) {
     S.det = { ...S.det, aid: A.id, view: null, mat: null, draft: null, error: "", matError: "", loading: true, busy: false, matBusy: "", prompt: null, ack: null, sumTick: false, raw: {}, sheet: { no: "", topic: "" }, pages: "" };
   }
@@ -3369,7 +3371,7 @@
     else if (kind === "pt") { d.points[i] = t.value === "" ? "" : Number(t.value); detPatch(false); }
     else if (kind === "confirm") { d.confirm = t.checked; detPatch(false); }
     else if (kind === "sumtick") { D.sumTick = t.checked; detPatch(false); return; }
-    if (kind !== "confirm") { D.prompt = null; D.ack = null; D.sumTick = false; const box = $("#det-save"); if (box) { const had = box.querySelector(".banner"); if (had) { box.outerHTML = detSaveHTML(cur()); detPatch(false); } } }
+    if (kind !== "confirm") { detDrop(); const box = $("#det-save"); if (box) { const had = box.querySelector(".banner"); if (had) { box.outerHTML = detSaveHTML(cur()); detPatch(false); } } }
   }
   async function detSave() {
     const A = cur(), D = S.det;
@@ -3381,7 +3383,7 @@
     try {
       const body = NM.detailsBody(D.draft, D.view, D.ack, D.sumTick);
       const view = await NA.saveDetails(body);
-      D.view = view; D.draft = NM.detailsDraft(view); D.prompt = null; D.ack = null; D.sumTick = false; D.raw = {};
+      D.view = view; D.draft = NM.detailsDraft(view); detDrop(); D.raw = {};
       toast("פרטי המטלה נשמרו. שום עבודה לא נבדקה מחדש.");
       loadFresh();
     } catch (e) {
@@ -3397,7 +3399,7 @@
   // ----- the exercise sheet and the official solution (POST api/new/material) -----
   function detSheetHTML(A) {
     const D = S.det, m = D.mat || { sheets: [], solution: null, earlier: 0 }, no = mayNot("material");
-    const list = m.sheets.length ? m.sheets.map((s) => `<div class="det-row"><span class="rq">דף ${esc(s.sheet)}</span><span dir="auto">${esc(s.topic)}</span></div>`).join("") : `<p class="lead-line">עוד לא הועלה דף תרגיל.</p>`;
+    const list = m.sheets.length ? m.sheets.map((s) => `<div class="det-row"><span class="rq">דף ${esc(s.sheet)}</span><span dir="auto">${esc(s.topic)}</span><span class="muted" dir="ltr">${esc(s.file)}</span></div>`).join("") : `<p class="lead-line">עוד לא הועלה דף תרגיל.</p>`;
     return panel("דף התרגיל", `<div class="panel-body">${list}
         <div class="det-up"><label for="det-sheet-file">קובץ PDF</label><input id="det-sheet-file" type="file" accept="application/pdf,.pdf">
           <div class="det-row"><label class="sr" for="det-sheet-no">מספר הדף</label><input id="det-sheet-no" type="number" min="0" max="99" dir="ltr" data-det-mat="no" value="${esc(D.sheet.no)}" placeholder="מספר" style="width:6em">
@@ -3837,11 +3839,11 @@
       case "key-remove": saveKey(true); return;
       case "ref-edit": { const f = NM.refField(((S.ref.data && NM.refRows(A, S.ref.data.questions).find((r) => r.label === btn.dataset.label)) || {}).ref, btn.dataset.field); S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)] = f.text; render(); return; }
       case "details-save": detSave(); return;
-      case "details-reset": if (S.det.view) { S.det.draft = NM.detailsDraft(S.det.view); S.det.prompt = null; S.det.ack = null; S.det.sumTick = false; S.det.raw = {}; S.det.error = ""; render(); } return;
-      case "details-add-q": if (S.det.draft) { S.det.draft.questions.push({ sheet: "", numbers: [] }); S.det.raw = {}; S.det.prompt = null; render(); $("#det-sheet-" + (S.det.draft.questions.length - 1))?.focus(); } return;
-      case "details-del-q": if (S.det.draft) { const i = Number(btn.dataset.i); S.det.draft = NM.detailsQuestions(S.det.draft, S.det.draft.questions.filter((_, k) => k !== i)); S.det.raw = {}; S.det.prompt = null; render(); } return;
-      case "details-ack-yes": if (S.det.prompt) { S.det.ack = S.det.prompt.n; S.det.prompt = null; detSave(); } return;
-      case "details-ack-no": S.det.prompt = null; S.det.ack = null; render(); return;
+      case "details-reset": if (S.det.view) { S.det.draft = NM.detailsDraft(S.det.view); detDrop(); S.det.raw = {}; S.det.error = ""; render(); } return;
+      case "details-add-q": if (S.det.draft) { S.det.draft.questions.push({ sheet: "", numbers: [] }); S.det.raw = {}; detDrop(); render(); $("#det-sheet-" + (S.det.draft.questions.length - 1))?.focus(); } return;
+      case "details-del-q": if (S.det.draft) { const i = Number(btn.dataset.i); S.det.draft = NM.detailsQuestions(S.det.draft, S.det.draft.questions.filter((_, k) => k !== i)); S.det.raw = {}; detDrop(); render(); } return;
+      case "details-ack-yes": if (S.det.prompt) { const n = S.det.prompt.n; detDrop(); S.det.ack = n; detSave(); } return;
+      case "details-ack-no": detDrop(); render(); return;
       case "material-sheet": detUpload("sheet"); return;
       case "material-solution": detUpload("solution"); return;
       case "ref-cancel": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; render(); return;

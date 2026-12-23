@@ -2192,5 +2192,19 @@ test("the material permission and its buttons are the rubric action's", () => {
   for (const act of ["details-save", "material-sheet", "material-solution"]) assert.ok(NM.actDenied(viewer, act), act);
   assert.strictEqual(NM.actDenied({ role: "editor", can: ["rubric"] }, "details-save"), "");
 });
+// source-level pin (a UI test is not practical in Node): no stale acknowledgement may survive a change of the questions or points
+test("#details: every path that drops the prompt goes through detDrop, which also clears sumTick and ack; the sheet list shows the file", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  const helper = app.match(/function detDrop\(\) \{([^}]*)\}/);
+  assert.ok(helper, "detDrop exists");
+  for (const f of ["prompt = null", "ack = null", "sumTick = false"]) assert.ok(helper[1].includes(f), f);
+  const rest = app.replace(helper[0], "");
+  assert.strictEqual(/\.prompt = null/.test(rest), false, "a path sets prompt = null by itself");
+  for (const act of ["details-add-q", "details-del-q", "details-reset", "details-ack-no"]) {
+    const line = rest.split("\n").find((l) => l.includes(`case "${act}"`));
+    assert.ok(line && line.includes("detDrop()"), act);
+  }
+  assert.ok(app.includes("${esc(s.file)}"), "the sheet's file name is listed");
+});
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
