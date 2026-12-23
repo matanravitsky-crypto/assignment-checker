@@ -346,7 +346,7 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     source = Path(new_api.__file__).read_text(encoding="utf-8")
     found = set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', source))
     assert found == {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
-                     "/api/new/course-settings/understand"}
+                     "/api/new/course-settings/understand", "/api/new/material"}
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -825,14 +825,26 @@ def test_a_person_of_one_course_reaches_it_in_every_semester(semesters, server):
 
 
 # ---------- regrade (F4, F6): one work or the manual queue, "can:grade" ----------
+def _one_page_pdf_b64():
+    import base64
+    import pymupdf
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "page 1")
+    return base64.b64encode(d.tobytes()).decode()
+
+
+ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b64(), "sheet": 1, "topic": "Sets"}
 # (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
 NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
-              ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]})]
+              ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
+              ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET)]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
                 ("GET",  nq("/api/new/details", assignment=HW), YES, YES, YES, YES),   # signed in, of the course
-                ("POST", "/api/new/details",                    YES, NO, NO, YES)]     # can:rubric
+                ("POST", "/api/new/details",                    YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/material", assignment=HW), YES, YES, YES, YES),  # signed in, of the course
+                ("POST", "/api/new/material",                   YES, NO, NO, YES)]     # can:rubric
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -894,4 +906,19 @@ def test_details_land_in_the_semester_asked(semesters, server):
     # the editor of Discrete Mathematics (no "rubric" in Linear Algebra, and not of the course) writes neither
     for course in (OTHER_LAID, COURSE):
         assert post(server, "/api/new/details", {"course": course, "assignment": HW, "rules": ["y"]}, OTHER)[0] == 403
+    assert _snapshot(root) == after
+
+
+def test_material_lands_in_the_semester_asked(semesters, server):
+    """The manager of Linear Algebra files a sheet for the assignment in 2025-2026/B: only files under that
+    assignment's folder change (this semester's folder is untouched)."""
+    root, before = semesters, _snapshot(semesters)
+    status, got = post(server, "/api/new/material", {"course": OTHER_LAID, "assignment": HW, **ONE_PAGE_SHEET}, MANAGER)
+    assert status == 200 and [s["sheet"] for s in got["sheets"]] == [1], got
+    after = _snapshot(root)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert changed and all(p.startswith(f"{OTHER_LAID}/{HW}/") for p in changed), changed
+    assert get(server, nq("/api/new/material", course=COURSE, assignment=HW), MANAGER)[1]["sheets"] == []
+    for course in (OTHER_LAID, COURSE):
+        assert post(server, "/api/new/material", {"course": course, "assignment": HW, **ONE_PAGE_SHEET}, OTHER)[0] == 403
     assert _snapshot(root) == after

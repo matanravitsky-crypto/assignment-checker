@@ -12,7 +12,7 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, paths, reviewed
 
-from . import actions, folder_view, new_details, new_understand
+from . import actions, folder_view, new_details, new_material, new_understand
 
 OK, BAD, NOT_FOUND = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND
 ACCEPTED, CONFLICT, UNPROCESSABLE = HTTPStatus.ACCEPTED, HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY
@@ -197,6 +197,13 @@ def _details(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"course": course, "assignment": assignment, **saved}, OK
 
 
+def _material(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """The exercise sheet or the official solution of one assignment (new_material.save); the answer is the new view."""
+    course, assignment = body.get("course"), body.get("assignment")
+    a_dir = _assignment(root, course, assignment)
+    return new_material.save(a_dir, body, _grading_here(course, assignment)), OK
+
+
 def _understand(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
     """"Claude, מה הבנת?" (dashboard/new_understand.py): the course's free text, line by line, as this computer's Claude
     reads it. Only `course` and `text` (1 to MAX_TEXT characters after strip); nothing is read from the course and
@@ -232,6 +239,9 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
         if path == "/api/new/details":
             a_dir = _assignment(root, first("course"), first("assignment"))
             return {"course": first("course"), "assignment": first("assignment"), **new_details.view(a_dir)}, OK
+        if path == "/api/new/material":
+            a_dir = _assignment(root, first("course"), first("assignment"))
+            return new_material.view(a_dir), OK
     except FileNotFoundError as e:
         return _err(str(e), NOT_FOUND)
     except ValueError as e:
@@ -264,8 +274,12 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             return _details(root, body)
         if path == "/api/new/course-settings/understand":
             return _understand(root, body)
+        if path == "/api/new/material":
+            return _material(root, body)
     except new_details.Refused as e:
         return {"error": e.text, **e.extra}, e.status
+    except new_material.Refused as e:
+        return {"error": e.text}, e.status
     except FileNotFoundError as e:
         return _err(str(e), NOT_FOUND)
     except ValueError as e:

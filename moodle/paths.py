@@ -66,6 +66,9 @@ README = "README.txt"
 # The lecturer's or TA's grading material, in the assignment folder: rubric, solutions, accepted methods (.md/.txt).
 # Grading sends all of it to Claude. "פדגוגי" is the name the team gave it; "Pedagogy" works too.
 PEDAGOGY = ("Pedagogy", "פדגוגי")
+# A sheet or an official solution that the site's upload replaced moves here, "Earlier material/<date time>/<file>":
+# nothing is ever deleted (like EARLIER for submissions)
+EARLIER_MATERIAL = "Earlier material"
 # The lecturer's official grading key (המכוון), uploaded from the site's grading step. In the assignment folder:
 # "Official key/" holds the file as given (PDF, image, Word or text) and "Official key.txt" the text sent to Claude
 # (pasted, or read out of a Word file). The points per question go in Assignment details.json, "official_key_points".

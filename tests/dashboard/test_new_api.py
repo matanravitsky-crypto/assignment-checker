@@ -865,3 +865,136 @@ def test_details_of_an_unknown_assignment_or_without_the_header_are_refused(serv
     assert get_details(server, assignment="nope")[0] == 404
     assert get_details(server, assignment=f"../{HW}")[0] == 404
     assert info_bytes(root) == before
+
+
+# ---------- the exercise sheet and the official solution (B1, B2) ----------
+import base64  # noqa: E402
+
+import pymupdf  # noqa: E402
+
+from dashboard import new_material  # noqa: E402
+from grading import grade as grading_mod  # noqa: E402
+
+SHEET_NAME = "Exercise sheet 9 - Vector spaces.pdf"
+
+
+def pdf(n):
+    d = pymupdf.open()
+    for i in range(1, n + 1):
+        d.new_page().insert_text((72, 72), f"page {i}")
+    out = d.tobytes()
+    d.close()
+    return out
+
+
+def b64(raw):
+    return base64.b64encode(raw).decode()
+
+
+def page_texts(path):
+    with pymupdf.open(path) as d:
+        return [p.get_text().strip() for p in d]
+
+
+def post_material(server, **body):
+    return call(server, "POST", "/api/new/material", {**BODY, **body}, HDR)
+
+
+def material_files(root):
+    return {p.relative_to(_a_dir(root)).as_posix(): p.read_bytes() for p in _a_dir(root).rglob("*") if p.is_file()}
+
+
+def test_a_sheet_and_a_cut_solution_round_trip(server, root):
+    st, got = post_material(server, kind="sheet", fileName="sheet9.pdf", data=b64(pdf(3)), sheet=9, topic="Vector spaces")
+    assert st == 200 and got["sheets"] == [{"file": SHEET_NAME, "sheet": 9, "topic": "Vector spaces"}], got
+    assert got["solution"] is None and got["earlier"] == 0
+    assert (_a_dir(root) / paths.PEDAGOGY[1] / SHEET_NAME).is_file() or (_a_dir(root) / paths.PEDAGOGY[0] / SHEET_NAME).is_file()
+    st, got = post_material(server, kind="solution", fileName="sol.pdf", data=b64(pdf(10)), pages=[7, 3, 4])
+    assert st == 200 and got["solution"]["pages"] == 3 and got["solution"]["file"] == grading_mod.SOLUTION, got
+    assert page_texts(_a_dir(root) / "Official solution.pdf") == ["page 3", "page 4", "page 7"]
+    st, again = call(server, "GET", f"/api/new/material?course={quote(COURSE)}&assignment={quote(HW)}")
+    assert st == 200 and again == got | {"sheets": got["sheets"]}
+    whole = pdf(2)
+    st, got = post_material(server, kind="solution", fileName="SOL.PDF", data=b64(whole))
+    assert st == 200 and got["solution"]["pages"] == 2
+    assert grading_mod.pedagogy_files(_a_dir(root)) == []
+
+
+def test_a_replaced_file_is_archived_not_deleted(server, root):
+    a_dir = _a_dir(root)
+    first, second = pdf(1), pdf(2)
+    assert post_material(server, kind="sheet", fileName="a.pdf", data=b64(first), sheet=9, topic="Old topic")[0] == 200
+    st, got = post_material(server, kind="sheet", fileName="a.pdf", data=b64(second), sheet=9, topic="New topic")
+    assert st == 200 and [s["topic"] for s in got["sheets"]] == ["New topic"] and got["earlier"] == 1
+    assert post_material(server, kind="sheet", fileName="a.pdf", data=b64(pdf(3)), sheet=10, topic="Other")[0] == 200
+    assert post_material(server, kind="solution", fileName="s.pdf", data=b64(first))[0] == 200
+    st, got = post_material(server, kind="solution", fileName="s.pdf", data=b64(second))
+    assert st == 200
+    archived = {p.name: p.read_bytes() for p in (a_dir / paths.EARLIER_MATERIAL).rglob("*.pdf")}
+    assert archived == {"Exercise sheet 9 - Old topic.pdf": first, "Official solution.pdf": first}
+    assert (a_dir / "Official solution.pdf").read_bytes() == second
+    assert got["earlier"] == 2
+    # two archives in the same second do not overwrite each other
+    stamps = {p.parent.name for p in (a_dir / paths.EARLIER_MATERIAL).rglob("*.pdf")}
+    assert all(len(s) >= 19 for s in stamps)
+    for i in range(3):
+        assert post_material(server, kind="solution", fileName="s.pdf", data=b64(pdf(3 + i)))[0] == 200
+    kept = [p.read_bytes() for p in (a_dir / paths.EARLIER_MATERIAL).rglob("Official solution*.pdf")]
+    assert len(kept) == 4 and second in kept and first in kept
+
+
+def test_a_bad_file_is_refused_and_nothing_changes(server, root):
+    ok = b64(pdf(10))
+    assert post_material(server, kind="sheet", fileName="a.pdf", data=ok, sheet=1, topic="Keep")[0] == 200
+    before = material_files(root)
+    MAX = new_material.MAX_MATERIAL_BYTES
+    big = b64(b"%PDF-" + b"0" * (MAX - 4))   # MAX + 1 bytes
+    sheet = {"kind": "sheet", "sheet": 2, "topic": "T"}
+    bad = [
+        {**sheet, "fileName": "notes.md", "data": ok}, {**sheet, "fileName": "RULES.TXT", "data": ok},
+        {**sheet, "fileName": "a.docx", "data": ok}, {**sheet, "fileName": "x.pdf", "data": b64(b"hello")},
+        {**sheet, "fileName": "x.pdf", "data": ""}, {**sheet, "fileName": "x.pdf", "data": big},
+        {**sheet, "fileName": "x.pdf", "data": "!!not base64!!"}, {**sheet, "fileName": "x.pdf", "data": b64(b"%PDF-1.4 broken")},
+        {**sheet, "fileName": "x.pdf", "data": 5}, {**sheet, "fileName": 5, "data": ok},
+        {**sheet, "fileName": "x.pdf", "data": ok, "topic": "a/b"}, {**sheet, "fileName": "x.pdf", "data": ok, "topic": "  "},
+        {**sheet, "fileName": "x.pdf", "data": ok, "topic": "x" * 81}, {**sheet, "fileName": "x.pdf", "data": ok, "topic": "a\nb"},
+        {**sheet, "fileName": "x.pdf", "data": ok, "sheet": 100}, {**sheet, "fileName": "x.pdf", "data": ok, "sheet": -1},
+        {**sheet, "fileName": "x.pdf", "data": ok, "sheet": True}, {**sheet, "fileName": "x.pdf", "data": ok, "sheet": "2"},
+        {"kind": "other", "fileName": "x.pdf", "data": ok},
+        {"kind": "solution", "fileName": "x.pdf", "data": ok, "pages": [0]}, {"kind": "solution", "fileName": "x.pdf", "data": ok, "pages": [11]},
+        {"kind": "solution", "fileName": "x.pdf", "data": ok, "pages": [1, 1]}, {"kind": "solution", "fileName": "x.pdf", "data": ok, "pages": "1"},
+        {"kind": "solution", "fileName": "x.pdf", "data": ok, "pages": [True]},
+    ]
+    for body in bad:
+        st, got = post_material(server, **body)
+        assert st == 400 and isinstance(got["error"], str) and got["error"], (list(body.items())[:4], st, got)
+        assert material_files(root) == before, body
+    assert "נשלח ל-Claude" in post_material(server, **bad[0])[1]["error"]
+    assert post_material(server, **bad[2])[1]["error"] == "הקובץ צריך להיות PDF"
+    assert "11" in post_material(server, **bad[19 + 1])[1]["error"]
+    assert post_material(server, course=COURSE, assignment="nope", kind="sheet", fileName="a.pdf", data=ok, sheet=1, topic="T")[0] == 404
+
+
+def test_a_solution_is_refused_while_grading_runs(server, root, monkeypatch):
+    status = {"course": COURSE, "assignment": HW, "running": True}
+    monkeypatch.setattr(actions, "grade_status", lambda: dict(status))
+    before = material_files(root)
+    st, got = post_material(server, kind="solution", fileName="s.pdf", data=b64(pdf(2)))
+    assert st == 409 and got["error"] and material_files(root) == before
+    st, got = post_material(server, kind="sheet", fileName="s.pdf", data=b64(pdf(2)), sheet=3, topic="During")   # grading never reads it
+    assert st == 200 and got["sheets"][0]["topic"] == "During"
+    status["assignment"] = "Assignment 1"
+    assert post_material(server, kind="solution", fileName="s.pdf", data=b64(pdf(2)))[0] == 200
+
+
+def test_no_text_file_ever_lands_in_pedagogy(server, root):
+    a_dir = _a_dir(root)
+    assert post_material(server, kind="sheet", fileName="a.pdf", data=b64(pdf(1)), sheet=1, topic="T")[0] == 200
+    assert any((a_dir / n).is_dir() for n in paths.PEDAGOGY)               # the folder exists, so the check below means something
+    for name in ("notes.md", "rules.txt", "A.MD"):
+        assert post_material(server, kind="sheet", fileName=name, data=b64(pdf(1)), sheet=1, topic="T")[0] == 400
+        assert grading_mod.pedagogy_files(a_dir) == []
+    assert post_material(server, kind="sheet", fileName="b.pdf", data=b64(pdf(1)), sheet=1, topic="U")[0] == 200
+    assert grading_mod.pedagogy_files(a_dir) == []
+    assert not [p for p in a_dir.rglob("*") if p.suffix.lower() in (".md", ".txt") and p.name != paths.README
+                and p.name != "Official key.txt" and paths.EARLIER_MATERIAL not in p.parts and "פדגוגי" in p.parts]
