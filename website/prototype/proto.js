@@ -165,6 +165,11 @@
       "הטקסט חל על <b>כל ההגשות</b> של הקורס: הוא נשלח לבדיקה של כל עבודה יחד עם המחוון וההגדרות, והמחוון והסקיל מתעדכנים מיד. שורה שמזכירה הגשה מסוימת חלה רק עליה.",
       "שורה שהמערכת לא בטוחה בה, או שאלה שלכם (עם ?), הופכת ל<b>דילמה</b> ביצירת המחוון של ההגשה הפתוחה.",
       "סתירה בין הטקסט להגדרה אחרת בעמוד ההגדרות: המערכת מסמנת אותה ושואלת מה נכון, ולא בוחרת לבד."]],
+    csAsk: ["Claude, מה הבנת?", [
+      `<b>"Claude, מה הבנת?"</b> שולח את הטקסט שבתיבה (שמור או לא) ל-Claude שעל המחשב הזה, והוא עונה שורה אחרי שורה מה הבין. Claude רואה רק את הטקסט והרשימה של ההגדרות הידועות: לא עבודות, לא שמות ולא קבצים, ואין לו כלים, אז הוא לא יכול לשנות שום דבר בעצמו. <b>שום דבר לא נשמר כששואלים.</b>`,
+      "<b>כלל לבדיקה</b>: נשאר בטקסט והבודק קורא אותו כמו שהוא. <b>הגדרה</b>: השורה אומרת הגדרה ידועה של הקורס (למשל \"מה הסטודנטים מקבלים → רק הערות, בלי ציון\"), ו<b>\"להחיל\"</b> קובע אותה בהגדרות. <b>לא ברור</b>: Claude אומר מה לא ברור, ואתם מנסחים מחדש.",
+      "הגדרות ידועות הן רק מה שיש במסך ההגדרות (רמת הבדיקה, ממה להתעלם, מה הסטודנטים מקבלים). כל דבר אחר שורה כמו כלל או \"לא ברור\". Claude אף פעם לא מציע שינוי של נקודות או מחוון: אלה שייכים למחוון.",
+      "הבודק קורא את כל הטקסט החופשי בכל מקרה, גם שורות שהוחלו."]],
     "courses-edit": ["עריכת קורסים", [
       "<b>לא נמחק ולא משתנה שום דבר</b>: אפשר רק לפתוח קורס בשנה וסמסטר, או להגדיל את מספר המטלות של קורס שכבר קיים שם.",
       "<b>לקורס אותו שם בכל שנה</b>: שם בעברית (מה שרואים באתר) ושם באנגלית (שם התיקייה). קורס שכבר קיים נבחר מהרשימה והשמות שלו נעולים.",
@@ -253,6 +258,29 @@
       return { text: l, kind: /\?\s*$|לא בטוח/.test(l) ? "question" : "rule", scope: m ? (/^\d+$/.test(m[1].trim()) ? `רק הגשה ${m[1].trim()}` : `רק הגשות ${m[1].trim().replace(/ ו-?/g, " ו-")}`) : "כל ההגשות" };
     });
   }
+  // "Claude, מה הבנת?": כל שורה היא כלל לבדיקה, הגדרה (שורה שמתאימה להגדרה ידועה, וחלה על כל ההגשות) או לא ברור.
+  // באב-טיפוס זה לפי מילות מפתח; במערכת האמיתית זה ה-Claude של המחשב הזה, בלי כלים ובלי לראות עבודות.
+  const KNOWN = {
+    mode_none: { label: "מה הסטודנטים מקבלים", value: "רק הערות, בלי ציון", path: ["moodle", "mode"], to: "none" },
+    level_strict: { label: "רמת הבדיקה", value: "מחמירה", path: ["level"], to: "strict" },
+    level_lenient: { label: "רמת הבדיקה", value: "מקלה", path: ["level"], to: "lenient" },
+    calc: { label: "להתעלם מטעויות חישוב", value: "כן", path: ["ignoreCalc"], to: true },
+  };
+  function settingOf(l) {
+    if (/בלי ציון|רק הערות|בלי נקודות/.test(l)) return "mode_none";
+    if (/מחמיר/.test(l)) return "level_strict";
+    if (/מקל(?:ה|ים)?\b|סלחנ/.test(l)) return "level_lenient";
+    if (/מחשבון|טעויות? חישוב/.test(l)) return "calc";
+    return null;
+  }
+  function claudeReads(text) {
+    return understand(text).map((r) => {
+      if (r.kind === "question") return { text: r.text, kind: "unclear", why: /הדף|הגיש/.test(r.text) ? "לא ברור אם הכוונה לכל המטלות או רק להגשה הנוכחית, ומה לעשות: לבדוק, לא לבדוק או להחזיר לסטודנט" : "לא ברור מה בדיוק צריך להשתנות בבדיקה, ובאיזו הגשה" };
+      const k = r.scope === "כל ההגשות" ? settingOf(r.text) : null;
+      return k ? { text: r.text, kind: "setting", key: k, ...KNOWN[k] } : { text: r.text, kind: "rule" };
+    });
+  }
+  const KIND_TAG = { rule: "כלל לבדיקה", setting: "הגדרה", unclear: "לא ברור" };
   Object.values(S.settings).forEach((s) => { s.free ||= { at: null, text: "" }; s.free.rules ||= understand(s.free.text); });
   const rubricOf = (A) => PD.rubrics[A.id] || PD.rubrics.la6;
   const pagesOf = (A) => PD.pages[A.id] || PD.pages.la6;
@@ -317,6 +345,7 @@
   const median = (arr) => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   function moodleGrade(cid, g) {
     const m = settings(cid).moodle;
+    if (m.mode === "none") return "—"; // רק הערות: שום ציון לא עולה למודל
     if (m.mode === "fixed") return g > 0 ? Number(m.fixed) : 0;
     if (m.mode === "share") return g > 0 ? 100 : 0;
     if (m.mode === "table") { const row = m.table.find(([lo, hi]) => g >= Number(lo) && g <= Number(hi)); return row ? Number(row[2]) : g; }
@@ -324,8 +353,9 @@
   }
   const moodleRuleText = (cid) => {
     const m = settings(cid).moodle;
-    return { grade: "הציון של הבדיקה", fixed: `${m.fixed} לכל הגשה שהציון שלה לא 0`, share: "לפי החלק שהוגש", table: "לפי טבלת ההמרה" }[m.mode];
+    return { grade: "הציון של הבדיקה", fixed: `${m.fixed} לכל הגשה שהציון שלה לא 0`, share: "לפי החלק שהוגש", table: "לפי טבלת ההמרה", none: "רק הערות, בלי ציון" }[m.mode];
   };
+  const noGrade = (cid) => settings(cid).moodle.mode === "none";
 
   // ---------- יצירת המחוון: המצב של כל מטלה ----------
   // start = חומרים ובנייה; publishing = בונים את סקיל הבדיקה מהמחוון שאושר
@@ -903,7 +933,8 @@
           ${lgBox("wkGrade")}
           <div class="rv-pane">
             <div class="wk-grade"><span class="big num">${gr}</span><span class="of">/ 100</span>
-              <span class="moodle">במודל<b class="num">${moodleGrade(A.courseId, gr)}</b>${esc(moodleRuleText(A.courseId))}</span></div>
+              ${noGrade(A.courseId) ? `<span class="moodle">${esc(moodleRuleText(A.courseId))}</span>` : `<span class="moodle">במודל<b class="num">${moodleGrade(A.courseId, gr)}</b>${esc(moodleRuleText(A.courseId))}</span>`}</div>
+            ${noGrade(A.courseId) ? `<p class="hint" style="margin:0 0 10px">הצוות רואה את הציון כאן. בדף הסיכום שהסטודנט מקבל (העמוד הראשון ב-PDF): ההערות והמשוב, בלי ציון ובלי נקודות לכל שאלה.</p>` : ""}
             <ul class="q-rows">${Q.map((x, i) => `<li class="${q[i] < x.pts ? "lost" : ""}"><b>${x.q}</b><span class="track"><i style="width:${(100 * q[i]) / x.pts}%"></i></span><span class="num">${q[i]} / ${x.pts}</span></li>`).join("")}</ul>
             <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3">${esc(fb)}</textarea></div>
             <div class="wk-done">
@@ -935,16 +966,17 @@
     const sets = { all: W, seen: W.filter((w) => w.seen), sel: W.filter((w) => V.sel[w.id]) };
     const pick = sets[M.pick], notSeen = pick.filter((w) => !w.seen).length, already = pick.filter((w) => w.uploaded).length;
     const ex = pick[0], exG = ex ? gradeOf(A, ex) : 0;
-    const steps = ["מתחבר למודל דרך התוסף (לבד)", "מעלה את ה-PDF המסומנים", "מעלה את הציונים", "בודק מול מודל שהכול נקלט"];
+    const none = noGrade(A.courseId);
+    const steps = ["מתחבר למודל דרך התוסף (לבד)", "מעלה את ה-PDF המסומנים", none ? "הציונים לא עולים: הקורס מוגדר \"רק הערות\"" : "מעלה את הציונים", "בודק מול מודל שהכול נקלט"];
     const head = `<div class="modal-head"><div><h2>העלאה למודל</h2><p>${esc(A.title)} · ${esc(course(A.courseId).name)}</p></div>
       ${M.phase === "run" ? "" : `<button class="icon-act" data-act="modal-close" aria-label="סגירה">${ICON.close}</button>`}</div>`;
     if (M.phase !== "ask") {
       return `<div class="modal" role="dialog" aria-modal="true" aria-label="העלאה למודל">${head}
         <div class="modal-body"><ul class="up-steps">${steps.map((t, i) => {
           const st = M.phase === "done" || i < M.step ? "done" : i === M.step ? "running" : "pending";
-          return `<li class="${st}"><span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>${t}<small>${st === "done" ? (i === 1 ? `${M.n} קבצים` : i === 2 ? `${M.n} ציונים` : "הושלם") : st === "running" ? "רץ עכשיו…" : ""}</small></li>`;
+          return `<li class="${st}"><span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>${t}<small>${st === "done" ? (i === 1 ? `${M.n} קבצים` : i === 2 ? (none ? "דולג, לא שגיאה" : `${M.n} ציונים`) : "הושלם") : st === "running" ? "רץ עכשיו…" : ""}</small></li>`;
         }).join("")}</ul>
-        ${M.phase === "done" ? `<div class="notice ok">${ICON.check}<div><b>${M.n} עבודות עלו למודל.</b> מודל קלט ${M.n} קבצים ו-${M.n} ציונים, בדיוק מה שנשלח.</div></div>` : ""}</div>
+        ${M.phase === "done" ? `<div class="notice ok">${ICON.check}<div><b>${M.n} עבודות עלו למודל.</b> ${none ? `מודל קלט ${M.n} קבצים. הקורס מוגדר "רק הערות, בלי ציון": לא עלו ציונים.` : `מודל קלט ${M.n} קבצים ו-${M.n} ציונים, בדיוק מה שנשלח.`}</div></div>` : ""}</div>
         <div class="modal-foot">${M.phase === "done" ? `<button class="btn primary" data-act="modal-close">סגירה</button>` : `<span class="hint">אפשר להמשיך לעבוד: ההעלאה רצה ברקע.</span>`}</div></div>`;
     }
     const opt = (k, label, small) => `<label class="rcard" ${sets[k].length ? "" : 'aria-disabled="true"'}><input type="radio" name="up-pick" data-up-pick="${k}" ${M.pick === k ? "checked" : ""} ${sets[k].length ? "" : "disabled"}>
@@ -960,9 +992,9 @@
           <div><dt>עולות למודל</dt><dd>${pick.length} עבודות</dd></div>
           <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : "אין: עברת על כולן"}</dd></div>
           ${already ? `<div><dt>כבר עלו בעבר</dt><dd>${already}: יעלו שוב רק אם שינית אותן</dd></div>` : ""}
-          <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות, והציון</dd></div>
-          <div><dt>הציון שיופיע במודל</dt><dd>${esc(moodleRuleText(A.courseId))} <a class="link" href="#course-settings" data-act="modal-close">(הגדרות הקורס)</a></dd></div>
-          ${ex ? `<div><dt>לדוגמה</dt><dd>עבודה ${ex.id}: ${exG} אצלנו ← ${moodleGrade(A.courseId, exG)} במודל</dd></div>` : ""}
+          <div><dt>מה מקבל כל סטודנט</dt><dd>${none ? "ה-PDF שלו עם ההערות, בלי ציון ובלי נקודות" : "ה-PDF שלו עם ההערות, והציון"}</dd></div>
+          <div><dt>${none ? "מה עולה למודל" : "הציון שיופיע במודל"}</dt><dd>${none ? "רק הערות, בלי ציון: הציונים לא עולים" : esc(moodleRuleText(A.courseId))} <a class="link" href="#course-settings" data-act="modal-close">(הגדרות הקורס)</a></dd></div>
+          ${ex && !none ?`<div><dt>לדוגמה</dt><dd>עבודה ${ex.id}: ${exG} אצלנו ← ${moodleGrade(A.courseId, exG)} במודל</dd></div>` : ""}
           <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}</dd></div>
         </dl></div>
       </div>
@@ -977,9 +1009,11 @@
     const lvl = (k, t, d, isNew) => `<label class="rcard"><input type="radio" name="cs-level" data-cs="level" value="${k}" ${s.level === k ? "checked" : ""}><b>${t}${isNew ? `<span class="new-badge">חדש</span>` : ""}</b><small>${d}</small></label>`;
     const md = (k, t, d, extra = "") => `<label class="rcard"><input type="radio" name="cs-md" data-cs="moodle.mode" value="${k}" ${s.moodle.mode === k ? "checked" : ""}><div><b>${t}</b><small>${d}</small></div>${s.moodle.mode === k ? extra : ""}</label>`;
     const saved = Date.now() - S.csSaved < 4000;
+    let skillNow = null;
     return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}. ההגדרות חלות על כל ${n} ההגשות של הקורס, והבדיקה הולכת לפי המחוון, הסקיל וההגדרות האלה ביחד.</p></div>
         <span style="margin-inline-start:auto;display:flex;gap:10px;align-items:center">${saved ? `<span class="saved-note">${ICON.check}נשמר · המחוון והסקיל של ${n} ההגשות מתעדכנים</span>` : `<span class="muted" style="font-size:13px">נשמר לבד</span>`}${lgBtn("csScope")}</span></div>
       ${lgBox("csScope", true)}
+      ${saved && (skillNow = courseAsgs().filter((a) => a.rubric === "approved").pop()) ? `<div class="notice ok" style="margin-bottom:12px">${ICON.check}<div>ההגדרות יחולו מהבדיקה הבאה. הסקיל של ${esc(skillNow.title)} ייבנה מחדש עם ההגדרות החדשות בפרסום הבא.</div></div>` : ""}
       <div class="tabs cs-tabs" role="tablist">
         <a class="tab" role="tab" href="#course-settings" aria-selected="${!free}">${ICON.sliders}ההגדרות</a>
         <a class="tab" role="tab" href="#course-free" aria-selected="${free}">${ICON.pen}במילים שלי (מלל חופשי)${s.free.rules.length ? `<span class="c">${s.free.rules.length}</span>` : ""}</a>
@@ -1002,6 +1036,7 @@
               `<div class="map-rows">${s.moodle.table.map(([lo, hi, to], i) => `<div class="map-row">מ- <input type="number" id="map-${i}-0" data-map="${i}|0" value="${lo}" aria-label="מציון"> עד <input type="number" id="map-${i}-1" data-map="${i}|1" value="${hi}" aria-label="עד ציון"> <span class="arrow">←</span> במודל <input type="number" id="map-${i}-2" data-map="${i}|2" value="${to}" aria-label="ציון במודל">
                 ${s.moodle.table.length > 1 ? `<button type="button" class="icon-act del" data-act="map-del" data-i="${i}" title="הסר שורה">${ICON.trash}</button>` : ""}</div>`).join("")}
                 <div><button type="button" class="btn ghost small" data-act="map-add">${ICON.plus}שורה</button></div></div>`)}
+            ${md("none", "רק הערות, בלי ציון", "הסטודנטים מקבלים את העבודה המסומנת עם ההערות, בלי ציון ובלי נקודות. שום ציון לא עולה למודל. הצוות עדיין רואה את הציונים באתר ובסטטיסטיקה.")}
           </div>
           <div class="example" style="margin-top:12px">נסו ציון: <input type="number" id="cs-try" value="${S.csTry}" min="0" max="100" aria-label="ציון לדוגמה"> בבדיקה ← <b>${moodleGrade(c.id, Number(S.csTry) || 0)}</b> במודל</div></div>`, { lg: "csMoodle", cls: "full" })}
         ${panel("נלמד מהבדיקה", `<div class="panel-body tight"><ul class="learned">
@@ -1028,8 +1063,15 @@
           <div class="free-foot"><span class="${dirty ? "warn-text" : "muted"}" id="free-status">${status}</span>
             ${dirty ? `<button class="btn ghost" data-act="free-undo">ביטול השינויים</button>` : ""}
             <button class="btn primary" data-act="free-save" ${S.freeBusy ? "disabled" : ""}>${S.freeBusy ? ICON.spin : ICON.check}${S.freeBusy ? "קורא ומבין…" : "שמור"}</button></div>
-        </div>`, { lg: "csFree", cls: "full" })}
-      ${panel("כך המערכת הבינה", `<div class="panel-body tight">${f.rules.length ? `<ul class="free-rules">${f.rules.map((r, i) => `<li class="${r.kind}">
+          <div class="ask-row"><button class="btn secondary" data-act="ask-claude" ${S.ask?.busy ? "disabled" : ""}>${S.ask?.busy ? ICON.spin : ICON.q}${S.ask?.busy ? "חושב…" : "Claude, מה הבנת?"}</button>
+            <span class="muted" style="font-size:13px">Claude רואה רק את הטקסט והרשימה של ההגדרות הידועות, לא עבודות ולא שמות, ולא משנה שום דבר בעצמו. שום דבר לא נשמר כששואלים.</span>${lgBtn("csAsk")}</div>
+          ${S.ask?.items ? `<ul class="free-rules ask-list">${S.ask.items.map((it, i) => `<li class="${it.kind}">
+            <span class="fr-n">${i + 1}</span>
+            <div class="fr-t">${esc(it.text)}<small><span class="tag ${it.kind === "unclear" ? "warn" : "ok"}">${KIND_TAG[it.kind]}</span>${it.kind === "setting"
+              ? `${esc(it.label)} → <b>${esc(it.value)}</b> ${it.applied ? `<span class="tag ok">${ICON.check}הוחל בהגדרות</span>` : `<button type="button" class="btn secondary small" data-act="ask-apply" data-i="${i}">להחיל</button>`}`
+              : it.kind === "unclear" ? esc(it.why) : "נשאר בטקסט, הבודק קורא אותו כמו שהוא"}</small></div></li>`).join("")}</ul>` : ""}
+          ${lgBox("csAsk")}
+        </div>`, { lg: "csFree", cls: "full" })}      ${panel("כך המערכת הבינה", `<div class="panel-body tight">${f.rules.length ? `<ul class="free-rules">${f.rules.map((r, i) => `<li class="${r.kind}">
             <span class="fr-n">${i + 1}</span>
             <div class="fr-t">${esc(r.text)}<small>${r.kind === "question"
               ? `<span class="tag warn">${ICON.q}לא ברור למערכת</span>תעלה כדילמה ביצירת המחוון של ההגשה הפתוחה`
@@ -1657,6 +1699,17 @@
           toast(`נשמר. המערכת הבינה ${f.rules.length - qs} כללים${qs ? ` ו${plural(qs, "שאלה אחת שתעלה", `שאלות שיעלו`)} כדילמה` : ""}. המחוון והסקיל של ${n} ההגשות עודכנו.`);
         }, 1300);
         break;
+      }
+      case "ask-claude": {
+        const f = settings().free, text = $("#cs-free")?.value ?? f.draft ?? f.text, cid = S.courseId;
+        S.ask = { cid, busy: true, items: null }; render();
+        setTimeout(() => { if (S.ask && S.ask.cid === cid) { S.ask = { cid, busy: false, items: claudeReads(text) }; render(); } }, 1000);
+        break;
+      }
+      case "ask-apply": {
+        const it = S.ask?.items?.[Number(btn.dataset.i)], s = settings(); if (!it || it.kind !== "setting") break;
+        if (it.path.length === 2) s[it.path[0]][it.path[1]] = it.to; else s[it.path[0]] = it.to;
+        it.applied = true; csSaved(); break;
       }
       case "free-undo": delete settings().free.draft; render(); break;
       case "map-add": { const s = settings(); s.moodle.table.push([0, 0, 0]); csSaved(); break; }
