@@ -120,17 +120,17 @@ def write_request(req: dict, folder: Path) -> str:
 
 
 def build_command(claude: str, folder: Path, system_file: Path, schema: dict, model: str,
-                  effort: str | None) -> list[str]:
+                  effort: str | None, tools: str = "Read", budget: float = BUDGET_USD) -> list[str]:
     cmd = [
         claude, "-p",
         "--no-chrome",
         "--no-session-persistence",
         "--setting-sources", "project",       # התיקייה הזמנית ריקה: בלי ההגדרות וה-hooks של המשתמש
         "--strict-mcp-config",                # בלי שרתי MCP
-        "--tools", "Read",                    # רק קריאה של התמונות. --allowedTools לבד לא מגביל
+        "--tools", tools,                    # ברירת מחדל Read: רק קריאה של התמונות. --allowedTools לבד לא מגביל
         "--system-prompt-file", str(system_file),
         "--output-format", "json",
-        "--max-budget-usd", str(BUDGET_USD),
+        "--max-budget-usd", str(budget),
         "--json-schema", json.dumps(schema, separators=(",", ":")),
         "--add-dir", str(folder),
         "--model", model,

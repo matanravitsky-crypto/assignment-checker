@@ -168,3 +168,14 @@ def test_without_a_key_claude_ask_uses_claude_code(monkeypatch):
     with pytest.raises(grading.NoApiKey) as e:
         grading.claude_ask()
     assert "claude auth login" in str(e.value) and "ANTHROPIC_API_KEY" in str(e.value)
+
+
+def test_build_command_defaults_are_todays(tmp_path):
+    cmd = claude_cli.build_command("claude", tmp_path, tmp_path / "s.txt", {}, "m", None)
+    assert cmd[cmd.index("--tools") + 1] == "Read"
+    assert cmd[cmd.index("--max-budget-usd") + 1] == str(claude_cli.BUDGET_USD)
+
+
+def test_build_command_takes_tools_and_budget(tmp_path):
+    cmd = claude_cli.build_command("claude", tmp_path, tmp_path / "s.txt", {}, "m", None, tools="", budget=2.0)
+    assert cmd[cmd.index("--tools") + 1] == "" and cmd[cmd.index("--max-budget-usd") + 1] == "2.0"

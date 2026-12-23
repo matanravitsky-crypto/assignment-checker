@@ -17,6 +17,8 @@ INTERFACE = {
         # הבדיקה הידנית
         "save_review",
     ],
+    "claude_cli": ["run_bounded"],
+    "claude_jobs": ["run_role", "RoleFailed", "Job", "start", "ROLE_TIMEOUT_S"],
     "grade_edit": ["connect_database", "connect_stats", "connect_moodle_table", "history", "history_all",
                    "EditIncomplete", "ReasonRequired", "ACTION_FAILED"],
 }
