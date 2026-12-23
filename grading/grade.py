@@ -257,11 +257,13 @@ _NOT_SENT = re.compile(r"^_|(?<![a-z])v\d+(?![a-z])|(?<![a-z])(old|draft)(?![a-z
                        r"|-(DESKTOP|LAPTOP|PC|MAC)\b|-[A-Z][A-Z0-9]{3,}$", re.I)  # OneDrive conflict copies: Rubric-DESKTOP-ABC
 
 
-def pedagogy_files(assignment_dir: Path) -> list[Path]:
+def pedagogy_files(assignment_dir: Path, folder: Path | None = None) -> list[Path]:
     """קובצי הטקסט בתיקיית חומר הבדיקה של המטלה (פדגוגי). המחוון קודם: Rubric.md או מחוון.md בדיוק, ואחריו
-    קבצים אחרים שבשם שלהם יש מחוון. גרסאות ישנות וטיוטות לא נשלחות (_NOT_SENT)."""
-    folder = next((assignment_dir / name for name in paths.PEDAGOGY if (assignment_dir / name).is_dir()), None)
+    קבצים אחרים שבשם שלהם יש מחוון. גרסאות ישנות וטיוטות לא נשלחות (_NOT_SENT). `folder`: תיקייה אחרת במקום
+    התיקייה הפדגוגית של המטלה, באותם כללים (המסירה של rubric/ בודקת בה מה יגיע לבדיקה לפני שהיא כותבת); None = כמו תמיד."""
     if folder is None:
+        folder = next((assignment_dir / name for name in paths.PEDAGOGY if (assignment_dir / name).is_dir()), None)
+    if folder is None or not Path(folder).is_dir():
         return []
     files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in (".md", ".txt")
              and p.name != paths.README and not _NOT_SENT.search(p.stem)]
@@ -373,10 +375,12 @@ def send_solution_default(pedagogy: list[Path]) -> bool:
     return not any(_SOLUTIONS_FILE.match(p.stem.strip()) for p in pedagogy)
 
 
-def load_context(assignment_dir: Path, instructions: str = "", send_solution: bool | None = None) -> Context:
-    """המחוון, חומר הבדיקה וההנחיות של המטלה. send_solution: האם לצרף את הפתרון הרשמי; None = לפי SOLUTION_MODE."""
+def load_context(assignment_dir: Path, instructions: str = "", send_solution: bool | None = None,
+                 pedagogy_dir: Path | None = None) -> Context:
+    """המחוון, חומר הבדיקה וההנחיות של המטלה. send_solution: האם לצרף את הפתרון הרשמי; None = לפי SOLUTION_MODE.
+    pedagogy_dir: חומר הבדיקה מתיקייה אחרת במקום "פדגוגי" של המטלה; None = כמו תמיד."""
     d = read_details(assignment_dir)
-    files = pedagogy_files(assignment_dir)
+    files = pedagogy_files(assignment_dir, pedagogy_dir)
     pedagogy = pedagogy_text(files)
     if send_solution is None:
         send_solution = send_solution_default(files)

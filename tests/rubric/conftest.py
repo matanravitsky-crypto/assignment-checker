@@ -57,3 +57,70 @@ def rubric_json() -> dict:
     """A made-up rubric.json for the two labels of `assignment`, one section a question, 50 points each; strict = regular + 1."""
     return {"course": "אלגברה לינארית", "max_grade": 100,
             "questions": [{"n": label, "points": 50, "sections": [_section(label)]} for label in LABELS]}
+
+
+@pytest.fixture
+def tree_hash():
+    """A function: the hash of every file under a folder (relative path and bytes). Equal before and after = nothing written."""
+    import hashlib
+
+    def run(folder: Path) -> str:
+        h = hashlib.sha256()
+        for p in sorted(Path(folder).rglob("*")):
+            if p.is_file():
+                h.update(p.relative_to(folder).as_posix().encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
+        return h.hexdigest()
+    return run
+
+
+def _md_for(points: dict, title: str = "מחוון הטיוטה") -> str:
+    """A Rubric.md as render_md.py writes it: `rubric.json` in its first lines, then the points table (first cell = the label)."""
+    rows = "\n".join(f"| {label} | {p} | א {p} |" for label, p in points.items())
+    return (f"# {title}\n\n> הקובץ הזה נוצר מ-`rubric.json` על ידי הסקיל rubric-builder.\n\n## חלוקת הנקודות\n\n"
+            f"| שאלה | נק' | סעיפים |\n|---|---|---|\n{rows}\n| **סה\"כ** | **{sum(points.values())}** | |\n")
+
+
+@pytest.fixture
+def make_draft(tmp_path, rubric_json):
+    """A factory of draft folders (the draft's own file names): `make_draft((45, 55))` has a rubric.json with those question
+    points and a Rubric.md whose table says the same; `table=` makes the Rubric.md say something else."""
+    import copy
+    import json as _json
+
+    def make(points=(50, 50), table=None, name="draft") -> Path:
+        d = tmp_path / name
+        r = copy.deepcopy(rubric_json)
+        for q, p in zip(r["questions"], points):
+            q["points"] = p
+            q["sections"][0]["points"] = p
+        (d / "Agents").mkdir(parents=True, exist_ok=True)
+        (d / "rubric.json").write_text(_json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+        (d / "Rubric.md").write_text(_md_for(dict(zip(LABELS, table or points))), encoding="utf-8")
+        _pdf(d / "Rubric.pdf", 1, "rubric")
+        (d / "Solutions.md").write_text("# פתרונות הטיוטה\n", encoding="utf-8")
+        (d / "Solution methods.md").write_text("# דרכי פתרון של הטיוטה\n", encoding="utf-8")
+        (d / "findings.md").write_text("# ממצאים\n", encoding="utf-8")
+        (d / "Rubric PDF changelog.md").write_text("סבב 1: נבנה\n", encoding="utf-8")
+        (d / "Agents" / "solver.md").write_text("דוח הפותר\n", encoding="utf-8")
+        return d
+    return make
+
+
+@pytest.fixture
+def draft_files(make_draft) -> Path:
+    """A draft folder whose points are the assignment's (50 and 50)."""
+    return make_draft()
+
+
+@pytest.fixture
+def draft_files_45_55(make_draft, assignment) -> Path:
+    """A draft that moves the points to 45 and 55, and three works already graded on the old points."""
+    from moodle import grades
+    grades.write_file(assignment / "Grades.csv", {f"{n:04d}": {"grade": "80", "feedback": "x"} for n in (1, 2, 3)})
+    return make_draft((45, 55))
+
+
+@pytest.fixture
+def md_for():
+    """A function: the text of a Rubric.md that says `rubric.json` in its head and has a points table for the given labels."""
+    return _md_for

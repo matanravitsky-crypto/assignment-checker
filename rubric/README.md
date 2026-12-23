@@ -10,6 +10,7 @@
 | `skill.py` | `roles()` (`references/roles.md` לפי הכותרות), `role_prompt` (שורות "כתוב קובץ" מוחלפות בשורות החזרה של טקסט; כל החלפה היא עוגן, אין נוסח = `SkillChanged`), `section` (פסקה מ-`SKILL.md`), `script`/`load`/`run_script` (הסקריפטים של הסקיל) |
 | `work.py` | `~/.rubric-work/<מזהה מודל>/`: עמודי הסטודנטים כתמונות (לא ב-OneDrive ולא בריפו), נמחקים אחרי 14 ימים בלי נגיעה (`sweep`). `RUBRIC_WORK` מחליף את התיקייה (בדיקות) |
 | `draft.py` | הטיוטה `פדגוגי/Working notes/Draft/`, הנעילה `Rubric run in progress.txt` (24 שעות), `writing` (כל כתיבה: `Busy`, `Conflict` על עותק מתנגש של OneDrive) |
+| `deliver.py`, `__main__.py` | פונקציה אחת למסירת מחוון לסקיל ולאתר: `deliver(a_dir, files, by=, confirm_points=, line=, grading_now=)`, `precheck`, `from_work` / `from_draft`, `rubric_points`. `python -m rubric deliver <id> --work <תיקייה> [--confirm-points N] [--line ..]`: יציאה 0 נמסר, 2 הניקוד משתנה והמספר מודפס, 1 לא נמסר. שום דבר לא נכתב לפני שכל הבדיקות עברו; ראו את ראש `deliver.py` |
 
 ## ממשק
 

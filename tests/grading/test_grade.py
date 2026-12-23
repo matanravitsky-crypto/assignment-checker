@@ -1035,3 +1035,30 @@ def test_box_on_blank_paper_moves_to_the_nearest_line_and_never_over_a_separator
     x0, y0, x1, y1 = grading.refine_box(ink, box)
     assert y0 / 1000 * 842 > 300 and abs(y1 / 1000 * 842 - 338) < 15
     assert abs(x0 / 1000 * 595 - 120) < 15
+
+
+def test_load_context_reads_pedagogy_from_another_folder(root, tmp_path):
+    a = asg(root).dir
+    (a / "פדגוגי").mkdir()
+    (a / "פדגוגי" / "Rubric.md").write_text("מחוון של המטלה", encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "Rubric.md").write_text("מחוון אחר", encoding="utf-8")
+    ctx = grading.load_context(a, pedagogy_dir=other)
+    assert "מחוון אחר" in ctx.rubric_text and "מחוון של המטלה" not in ctx.rubric_text
+    assert grading.load_context(a) == grading.load_context(a, pedagogy_dir=None)
+    assert "מחוון של המטלה" in grading.load_context(a).rubric_text
+
+
+def test_pedagogy_files_reads_another_folder_with_the_same_rules(root, tmp_path):
+    a = asg(root).dir
+    (a / "פדגוגי").mkdir()
+    (a / "פדגוגי" / "Rubric.md").write_text("של המטלה", encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+    for name in ("Solutions.md", "Rubric.md", "notes v2.md", "Rubric-DESKTOP1.md", "x.pdf"):
+        (other / name).write_text("x", encoding="utf-8")
+    assert [p.name for p in grading.pedagogy_files(a, folder=other)] == ["Rubric.md", "Solutions.md"]
+    assert [p.name for p in grading.pedagogy_files(a)] == ["Rubric.md"]
+    assert grading.pedagogy_files(a, folder=None) == grading.pedagogy_files(a)
+    assert grading.pedagogy_files(a, folder=tmp_path / "no such folder") == []

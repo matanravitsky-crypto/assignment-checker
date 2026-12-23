@@ -1,0 +1,340 @@
+"""One delivery function for the skill and the site: what reaches `פדגוגי/` is exactly what grading reads."""
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+import activity_log
+from grading import grade
+from moodle import paths
+from rubric import deliver, skill
+from rubric import __main__ as cli
+
+A_LABEL, B_LABEL = "קבוצות 11", "קבוצות 12"
+
+
+def ped(a: Path) -> Path:
+    return a / "פדגוגי"
+
+
+def notes(a: Path) -> Path:
+    return ped(a) / "Working notes"
+
+
+def read(p: Path) -> str:
+    return p.read_text(encoding="utf-8")
+
+
+def details_points(a: Path) -> dict:
+    return {q["label"]: q["points"] for q in grade.read_details(a)["rubric"]["questions"]}
+
+
+# ---------- what reaches grading ----------
+def test_delivery_from_a_draft_reaches_grading(assignment, draft_files):
+    out = deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert "Rubric.md" in out["delivered"]
+    assert "מחוון הטיוטה" in grade.load_context(assignment, send_solution=False).rubric_text
+    assert activity_log.read(assignment, "rubric_delivered")[-1]["points"] == {A_LABEL: 50, B_LABEL: 50}
+    assert out["points"] == {A_LABEL: 50, B_LABEL: 50}
+    # the files are where the skill puts them
+    assert read(ped(assignment) / "Solutions.md") == "# פתרונות הטיוטה\n"
+    assert read(ped(assignment) / "Solution methods.md") == "# דרכי פתרון של הטיוטה\n"
+    assert (ped(assignment) / "Rubric.pdf").read_bytes() == (draft_files / "Rubric.pdf").read_bytes()
+    assert json.loads(read(notes(assignment) / "rubric.json"))["questions"][0]["n"] == A_LABEL
+    assert read(notes(assignment) / "findings.md") == "# ממצאים\n"
+    assert read(notes(assignment) / "Rubric PDF changelog.md").startswith("סבב 1: נבנה")
+    assert read(notes(assignment) / "Agents" / "solver.md") == "דוח הפותר\n"
+    assert read(ped(assignment) / "Manual review rules.md") == read(skill.SKILL / "assets" / "manual-review-rules.md")
+    # grading reads only the top-level .md files: nothing from Working notes
+    sent = [p.name for p in grade.pedagogy_files(assignment)]
+    assert sent[0] == "Rubric.md" and "findings.md" not in sent and "solver.md" not in sent
+    # the draft is untouched: delivering does not delete it
+    assert (draft_files / "Rubric.md").is_file()
+
+
+def test_the_changelog_gets_the_line_and_the_rules_file_is_not_replaced(assignment, draft_files):
+    (ped(assignment) / "Manual review rules.md").write_text("כללי הצוות", encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן", line="סבב 2: אושר")
+    log = read(notes(assignment) / "Rubric PDF changelog.md")
+    assert log.startswith("סבב 1: נבנה") and log.rstrip().endswith("סבב 2: אושר")
+    assert read(ped(assignment) / "Manual review rules.md") == "כללי הצוות"
+    # no changelog file in the files: the line is added to the one that is there
+    deliver.deliver(assignment, {"Rubric.md": draft_files / "Rubric.md"}, by="מתן", line="סבב 3")
+    assert read(notes(assignment) / "Rubric PDF changelog.md").rstrip().endswith("סבב 3")
+    assert "סבב 2: אושר" in read(notes(assignment) / "Rubric PDF changelog.md")
+
+
+# ---------- nothing is written while something blocks ----------
+@pytest.mark.parametrize("stray", ["פדגוגי/Rubric-DESKTOP1.md", "Grading part 1 in progress.txt",
+                                   "פדגוגי/Working notes/rubric-DESKTOP1.json"])
+def test_a_conflict_copy_or_running_grading_delivers_nothing(assignment, draft_files, tree_hash, stray):
+    (ped(assignment) / "Rubric.md").write_text("מחוון קיים", encoding="utf-8")
+    (notes(assignment)).mkdir(parents=True, exist_ok=True)
+    (notes(assignment) / "rubric.json").write_text("{}", encoding="utf-8")   # the file a conflict copy is a copy of
+    before = tree_hash(assignment)
+    (assignment / stray).write_text("x", encoding="utf-8")
+    before_with_stray = tree_hash(assignment)
+    files = deliver.from_draft(draft_files)
+    check = deliver.precheck(assignment, files)
+    assert check.blocking
+    with pytest.raises(deliver.NotDelivered):
+        deliver.deliver(assignment, files, by="מתן")
+    assert tree_hash(assignment) == before_with_stray != before
+    assert read(ped(assignment) / "Rubric.md") == "מחוון קיים"
+
+
+def test_grading_that_runs_now_on_this_computer_delivers_nothing(assignment, draft_files, tree_hash):
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="בדיקה"):
+        deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן", grading_now=True)
+    assert tree_hash(assignment) == before
+    assert deliver.precheck(assignment, deliver.from_draft(draft_files), grading_now=True).blocking
+    assert deliver.precheck(assignment, deliver.from_draft(draft_files)).blocking is None
+
+
+def test_a_run_of_another_computer_delivers_nothing(assignment, draft_files, tree_hash):
+    notes(assignment).mkdir(parents=True)
+    (notes(assignment) / paths.RUBRIC_LOCK).write_text("dana (OTHER-PC) 2026-12-23 10:00", encoding="utf-8")
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="dana"):
+        deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert tree_hash(assignment) == before
+
+
+# ---------- the points ----------
+def test_points_change_with_graded_works_needs_their_count(assignment, draft_files_45_55, tree_hash):
+    files = deliver.from_draft(draft_files_45_55)
+    before = tree_hash(assignment)
+    check = deliver.precheck(assignment, files)
+    assert check.changes_points and check.graded == 3
+    assert check.points_now == {A_LABEL: 50, B_LABEL: 50} and check.points_new == {A_LABEL: 45, B_LABEL: 55}
+    with pytest.raises(deliver.PointsChange) as e:
+        deliver.deliver(assignment, files, by="מתן")
+    assert e.value.count == 3
+    assert e.value.now == {A_LABEL: 50, B_LABEL: 50} and e.value.new == {A_LABEL: 45, B_LABEL: 55}
+    with pytest.raises(deliver.PointsChange):
+        deliver.deliver(assignment, files, by="מתן", confirm_points=2)
+    assert tree_hash(assignment) == before
+    out = deliver.deliver(assignment, files, by="מתן", confirm_points=3)
+    assert out["delivered"] and out["points"] == {A_LABEL: 45, B_LABEL: 55}
+    assert details_points(assignment) == {A_LABEL: 45, B_LABEL: 55}
+    assert grade.load_context(assignment, send_solution=False).questions[0].points == 45
+    last = activity_log.read(assignment, "rubric_delivered")[-1]
+    assert last["points_from"] == {A_LABEL: 50, B_LABEL: 50} and last["points_to"] == {A_LABEL: 45, B_LABEL: 55}
+
+
+def test_a_question_total_that_is_not_the_details_needs_a_yes_even_with_no_graded_works(
+        assignment, make_draft, tree_hash):
+    files = deliver.from_draft(make_draft((40, 50)))
+    details_before = grade.read_details(assignment)
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.PointsChange) as e:
+        deliver.deliver(assignment, files, by="מתן")
+    assert e.value.count == 0 and e.value.now[A_LABEL] == 50 and e.value.new[A_LABEL] == 40
+    assert tree_hash(assignment) == before
+    deliver.deliver(assignment, files, by="מתן", confirm_points=0)
+    assert details_points(assignment) == {A_LABEL: 40, B_LABEL: 50}
+    expected = copy.deepcopy(details_before)
+    expected["rubric"]["questions"][0]["points"] = 40
+    assert grade.read_details(assignment) == expected          # every other key and field as it was
+    assert grade.load_context(assignment, send_solution=False).questions[0].points == 40
+
+
+def test_a_yes_for_the_points_does_not_change_which_labels_the_details_have(assignment, make_draft):
+    d = json.loads(read(assignment / paths.INFO))
+    d["rubric"]["questions"][0]["criteria"] = "קריטריון"
+    d["rubric"]["notes"] = "הערה"
+    (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_draft(make_draft((45, 55))), by="מתן", confirm_points=0)
+    after = grade.read_details(assignment)
+    assert [q["label"] for q in after["rubric"]["questions"]] == [A_LABEL, B_LABEL]
+    assert after["rubric"]["questions"][0]["criteria"] == "קריטריון" and after["rubric"]["notes"] == "הערה"
+    assert after["id"] == "99000001" and after["max_grade"] == 100
+
+
+def test_the_official_key_decides_the_points_and_a_rubric_that_disagrees_is_not_delivered(
+        assignment, make_draft, tree_hash):
+    (assignment / paths.OFFICIAL_KEY_TEXT).write_text("המכוון: שאלה 11 היא 50", encoding="utf-8")
+    d = grade.read_details(assignment)
+    d["official_key_points"] = {A_LABEL: 50}
+    (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="המכוון הרשמי") as e:
+        deliver.deliver(assignment, deliver.from_draft(make_draft((40, 60))), by="מתן", confirm_points=0)
+    assert A_LABEL in str(e.value) and B_LABEL not in str(e.value) and not isinstance(e.value, deliver.PointsChange)
+    assert tree_hash(assignment) == before
+    # a rubric that agrees with the key (and moves only a label the key says nothing about) is delivered
+    assert deliver.deliver(assignment, deliver.from_draft(make_draft((50, 60), name="d2")), by="מתן",
+                           confirm_points=0)["delivered"]
+
+
+def test_a_rubric_md_that_was_not_rendered_from_the_rubric_json_is_not_delivered(assignment, make_draft, tree_hash):
+    files = deliver.from_draft(make_draft((45, 55), table=(50, 50)))   # rubric.json says 45/55, the table still 50/50
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="Rubric.md לא נבנה מחדש מ-rubric.json") as e:
+        deliver.deliver(assignment, files, by="מתן", confirm_points=0)
+    assert not isinstance(e.value, deliver.PointsChange) and A_LABEL in str(e.value)
+    assert "50" in str(e.value) and "45" in str(e.value)
+    assert tree_hash(assignment) == before
+
+
+def test_a_delivery_after_which_a_question_has_no_points_is_not_delivered(assignment, make_draft, tree_hash):
+    d = make_draft((0, 50))
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered):
+        deliver.deliver(assignment, deliver.from_draft(d), by="מתן", confirm_points=0)
+    assert tree_hash(assignment) == before
+
+
+def test_without_a_rubric_json_the_points_come_from_the_table_in_the_md_files(assignment, tmp_path, md_for):
+    only_md = tmp_path / "only.md"
+    only_md.write_text(md_for({A_LABEL: 45}, "מחוון בלי json"), encoding="utf-8")
+    check = deliver.precheck(assignment, {"Rubric.md": only_md})
+    assert check.points_new == {A_LABEL: 45, B_LABEL: 50}      # a label the table does not name keeps its points
+    with pytest.raises(deliver.PointsChange) as e:
+        deliver.deliver(assignment, {"Rubric.md": only_md}, by="מתן")
+    assert e.value.count == 0 and e.value.new[A_LABEL] == 45
+
+
+def test_rubric_points_adds_sections_times_count_and_matches_a_label_by_its_end():
+    r = {"questions": [{"n": "11", "points": 20, "sections": [{"points": 5, "count": 2}, {"points": 10}]},
+                       {"n": "קבוצות 12", "points": 30}], "american": [{"n": "13", "points": 7}]}
+    labels = ["דף קבוצות 11", "דף קבוצות 111", "דף קבוצות 12", "דף קבוצות 13", "דף קבוצות 14"]
+    assert deliver.rubric_points(r, labels) == {"דף קבוצות 11": 20, "דף קבוצות 12": 30, "דף קבוצות 13": 7}
+
+
+# ---------- the archive ----------
+def test_a_council_rubric_is_archived_and_edited_files_are_kept(assignment, draft_files):
+    (ped(assignment) / "Rubric.md").write_text("מחוון של המועצה, בלי ההפניה לקובץ המקור", encoding="utf-8")
+    (ped(assignment) / "Solution methods.md").write_text("דרכי פתרון שאדם ערך", encoding="utf-8")
+    notes(assignment).mkdir(parents=True, exist_ok=True)
+    (notes(assignment) / "Rubric v3 (council).md").write_text("ישן", encoding="utf-8")   # N = 1 + the highest v<n>
+    out = deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert read(notes(assignment) / "Rubric v4 (council).md") == "מחוון של המועצה, בלי ההפניה לקובץ המקור"
+    assert read(notes(assignment) / "Solution methods v4.md") == "דרכי פתרון שאדם ערך"
+    assert "Rubric v4 (council).md" in " ".join(out["archived"])
+    assert "מחוון הטיוטה" in read(ped(assignment) / "Rubric.md")
+    # the second delivery: the top Rubric.md is the skill's own (rubric.json in its head): not archived again
+    # and a Solution methods.md that is identical is not archived either
+    out2 = deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert out2["archived"] == []
+    assert sorted(p.name for p in notes(assignment).glob("*v*")) == ["Rubric v3 (council).md", "Rubric v4 (council).md",
+                                                                     "Solution methods v4.md"]
+
+
+def test_changed_findings_and_rubric_json_are_archived_before_they_are_replaced(assignment, draft_files):
+    notes(assignment).mkdir(parents=True, exist_ok=True)
+    (notes(assignment) / "findings.md").write_text("ממצאים ישנים", encoding="utf-8")
+    (notes(assignment) / "rubric.json").write_text('{"old": true}', encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן")
+    assert read(notes(assignment) / "findings v1.md") == "ממצאים ישנים"
+    assert read(notes(assignment) / "rubric v1.json") == '{"old": true}'
+    assert read(notes(assignment) / "findings.md") == "# ממצאים\n"
+
+
+# ---------- the files ----------
+def test_only_markdown_reports_go_to_agents(assignment, draft_files):
+    (draft_files / "Agents" / "photo.jpg").write_bytes(b"\xff\xd8\xff")
+    (draft_files / "Agents" / "grader-1.md").write_text("דוח", encoding="utf-8")
+    files = deliver.from_draft(draft_files)
+    assert "Agents/grader-1.md" in files and "Agents/photo.jpg" not in files
+    files["Agents/photo.jpg"] = draft_files / "Agents" / "photo.jpg"      # even if a caller hands one in
+    deliver.deliver(assignment, files, by="מתן")
+    assert sorted(p.name for p in (notes(assignment) / "Agents").iterdir()) == ["grader-1.md", "solver.md"]
+
+
+def test_from_draft_maps_the_changelog_and_the_grading_notes(draft_files):
+    (draft_files / "הערות לבדיקה.md").write_text("הערה לבוט", encoding="utf-8")
+    files = deliver.from_draft(draft_files)
+    assert files["changelog"] == draft_files / "Rubric PDF changelog.md"
+    assert files["הערות לבדיקה.md"] == draft_files / "הערות לבדיקה.md"
+    assert {"rubric.json", "Rubric.md", "Rubric.pdf", "Solutions.md", "Solution methods.md", "findings.md",
+            "Agents/solver.md"} <= set(files)
+
+
+def test_a_missing_or_unknown_file_is_not_delivered(assignment, tmp_path, tree_hash):
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered):
+        deliver.deliver(assignment, {"Rubric.md": tmp_path / "nope.md"}, by="מתן")
+    (tmp_path / "x.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(deliver.NotDelivered):
+        deliver.deliver(assignment, {"../evil.md": tmp_path / "x.txt"}, by="מתן")
+    assert tree_hash(assignment) == before
+
+
+def _work(tmp_path: Path) -> Path:
+    w = tmp_path / "work"
+    (w / "inputs").mkdir(parents=True)
+    (w / "agents").mkdir()
+    for rel, body in {"rubric.json": "{}", "Rubric.md": "md", "rubric.pdf": "pdf", "inputs/Solutions.md": "sol",
+                      "Solution methods.md": "methods", "CHANGELOG.md": "log", "agents/errors-summary.md": "err",
+                      "agents/solver.md": "s", "agents/grader-1.md": "g", "agents/calibration-input.md": "c",
+                      "agents/calibration-2.md": "c2", "agents/pic.jpg": "j", "rubric.tex": "tex"}.items():
+        (w / rel).write_text(body, encoding="utf-8")
+    return w
+
+
+def test_from_work_reads_the_skills_layout(tmp_path):
+    w = _work(tmp_path)
+    assert deliver.from_work(w) == {
+        "rubric.json": w / "rubric.json", "Rubric.md": w / "Rubric.md", "Rubric.pdf": w / "rubric.pdf",
+        "Solutions.md": w / "inputs" / "Solutions.md", "Solution methods.md": w / "Solution methods.md",
+        "findings.md": w / "agents" / "errors-summary.md", "changelog": w / "CHANGELOG.md",
+        "Agents/solver.md": w / "agents" / "solver.md", "Agents/grader-1.md": w / "agents" / "grader-1.md"}
+    (w / "Rubric.md").unlink()
+    (w / "inputs" / "Solutions.md").unlink()
+    assert "Rubric.md" not in deliver.from_work(w) and "Solutions.md" not in deliver.from_work(w)
+
+
+# ---------- the command line ----------
+def _work_of(tmp_path, make_draft, points=(50, 50), table=None) -> Path:
+    d = make_draft(points, table, name="forwork")
+    w = tmp_path / "w2"
+    (w / "inputs").mkdir(parents=True)
+    (w / "agents").mkdir()
+    (w / "rubric.json").write_bytes((d / "rubric.json").read_bytes())
+    (w / "Rubric.md").write_bytes((d / "Rubric.md").read_bytes())
+    (w / "rubric.pdf").write_bytes((d / "Rubric.pdf").read_bytes())
+    (w / "CHANGELOG.md").write_text("סבב 1", encoding="utf-8")
+    return w
+
+
+def test_the_command_line_exit_codes(assignment, make_draft, tmp_path, capsys):
+    ok = _work_of(tmp_path, make_draft)
+    assert cli.main(["deliver", "99000001", "--work", str(ok), "--line", "סבב 2"]) == 0
+    out = capsys.readouterr().out
+    assert "Rubric.md" in out
+    assert read(notes(assignment) / "Rubric PDF changelog.md").rstrip().endswith("סבב 2")
+
+    moved = _work_of(tmp_path / "m", make_draft, (45, 55))
+    from moodle import grades
+    grades.write_file(assignment / "Grades.csv", {f"{n:04d}": {"grade": "80", "feedback": "x"} for n in (1, 2, 3)})
+    assert cli.main(["deliver", "99000001", "--work", str(moved)]) == 2
+    out = capsys.readouterr().out
+    assert "3" in out and "--confirm-points 3" in out
+    assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}
+    assert cli.main(["deliver", "99000001", "--work", str(moved), "--confirm-points", "2"]) == 2
+    capsys.readouterr()
+    assert cli.main(["deliver", "99000001", "--work", str(moved), "--confirm-points", "3"]) == 0
+    assert details_points(assignment) == {A_LABEL: 45, B_LABEL: 55}
+    capsys.readouterr()
+
+    (assignment / "Grading part 1 in progress.txt").write_text("x", encoding="utf-8")
+    assert cli.main(["deliver", "99000001", "--work", str(ok)]) == 1
+    assert "Grading part" in capsys.readouterr().out
+    (assignment / "Grading part 1 in progress.txt").unlink()
+    assert cli.main(["deliver", "99000001", "--work", str(tmp_path / "no such folder")]) == 1
+    assert capsys.readouterr().out.strip()
+    assert cli.main(["deliver", "11111111", "--work", str(ok)]) == 1
+    assert capsys.readouterr().out.strip()
+
+
+def test_a_first_rubric_needs_no_yes_for_points(assignment, make_draft):
+    d = grade.read_details(assignment)
+    d["rubric"]["questions"][0]["points"] = 0          # a question with no points yet: nothing was graded on it
+    (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    assert not deliver.precheck(assignment, deliver.from_draft(make_draft())).changes_points
+    deliver.deliver(assignment, deliver.from_draft(make_draft()), by="מתן")
+    assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}
+    assert grade.load_context(assignment, send_solution=False).no_rubric == ""

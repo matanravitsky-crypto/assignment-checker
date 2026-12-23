@@ -9,7 +9,7 @@ INTERFACE = {
         "GradingError", "NoApiKey", "NoRubric", "ClaudeLimit", "is_limit",
         # המחוון, המכוון וחומר הבדיקה
         "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",
-        "parse_points",
+        "parse_points", "pedagogy_files", "pedagogy_text", "pedagogy_points",
         "KEY_MEDIA", "SOLUTION",
         # מה שהבדיקה כתבה
         "read_grades", "read_notes", "notes_path", "marked_files", "is_approved", "number_key",
