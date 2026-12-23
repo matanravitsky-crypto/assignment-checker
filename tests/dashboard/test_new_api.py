@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from urllib.parse import quote
 
 from moodle import course_settings, paths
@@ -201,6 +202,61 @@ def test_a_course_id_is_taken_only_as_the_state_spells_it(server, root):
         assert st == 404, bad
     _nothing_written(root)
     assert call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}")[0] == 200
+
+
+def _case_insensitive_disk(monkeypatch, root):
+    """The data folder as macOS sees it (APFS, case-insensitive): any case of a name opens the folder, and
+    Path.resolve() keeps the case as typed (posixpath.realpath resolves links only, unlike Windows' ntpath). A listing
+    still gives the names as stored. Built on this disk, so the property holds on every OS, not only on the Mac runner."""
+    import os
+
+    from dashboard import folder_view
+    root_abs = Path(os.path.abspath(root))
+    is_dir, is_course = Path.is_dir, folder_view.is_course
+
+    def stored(p: Path) -> Path | None:  # the folder a case-insensitive disk opens for p, or None
+        rel = os.path.relpath(os.path.abspath(p), root_abs)
+        if rel == "." or rel.startswith(".."):
+            return Path(os.path.abspath(p))
+        cur = root_abs
+        for part in Path(rel).parts:
+            try:
+                found = [n for n in os.listdir(cur) if n.casefold() == part.casefold()]
+            except OSError:
+                return None
+            if not found:
+                return None
+            cur = cur / found[0]
+        return cur
+
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self)))
+    monkeypatch.setattr(Path, "is_dir", lambda self: (lambda s: s is not None and is_dir(s))(stored(self)))
+    monkeypatch.setattr(folder_view, "is_course", lambda d: (lambda s: s is not None and is_course(s))(stored(d)))
+
+
+def test_a_course_id_in_another_case_is_refused_also_where_the_disk_keeps_the_typed_case(root, monkeypatch):
+    """macOS: "2026-2027/A/linear algebra" opens the Linear Algebra folder and resolve() gives it back as typed, so a
+    check by resolve() alone lets it through. The names are checked against the folder's listing instead."""
+    from dashboard import new_api
+    year, sem = PERIOD.split("/")
+    _case_insensitive_disk(monkeypatch, root)
+    assert (root / year / sem / "linear algebra").is_dir()  # the simulated disk opens it, like APFS
+    assert new_api._course_dir(root, COURSE) == root / COURSE
+    for bad in (f"{year}/{sem}/linear algebra", f"{year}/{sem}/LINEAR ALGEBRA", f"{year}/{sem}/Linear algebra",
+                f"{year}/{sem}/discrete mathematics", f"{year}/{sem}/{LINEAR}."):
+        try:
+            new_api._course_dir(root, bad)
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError(f"{bad} was taken for a course folder")
+        got, st = new_api.get(root, "/api/new/course-settings", {"course": [bad]})
+        assert st == 404 and got["error"], bad
+        got, st = new_api.post(root, "/api/new/course-settings", {"course": bad, "settings": {"level": "strict"}})
+        assert st == 404 and got["error"], bad
+        got, st = new_api.post(root, "/api/new/reviewed", {"course": bad, "assignment": HW, "numbers": ["0001"], "seen": True})
+        assert st == 404, bad
+    _nothing_written(root)
 
 
 def test_course_settings_and_their_own_policy_are_per_semester(server, root):

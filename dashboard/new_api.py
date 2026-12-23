@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 from http import HTTPStatus
 from pathlib import Path
 
@@ -54,16 +55,23 @@ def _course_parts(course) -> tuple[str, str, str] | None:
 def _course_dir(root: Path, course) -> Path:
     """The course FOLDER of one semester, `<year>/<semester>/<course>` under the data root, named by its id (_course_parts)
     and one the site shows as a course (folder_view.courses and is_course: not hidden, a known course or one with an
-    assignment). The folder on disk must carry exactly these names (a case or a trailing dot that Windows would still
-    open is refused), so the course the gate checks (permissions.course_of: paths.course_name of this same string) is
-    the one read or written here. Anything else is FileNotFoundError before anything is written."""
+    assignment). The folder on disk must carry exactly these names (a case or a trailing dot that Windows or macOS
+    would still open is refused), so the course the gate checks (permissions.course_of: paths.course_name of this same
+    string) is the one read or written here. Anything else is FileNotFoundError before anything is written.
+    Each name is looked up in its parent's listing, which gives the names as stored on every OS: resolve() gives back
+    the stored case on Windows only (macOS keeps the case as typed, and its disks are case-insensitive). resolve() is
+    still checked, so a link out of the data folder is refused."""
     parts = _course_parts(course)
     if parts is None:
         raise FileNotFoundError("הקורס לא נמצא בתיקייה")
     d = Path(root).joinpath(*parts)
     try:
+        listed, here = True, Path(root)
+        for name in parts:  # one listing per level: year in the root, semester in the year, course in the semester
+            listed = listed and name in os.listdir(here)
+            here = here / name
         real = d.resolve()
-        ok = (d.is_dir() and real.parts[-3:] == parts and real.parent.parent.parent == Path(root).resolve()
+        ok = (listed and d.is_dir() and real.parts[-3:] == parts and real.parent.parent.parent == Path(root).resolve()
               and folder_view.is_course(d))
     except OSError:
         ok = False
