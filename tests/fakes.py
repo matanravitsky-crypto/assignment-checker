@@ -100,6 +100,20 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
     `rubric`) gets a valid rubric for the labels its own prompt names, the new grader (`guesses`) two guesses on the first work
     it was given, any other role a short report (`text`). Tests only; it imports nothing above `moodle`."""
     props = set((schema or {}).get("properties") or {})
+    if "markdown" in props and "points" in props:          # an imported rubric (schemas.IMPORT): a text source is given back as it is
+        import re
+        text = next((Path(p).read_text(encoding="utf-8") for p in inputs if Path(p).name == "source.txt"), None)
+        if text is None:                                   # pages: three made-up questions of Assignment 1 and one doubtful word
+            text = ("# מחוון מיובא\n\n| שאלה | נק' |\n|---|---|\n| וקטורים 3 | 30 |\n| וקטורים 5 | 30 |\n| וקטורים 8 | 40 |\n\n"
+                    "## וקטורים 3\n\n| 3.1 | מכפלה סקלרית שגויה | −5 |\n| 3.2 | חסר נימוק | −2 |\n\n## וקטורים 8\n\n| 8.1 | [?] בהיטל | −5 |\n")
+        rows = []
+        for line in text.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.lstrip().startswith("|") and len(cells) >= 2 and re.fullmatch(r"\d+(\.\d+)?", cells[1]):
+                rows.append((cells[0], float(cells[1])))
+        points = [{"label": label, "points": int(p) if p.is_integer() else p} for label, p in rows]
+        return {"markdown": text, "points": points, "unsure": ["[?] בהיטל: לא ברור אם 5 או 6"] if "[?]" in text else [],
+                "total": sum(p["points"] for p in points)}
     if "voices" in props:                                  # a remark round (schemas.ROUND): one patch on the first section it was given
         import json
         part = next((Path(p) for p in inputs if Path(p).name == "rubric-part.json"), None)

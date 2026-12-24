@@ -2581,5 +2581,69 @@ test("pending remarks: isolated per assignment, added once, kept on anything but
   assert.strictEqual(q.length, 3);                                                              // the input list is never changed
 });
 
+// ---------- importing an existing rubric (Task 11, item 18) ----------
+test("rubricPhase: an import is its own phase, a running one and a stopped one, and never a build, an approve or an approved draft", () => {
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "import" }, draft: { kind: "imported", step: "importing" }, lock: { who: "x" } }), "importing");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "import" } }), "importing");                      // before the draft is read
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "import", error: "x" }, draft: { kind: "imported", step: "importing" } }), "importing");
+  assert.strictEqual(NM.rubricPhase({ job: null, draft: { kind: "imported", step: "importing" } }), "importing");      // a restart lost the job
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "import" }, draft: { kind: "imported", step: "dilemmas" } }), "dilemmas");
+  assert.strictEqual(NM.rubricPhase({ job: null, draft: { kind: "imported", step: "approve" }, file: { md: "rendered", approved: true } }), "approve");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "import" }, file: { md: "rendered", approved: true } }), "importing");
+  assert.deepStrictEqual(NM.rubricSteps("importing").map((s) => s.state), ["now", "wait", "wait", "wait"]);
+});
+
+test("import: which files, and what it costs before the yes", () => {
+  assert.deepStrictEqual(NM.IMPORT_ACCEPT, [".pdf", ".png", ".jpg", ".jpeg", ".docx", ".md", ".txt"]);
+  assert.strictEqual(NM.IMPORT_MAX, 30000000);
+  assert.strictEqual(NM.importCheck("rubric.PDF", 1000), "");
+  assert.strictEqual(NM.importCheck("a.b.docx", 1000), "");
+  for (const [name, size] of [["rubric.exe", 10], ["rubric", 10], ["rubric.pdf", 0], ["rubric.pdf", 30000001], ["", 5], [".md", 5]])
+    assert.notStrictEqual(NM.importCheck(name, size), "", `${name} ${size}`);
+  assert.strictEqual(NM.importCheck("rubric.pdf", 30000000), "");
+  // tokens from the size: 6,000 for the brief and the answer's shape; a PDF page (about 150 KB) is 3,000 (read as an image, written back),
+  // an image is one page, text is read once and written once (about 3 bytes a token); rounded up to a thousand
+  assert.strictEqual(NM.importTokens("r.pdf", 300000), 12000);
+  assert.strictEqual(NM.importTokens("r.pdf", 10), 9000);
+  assert.strictEqual(NM.importTokens("r.png", 4000000), 9000);
+  assert.strictEqual(NM.importTokens("r.md", 3000), 8000);
+  assert.strictEqual(NM.importTokens("r.txt", 3001), 9000);
+  assert.ok(NM.importTokens("r.pdf", 20000000) > NM.importTokens("r.pdf", 3000000));
+  const line = NM.importCostLine("r.pdf", 300000);
+  assert.ok(line.includes("≈ 12,000 טוקנים") && line.includes("Claude"), line);
+  const ask = NM.importAsk("r.pdf", 300000, false);
+  assert.ok(ask.startsWith(line) && ask.includes("r.pdf") && ask.trim().endsWith("?"), ask);
+  assert.ok(NM.importAsk("r.pdf", 300000, true).includes("הטיוטה הקיימת"));
+  assert.ok(!NM.importAsk("r.pdf", 300000, false).includes("הטיוטה הקיימת"));
+});
+
+test("importRows: the import's points against what grading uses now", () => {
+  const info = { points: [{ label: "קבוצות 11", points: 25, match: "דף קבוצות 11" }, { label: "קבוצות 12", points: 20, match: "דף קבוצות 12" }, { label: "שאלה 9", points: 5, match: null }] };
+  const rows = NM.importRows(info, { "דף קבוצות 11": 20, "דף קבוצות 12": 20, "דף מרוכבים 6": 10 });
+  assert.deepStrictEqual(rows.map((r) => [r.label, r.got, r.expected, r.ok]), [["קבוצות 11", 25, 20, false], ["קבוצות 12", 20, 20, true],
+    ["שאלה 9", 5, null, false], ["דף מרוכבים 6", null, 10, false]]);
+  assert.deepStrictEqual(rows.map((r) => r.kind), ["differs", "same", "unmatched", "missing"]);
+  assert.deepStrictEqual(NM.importRows({ points: [] }, {}), []);
+  assert.deepStrictEqual(NM.importRows(null, null), []);
+});
+
+test("approveGates for an imported draft: an unmatched label blocks, a [?] left in the text only warns", () => {
+  const ok = { draft: { rendered: true, kind: "imported" }, table: { kind: "imported", problems: [], unmatched: [], markdown: "# x" }, dilemmas: { open: 0 }, samples: { count: 5 } };
+  assert.deepStrictEqual(NM.approveGates(ok), []);
+  const bad = { ...ok, table: { ...ok.table, problems: ["שאלה 9 לא מתאימה לאף שאלה של המטלה"], unmatched: ["שאלה 9"] } };
+  const gates = NM.approveGates(bad);
+  assert.deepStrictEqual(gates.map((g) => g.blocking), [true]);
+  assert.ok(gates[0].text.includes("שאלה 9"));
+  const unsure = NM.approveGates({ ...ok, table: { ...ok.table, markdown: "| 8.1 | [?] בהיטל | −5 |" } });
+  assert.deepStrictEqual(unsure.map((g) => g.blocking), [false]);
+});
+
+test("jobLine and the api: an import has its own wording and calls", () => {
+  assert.ok(NM.jobLine({ phase: "import" }).includes("מתמללים"));
+  assert.ok(NM.jobLine({ phase: "lint" }).length > 0);
+  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(api.includes('"api/new/rubric/import"') && api.includes('"api/new/rubric/import-text"') && api.includes("confirm: true"));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

@@ -130,11 +130,13 @@ def section(path: Path, heading: str) -> str:
 
 
 def script(name: str) -> Path:
-    """הנתיב של scripts/<name>.py בסקיל."""
-    path = SKILL / "scripts" / f"{name}.py"
-    if not path.is_file():
-        raise SkillChanged(f"הסקיל rubric-builder השתנה: אין scripts/{name}.py")
-    return path
+    """הנתיב של scripts/<name>.py בסקיל, ואם אין כזה שם, בסקריפטים של מפעל הסקילים (rubric-to-grader-factory:
+    `rubric_lint`, שבודק מחוון ארוך לפני ייבוא)."""
+    for folder in (SKILL, FACTORY):
+        path = folder / "scripts" / f"{name}.py"
+        if path.is_file():
+            return path
+    raise SkillChanged(f"הסקיל rubric-builder השתנה: אין scripts/{name}.py")
 
 
 def load(name: str) -> ModuleType:

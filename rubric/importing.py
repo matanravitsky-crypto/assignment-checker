@@ -1,0 +1,411 @@
+"""מחוון שכבר קיים (PDF, תמונה, Word, Markdown או טקסט) נכנס לאתר כטיוטה: תמלול מילה במילה, בדיקה של Python והשוואה לניקוד
+של המטלה, ומסירה עם הקובץ המקורי (item 18).
+
+1. `save_source` שומרת את הקובץ שהועלה ב-`Draft/Source/` (שם בלי נתיב, סוגים מוכרים וגודל סביר) ופותחת טיוטה בשלב
+   "importing". טיוטה קיימת לא נדרסת: רק עם `restart` היא עוברת הצידה (`draft.set_aside`, `Working notes/Earlier drafts/`).
+2. `run_import` רצה מהחוט של עבודת הרקע ומחזיקה את המטלה (`draft.holding`): PDF או תמונה הופכים לתמונות עמודים
+   (`build.pages`), Word עובר ב-`grade.docx_text` ו-`.md`/`.txt` נמסרים כ-`source.txt`. ריצה אחת של Claude (ההוראות הן
+   `references/brief-rubric-from-pdf.md` של מפעל הסקילים ופסקה שמחליפה את שלבי הכתיבה שלו: התפקיד רק מחזיר טקסט) מחזירה את
+   ה-Markdown, טבלת הניקוד, כל `[?]` והסך. הכול עובר `privacy.scrub` עם שמות העבודות של המטלה לפני שנכתב. אחר כך Python
+   מריץ את `rubric_lint` על תיקייה זמנית (ה-Rubric.md, והפרטים עם `rubric.questions` מהנקודות שהותאמו: ההכרעה P21), ושאלות
+   פתוחות, סתירות וסעיפים בלי שורות שלו, ופריטי ה-`unsure` של התמלול, נכנסים לדילמות (`lint`, `import`). הטיוטה מסתיימת ב-step
+   "dilemmas", `rendered_from = "imported"`: `Rubric.md` הוא התמלול, `Rubric.pdf` הוא ה-PDF שהועלה (רק כשהמקור PDF).
+3. `match_points` מתאימה את תוויות הניקוד של המחוון לתוויות של המטלה בכללים של `deliver.label_matches` (המיפוי היחיד: שם
+   מלא, ואחריו סוף התווית אחרי רווח, "8א" של "וקטורים 8א"; תווית שמתאימה ליותר משאלה אחת נדחית). תווית שלא התאימה לכלום, או
+   התאימה לשתיים, חוסמת אישור (`refuse_unmatched`, וגם `review`, מיד אחרי הייבוא ואחרי כל שמירה של הטקסט). ערך שונה מהפרטים
+   אינו חסימה: האישור עובר דרך `PointsChange` ו"כן" של אדם (Task 6).
+4. `save_text` שומרת עריכה של ה-Rubric.md (מנוקה משמות) וקוראת מחדש את טבלת הניקוד שבו.
+
+הקובץ המקורי נמסר ל-`Working notes/Imported/` (`deliver.from_draft`). `Assignment details.json` לא נכתב מכאן אף פעם.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import re
+import shutil
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from grading import claude_jobs, grade
+from moodle import atomic, paths
+
+from . import build, deliver, dilemmas, draft, edit, privacy, schemas, skill
+
+ACCEPT = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".md", ".txt"}
+MAX_BYTES = 30_000_000
+MAX_TEXT = 500_000                      # תווים בטקסט של מחוון שנשמר מהמסך
+KIND = edit.IMPORTED                    # "imported": ה-kind של State.json ו-`rendered_from` של טיוטה מיובאת
+INFO = "Import.json"                    # בטיוטה: מה שהתמלול החזיר ({source, points, unsure, total}), מספרים ותוויות בלבד
+BRIEF = "brief-rubric-from-pdf.md"
+ANCHORS = ("Rubric.md", "[?]", "rubric_lint.py")        # מה שהפסקה שלמטה מחליפה: נעלם מההוראות = SkillChanged
+OVERRIDE = """
+
+---
+
+**This run overrides the writing steps above (steps 2 and 3, and the lint of step 4).** Do not write any file and do not run any \
+script: Python writes the files and runs `rubric_lint.py` after you answer. Read the file as step 1 says (the page images are in \
+`pages/`, or the whole text is `source.txt`). Return the structured answer:
+- `markdown`: the whole `Rubric.md` of step 2, word for word, with the points table first;
+- `points`: that points table as `{label, points}`, one entry per question or section that has its own points, the label exactly \
+as the rubric writes it;
+- `unsure`: every `[?]` you wrote, one line each saying where it is and what is unclear (an empty list when there is none);
+- `total`: the total points the rubric states.
+No student name, ID number or email in any of it.
+"""
+
+NO_NAME = "חסר שם לקובץ"
+BAD_TYPE = "סוג הקובץ {ext} לא נתמך. אפשר: {accept}"
+TOO_BIG = f"הקובץ גדול מדי (עד {MAX_BYTES // 1_000_000} MB)"
+EMPTY_FILE = "הקובץ ריק"
+HAS_DRAFT = ("כבר יש טיוטה של המחוון. ייבוא פותח טיוטה חדשה: מי שרוצה, מתחיל מחדש, והטיוטה הקיימת עוברת הצידה "
+             "(Working notes/Earlier drafts) ולא נמחקת")
+NOT_IMPORTING = "אין ייבוא שמחכה לריצה: מעלים את הקובץ מההתחלה"
+NOT_IMPORTED = "הטיוטה הזו לא יובאה מקובץ"
+STILL_RUNNING = "הייבוא עוד לא הסתיים: מחכים לו, או מעלים את הקובץ מחדש"
+EMPTY_TEXT = "המחוון ריק: אין מה לשמור"
+TOO_LONG = f"הטקסט ארוך מדי (עד {MAX_TEXT:,} תווים)"
+UNREADABLE = "הקובץ לא נקרא כמסמך תקין. מעלים אותו שוב, או בוחרים קובץ אחר"
+EMPTY_SOURCE = "בקובץ אין טקסט"
+EMPTY_ANSWER = "התמלול חזר ריק: לא נשמר כלום. אפשר להעלות שוב"
+NO_POINTS = "בתמלול אין טבלת ניקוד: בלי ניקוד לכל שאלה אי אפשר למסור מחוון. אפשר להעלות שוב או להוסיף את הטבלה בטקסט"
+LINK = "הניקוד והשאלות של המטלה נקבעים במסך 'פרטי המטלה' (#details)"
+LOG_LINE = "- יובא מ-{source} ({by}, {date})"
+
+
+def _clean(x: float) -> int | float:
+    return int(x) if float(x).is_integer() else float(x)
+
+
+def _fmt(x) -> str:
+    return str(_clean(x))
+
+
+# ---------- the upload ----------
+def _safe_name(name) -> str:
+    """שם הקובץ בלי נתיב ובלי תווים שאסורים בשם; ValueError אם אין שם או שהסוג לא מוכר."""
+    if not isinstance(name, str):
+        raise ValueError(NO_NAME)
+    base = re.split(r"[\\/]", name)[-1]
+    base = re.sub(r"[\x00-\x1f<>:\"|?*]", "_", base).strip().strip(".").strip()
+    if base in ("", ".", ".."):
+        raise ValueError(NO_NAME)
+    path = Path(base)
+    if path.suffix.lower() not in ACCEPT or not path.stem.strip():
+        raise ValueError(BAD_TYPE.format(ext=path.suffix.lower() or base, accept=", ".join(sorted(ACCEPT))))
+    return path.stem[:100] + path.suffix
+
+
+def check_upload(name, size: int) -> str:
+    """השם המנוקה של קובץ שמותר להעלות; ValueError (בעברית) כשהסוג לא מוכר, הוא ריק או גדול מדי."""
+    safe = _safe_name(name)
+    if size <= 0:
+        raise ValueError(EMPTY_FILE)
+    if size > MAX_BYTES:
+        raise ValueError(TOO_BIG)
+    return safe
+
+
+def save_source(a_dir: Path, name: str, data: bytes, by: str, *, restart: bool = False) -> Path:
+    """שומרת את הקובץ שהועלה ב-`Draft/Source/` ופותחת טיוטה מיובאת בשלב "importing". הקובץ נבדק לפני שנכתב כל דבר.
+    טיוטה קיימת (גם תיקייה בלי State.json) לא נדרסת: בלי `restart` זו `ValueError`, ועם `restart` היא עוברת הצידה. `draft.Busy`
+    או `draft.Conflict` כשמישהו אחר מחזיק את המטלה. מחזירה את נתיב הקובץ."""
+    a_dir = Path(a_dir)
+    safe = check_upload(name, len(data))
+    with draft.writing(a_dir):
+        if draft.read_state(a_dir) is not None or draft.draft_dir(a_dir).exists():
+            if not restart:
+                raise ValueError(HAS_DRAFT)
+            draft.set_aside(a_dir)
+        target = draft.draft_dir(a_dir) / draft.SOURCE / safe
+        atomic.write_atomic(target, data)
+        draft.write_state(a_dir, kind=KIND, step="importing", by=by, source=safe,
+                          opened_at=datetime.now().isoformat(timespec="seconds"))
+    return target
+
+
+# ---------- the points against the assignment's ----------
+def _resolve(points: list[dict], labels: list[str]) -> list[dict]:
+    """לכל נקודה של המחוון `{label, points}` (בסדר שלה): `{"label", "points", "match", "why"}`. `match` היא התווית היחידה של
+    המטלה שהיא קובעת לפי `deliver.label_matches` (המיפוי היחיד), או None והסיבה ב-`why`: אין התאמה, התאמה לכמה תוויות, או
+    תווית של המטלה שנתפסה כבר בידי נקודה קודמת."""
+    out: list[dict] = []
+    taken: dict[str, str] = {}
+    for p in points:
+        label = str(p.get("label") or "").strip()
+        found = deliver.label_matches({"n": label, "points": p.get("points")}, labels) if label else []
+        mine = [m["label"] for m in found]
+        match, why = None, ""
+        if not label:
+            why = "שורה בטבלת הניקוד בלי תווית"
+        elif not mine:
+            why = f"{label} במחוון לא מתאים לאף שאלה של המטלה ({', '.join(labels)})"
+        elif len(mine) > 1:
+            why = f"{label} במחוון מתאים ליותר משאלה אחת במטלה ({', '.join(mine)})"
+        elif mine[0] in taken:
+            why = f"{label} ו-{taken[mine[0]]} במחוון מתאימים לאותה שאלה ({mine[0]})"
+        else:
+            match = mine[0]
+            taken[match] = label
+        out.append({"label": label, "points": found[0]["points"] if match else p.get("points"), "match": match, "why": why})
+    return out
+
+
+def match_points(points: list[dict], labels: list[str]) -> tuple[dict[str, float], list[str]]:
+    """(`matched`, `unmatched`): `matched` תווית של המטלה -> הניקוד שהמחוון נותן לה, `unmatched` התוויות של המחוון (כמו
+    שנכתבו, בסדר שלהן) שלא התאימו לשאלה אחת בדיוק. הכללים הם של `deliver.label_matches`, לא חיתוך מחרוזות משלנו."""
+    got = _resolve(points, labels)
+    return ({r["match"]: r["points"] for r in got if r["match"]}, [r["label"] for r in got if not r["match"]])
+
+
+# ---------- reading and writing the draft ----------
+def _names(a_dir: Path) -> list[str]:
+    """כל השמות (ובסדר הפוך) של עבודות המטלה, מטבלת המפתח: מה ש-`privacy.scrub` מוחקת מטקסט שהתמלול כתב."""
+    return sorted({n for names in grade.student_names(a_dir).values() for n in names}, key=len, reverse=True)
+
+
+def _info(a_dir: Path) -> dict:
+    info = atomic.read_json(draft.draft_dir(a_dir) / INFO)
+    return info if isinstance(info, dict) else {}
+
+
+def _state(a_dir: Path) -> dict:
+    state = draft.read_state(a_dir)
+    if state is None or state.get("kind") != KIND:
+        raise ValueError(NOT_IMPORTED)
+    return state
+
+
+def _valid_points(raw) -> list[dict]:
+    out = []
+    for p in raw if isinstance(raw, list) else []:
+        try:
+            value = float(p.get("points"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value >= 0 and isinstance(p.get("label"), str):
+            out.append({"label": p["label"].strip(), "points": _clean(value)})
+    return out
+
+
+def review(a_dir: Path) -> dict:
+    """מה שמסך האישור של מחוון מיובא מציג, ומה חוסם: {kind, step, source, markdown, points: [{label, points, match}],
+    now: {תווית: ניקוד היום}, unmatched, unsure, problems (חוסמים), warnings, pdf}. הניקוד של התוויות שלא התאימו נשאר, כדי
+    שהמסך יראה אותן; `ValueError` כשהטיוטה אינה מיובאת או שאין למטלה ניקוד לכל שאלה (`edit.question_points`)."""
+    a_dir = Path(a_dir)
+    state = _state(a_dir)
+    info = _info(a_dir)
+    folder = draft.draft_dir(a_dir)
+    md = folder / paths.RUBRIC_MD
+    markdown = md.read_text(encoding="utf-8-sig") if md.is_file() else ""
+    now = edit.question_points(a_dir)
+    got = _resolve(_valid_points(info.get("points")), list(now))
+    matched = {r["match"] for r in got if r["match"]}
+    problems = [r["why"] for r in got if r["why"]]
+    warnings = [f"{label} בפרטי המטלה ואין לו שורה במחוון המיובא" for label in now if label not in matched]
+    stated, summed = info.get("total"), sum(float(r["points"] or 0) for r in got)
+    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and got and abs(float(stated) - summed) > 1e-9:
+        warnings.append(f"סכום הניקוד בטבלה ({_fmt(summed)}) שונה מהסך שהמחוון אומר ({_fmt(stated)})")
+    return {"kind": KIND, "step": state.get("step"), "source": state.get("source") or info.get("source") or "",
+            "markdown": markdown,
+            "points": [{"label": r["label"], "points": r["points"], "match": r["match"]} for r in got], "now": now,
+            "unmatched": [r["label"] for r in got if not r["match"]],
+            "unsure": [u for u in info.get("unsure") or [] if isinstance(u, str)], "problems": problems,
+            "warnings": warnings, "pdf": (folder / paths.RUBRIC_PDF).is_file()}
+
+
+def refuse_unmatched(a_dir: Path) -> None:
+    """`deliver.NotDelivered` כשהייבוא לא הסתיים או כשיש תווית במחוון שלא מתאימה לשאלה אחת של המטלה (שם אותה, ומפנה למסך
+    פרטי המטלה). ערך שונה מהפרטים לא נעצר כאן: הוא `PointsChange` במסירה."""
+    state = _state(Path(a_dir))
+    if state.get("step") == "importing":
+        raise deliver.NotDelivered(STILL_RUNNING)
+    try:
+        got = review(a_dir)
+    except ValueError as e:
+        raise deliver.NotDelivered(str(e)) from e
+    if got["problems"]:
+        raise deliver.NotDelivered("\n".join([*got["problems"], LINK]))
+
+
+_TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$")
+
+
+def table_points(markdown: str) -> list[dict]:
+    """טבלת הניקוד שבראש ה-Rubric.md ("| שאלה | נק' |"): `[{label, points}]` מהשורות שלה, בלי שורת הסך. ריקה כשאין טבלה."""
+    out: list[dict] = []
+    inside = False
+    for line in markdown.splitlines():
+        m = _TABLE_ROW.match(line)
+        if not m:
+            if inside:
+                break
+            continue
+        cells = [c.strip().strip("*`").strip() for c in m.group(1).split("|")]
+        if not inside:
+            inside = len(cells) >= 2 and "נק" in "".join(cells[1:])
+            continue
+        if set("".join(cells)) <= set("-: "):
+            continue
+        number = next((c for c in cells[1:] if re.fullmatch(r"\d+(?:\.\d+)?", c)), None)
+        if number is not None and cells[0] and "סה" not in cells[0]:
+            out.append({"label": cells[0], "points": _clean(float(number))})
+    return out
+
+
+def save_text(a_dir: Path, markdown: str, by: str) -> dict:
+    """שומרת עריכה של ה-Rubric.md של טיוטה מיובאת (בלי שמות, מיילים ומספרי זהות) וקוראת מחדש את טבלת הניקוד שבו; מחזירה
+    `review`. שמירה שעדיין יש בה תווית שלא התאימה נשמרת וקובעת `unmatched`: כך מתקנים אותה. `ValueError` על טקסט ריק או ארוך
+    מדי, טיוטה שאינה מיובאת, או ייבוא שעוד רץ."""
+    a_dir = Path(a_dir)
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise ValueError(EMPTY_TEXT)
+    if len(markdown) > MAX_TEXT:
+        raise ValueError(TOO_LONG)
+    if _state(a_dir).get("step") == "importing":
+        raise ValueError(STILL_RUNNING)
+    text = privacy.scrub(markdown.replace("\r\n", "\n"), _names(a_dir)).strip() + "\n"
+    found = table_points(text)
+    with draft.writing(a_dir):
+        atomic.write_atomic(draft.draft_dir(a_dir) / paths.RUBRIC_MD, text)
+        info = _info(a_dir)
+        if found:
+            info["points"] = found
+            info["total"] = _clean(sum(p["points"] for p in found))
+        atomic.write_json_atomic(draft.draft_dir(a_dir) / INFO, info)
+        got = review(a_dir)
+        draft.write_state(a_dir, edited_by=by, edited_at=datetime.now().isoformat(timespec="seconds"), unmatched=got["unmatched"])
+    return got
+
+
+# ---------- the run ----------
+def prompt() -> str:
+    """ההוראות של התפקיד: `references/brief-rubric-from-pdf.md` של מפעל הסקילים כמו שהוא, ואחריו פסקה שמחליפה את שלבי
+    הכתיבה שלו. `SkillChanged` כשהקובץ חסר או שאחד העוגנים שהפסקה מחליפה נעלם ממנו."""
+    path = skill.FACTORY / "references" / BRIEF
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as e:
+        raise skill.SkillChanged(f"מפעל הסקילים השתנה: הקובץ references/{BRIEF} לא נקרא ({type(e).__name__})") from e
+    for anchor in ANCHORS:
+        if anchor not in text:
+            raise skill.SkillChanged(f'מפעל הסקילים השתנה: ב-references/{BRIEF} חסר הנוסח "{anchor}", שהייבוא מחליף סביבו')
+    return text.rstrip() + OVERRIDE
+
+
+def _inputs(source: Path, scratch: Path) -> list[Path]:
+    """מה שהתפקיד קורא: תיקיית `pages/` של תמונות (PDF או תמונה) או `source.txt` (Word, Markdown, טקסט)."""
+    ext = source.suffix.lower()
+    if ext in (".pdf", ".png", ".jpg", ".jpeg"):
+        try:
+            made = build.pages(source, scratch / "pages")
+        except (RuntimeError, ValueError) as e:             # pymupdf's FileDataError is a RuntimeError
+            raise ValueError(UNREADABLE) from e
+        if not made:
+            raise ValueError(UNREADABLE)
+        return [scratch / "pages"]
+    text = grade.docx_text(source.read_bytes()) if ext == ".docx" else source.read_text(encoding="utf-8-sig", errors="replace")
+    if not text.strip():
+        raise ValueError(EMPTY_SOURCE)
+    (scratch / "source.txt").write_text(text, encoding="utf-8", newline="\n")
+    return [scratch / "source.txt"]
+
+
+def lint_dilemmas(report: dict, names=()) -> list[dict]:
+    """הדילמות שדוח של `rubric_lint` מעלה (source "lint"): שאלה פתוחה של הקורס, סתירה, וסעיף עם ניקוד בלי שורות. כל נוסח
+    עובר `privacy.scrub`."""
+    out: list[dict] = []
+
+    def add(q: str, text: str) -> None:
+        text = privacy.scrub(text, names).strip()
+        if text:
+            out.append({"source": "lint", "q": q, "text": text})
+    for q in report.get("questions") or []:
+        if q.get("state") == "open":
+            add("", str(q.get("what") or ""))
+    for c in report.get("contradictions") or []:
+        add("", f"{c.get('what', '')} (שורה {c['line']} במחוון)" if c.get("line") else str(c.get("what") or ""))
+    for label in report.get("sections_without_rows") or []:
+        add(str(label), f"בסעיף {label} יש ניקוד ואין שורות טעות שהבדיקה מזהה: חסרות במחוון, או כתובות בלי מזהה לשורה (למשל 9א.1)")
+    return out
+
+
+def _lint(a_dir: Path, markdown: str, points: list[dict]) -> dict:
+    """`rubric_lint.lint` על תיקייה זמנית (מחוץ ל-OneDrive): `פדגוגי/Rubric.md` ועותק של פרטי המטלה שה-`rubric.questions` שלו הן
+    הנקודות שהותאמו, בתוויות של המחוון עצמו (P21: בלי זה `sections_without_rows` לא יכולה לצאת)."""
+    lint = skill.load("rubric_lint")
+    with tempfile.TemporaryDirectory(prefix="rubric-lint-", ignore_cleanup_errors=True) as tmp:
+        folder = Path(tmp)
+        (folder / "פדגוגי").mkdir()
+        (folder / "פדגוגי" / paths.RUBRIC_MD).write_text(markdown, encoding="utf-8", newline="\n")
+        details = copy.deepcopy(grade.read_details(a_dir) or {})
+        details["rubric"] = {"questions": [{"label": p["label"], "points": p["points"]} for p in points]}
+        (folder / paths.INFO).write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8", newline="\n")
+        return lint.lint(folder)
+
+
+def _sanitized(answer: dict, names) -> tuple[str, list[dict], list[str], float]:
+    markdown = privacy.scrub(str(answer.get("markdown") or ""), names).strip()
+    if not markdown:
+        raise ValueError(EMPTY_ANSWER)
+    points = _valid_points(answer.get("points"))
+    for p in points:
+        p["label"] = privacy.scrub(p["label"], names).strip()
+    unsure = [u for u in (privacy.scrub(str(x), names).strip() for x in answer.get("unsure") or []) if u]
+    total = answer.get("total")
+    total = _clean(float(total)) if isinstance(total, (int, float)) and not isinstance(total, bool) and math.isfinite(total) else None
+    return markdown + "\n", points, unsure, total
+
+
+def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
+               role=claude_jobs.run_role) -> dict:
+    """תמלול של `source` (הקובץ ש-`save_source` שמרה) והטיוטה המיובאת: ראו את ראש הקובץ. רצה מהחוט של עבודת הרקע ומחזיקה
+    את המטלה; התפקיד רק מחזיר טקסט, וכל כתיבה כאן. מחזירה {"unmatched": [...], "unsure": n, "dilemmas": n}. `ValueError` (אין
+    ייבוא שמחכה, קובץ שלא נקרא, תמלול ריק או בלי טבלת ניקוד), `claude_jobs.RoleFailed`, `draft.Busy` / `draft.Conflict`,
+    `skill.SkillChanged`; הטיוטה נשארת ב-"importing" ואדם מעלה שוב או זורק אותה."""
+    a_dir, source = Path(a_dir), Path(source)
+    with draft.holding(a_dir) as lock:
+        state = draft.read_state(a_dir)
+        if state is None or state.get("kind") != KIND or state.get("step") != "importing":
+            raise ValueError(NOT_IMPORTING)
+        names = _names(a_dir)
+        labels = list(edit.question_points(a_dir))
+        instructions = prompt()
+        job.step("import", 0, 1, "מתמללים את המחוון מילה במילה")
+        scratch = Path(tempfile.mkdtemp(prefix="rubric-import-")).absolute()
+        try:
+            inputs = _inputs(source, scratch)
+            answer = role(instructions, inputs, schemas.IMPORT, model=build.SONNET, tools="Read", purpose="rubric-import")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        draft.keep(lock)
+        markdown, points, unsure, total = _sanitized(answer, names)
+        if not points:
+            raise ValueError(NO_POINTS)
+        matched, unmatched = match_points(points, labels)
+        job.step("lint", 0, 1, "בודקים את המחוון מול הפרטים")
+        got = {r["label"]: r for r in _resolve(points, labels)}
+        try:
+            found = lint_dilemmas(_lint(a_dir, markdown, [p for p in points if got[p["label"]]["match"]]), names)
+        except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            found = [{"source": "lint", "q": "", "text": f"בדיקת המחוון (rubric_lint) לא רצה ({type(e).__name__}): קוראים את המחוון בעצמם"}]
+        found += [{"source": "import", "q": "", "text": u} for u in unsure]
+        job.step("draft", 0, 1, "שומרים את הטיוטה")
+        folder = draft.draft_dir(a_dir)
+        with draft.writing(a_dir):
+            atomic.write_atomic(folder / paths.RUBRIC_MD, markdown)
+            if source.suffix.lower() == ".pdf":
+                atomic.write_atomic(folder / paths.RUBRIC_PDF, source.read_bytes())
+            atomic.write_json_atomic(folder / INFO, {"source": state.get("source"), "points": points, "unsure": unsure,
+                                                     "total": total if total is not None else _clean(sum(p["points"] for p in points))})
+            log = folder / paths.RUBRIC_LOG
+            line = LOG_LINE.format(source=privacy.scrub(str(state.get("source")), names), by=by, date=f"{datetime.now():%Y-%m-%d}")
+            old = log.read_text(encoding="utf-8-sig") if log.is_file() else ""
+            atomic.write_atomic(log, old.rstrip("\n") + ("\n" if old.strip() else "") + line + "\n")
+            added = dilemmas.add(a_dir, found)
+            draft.write_state(a_dir, kind=KIND, step="dilemmas", rendered_from=KIND, unmatched=unmatched,
+                              imported_at=datetime.now().isoformat(timespec="seconds"))
+        job.step("draft", 1, 1, "הטיוטה מוכנה")
+        return {"unmatched": unmatched, "unsure": len(unsure), "dilemmas": len(added), "matched": len(matched)}

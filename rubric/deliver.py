@@ -26,6 +26,7 @@ from . import draft, skill
 
 CHANGELOG = "changelog"                    # המפתח של יומן השינויים; יעדו `Working notes/Rubric PDF changelog.md`
 AGENTS = "Agents/"                         # מפתח של דוח סוכן: `Agents/<שם>.md`
+IMPORTED = "Imported/"                     # מפתח של הקובץ המקורי של מחוון מיובא: `Imported/<שם>` (ל-`Working notes/Imported/`)
 RULES = "Manual review rules.md"
 # מפתח -> שם הקובץ בראש `פדגוגי/` (נשלחים לבדיקה: .md; Rubric.pdf לאנשים) ו-> שם הקובץ ב-`Working notes/`
 TOP = ("Rubric.md", "Rubric.pdf", "Solutions.md", "Solution methods.md", paths.GRADING_NOTES_MD)
@@ -110,6 +111,10 @@ def from_draft(draft_folder: Path) -> dict[str, Path]:
     for p in sorted(agents.glob("*.md")) if agents.is_dir() else []:
         if p.is_file():
             out[AGENTS + p.name] = p
+    source = d / draft.SOURCE
+    for p in sorted(source.iterdir()) if source.is_dir() else []:          # the file a rubric was imported from (rubric/importing.py)
+        if p.is_file():
+            out[IMPORTED + p.name] = p
     return out
 
 
@@ -123,6 +128,10 @@ def _normalize(files: dict[str, Path]) -> dict[str, Path]:
                 raise NotDelivered(f"שם קובץ לא מוכר במסירה: {key}")
             if not name.lower().endswith(".md"):
                 continue                                  # רק דוחות markdown הולכים ל-Agents
+        elif key.startswith(IMPORTED):
+            name = key[len(IMPORTED):]
+            if not name or "/" in name or "\\" in name or name in (".", ".."):
+                raise NotDelivered(f"שם קובץ לא מוכר במסירה: {key}")
         elif key not in TOP and key not in NOTES:
             raise NotDelivered(f"שם קובץ לא מוכר במסירה: {key}")
         if not Path(src).is_file():
@@ -136,6 +145,8 @@ def _dest(a_dir: Path, key: str) -> Path:
         return draft.pedagogy_dir(a_dir) / key
     if key in NOTES:
         return draft.notes_dir(a_dir) / NOTES[key]
+    if key.startswith(IMPORTED):
+        return draft.notes_dir(a_dir) / "Imported" / key[len(IMPORTED):]
     return draft.notes_dir(a_dir) / draft.AGENTS / key[len(AGENTS):]
 
 
@@ -445,7 +456,8 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
         return _label(a_dir, dest), lambda: atomic.write_atomic(dest, files[key].read_bytes())
 
     steps.append(("ארכיון", lambda: archived.extend(_archive(a_dir, files))))
-    for key in [paths.RUBRIC_JSON, "findings.md"] + sorted(k for k in files if k.startswith(AGENTS)) + ["Rubric.pdf"]:
+    for key in ([paths.RUBRIC_JSON, "findings.md"] + sorted(k for k in files if k.startswith(AGENTS))
+                + sorted(k for k in files if k.startswith(IMPORTED)) + ["Rubric.pdf"]):
         if key in files:
             steps.append(copy(key))
     log = notes / paths.RUBRIC_LOG

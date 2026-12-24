@@ -28,6 +28,8 @@ STATE = "State.json"              # בתיקיית הטיוטה: באיזה של
 DELIVERED = "- נמסר"              # בתחילת שורה ביומן השינויים: מסירה (rubric/deliver.py)
 APPROVED = "approved"             # ושורת אישור: "מאושר", או כמו ש-actions.rubric_file_state מכיר
 AGENTS = "Agents"
+SOURCE = "Source"                 # בתיקיית הטיוטה: הקובץ המקורי של מחוון מיובא (rubric/importing.py)
+EARLIER = "Earlier drafts"        # ב-`Working notes`: טיוטה שהוזזה הצידה (`set_aside`), תיקייה לכל אחת לפי הזמן
 FINDINGS = "findings.md"
 SOLUTIONS = "Solutions.md"
 METHODS = "Solution methods.md"
@@ -283,6 +285,24 @@ def open_draft(a_dir: Path, by: str) -> dict:
         from_json = any(paths.RUBRIC_JSON in line for line in head)
         return write_state(a_dir, kind="reopened", step="approve", by=by,
                            opened_at=datetime.now().isoformat(timespec="seconds"), rendered_from=sha if from_json else None)
+
+
+def set_aside(a_dir: Path) -> Path:
+    """מזיז את הטיוטה (התיקייה `Draft` כולה) אל `Working notes/Earlier drafts/<YYYY-MM-DD HH-MM>/` ומחזיר את התיקייה החדשה;
+    כשכבר יש כזו באותה דקה, מוסיף " (2)". הטיוטה לא נמחקת: אדם יכול להחזיר אותה. `ValueError` כשאין טיוטה."""
+    with writing(a_dir):
+        source = draft_dir(a_dir)
+        if not source.is_dir():
+            raise ValueError("אין טיוטה להזיז הצידה")
+        base = notes_dir(a_dir) / EARLIER
+        stamp = f"{datetime.now():%Y-%m-%d %H-%M}"
+        target, n = base / stamp, 1
+        while target.exists():
+            n += 1
+            target = base / f"{stamp} ({n})"
+        base.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(target))
+        return target
 
 
 def discard(a_dir: Path) -> None:

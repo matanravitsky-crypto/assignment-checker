@@ -1600,6 +1600,8 @@
     const job = r.job, d = r.draft && !r.draft.error && !r.draft.orphan ? r.draft : null, f = r.file || {};
     if (job && job.running && job.kind === "build") return "building";
     if (job && job.running && job.kind === "approve") return "publishing";
+    if (job && job.running && job.kind === "import") return "importing";                 // an existing rubric being read: its own phase (never a build, an approve or an approved draft)
+    if (r.draft && !r.draft.error && !r.draft.orphan && r.draft.step === "importing") return "importing";   // the same, after a restart or a failed run: the screen says so and offers a new try
     if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
     if (r.lock && !(job && job.running)) return "elsewhere";
     if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
@@ -1683,7 +1685,8 @@
   // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
   const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
     merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
-    draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים" };
+    draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים",
+    import: "מתמללים את המחוון מילה במילה", lint: "בודקים את המחוון מול פרטי המטלה" };
   function jobLine(job) {
     const j = job || {}, text = JOB_PHASES[j.phase];
     if (!text) return j.message || "";
@@ -1699,9 +1702,49 @@
     if (!j.error) return "";
     return j.error.startsWith("הבנייה נעצרה") ? j.error : `הבנייה נעצרה: ${j.error}`;
   }
+  // ---------- an existing rubric brought in (rubric/importing.py; POST api/new/rubric/import and import-text; Plan B, Task 11) ----------
+  const IMPORT_ACCEPT = [".pdf", ".png", ".jpg", ".jpeg", ".docx", ".md", ".txt"];       // importing.ACCEPT
+  const IMPORT_MAX = 30000000;                                                         // importing.MAX_BYTES
+  const extOf = (name) => { const m = /(\.[^.\\/]+)$/.exec(String(name == null ? "" : name).trim()); return m ? m[1].toLowerCase() : ""; };
+  // "" when the file may be sent, else the line saying why not (the server checks the same again)
+  function importCheck(name, size) {
+    const ext = extOf(name);
+    if (!String(name || "").trim() || String(name).trim().startsWith(".") && !String(name).slice(1).includes(".")) return "לקובץ אין שם";
+    if (!IMPORT_ACCEPT.includes(ext)) return `סוג הקובץ ${ext || "(בלי סיומת)"} לא נתמך. אפשר: ${IMPORT_ACCEPT.join(" ")}`;
+    if (!(Number(size) > 0)) return "הקובץ ריק";
+    return Number(size) > IMPORT_MAX ? "הקובץ גדול מדי (עד 30 MB)" : "";
+  }
+  // The tokens one transcription takes, estimated from the file's size alone (the browser does not count pages): 6,000 for the brief
+  // and the answer's shape; a PDF page (about 150 KB) 3,000 (read as an image, written back as text); an image one page; text read once and written
+  // once, about 3 bytes a token (a Word file's size is its compressed XML: it counts as much as that). Rounded up to a thousand.
+  function importTokens(name, size) {
+    const ext = extOf(name), n = Math.max(0, Number(size) || 0);
+    let t;
+    if (ext === ".pdf") t = 6000 + 3000 * Math.max(1, Math.ceil(n / 150000));
+    else if ([".png", ".jpg", ".jpeg"].includes(ext)) t = 9000;
+    else t = 6000 + 2 * Math.ceil(n / 3);
+    return Math.ceil(t / 1000) * 1000;
+  }
+  const importCostLine = (name, size) => `≈ ${thousands(importTokens(name, size))} טוקנים מהמנוי של Claude שלך, בדרך כלל כמה דקות.`;
+  // the yes before the transcription: the cost first (whoever clicks pays), then the question; a stopped import starts over (the draft that is there goes aside, not away)
+  const importAsk = (name, size, restart) => `${importCostLine(name, size)} אפשר לצאת מהעמוד.\n\n${restart ? "הטיוטה הקיימת תעבור הצידה (לא תימחק). " : ""}לתמלל את ${name} ולהפוך אותו לטיוטה?`;
+  // the import's points table against what grading uses now (expected = {label of the assignment: points}); `kind` says what a row is:
+  // same, differs (a points change: approve asks for a yes with the number of works), unmatched (blocks) or missing (the rubric does not mention it)
+  function importRows(info, expected) {
+    const now = expected || {}, rows = [], seen = new Set();
+    for (const p of (info && info.points) || []) {
+      const got = Number(p.points), exp = p.match != null && now[p.match] != null ? Number(now[p.match]) : null;
+      if (p.match != null) seen.add(p.match);
+      rows.push({ label: p.label, match: p.match == null ? null : p.match, got, expected: exp, ok: exp != null && exp === got,
+        kind: exp == null ? "unmatched" : exp === got ? "same" : "differs" });
+    }
+    for (const label of Object.keys(now)) if (!seen.has(label)) rows.push({ label, match: label, got: null, expected: Number(now[label]), ok: false, kind: "missing" });
+    return rows;
+  }
+
   const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
   // which of the four steps is done, now or waits in each phase
-  const STEP_NOW = { start: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
+  const STEP_NOW = { start: 0, importing: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
   function rubricSteps(phase) {
     const now = STEP_NOW[phase] ?? 0;
     return RUBRIC_STEPS.map(([key, label], i) => ({ key, label, state: i < now ? "done" : i === now ? "now" : "wait" }));
@@ -1809,7 +1852,12 @@
     r = r || {};
     const gates = [];
     if (!r.draft || r.draft.rendered !== true) gates.push({ text: "ה-PDF וה-Rubric.md לא נבנו מהטבלה כמו שהיא עכשיו: בונים אותם שוב לפני האישור", blocking: true });
-    if (r.table && r.table.problems && r.table.problems.length) gates.push({ text: "בטבלה יש שגיאות שצריך לתקן לפני האישור", blocking: true });
+    const imported = !!(r.table && r.table.kind === "imported");
+    if (r.table && r.table.problems && r.table.problems.length) {
+      if (imported) for (const p of r.table.problems) gates.push({ text: p, blocking: true });           // an import: each line names its label
+      else gates.push({ text: "בטבלה יש שגיאות שצריך לתקן לפני האישור", blocking: true });
+    }
+    if (imported && /\[\?\]/.test(r.table.markdown || "")) gates.push({ text: "במחוון נשארו סימוני [?] (מילים לא ברורות): אפשר לאשר, והבדיקה תקרא אותם כמו שהם", blocking: false });
     const open = r.dilemmas && Number(r.dilemmas.open) || 0;
     if (open > 0) gates.push({ text: `עוד ${open} דילמות פתוחות: אפשר לאשר, והבדיקה תכריע בהן לפי הכללים`, blocking: false });
     if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
@@ -1856,7 +1904,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

@@ -156,6 +156,11 @@
     // a build from y works on this computer (202 {job}; the job is followed through `rubric`). Only after the person's yes: the call
     // always carries confirm: true, so a caller cannot skip it by accident. Resume = the same call with the draft's own y. stop: {stopped}
     rubricBuild: (A, y) => post("api/new/rubric/build", { course: A.courseFolder, assignment: A.folder, y, confirm: true }),
+    // an existing rubric brought in (rubric/importing.py): the file (base64) after the person's yes (202 {job}, followed through `rubric`; the
+    // server answers 400 without confirm: true), `restart` sets an existing draft aside; import-text saves the edited Rubric.md and answers the
+    // review (the points against the details, unmatched, problems)
+    importRubric: (A, name, data, restart) => post("api/new/rubric/import", { course: A.courseFolder, assignment: A.folder, name, data, confirm: true, ...(restart ? { restart: true } : {}) }),
+    importText: (A, markdown) => post("api/new/rubric/import-text", { course: A.courseFolder, assignment: A.folder, markdown }),
     rubricStop: (A) => post("api/new/rubric/stop", { course: A.courseFolder, assignment: A.folder }),
     discard: (A) => post("api/new/rubric/discard", { course: A.courseFolder, assignment: A.folder, yes: true }),
     // the dilemmas of the draft (rubric/dilemmas.py): GET → {items, open, decided}; each POST answers the same list (and `item`, the one

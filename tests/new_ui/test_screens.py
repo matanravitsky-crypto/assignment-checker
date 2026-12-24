@@ -77,6 +77,6 @@ def test_every_phase_of_the_rubric_screen_has_a_panel_and_a_text():
     start = src.index("const RUBRIC_PHASES = {")
     table = src[start:src.index("\n  };", start)]
     phases = re.findall(r"^    (\w+): \{ title", table, re.M)
-    assert phases == ["start", "building", "interrupted", "elsewhere", "dilemmas", "samples", "approve", "publishing",
+    assert phases == ["start", "importing", "building", "interrupted", "elsewhere", "dilemmas", "samples", "approve", "publishing",
                       "delivered", "approved"]
     assert set(re.findall(r'lg: "(\w+)"', table)) <= defined

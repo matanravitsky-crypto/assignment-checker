@@ -227,6 +227,11 @@
       "כאן רואים מה כבר יש: דף תרגיל, פתרון רשמי, ניקוד מאושר לכל סעיף ועבודות שנמשכו. מה שחסר מקושר למקום שבו משלימים אותו.",
       "<b>מי שלוחץ משלם:</b> הבנייה רצה במחשב שלך ולוקחת טוקנים מהמנוי של Claude שלך. העלות כתובה לפני הכפתור, ומתחילים רק אחרי כן.",
       "עד הלחיצה שום דבר לא נכתב."]],
+    rubricImporting: ["מייבאים מחוון קיים", [
+      "קובץ של מחוון שכבר קיים (PDF, תמונה, Word, Markdown או טקסט) מתומלל <b>מילה במילה</b> בריצה אחת של Claude, במחשב הזה, מהמנוי שלך.",
+      "אחר כך Python בודק את הטקסט (סתירות, סעיפים בלי שורות) ומתאים את הניקוד של כל שאלה לניקוד שבפרטי המטלה. מה שלא ברור מסומן [?] ועולה כדילמה.",
+      "הקובץ המקורי נשמר בטיוטה ונמסר איתה, ושום דבר לא נכנס לבדיקה לפני אישור.",
+      "אם הריצה נכשלה אפשר להעלות שוב: טיוטה קיימת עוברת הצידה ולא נמחקת."]],
     rubricBuilding: ["בונים מחוון", [
       "הבנייה רצה עכשיו <b>במחשב הזה</b>, מהמנוי שלך: Claude קורא את הפתרון ואת העבודות שנבחרו וכותב טיוטה.",
       "הטיוטה נשמרת בתיקייה המשותפת בנפרד מהמחוון שהבדיקה קוראת. שום דבר לא נכנס לבדיקה לפני אישור.",
@@ -303,7 +308,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
-    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
+    rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
     rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },  // remarks on the rubric: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
@@ -747,13 +752,14 @@
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
         if (route() === "rubric" && ph === "approve" && S.rb.data.draft && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
         if (route() === "rubric" && ph === "dilemmas" && S.dl.aid !== A.id) dlLoad(A);
-        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
+        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere", "importing"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
       }
     }
   }
   // the phase → its title, its "מה קורה כאן" and what it shows
   const RUBRIC_PHASES = {
     start: { title: "מחוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r) },
+    importing: { title: "מייבאים מחוון", lg: "rubricImporting", body: (r) => rbImportingHTML(r) },
     building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
     interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
     elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
@@ -811,6 +817,7 @@
       <div class="rb-acts"><button class="btn" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
         ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
       <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
+      ${rbImportZoneHTML(false)}
       ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
   }
   // the yes before a build: the cost first (whoever clicks pays), then the question
@@ -987,7 +994,7 @@
       if (S.rb.tb === T) { T.loading = false; if (route() === "rubric") render(); }
     }
   }
-  const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.tb.edit) !== S.rb.tb.base);
+  const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.tb.edit) !== S.rb.tb.base) || impDirty();
   const tbPath = (s) => s.split(".").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
   const tbGet = (obj, path) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
   function tbSet(path, value) {
@@ -1033,12 +1040,83 @@
         <span id="tb-q-${i}" class="num ${rows[i].ok ? "" : "warn-text"}">${esc(rows[i].total)} נק׳${rows[i].expected != null && !rows[i].ok ? ` (היום ${esc(rows[i].expected)})` : ""}</span></div>
         ${(q.sections || []).map((sec, j) => tbSectionHTML(q, i, sec, j)).join("")}</div>`).join("");
   }
+  // ---------- an existing rubric brought in (POST api/new/rubric/import and import-text; rubric/importing.py) ----------
+  // the drop zone: a file is chosen (or dropped), the cost line and the yes come before anything is sent; `restart` sets a stopped draft aside
+  function rbImportZoneHTML(restart) {
+    const f = S.rb.imp && S.rb.imp.file ? S.rb.imp : null, why = f ? NM.importCheck(f.name, f.size) : "";
+    const off = !!S.rb.busy || !f || !!why;
+    return `<div class="rb-import" role="group" aria-label="העלאת מחוון קיים"><h4 style="margin:18px 0 6px">יש כבר מחוון? העלאת מחוון קיים</h4>
+      <label class="drop ${f ? "has" : ""}" data-imp-drop="1">${ICON.upload}<span>${f ? esc(f.name) : "גוררים לכאן קובץ, או לוחצים לבחירה"}</span>
+        <small>${esc(NM.IMPORT_ACCEPT.join(" "))} · עד 30 MB</small>
+        <input id="imp-file" type="file" accept="${esc(NM.IMPORT_ACCEPT.join(","))}"></label>
+      ${why ? `<p class="warn-text" role="alert" style="margin:6px 0">${ICON.warn} ${esc(why)}</p>` : ""}
+      ${f && !why ? `<p class="rb-cost lead-line" id="imp-cost" style="margin:8px 0 4px"><b>עלות:</b> ${esc(NM.importCostLine(f.name, f.size))}</p>` : ""}
+      <div class="rb-acts"><button class="btn secondary" data-act="rb-import" data-restart="${restart ? 1 : 0}" ${off ? "disabled" : ""}>תמלול המחוון והפיכתו לטיוטה</button></div>
+      <p class="hint">Claude מתמלל את הקובץ מילה במילה, Python בודק אותו ומתאים את הניקוד לפרטי המטלה. הקובץ המקורי נשמר ונמסר יחד עם המחוון.</p></div>`;
+  }
+  function rbImportSet(file) {
+    S.rb.imp = file ? { file, name: file.name, size: file.size, md: null } : null;
+    render();
+  }
+  function rbImport(restart) {
+    const f = S.rb.imp && S.rb.imp.file;
+    if (!f || NM.importCheck(f.name, f.size) || !confirm(NM.importAsk(f.name, f.size, restart))) return;
+    rbDo("import", async (A) => {
+      const data = NM.b64(new Uint8Array(await f.arrayBuffer()));
+      await NA.importRubric(A, f.name, data, restart);
+      S.rb.imp = null; S.rb.tb = null;
+      toast("הייבוא התחיל. אפשר לצאת מהעמוד.");
+    });
+  }
+  function rbImportingHTML(r) {
+    const j = r.job && r.job.kind === "import" ? r.job : null, d = r.draft || {};
+    if (j && j.running) {
+      const line = NM.jobLine(j) || "מתמללים את המחוון…";
+      return `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(line)}</div></div><p class="hint">הריצה במחשב הזה. אפשר לצאת מהעמוד ולחזור.</p>`;
+    }
+    const err = j && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>`
+      : `<div class="banner warn" role="status">${ICON.warn}<div>הייבוא של ${esc(d.source || "הקובץ")} לא הסתיים. אפשר להעלות שוב.</div></div>`;
+    return `${err}${rbImportZoneHTML(true)}<div class="rb-foot">${rbDiscardBtn()}</div>`;
+  }
+  const impDirty = () => !!(S.rb.tb && S.rb.tb.data && S.rb.tb.data.kind === "imported" && S.rb.imp && S.rb.imp.md != null && S.rb.imp.md !== S.rb.tb.data.markdown);
+  const impSave = () => rbDo("save", async (A) => {
+    const md = S.rb.imp.md;
+    try { await NA.importText(A, md); S.rb.imp.md = null; toast("הטקסט נשמר."); await tbLoad(A); }
+    catch (e) { toast(NA.describeError(e), ICON.warn); }
+  });
+  // the review of an imported rubric: its points against the details, the [?] list, its text and the original file
+  function rbImportedHTML(r, T, head) {
+    const D = T.data, rows = NM.importRows(D, D.now), imp = S.rb.imp || (S.rb.imp = { md: null });
+    const text = imp.md != null ? imp.md : D.markdown;
+    const kindText = { same: "זהה", differs: "ניקוד שונה", unmatched: "לא מתאים לשאלה במטלה", missing: "אין במחוון" };
+    const tr = rows.map((x) => `<tr class="${x.kind === "same" ? "" : x.kind === "differs" ? "" : "bad"}"><td dir="auto">${esc(x.label)}${x.match && x.match !== x.label ? ` <small class="muted">← ${esc(x.match)}</small>` : ""}</td>
+        <td class="num">${x.got == null ? "-" : esc(x.got)}</td><td class="num">${x.expected == null ? "-" : esc(x.expected)}</td>
+        <td class="${x.ok ? "" : "warn-text"}">${esc(kindText[x.kind])}</td></tr>`).join("");
+    const unsure = (D.unsure || []).length ? `<h5 style="margin:12px 0 4px">מה לא היה ברור ([?])</h5><ul class="rm-asks">${D.unsure.map((u) => `<li dir="auto">${esc(u)}</li>`).join("")}</ul>` : "";
+    const problems = (D.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${D.problems.map(esc).join("\n")}</div></div>` : "";
+    const warns = (D.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${D.warnings.map(esc).join("<br>")}</div></div>` : "";
+    const diff = rows.filter((x) => x.kind === "differs");
+    const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>ניקוד שונה מהפרטים (${diff.map((x) => `${esc(x.label)}: ${esc(x.got)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
+    const orig = D.file ? `<a class="link" href="${esc(NA.fileUrl(D.file))}" target="_blank" rel="noopener">הקובץ המקורי (${esc(D.source || "")})</a>` : "";
+    const pdf = D.pdf ? `<a class="link" href="${esc(NA.fileUrl(D.pdf) + "&v=" + (D.pdfAt || ""))}" target="_blank" rel="noopener">ה-PDF של המחוון</a>`
+      : `<span class="hint">המחוון לא היה PDF: ה-PDF שנמסר קודם (אם יש) נשאר כמו שהוא</span>`;
+    return `${head}${problems}${warns}${diffLine}
+      <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span></div>
+      <h4 style="margin:12px 0 6px">הניקוד במחוון מול פרטי המטלה</h4>
+      <table class="tb-q" style="width:100%"><thead><tr><th>שאלה</th><th>במחוון</th><th>היום</th><th></th></tr></thead><tbody>${tr}</tbody></table>
+      ${unsure}
+      <label class="tb-note" style="margin-top:12px">Rubric.md (התמלול, אפשר לתקן)<textarea class="tb-in" id="imp-md" rows="16" dir="auto">${esc(text)}</textarea></label>
+      <div class="rb-acts"><button class="btn secondary small" data-act="imp-save" ${S.rb.busy || !impDirty() ? "disabled" : ""}>שמירה</button>
+        <span class="hint">שמירה קוראת מחדש את טבלת הניקוד שבטקסט ומסירה שמות.</span></div>
+      ${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
+  }
   function rbApproveHTML(r) {
     if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמחוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
     const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
     const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
     if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
     if (T.error) return `${head}<div class="banner warn" role="alert">${ICON.warn}<div>${esc(T.error)}</div></div>${rbApproveFoot(r, T)}`;
+    if (T.data && T.data.kind === "imported") return rbImportedHTML(r, T, head);
     const warns = NM.tableWarnings(T.data, T.msg);          // the save's warnings and the server's coverage lines (Ruling L1c), each once
     const notes = `${T.msg && T.msg.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(T.msg.error)}</div></div>` : ""}
         ${warns.length ? `<div class="banner" role="status">${ICON.warn}<div>${warns.map(esc).join("<br>")}</div></div>` : ""}`;
@@ -4422,6 +4500,8 @@
       case "rb-stop": rbStop(); return;
       case "rb-step": { const step = btn.dataset.step; rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;
+      case "rb-import": rbImport(btn.dataset.restart === "1"); return;
+      case "imp-save": impSave(); return;
       case "tb-render": tbRender(); return;
       case "rb-approve": case "rb-approve-asis": rbApprove(); return;
       case "rb-open": rbOpen(); return;
@@ -4485,8 +4565,17 @@
       default:
     }
   });
+  document.addEventListener("dragover", (e) => { if (e.target.closest && e.target.closest("[data-imp-drop]")) e.preventDefault(); });
+  document.addEventListener("drop", (e) => {
+    const z = e.target.closest && e.target.closest("[data-imp-drop]");
+    if (!z) return;
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) rbImportSet(f);
+  });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.id === "imp-file") { rbImportSet(t.files && t.files[0]); return; }
     if (t.dataset && t.dataset.det) { detEdit(t, true); return; }
     if (t.dataset && t.dataset.detMat) { const k = t.dataset.detMat; if (k === "pages") S.det.pages = t.value; else S.det.sheet[k] = t.value; return; }
     if (S.add && S.add.form && t.dataset && (t.dataset.add || t.dataset.cell || t.dataset.over)) {  // a field of the course window
@@ -4577,6 +4666,14 @@
     const t = e.target;
     if (t.dataset && t.dataset.det && t.dataset.det !== "sumtick") { detEdit(t, false); return; }
     if (t.dataset && t.dataset.detMat) { const k = t.dataset.detMat; if (k === "pages") S.det.pages = t.value; else S.det.sheet[k] = t.value; return; }
+    if (t.id === "imp-md" && S.rb.imp) {                                  // the text: no new drawing (the field keeps its focus); the save and the approve follow
+      S.rb.imp.md = t.value;
+      const dirty = impDirty(), mark = $("#tb-dirty"), save = $('[data-act="imp-save"]'), ok = $('[data-act="rb-approve"]');
+      if (mark) mark.hidden = !dirty;
+      if (save) save.disabled = !dirty || !!S.rb.busy;
+      if (ok) ok.disabled = dirty || !!S.rb.busy || NM.approveGates({ ...S.rb.data, table: S.rb.tb && S.rb.tb.data }).some((g) => g.blocking);
+      return;
+    }
     if (t.id === "nm-name") S.nameDraft = t.value;
     if (S.add && S.add.form && t.dataset && (t.dataset.add === "name" || t.dataset.add === "title")) { S.add.form[t.dataset.add] = t.value; editPatch(); return; }
     const accForm = t.closest && t.closest("[data-acc-form]");

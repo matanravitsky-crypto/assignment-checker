@@ -56,6 +56,8 @@ def role_of(prompt: str, schema: dict, inputs: list[Path], blocks: dict[str, str
         return "new-grader"
     if schema == schemas.ROUND:
         return "round"
+    if schema == schemas.IMPORT:
+        return "import"
     for name, block in blocks.items():
         if block in prompt:
             if name == "grader":
@@ -72,6 +74,8 @@ class FakeRoles:
     - `merges`: the chair's rubrics, one per merge, in order; then `rubric` (the made-up valid one) every time
     - `findings`, `methods`: the chair's other two fields; `guesses`, `fixes`: the new grader's (guesses default to two on
       section א of the rubric's first question, from the first work it was given)
+    - `imported`: the transcription of an imported rubric (a dict of schemas.IMPORT); by default a points table of the
+      rubric's own questions and nothing unsure
     - `round`: the remark round's answer (a dict of schemas.ROUND); by default two `add` patches, one in section א of each of
       the rubric's first two questions, and no questions
     - `fail[role] = exc`: that role raises it (every time, until removed)
@@ -88,6 +92,7 @@ class FakeRoles:
         self.guesses: list[dict] | None = None
         self.fixes = ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]
         self.round: dict | None = None
+        self.imported: dict | None = None
         self.fail: dict[str, Exception] = {}
         self.hook: Callable[[Call], None] | None = None
         self.calls: list[Call] = []
@@ -112,6 +117,14 @@ class FakeRoles:
             with self._lock:
                 r = self.merges.pop(0) if self.merges else self.rubric
             return {"rubric": copy.deepcopy(r), "findings": self.findings, "methods": self.methods}
+        if schema == schemas.IMPORT:
+            if self.imported is not None:
+                return copy.deepcopy(self.imported)
+            qs = self.rubric["questions"]
+            rows = "\n".join(f"| {q['n']} | {q['points']} |" for q in qs)
+            return {"markdown": f"# מחוון מיובא\n\n| שאלה | נק' |\n|---|---|\n{rows}\n",
+                    "points": [{"label": q["n"], "points": q["points"]} for q in qs], "unsure": [],
+                    "total": sum(q["points"] for q in qs)}
         if schema == schemas.ROUND:
             if self.round is not None:
                 return copy.deepcopy(self.round)

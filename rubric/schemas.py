@@ -1,7 +1,7 @@
 """הסכמות של התשובות של תפקידי הבנייה (`claude -p --json-schema`): מה כל תפקיד מחזיר במקום לכתוב קובץ.
 
 `TEXT`: דוח של תפקיד (הקובץ שהסקיל היה כותב, כטקסט). `RUBRIC`: `rubric.json` עם כל שדה של `references/format.md`.
-`MERGE`: היו"ר מחזיר את המחוון, את הממצאים (`errors-summary.md`) ואת דרכי הפתרון (`Solution methods.md`). `NEW_GRADER`: הבודק
+`IMPORT`: מחוון קיים שתומלל מילה במילה (`importing.py`): ה-Markdown שלו, הניקוד של כל שאלה, כל `[?]` והסך. `MERGE`: היו"ר מחזיר את המחוון, את הממצאים (`errors-summary.md`) ואת דרכי הפתרון (`Solution methods.md`). `NEW_GRADER`: הבודק
 החדש מחזיר כל ניחוש שלו (עבודה, שאלה, סעיף, מה ניחש) ואת התיקונים שהוא מציע. השדות החובה הם מה שהמאמת של הסקיל דורש
 (`scripts/validate_rubric.py`); שדות הרשות של format.md (`example`, `solution`, `note`, `count`, `alt_methods`, `american`)
 נשארים רשות.
@@ -56,3 +56,11 @@ _PATCH = _object({"q": _STR, "letter": _STR, "action": {"type": "string", "enum"
 # what a remark round returns (SKILL.md Step 6): the five voices as text, the patches a person ticks, and the questions that are
 # not patches (a change of points is never a patch: points change only in the table editor)
 ROUND = _object({"voices": _STR, "patches": _list(_PATCH), "questions": _list(_STR)})
+
+
+# an existing rubric transcribed word for word (references/brief-rubric-from-pdf.md): the whole Rubric.md, the points table as
+# {label, points} in the rubric's own wording of the labels, every `[?]` it wrote, and the total the rubric states. Python writes the
+# files and runs the lint (rubric/importing.py)
+_NUMBER = {"type": "number"}
+IMPORT = _object({"markdown": _STR, "points": _list(_object({"label": _STR, "points": _NUMBER})), "unsure": _list(_STR),
+                  "total": _NUMBER})

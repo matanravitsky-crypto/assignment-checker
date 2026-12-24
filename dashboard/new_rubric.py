@@ -50,18 +50,30 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   or another computer holds the assignment;
 - POST /api/new/rubric/patches {round, accept: [index...]} (`can:rubric`): applies the ticked patches of a round to the draft
   (rubric/patches.py, the PDF is built again in the request) and answers {lines, round, rounds}; 409 when a patch no longer fits;
+- POST /api/new/rubric/import {name, data (base64), confirm: true, restart?} (`can:rubric`): an existing rubric (PDF, image, Word, Markdown,
+  text) becomes a draft, as a job of kind "import" (202 {job}; rubric/importing.py `run_import` on its own thread: one Claude run
+  transcribes it, Python lints it and matches its points to the assignment's). 400 for a file type not accepted, an empty or over-large
+  file, bad base64, or no `confirm: true` (the cost is shown first, ruling 12); 400 while a draft exists unless `restart` (the old draft
+  then goes to Working notes/Earlier drafts); 409 while a job runs here or another computer holds the assignment. The original is kept in
+  the draft's Source/ and delivered, on approve, to Working notes/Imported/;
+- POST /api/new/rubric/import-text {markdown} (`can:rubric`): saves an edit of the imported Rubric.md (names removed) and answers
+  rubric.importing.review (the points against the details, `unmatched`, `problems`); a label that matches no question is told here at once
+  and is what GET table shows and approve refuses, naming it and linking the details screen. GET table of an imported draft answers
+  {kind: "imported", markdown, points: [{label, points, match}], now, unmatched, unsure, problems, warnings, source, file, pdf, rendered};
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 from http import HTTPStatus
 from pathlib import Path
 
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, materials, patches, pdf, remarks, rounds, tex, work
+from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, tex, work
 
 from . import actions, new_jobs
 
@@ -74,10 +86,11 @@ DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשל
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
           "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
-          "/api/new/rubric/patches")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
+IMPORT_NEEDS_YES = "ייבוא מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -229,9 +242,31 @@ def _name() -> str:
     return actions.me()["name"]
 
 
+def _file_link(root: Path, file: Path) -> tuple[str | None, int | None]:
+    """(the path from the data root, mtime in ns) of a draft file the screen links to, or (None, None)."""
+    try:
+        return (file.relative_to(root).as_posix(), file.stat().st_mtime_ns) if file.is_file() else (None, None)
+    except (ValueError, OSError):
+        return None, None
+
+
+def _imported_table(root: Path, a_dir: Path) -> dict:
+    """GET table of an imported draft: the review of rubric.importing (the points against the details, what matches no question), and
+    links to the original file and, when it is a PDF, to the PDF people read. No rubric.json: `rubric` is None."""
+    got = importing.review(a_dir)
+    folder = draft.draft_dir(a_dir)
+    original = next(iter(sorted((folder / draft.SOURCE).glob("*"))), None) if (folder / draft.SOURCE).is_dir() else None
+    pdf_path, pdf_at = _file_link(root, folder / paths.RUBRIC_PDF)
+    file_path, _ = _file_link(root, original) if original is not None else (None, None)
+    return {**got, "rubric": None, "file": file_path, "pdf": pdf_path, "pdfAt": pdf_at, "rendered": edit.rendered(a_dir)}
+
+
 def _table(root: Path, a_dir: Path) -> dict:
-    if draft.read_state(a_dir) is None:
+    state = draft.read_state(a_dir)
+    if state is None:
         raise FileNotFoundError(edit.NO_DRAFT)
+    if state.get("kind") == importing.KIND and draft.read_rubric(a_dir) is None:
+        return _imported_table(root, a_dir)
     r = draft.read_rubric(a_dir)
     blocking, warnings = edit.check_table(a_dir, r) if r is not None else ([], [])
     file = draft.draft_dir(a_dir) / paths.RUBRIC_PDF
@@ -315,6 +350,50 @@ def _round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return rounds.run_round(a_dir, ids, job, by=by, role=role)
     job = new_jobs.start("round", key, run, str(moodle_id) if moodle_id else None)
     return {"job": job.view()}, ACCEPTED
+
+
+def _import(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST import {name, data, confirm: true, restart?}: everything that can be refused is refused here, before anything is written
+    (400 the request, the file type or size; 409 a job here or another computer's run), then the file is saved and a job of kind
+    "import" runs `importing.run_import` on its own thread."""
+    name, data = body.get("name"), body.get("data")
+    restart = body.get("restart")
+    if not isinstance(name, str) or not isinstance(data, str):
+        return _err("חסרים שם הקובץ והקובץ עצמו (name, data)")
+    if restart is not None and not isinstance(restart, bool):
+        return _err("restart הוא כן או לא")
+    if body.get("confirm") is not True:
+        return _err(IMPORT_NEEDS_YES)
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        return _err("הקובץ לא הגיע שלם")
+    importing.check_upload(name, len(raw))
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+    source = importing.save_source(a_dir, name, raw, by, restart=restart is True)
+
+    def run(job):
+        return importing.run_import(a_dir, source, job, by=by, role=role)
+    job = new_jobs.start("import", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
+def _import_text(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST import-text {markdown}: the edited Rubric.md of an imported draft; the answer is the review as it is now."""
+    markdown = body.get("markdown")
+    if not isinstance(markdown, str):
+        return _err("חסר טקסט של המחוון (markdown)")
+    running = new_jobs.get(new_jobs.key_of(a_dir))
+    if running is not None and running.running:
+        raise new_jobs.Running(new_jobs.key_of(a_dir))
+    return importing.save_text(a_dir, markdown, _name()), OK
 
 
 def _patches(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
@@ -450,6 +529,10 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _patches(a_dir, body)
             if path == "/api/new/rubric/dilemmas":
                 return _dilemma_action(a_dir, body)
+            if path == "/api/new/rubric/import":
+                return _import(a_dir, body)
+            if path == "/api/new/rubric/import-text":
+                return _import_text(a_dir, body)
     except Exception as e:
         told = error_of(e)
         if told is None:

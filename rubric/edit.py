@@ -38,6 +38,15 @@ STALE = ("ה-PDF וה-Rubric.md של הטיוטה לא נבנו מהטבלה ה�
 CHANGED = "הטבלה השתנתה בזמן שה-PDF נבנה: הבנייה של הטבלה החדשה היא הקובעת"
 NOTHING_DELIVERED = "אין מחוון שנמסר, ולכן אין מה לאשר: מוסרים טיוטה"
 ALREADY = "המחוון כבר מאושר"
+IMPORTED_TEXT = "מחוון מיובא נערך כטקסט (Rubric.md), לא כטבלה: אין לו rubric.json"
+
+
+def _imported_check(a_dir: Path, state: dict | None) -> None:
+    """טיוטה מיובאת (`importing.py`): הייבוא נגמר ואין בה תווית של המחוון שלא מתאימה לשאלה במטלה (`NotDelivered` אחרת). שאלה
+    של `importing` ל-`edit` (הניקוד הנוכחי) ושל `edit` ל-`importing` (מה חוסם) היא מעגל: הייבוא כאן, בתוך הפונקציה."""
+    if (state or {}).get("kind") == IMPORTED:
+        from . import importing
+        importing.refuse_unmatched(a_dir)
 
 
 def _clean(x: float) -> int | float:
@@ -202,8 +211,11 @@ def save_table(a_dir: Path, r: dict, by: str) -> dict:
     """שומרת את הטבלה בטיוטה ובונה ממנה את ה-PDF: {"saved": True, "rendered": bool, "error": str, "warnings": [...]}.
     `ValueError` עם השורות כש-`check_table` מוצאת משהו שחוסם (שום דבר לא נכתב); `draft.Busy` או `draft.Conflict` כשמישהו
     אחר מחזיק את הטיוטה (שום דבר לא נכתב). בנייה שנכשלה לא מבטלת את השמירה."""
-    if draft.read_state(a_dir) is None:
+    state = draft.read_state(a_dir)
+    if state is None:
         raise ValueError(NO_DRAFT)
+    if state.get("kind") == IMPORTED and draft.read_rubric(a_dir) is None:       # an imported text has no table; one that has a rubric.json is edited as a table
+        raise ValueError(IMPORTED_TEXT)
     blocking, warnings = check_table(a_dir, r)
     if blocking:
         raise ValueError("\n".join(blocking))
@@ -215,8 +227,11 @@ def save_table(a_dir: Path, r: dict, by: str) -> dict:
 
 def render_again(a_dir: Path) -> dict:
     """בונה שוב את ה-PDF מהטבלה השמורה: {"rendered": bool, "error": str}."""
-    if draft.read_state(a_dir) is None:
+    state = draft.read_state(a_dir)
+    if state is None:
         raise ValueError(NO_DRAFT)
+    if state.get("kind") == IMPORTED and draft.read_rubric(a_dir) is None:       # an imported text has no table; one that has a rubric.json is edited as a table
+        raise ValueError(IMPORTED_TEXT)
     r, sha = draft.read_rubric(a_dir), draft.rubric_sha(a_dir)
     if r is None or sha is None:
         raise ValueError("בטיוטה אין rubric.json לבנות ממנו PDF")
@@ -227,9 +242,11 @@ def precheck(a_dir: Path, *, grading_now: bool = False) -> deliver.Check | None:
     """מה שאפשר לדעת לפני שמתחילים אישור של טיוטה: None כשאין טיוטה (מחוון שנמסר בצ'אט: רק שורה), אחרת
     `deliver.precheck` של קובצי הטיוטה. `NotDelivered` כשהטיוטה לא נבנתה מהטבלה האחרונה. (ש-`blocking` ריק אינו אומר
     שהמסירה תעבור: בדיקות המכוון והניקוד רצות רק ב-`deliver`.)"""
-    if draft.read_state(a_dir) is None:
+    state = draft.read_state(a_dir)
+    if state is None:
         return None
-    if not rendered(a_dir):
+    _imported_check(a_dir, state)
+    if not rendered(a_dir, state):
         raise deliver.NotDelivered(STALE)
     return deliver.precheck(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), grading_now=grading_now)
 
@@ -261,6 +278,7 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             _append_line(a_dir, line)
             delivered: list[str] = []
         else:
+            _imported_check(a_dir, state)
             if not rendered(a_dir, state):
                 raise deliver.NotDelivered(STALE)
             delivered = deliver.deliver(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), by=by,

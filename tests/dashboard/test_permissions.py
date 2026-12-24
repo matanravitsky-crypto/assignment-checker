@@ -2,6 +2,7 @@
 calling and what they may do; without one the server works as before."""
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
@@ -841,6 +842,7 @@ def _one_page_pdf_b64():
 
 
 ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b64(), "sheet": 1, "topic": "Sets"}
+IMPORT_BODY = {"name": "rubric.md", "data": base64.b64encode("# מחוון\n".encode("utf-8")).decode(), "confirm": True, "restart": True}
 SEEDED_REMARK = "בודקת-1"       # the id of the first remark `rubric_draft` writes (file name "בודקת", the first remark in it)
 # (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
 NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
@@ -857,7 +859,8 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/build", {"y": 5, "confirm": True}), ("POST", "/api/new/rubric/stop", {}),
               ("POST", "/api/new/rubric/remark", {"text": "ההורדה גבוהה מדי", "q": "דף קבוצות 11"}),
               ("POST", "/api/new/rubric/round", {"ids": [SEEDED_REMARK], "confirm": True}),
-              ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]})]
+              ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]}),
+              ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -882,7 +885,9 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/rubric/stop",                YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/remark",              YES, YES, NO, YES),    # can:review: a person who edits a grade may mark the edit
                 ("POST", "/api/new/rubric/round",               YES, NO, NO, YES),     # can:rubric (the round itself is a fake: see `started`)
-                ("POST", "/api/new/rubric/patches",            YES, NO, NO, YES)]
+                ("POST", "/api/new/rubric/patches",            YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/import",             YES, NO, NO, YES),     # can:rubric (the transcription itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/import-text",        YES, NO, NO, YES)]
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -915,6 +920,10 @@ def started(monkeypatch):
     from rubric import rounds
     monkeypatch.setattr(rounds, "run_round", lambda *a, **k: {"n": 1})
     monkeypatch.setattr(rounds, "accept", lambda *a, **k: {"lines": [], "round": {}})
+    # an import of this computer: the file is really saved (and a draft set aside), the transcription and the text save are fakes
+    from rubric import importing
+    monkeypatch.setattr(importing, "run_import", lambda *a, **k: {"unmatched": []})
+    monkeypatch.setattr(importing, "save_text", lambda *a, **k: {"unmatched": [], "problems": []})
     return got
 
 
