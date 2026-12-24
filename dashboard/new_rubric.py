@@ -17,7 +17,8 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `work`: {"pages": the page files kept in the local work folder, "deletesOn": when they will be deleted, or None}.
 - `tex`: tex_view(): rubric.tex.ready() ({found, checked, ok, message}) with `install` and `check`, the views of this computer's
   MiKTeX install and check jobs (None when none ran; they are computer-wide, so never the `job` field).
-Later tasks add `dilemmas`, `remarks`, `rounds`, `samples`, `skill` and `calibration`.
+- `dilemmas`: {"open", "decided"} of Working notes/Dilemmas.json (`error` when it cannot be read).
+Later tasks add `remarks`, `rounds`, `samples`, `skill` and `calibration`.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
@@ -28,6 +29,9 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
   "approve" (202) that delivers, writes the approval line, deletes the pages and throws the draft away; what only the delivery
   finds (the official key, zero points) is the job's error;
+- GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
+  {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
+  while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
 """
@@ -38,7 +42,7 @@ from pathlib import Path
 
 from grading import grade as grading
 from moodle import paths
-from rubric import deliver, draft, edit, materials, pdf, tex, work
+from rubric import deliver, dilemmas, draft, edit, materials, patches, pdf, tex, work
 
 from . import actions, new_jobs
 
@@ -49,7 +53,7 @@ NOT_HERE = "הכתובת לא נמצאה"
 TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
 DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
-          "/api/new/rubric/approve", "/api/new/rubric/discard")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -65,11 +69,13 @@ def _err(text: str, status=BAD, **extra):
 def error_of(e: Exception):
     """(body, status) of the errors of the rubric engine, or None for any other exception (the caller raises it).
     FileNotFoundError 404, ValueError 400; a run held by someone else (`draft.Busy`: who, since), an OneDrive conflict copy
-    (`draft.Conflict`: names), a job running here (`new_jobs.Running`), a delivery that did not happen (`NotDelivered`),
+    (`draft.Conflict`: names), a patch of a dilemma that no longer fits the table (`patches.PatchFailed`), a job running here (`new_jobs.Running`), a delivery that did not happen (`NotDelivered`),
     one that happened in part (`PartlyDelivered`: written, notWritten) and one that changes the points of graded works
     (`PointsChange`: count, now, new) are all 409."""
     if isinstance(e, draft.Busy):
         return _err(str(e), CONFLICT, who=e.who, since=e.since.isoformat(timespec="seconds"))
+    if isinstance(e, patches.PatchFailed):
+        return _err(str(e), CONFLICT)
     if isinstance(e, draft.Conflict):
         return _err(str(e), CONFLICT, names=e.names)
     if isinstance(e, new_jobs.Running):
@@ -120,6 +126,14 @@ def tex_view() -> dict:
     return {**tex.ready(), "install": install.view() if install else None, "check": check.view() if check else None}
 
 
+def _dilemmas_view(a_dir: Path) -> dict:
+    """{"open", "decided"} of Working notes/Dilemmas.json (the approve gate reads "open"); a file that cannot be read says so."""
+    try:
+        return dilemmas.counts(dilemmas.read(a_dir))
+    except ValueError as e:
+        return {"open": 0, "decided": 0, "error": str(e)}
+
+
 def state(root: Path, a_dir: Path) -> dict:
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     moodle_id = str(moodle_id) if moodle_id else None
@@ -129,7 +143,8 @@ def state(root: Path, a_dir: Path) -> dict:
         file["approved"] = approved
     job = new_jobs.get(new_jobs.key_of(a_dir))
     return {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
-            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view()}
+            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
+            "dilemmas": _dilemmas_view(a_dir)}
 
 
 def _named_assignment_exists(root: Path, course, assignment) -> None:
@@ -151,6 +166,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             return state(root, new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/table":
             return _table(root, new_api._assignment(root, first("course"), first("assignment"))), OK
+        if path == "/api/new/rubric/dilemmas":
+            return _dilemmas(new_api._assignment(root, first("course"), first("assignment"))), OK
     except Exception as e:
         told = error_of(e)
         if told is None:
@@ -187,6 +204,31 @@ def _table(root: Path, a_dir: Path) -> dict:
             "matches": edit.question_matches(a_dir, r) if r is not None else [],
             "coverage": edit.coverage(a_dir, r) if r is not None else [],          # Ruling L1c: shown with the other warnings
             "rendered": edit.rendered(a_dir), "pdf": rel, "pdfAt": at}
+
+
+def _dilemmas(a_dir: Path, **extra) -> dict:
+    items = dilemmas.read(a_dir)
+    return {"items": items, **dilemmas.counts(items), **extra}
+
+
+def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST dilemmas {action: "decide" | "add" | "remove", id?, text?, scope?, q?}: the answer is the list as it is now (and
+    `item`, the one decided or added)."""
+    action, text = body.get("action"), body.get("text")
+    if action not in ("decide", "add", "remove"):
+        return _err("הפעולה לא מוכרת: decide, add, remove")
+    if action != "add" and not isinstance(body.get("id"), str):
+        return _err("חסר מזהה של דילמה (id)")
+    if action != "remove" and not isinstance(text, str):
+        return _err("חסר טקסט")
+    if action == "decide":
+        item = dilemmas.decide(a_dir, body["id"], text, body.get("scope"), _name())
+    elif action == "add":
+        item = dilemmas.add_manual(a_dir, str(body.get("q") or ""), text, _name())
+    else:
+        dilemmas.remove(a_dir, body["id"])
+        item = None
+    return _dilemmas(a_dir, item=item), OK
 
 
 def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
@@ -264,6 +306,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _approve(a_dir, body)
             if path == "/api/new/rubric/discard":
                 return _discard(a_dir, body)
+            if path == "/api/new/rubric/dilemmas":
+                return _dilemma_action(a_dir, body)
     except Exception as e:
         told = error_of(e)
         if told is None:

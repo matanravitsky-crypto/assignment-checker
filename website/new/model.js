@@ -1714,6 +1714,25 @@
     if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
     return gates;
   }
+  // the dilemmas of a draft (GET api/new/rubric/dilemmas): how many wait and how many were decided
+  function dilemmaCounts(items) {
+    const list = Array.isArray(items) ? items : [];
+    const decided = list.filter((d) => d && d.decision).length;
+    return { open: list.length - decided, decided };
+  }
+  const SCOPE_LABELS = { section: "בסעיף", assignment: "בכל המטלה", course: "הצעה לכל הקורס" };
+  const scopeLabel = (scope) => SCOPE_LABELS[scope] || "";
+  const SOURCE_LABELS = { "new-grader": "בודק חדש", lint: "בדיקת המחוון", import: "ייבוא", calibration: "כיול", sample: "עבודה לדוגמה", manual: "של בודק" };
+  const sourceLabel = (source) => SOURCE_LABELS[source] || "";
+  // what a card's answer is: the option picked (an index) or my own words, and where it goes: "נוגע לכל הקורס" is a proposal for the
+  // course, else a dilemma about a section is decided in that section and any other for the whole assignment. null = nothing answered
+  function dilemmaDecision(card, item) {
+    card = card || {};
+    const options = (item && item.options) || [];
+    const text = card.pick === "other" ? String(card.other || "").trim() : card.pick != null && card.pick !== "" ? String(options[Number(card.pick)] || "").trim() : "";
+    if (!text) return null;
+    return { text, scope: card.course ? "course" : item && item.section ? "section" : "assignment" };
+  }
   // the yes before an approval that changes the points of questions already graded (409 pointsChange of POST approve)
   function pointsAsk(pc) {
     pc = pc || {};
@@ -1736,7 +1755,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

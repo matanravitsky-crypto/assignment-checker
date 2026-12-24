@@ -237,7 +237,8 @@
     rubricDilemmas: ["דילמות", [
       "הוועדה לא תמיד מחליטה לבד: דילמה היא שאלה על המחוון שאדם צריך להכריע בה (למשל על חלוקת נקודות).",
       "שלב רשות: אפשר לדלג, והוועדה תחליט לפי הכללים שלה.",
-      "ההכרעות נשמרות בטיוטה ונכנסות לגרסה הבאה של המחוון."]],
+      "הכרעה על סעיף נכנסת לטיוטה כהערה באותו סעיף (וה-PDF נבנה מחדש); הכרעה על כל המטלה נכנסת כשורה ב\"הערות לבדיקה\" של הטיוטה, שהבדיקה קוראת אחרי האישור.",
+      "\"נוגע לכל הקורס\" נשמרת כהצעה בלבד: שום דבר בטיוטה לא משתנה, ומנהל הקורס מחליט אם זה כלל. הכרעה שנכנסה לטיוטה נערכת בטבלה, לא כאן."]],
     rubricSamples: ["5 עבודות לדוגמה", [
       "שלב רשות: בודקים כמה עבודות לפי הטיוטה, כדי לראות איך המחוון מתנהג לפני שמאשרים.",
       "זו בדיקה על העתק: שום ציון לא נשמר ושום דבר לא עולה למודל.",
@@ -301,6 +302,7 @@
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
     rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "" },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
+    dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -720,7 +722,7 @@
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
   const RB_POLL_MS = 3000;
-  const rbForget = () => { S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
@@ -739,6 +741,7 @@
         S.rb.loading = false;
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
         if (route() === "rubric" && ph === "approve" && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
+        if (route() === "rubric" && ph === "dilemmas" && S.dl.aid !== A.id) dlLoad(A);
         if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
       }
     }
@@ -749,8 +752,8 @@
     building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
     interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
     elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
-    dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDraftHTML(r, "יש דילמות שאדם צריך להכריע בהן. המסך שלהן יבוא בהמשך.") },
-    samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.") },
+    dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
+    samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => `${rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.")}${rbStepFoot([["approve", "המשך לאישור", true]])}` },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbReopenHTML(r, true)}` },
@@ -782,6 +785,83 @@
     return `<p class="lead-line" style="margin:0 0 6px">${esc(text)}</p>
       <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
   }
+  // ---------- dilemmas (rubric/dilemmas.py; GET/POST api/new/rubric/dilemmas) ----------
+  async function dlLoad(A) {
+    S.dl = { aid: A.id, data: null, error: "", loading: true, cards: {}, editing: null, mine: null };
+    const D = S.dl;
+    try { D.data = await NA.dilemmas(A); }
+    catch (e) { D.error = NA.describeError(e); }
+    finally { if (S.dl === D) { D.loading = false; if (route() === "rubric") render(); } }
+  }
+  // what a person did with the list: the server answers with the list as it is now
+  const dlTake = (got) => { S.dl.data = got; S.dl.error = ""; };
+  const dlCard = (id) => (S.dl.cards[id] = S.dl.cards[id] || { pick: "", other: "", course: false });
+  function dlCardHTML(d) {
+    const c = dlCard(d.id), name = `dl-${d.id}`, opts = d.options || [];
+    const where = [d.q, d.section ? `סעיף ${d.section.letter}` : ""].filter(Boolean).join(" · ");
+    const radios = opts.map((o, i) => `<label class="dl-opt"><input type="radio" name="${esc(name)}" value="${i}" data-dl-pick="${esc(d.id)}" ${String(c.pick) === String(i) ? "checked" : ""}><span>${esc(o)}</span></label>`).join("");
+    return `<div class="dl-card" data-dl-card="${esc(d.id)}">
+      <div class="dl-head"><b>${esc(where || "כללי")}</b>${NM.sourceLabel(d.source) ? `<span class="tag">${esc(NM.sourceLabel(d.source))}</span>` : ""}
+        ${d.seen ? `<span class="hint">נראה ב-${esc(d.seen)} עבודות</span>` : ""}</div>
+      <p class="dl-text" dir="auto">${esc(d.text)}</p>
+      <div class="dl-opts" role="radiogroup" aria-label="האפשרויות">${radios}
+        <label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>
+        <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="תשובה אחרת" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
+      <label class="dl-course"><input type="checkbox" data-dl-course="${esc(d.id)}" ${c.course ? "checked" : ""}><span>נוגע לכל הקורס</span></label>
+      <div class="rb-acts"><button class="btn small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>שמור הכרעה</button>
+        ${S.dl.editing === d.id ? `<button class="btn ghost small" data-act="dl-cancel">ביטול</button>` : ""}</div></div>`;
+  }
+  function dlDecidedHTML(d) {
+    const x = d.decision, inDraft = x.scope !== "course";
+    return `<li class="dl-done"><div class="dl-head"><b>${esc([d.q, d.section ? `סעיף ${d.section.letter}` : ""].filter(Boolean).join(" · ") || "כללי")}</b>
+        <span class="tag ${inDraft ? "ok" : ""}">${esc(NM.scopeLabel(x.scope))}</span></div>
+      <p class="hint" dir="auto" style="margin:2px 0">${esc(d.text)}</p>
+      <p style="margin:2px 0" dir="auto"><b>${esc(x.text)}</b> <small class="muted">${esc(x.by || "")}${x.at ? `, ${esc(when(x.at))}` : ""}</small></p>
+      ${d.applied ? `<p class="hint" style="margin:2px 0">${esc(d.applied)}</p>` : ""}
+      <div class="rb-acts">${inDraft ? "" : `<button class="btn ghost small" data-act="dl-edit" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>עריכה</button>`}
+        <button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="${inDraft ? 1 : 0}" ${S.rb.busy ? "disabled" : ""}>מחיקה</button></div></li>`;
+  }
+  const rbStepFoot = (buttons) => `<div class="rb-foot"><span></span><div class="rb-acts" style="margin:0">${buttons.map(([step, label, primary]) =>
+    `<button class="btn ${primary ? "" : "ghost"}" data-act="rb-step" data-step="${step}" ${S.rb.busy ? "disabled" : ""}>${esc(label)}</button>`).join("")}</div></div>`;
+  function rbDilemmasHTML(r) {
+    const D = S.dl, head = rbDraftHTML(r, "אלה שאלות על המחוון שהבנייה (או אדם) העלו. מכריעים כאן, או מדלגים והבדיקה תכריע לפי הכללים.");
+    if (D.loading || !D.data) {
+      return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : `<div class="banner">${ICON.spin}<div>קורא את הדילמות…</div></div>`}${rbStepFoot([["approve", "דלג לאישור"], ["samples", "המשך ל-5 עבודות לדוגמה", true]])}`;
+    }
+    const items = D.data.items || [], c = NM.dilemmaCounts(items);
+    const cards = items.filter((d) => !d.decision || D.editing === d.id), done = items.filter((d) => d.decision && D.editing !== d.id);
+    const mine = D.mine ? `<div class="dl-card" data-dl-form="mine">
+        <label class="tb-note">על איזו שאלה<input class="tb-in" dir="auto" data-dl-mine="q" value="${esc(D.mine.q)}" placeholder="למשל קבוצות 11"></label>
+        <label class="tb-note">השאלה שלכם<textarea class="tb-in" rows="3" dir="auto" data-dl-mine="text">${esc(D.mine.text)}</textarea></label>
+        <div class="rb-acts"><button class="btn small" data-act="dl-add" ${S.rb.busy ? "disabled" : ""}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`
+      : `<div class="rb-acts"><button class="btn secondary small" data-act="dl-mine-on">דילמה משלי</button></div>`;
+    return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}
+      <p class="lead-line" style="margin:8px 0">${c.open ? `${esc(c.open)} דילמות פתוחות` : "אין דילמות פתוחות"}${c.decided ? `, ${esc(c.decided)} הוכרעו` : ""}.</p>
+      ${cards.map(dlCardHTML).join("") || `<p class="hint">אין דילמות שמחכות להכרעה.</p>`}
+      ${done.length ? `<h4 style="margin:14px 0 6px">הכרעות</h4><ul class="dl-list">${done.map(dlDecidedHTML).join("")}</ul>` : ""}
+      ${mine}
+      ${rbStepFoot([["approve", "דלג לאישור"], ["samples", "המשך ל-5 עבודות לדוגמה", true]])}`;
+  }
+  const dlSave = (id) => {
+    const D = S.dl, item = ((D.data && D.data.items) || []).find((d) => d.id === id), got = NM.dilemmaDecision(D.cards[id], item);
+    if (!item) return;
+    if (!got) { toast("בוחרים אפשרות או כותבים תשובה", ICON.warn); return; }
+    rbDo("dilemma", async (A) => {
+      const sent = await NA.decideDilemma(A, id, got.text, got.scope);
+      dlTake(sent); delete D.cards[id]; if (D.editing === id) D.editing = null;
+      toast(got.scope === "course" ? "ההכרעה נשמרה כהצעה לכל הקורס." : "ההכרעה נכנסה לטיוטה.");
+    });
+  };
+  const dlRemove = (id, inDraft) => {
+    if (!confirm(inDraft ? "למחוק את הרישום של ההכרעה?\nמה שההכרעה שינתה בטיוטה נשאר: לשינוי עורכים את הטבלה." : "למחוק את הדילמה?")) return;
+    rbDo("dilemma", async (A) => { dlTake(await NA.removeDilemma(A, id)); toast("הדילמה נמחקה."); });
+  };
+  const dlAdd = () => {
+    const m = S.dl.mine || { q: "", text: "" };
+    if (!String(m.text).trim()) { toast("כותבים את השאלה", ICON.warn); return; }
+    rbDo("dilemma", async (A) => { dlTake(await NA.addDilemma(A, m.q.trim(), m.text.trim())); S.dl.mine = null; toast("הדילמה נוספה."); });
+  };
+
   // MiKTeX on this computer, in the phases that need a PDF: its one line (NM.texLine), "בדיקה" (a real build of a tiny rubric) and
   // "התקנה" (after a yes that names the size, the time and what gets installed; the server refuses without it)
   const TEX_PHASES = ["start", "approve"];
@@ -4141,6 +4221,14 @@
       case "ref-restore": delete S.ref.edit[refKey(btn.dataset.label, btn.dataset.field)]; refSave(A, btn.dataset.label, btn.dataset.field, "", true); return;
       case "instr-reset": store.set("instr.grade", NM.GRADE_INSTR); render(); toast("ההנחיות חזרו לברירת המחדל"); return;
       case "msg-close": if (W) { W.error = ""; W.notice = ""; render(); } return;
+      case "dl-save": dlSave(btn.dataset.id); return;
+      case "dl-edit": { const d = ((S.dl.data && S.dl.data.items) || []).find((x) => x.id === btn.dataset.id); if (d && d.decision) { S.dl.editing = d.id; S.dl.cards[d.id] = { pick: "other", other: d.decision.text, course: d.decision.scope === "course" }; render(); } return; }
+      case "dl-cancel": if (S.dl.editing) { delete S.dl.cards[S.dl.editing]; S.dl.editing = null; render(); } return;
+      case "dl-remove": dlRemove(btn.dataset.id, btn.dataset.inDraft === "1"); return;
+      case "dl-mine-on": S.dl.mine = { q: "", text: "" }; render(); return;
+      case "dl-mine-off": S.dl.mine = null; render(); return;
+      case "dl-add": dlAdd(); return;
+      case "rb-step": { const step = btn.dataset.step; rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;
       case "tb-render": tbRender(); return;
       case "rb-approve": case "rb-approve-asis": rbApprove(); return;
@@ -4270,6 +4358,8 @@
       }
       return;
     }
+    if (t.dataset && t.dataset.dlPick != null) { dlCard(t.dataset.dlPick).pick = t.value; const ta = document.querySelector(`[data-dl-other="${CSS.escape(t.dataset.dlPick)}"]`); if (ta) { ta.hidden = t.value !== "other"; if (t.value === "other") ta.focus(); } return; }
+    if (t.dataset && t.dataset.dlCourse != null) { dlCard(t.dataset.dlCourse).course = t.checked; return; }
     if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit) {  // a number or a regular deduction left, or a select picked: the totals follow
       if (t.dataset.tbNum) tbSet(t.dataset.tb, Math.max(0, Math.floor(Number(t.value) || 0)));
       else if (t.dataset.tbRegular != null) {
@@ -4312,6 +4402,8 @@
     if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
+    if (t.dataset && t.dataset.dlOther != null) { dlCard(t.dataset.dlOther).other = t.value; return; }
+    if (t.dataset && t.dataset.dlMine && S.dl.mine) { S.dl.mine[t.dataset.dlMine] = t.value; return; }
     if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit && !t.dataset.tbNum && t.dataset.tbRegular == null) { tbSet(t.dataset.tb, t.value); const d = $("#tb-dirty"); if (d) d.hidden = !tbDirty(); }
     // the rubric page: the key's draft, and what the current site keeps in this browser (the same keys, website/app.js)
     if (t.matches && t.matches("[data-key-text]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.text = t.value; d.changed = true; } return; }

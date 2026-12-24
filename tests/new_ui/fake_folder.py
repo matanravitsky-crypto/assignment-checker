@@ -15,7 +15,8 @@ moodle/new_folders.open_years opens them), and:
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
           OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
           its three questions, Rubric.md and a placeholder Rubric.pdf rendered from it, step "approve"): the rubric
-          screen shows the table editor and the approval; nothing is delivered.
+          screen shows the table editor and the approval; nothing is delivered. Its draft waits at the step "dilemmas" with 3 open
+          new-grader dilemmas and 1 decided (write_dilemmas): "דלג לאישור" goes on to the table editor.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
@@ -269,6 +270,7 @@ def build(target: Path) -> Path:
                                           "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
     write_built_draft(a1, RUBRIC1)
+    write_dilemmas(a1)
     # OTHER holds this assignment's pull: the event actions.set_task writes ("<slot>:pull", claims.set_task), as OTHER
     claims.set_task(la, claims.task_key(PULLED, "pull"), True, who=OTHER)
 
@@ -317,6 +319,25 @@ def write_built_draft(a: Path, rubric: list[dict]) -> None:
     pdf.close()
     (folder / paths.RUBRIC_LOG).write_text("סבב 1: נבנה\n", encoding="utf-8")
     draft.write_state(a, kind="built", step="approve", by=ME, opened_at="2026-12-23T09:00:00", y=18, rendered_from=sha)
+
+
+def write_dilemmas(a: Path) -> None:
+    """The draft of Assignment 1 comes with the dilemmas a new-grader run would have raised (rubric/dilemmas.py): three open and
+    one decided for the whole assignment (so a line is in the draft's הערות לבדיקה.md), made-up text, numbers only; the draft
+    waits at step "dilemmas", where the rubric screen shows the cards, the decisions list and the two foot buttons."""
+    from rubric import dilemmas, draft
+    q = [x["label"] for x in RUBRIC1]
+    got = dilemmas.add(a, [
+        {"source": "new-grader", "q": q[0], "section": {"q": q[0], "letter": "א"}, "seen": 4, "text": "תלמידים כותבים את המכפלה הסקלרית בלי להציב את הווקטורים. האם זו טעות בסימון או בהבנה?",
+         "options": ["טעות בסימון: מורידים נקודה", "טעות בהבנה: מורידים כרגיל"]},
+        {"source": "new-grader", "q": q[1], "section": {"q": q[1], "letter": "א"}, "seen": 7, "text": "נימוק חלקי לאי-תלות לינארית: האם מקבלים דוגמה אחת במקום הוכחה?",
+         "options": ["כן, מקבלים", "לא, דורשים הוכחה"]},
+        {"source": "new-grader", "q": q[2], "section": None, "seen": 2, "text": "פתרון בדרך שאין במחוון: היטל דרך נוסחה במקום דרך זווית. האם לקבל גם אותה?",
+         "options": ["לקבל", "לא לקבל"]},
+        {"source": "new-grader", "q": q[2], "section": None, "seen": 3, "text": "תשובה סופית נכונה בלי פירוט: כמה נקודות מגיעות?",
+         "options": ["הכול", "חצי"]}])
+    dilemmas.decide(a, got[3]["id"], "חצי מהנקודות", "assignment", ME)
+    draft.write_state(a, step="dilemmas")
 
 
 def write_approved_rubric(a: Path, rubric: list[dict]) -> None:

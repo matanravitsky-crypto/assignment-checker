@@ -17,7 +17,8 @@ Moodle, OneDrive, the desktop or the repo's .env:
     99000002) can't be real ones;
   - no process is started and nothing is opened on the desktop (POST /api/open);
   - the rubric's PDF is built without TeX (rubric.pdf.render is fake_render: render_md.py and a placeholder PDF), so the
-    table editor of Assignment 1's made-up draft saves and approves;
+    table editor of Assignment 1's made-up draft saves and approves, and a dilemma decided into a section patches it
+    (apply_patches.py runs in this process: fake_run_script);
   - "my name" (POST /api/me) is saved to a .env in the temp dir. --no-name starts with no name, to see that panel.
 --access ROLE puts the interface behind the sign-in and permissions (dashboard/permissions.py), with no Google: a
 made-up permissions list in the temp data folder (an admin, lecturer@example.com), a made-up person of ROLE (admin,
@@ -99,6 +100,31 @@ def fake_render(r: dict, out: Path):
     doc.save(str(out / "Rubric.pdf"))
     doc.close()
     return out / "Rubric.md", out / "Rubric.pdf"
+
+
+def fake_run_script(real):
+    """`rubric.skill.run_script` for a process-free server: apply_patches.py (a dilemma decided into a section, rubric.patches)
+    runs in this process, the skill's own `apply` and validator on the same file the real run reads and writes, and answers
+    as the process would (exit code, stdout, stderr). Any other script goes to `real`."""
+    import json
+    import subprocess
+    from rubric import skill
+
+    def run(name, *args, **kw):
+        if name != "apply_patches":
+            return real(name, *args, **kw)
+        src, pfile = Path(args[0]), Path(args[1])
+        r = json.loads(src.read_text(encoding="utf-8-sig"))
+        try:
+            lines = skill.load("apply_patches").apply(r, json.loads(pfile.read_text(encoding="utf-8")))
+        except SystemExit as e:
+            return subprocess.CompletedProcess(args, 1, "", str(e.code))
+        bad = skill.load("validate_rubric").problems(r)
+        if bad:
+            return subprocess.CompletedProcess(args, 1, "\n".join(bad), "לא נכתב: המחוון אחרי התיקונים לא עובר את הבדיקה")
+        src.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\nOK", "")
+    return run
 
 
 def patch(tmp: Path, claude: str = "none") -> None:
@@ -206,6 +232,8 @@ def patch(tmp: Path, claude: str = "none") -> None:
 
     new_understand.ask = no_understanding
     rubric_pdf.render = fake_render                  # the table editor's save builds its PDF without xelatex
+    from rubric import skill as rubric_skill
+    rubric_skill.run_script = fake_run_script(rubric_skill.run_script)   # a dilemma decided into a section patches the draft with no process
     onedrive_check._cloud_files = lambda: None
     onedrive_check.running = lambda: True
     onedrive_check.needs_signin = lambda: False

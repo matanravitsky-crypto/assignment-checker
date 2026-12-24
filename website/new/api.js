@@ -154,6 +154,12 @@
     setStep: (A, step) => post("api/new/rubric/step", { course: A.courseFolder, assignment: A.folder, step }),
     approve: (A, confirmPoints) => post("api/new/rubric/approve", { course: A.courseFolder, assignment: A.folder, ...(confirmPoints != null ? { confirmPoints } : {}) }),
     discard: (A) => post("api/new/rubric/discard", { course: A.courseFolder, assignment: A.folder, yes: true }),
+    // the dilemmas of the draft (rubric/dilemmas.py): GET → {items, open, decided}; each POST answers the same list (and `item`, the one
+    // decided or added): decide a dilemma (scope section | assignment | course), add one of my own, or remove a record
+    dilemmas: (A) => call(withQ("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder })),
+    decideDilemma: (A, id, text, scope) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "decide", id, text, scope }),
+    addDilemma: (A, q, text) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "add", q, text }),
+    removeDilemma: (A, id) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "remove", id }),
     // MiKTeX on this computer (dashboard/new_rubric.py): its state with the install and check jobs; the check starts a real build of a tiny
     // rubric (202); the install only after a person's yes (the server answers 400 without {yes: true}) and takes minutes (202)
     tex: () => call("api/new/tex"),

@@ -641,3 +641,124 @@ def test_a_draft_that_cannot_be_removed_after_the_approval_reaches_the_state_the
     now = state(server)[1]
     assert now["job"]["result"]["draftError"] == job["result"]["draftError"] and now["draft"] is not None   # the draft stays: the discard button is there
     assert now["file"]["approved"] is True
+
+
+# ---------- dilemmas (Task 7, item 16) ----------
+D_ITEM = {"source": "new-grader", "q": LABELS5[0], "section": {"q": LABELS5[0], "letter": "א"}, "seen": 3, "text": "שאלה", "options": ["כן", "לא"]}
+
+
+@pytest.fixture
+def patch_script(monkeypatch):
+    """The dashboard tests start no process (conftest), so apply_patches.py runs in this one: the skill's own `apply` and
+    validator on the same file the real run reads and writes (the test server's tests/new_ui/serve.py does the same; a dashboard
+    test cannot import it, test_modularity). tests/rubric/test_patches.py runs the real script."""
+    import subprocess
+    from pathlib import Path
+    from rubric import skill
+    real = skill.run_script
+
+    def run(name, *args, **kw):
+        if name != "apply_patches":
+            return real(name, *args, **kw)
+        src, pfile = Path(args[0]), Path(args[1])
+        r = json.loads(src.read_text(encoding="utf-8-sig"))
+        try:
+            lines = skill.load("apply_patches").apply(r, json.loads(pfile.read_text(encoding="utf-8")))
+        except SystemExit as e:
+            return subprocess.CompletedProcess(args, 1, "", str(e.code))
+        bad = skill.load("validate_rubric").problems(r)
+        if bad:
+            return subprocess.CompletedProcess(args, 1, "\n".join(bad), "לא נכתב: המחוון אחרי התיקונים לא עובר את הבדיקה")
+        src.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\nOK", "")
+    monkeypatch.setattr(skill, "run_script", run)
+
+
+def dilemmas_of(server):
+    return call(server, "GET", f"/api/new/rubric/dilemmas?course={quote(COURSE)}&assignment={quote(HW)}", headers=HDR)
+
+
+def test_dilemmas_of_an_assignment_without_any_are_empty_and_the_state_counts_them(server, a_dir):
+    assert dilemmas_of(server) == (200, {"items": [], "open": 0, "decided": 0})
+    assert state(server)[1]["dilemmas"] == {"open": 0, "decided": 0}
+
+
+def test_the_state_counts_open_and_decided_dilemmas_for_the_approve_gate(server, a_dir, hw_draft):
+    from rubric import dilemmas
+    a, b, _ = dilemmas.add(a_dir, [D_ITEM, {**D_ITEM, "text": "ב"}, {**D_ITEM, "text": "ג"}])
+    dilemmas.decide(a_dir, a["id"], "כן", "course", "מתן")
+    assert state(server)[1]["dilemmas"] == {"open": 2, "decided": 1}
+    assert dilemmas_of(server)[1]["open"] == 2 and len(dilemmas_of(server)[1]["items"]) == 3
+
+
+def test_a_dilemma_of_my_own_is_added_decided_and_removed(server, a_dir, hw_draft, monkeypatch):
+    monkeypatch.setattr(new_rubric.actions, "me", lambda: {"name": "מתן"})
+    st, got = act(server, "dilemmas", action="add", q=LABELS5[1], text="האם מורידים על סימון?")
+    assert st == 200 and got["item"]["source"] == "manual" and got["item"]["by"] == "מתן" and got["open"] == 1
+    again = act(server, "dilemmas", action="add", q=LABELS5[1], text="האם מורידים על סימון?")[1]
+    assert again["item"]["id"] == got["item"]["id"] and len(again["items"]) == 1
+    st, got = act(server, "dilemmas", action="decide", id=got["item"]["id"], text="לא", scope="course")
+    assert st == 200 and got["item"]["decision"]["by"] == "מתן" and (got["open"], got["decided"]) == (0, 1)
+    st, got = act(server, "dilemmas", action="remove", id=got["item"]["id"])
+    assert st == 200 and got["items"] == [] and got["item"] is None
+
+
+def test_a_section_decision_through_the_site_changes_the_draft_and_the_state_says_rendered(server, a_dir, hw_draft, patch_script):
+    from rubric import dilemmas
+    d = dilemmas.add(a_dir, [D_ITEM])[0]
+    st, got = act(server, "dilemmas", action="decide", id=d["id"], text="לא מורידים על סימון", scope="section")
+    assert st == 200 and got["item"]["applied"].startswith("הערה בסעיף")
+    assert "לא מורידים על סימון" in draft.read_rubric(a_dir)["questions"][0]["sections"][0]["note"]
+    assert state(server)[1]["draft"]["rendered"] is True and state(server)[1]["dilemmas"] == {"open": 0, "decided": 1}
+
+
+def test_a_stale_patch_decision_is_a_409_and_the_dilemma_stays_open(server, a_dir, hw_draft, patch_script):
+    from rubric import dilemmas
+    stale = {"q": LABELS5[0], "letter": "א", "action": "reword", "old_desc": "אין כזו", "desc": "x"}
+    d = dilemmas.add(a_dir, [{**D_ITEM, "options": ["תקנו", "השאירו"], "patch": stale}])[0]
+    st, got = act(server, "dilemmas", action="decide", id=d["id"], text="תקנו", scope="section")
+    assert st == 409 and "לא נמצאה שורה" in got["error"] and dilemmas_of(server)[1]["open"] == 1
+
+
+def test_a_decision_during_anothers_build_is_a_409_with_who_and_since_and_the_file_is_unchanged(server, a_dir, hw_draft):
+    from rubric import dilemmas
+    d = dilemmas.add(a_dir, [D_ITEM])[0]
+    file = notes(a_dir) / paths.DILEMMAS
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    before = file.read_bytes()
+    for scope in ("section", "assignment", "course"):
+        st, got = act(server, "dilemmas", action="decide", id=d["id"], text="כן", scope=scope)
+        assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and got["since"]
+    assert act(server, "dilemmas", action="add", q=LABELS5[0], text="חדשה")[0] == 409
+    assert act(server, "dilemmas", action="remove", id=d["id"])[0] == 409
+    assert file.read_bytes() == before
+    assert dilemmas_of(server)[0] == 200                                           # reading is never blocked
+
+
+def test_a_conflict_copy_of_dilemmas_json_is_a_409_with_its_name(server, a_dir, hw_draft):
+    from rubric import dilemmas
+    d = dilemmas.add(a_dir, [D_ITEM])[0]
+    (notes(a_dir) / "Dilemmas-DESKTOP1.json").write_text("{}", encoding="utf-8")
+    st, got = act(server, "dilemmas", action="decide", id=d["id"], text="כן", scope="course")
+    assert st == 409 and got["names"] == ["Dilemmas-DESKTOP1.json"]
+
+
+@pytest.mark.parametrize("body", [{}, {"action": "nope"}, {"action": "decide", "text": "x", "scope": "course"},
+                                  {"action": "decide", "id": "d1", "scope": "course"}, {"action": "decide", "id": "d1", "text": "x"},
+                                  {"action": "decide", "id": "d9", "text": "x", "scope": "course"}, {"action": "add"},
+                                  {"action": "add", "q": "x", "text": "כתבה a@b.co"}, {"action": "remove"}, {"action": "remove", "id": "d9"}])
+def test_a_wrong_dilemma_request_is_a_400_and_writes_nothing(server, a_dir, hw_draft, body):
+    assert act(server, "dilemmas", **body)[0] == 400
+    assert not (notes(a_dir) / paths.DILEMMAS).exists()
+
+
+def test_an_unreadable_dilemmas_file_is_told_by_the_state_and_the_route(server, a_dir, hw_draft):
+    (notes(a_dir) / paths.DILEMMAS).write_text("{broken", encoding="utf-8")
+    got = state(server)[1]["dilemmas"]
+    assert got["open"] == 0 and "לא נקרא" in got["error"]
+    assert dilemmas_of(server)[0] == 400
+
+
+def test_the_dilemmas_route_is_listed_as_a_full_string():
+    from pathlib import Path
+    assert '"/api/new/rubric/dilemmas"' in Path(new_rubric.__file__).read_text(encoding="utf-8")

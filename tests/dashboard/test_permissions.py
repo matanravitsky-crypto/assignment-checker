@@ -352,7 +352,7 @@ def test_every_address_of_the_new_interface_is_in_the_table():
     assert {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
             "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex",
             "/api/new/rubric/table", "/api/new/rubric/open", "/api/new/rubric/render", "/api/new/rubric/step",
-            "/api/new/rubric/approve", "/api/new/rubric/discard"} <= found
+            "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas"} <= found
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
 
 
@@ -849,7 +849,9 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("GET", "/api/new/rubric/table", None), ("POST", "/api/new/rubric/table", {"rubric": rubric_of()}),
               ("POST", "/api/new/rubric/open", {}), ("POST", "/api/new/rubric/render", {}),
               ("POST", "/api/new/rubric/step", {"step": "approve"}), ("POST", "/api/new/rubric/approve", {}),
-              ("POST", "/api/new/rubric/discard", {"yes": True})]
+              ("POST", "/api/new/rubric/discard", {"yes": True}),
+              ("GET", "/api/new/rubric/dilemmas", None),
+              ("POST", "/api/new/rubric/dilemmas", {"action": "add", "q": "דף קבוצות 11", "text": "שאלה של בודק"})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -867,7 +869,9 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/rubric/render",              YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/step",                YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/approve",             YES, NO, NO, YES),
-                ("POST", "/api/new/rubric/discard",             YES, NO, NO, YES)]
+                ("POST", "/api/new/rubric/discard",             YES, NO, NO, YES),
+                ("GET",  nq("/api/new/rubric/dilemmas", assignment=HW), YES, NO, NO, YES),   # can:rubric
+                ("POST", "/api/new/rubric/dilemmas",            YES, NO, NO, YES)]
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 

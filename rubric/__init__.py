@@ -14,5 +14,7 @@ INTERFACE = {
     "pdf": ["RenderFailed", "problems", "warnings", "render"],
     "edit": ["APPROVED_LINE", "STEPS", "NO_DRAFT", "question_points", "question_matches", "coverage", "check_table", "rendered", "save_table", "render_again", "precheck",
              "approve"],
+    "dilemmas": ["SOURCES", "SCOPES", "read", "counts", "add", "add_manual", "remove", "decide"],
+    "patches": ["PatchFailed", "apply_to_draft"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "label_matches", "question_labels", "rubric_points", "deliver"],
 }

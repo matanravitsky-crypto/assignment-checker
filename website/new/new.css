@@ -722,3 +722,19 @@ tr.slot-empty td b { font-weight: 500; }
 .tb-note textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; }
 .tb-gates { margin: 14px 0 6px; }
 @media (max-width: 900px) { .tb-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* the rubric screen's dilemmas (Plan B, Task 7) */
+.dl-card { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); }
+.dl-head { display: flex; align-items: baseline; gap: 8px 12px; flex-wrap: wrap; }
+.dl-head .hint { margin-inline-start: auto; }
+.dl-text { margin: 8px 0; font-size: 15px; line-height: 1.55; }
+.dl-opts { display: grid; gap: 6px; margin-bottom: 8px; }
+.dl-opt, .dl-course { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.dl-opt input, .dl-course input { margin-top: 4px; }
+.dl-opts textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.dl-opts textarea[hidden] { display: none; }
+.dl-course { margin: 6px 0 10px; font-size: 13.5px; color: var(--ink-3); }
+.dl-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
+.dl-done { display: block; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); }
+.dl-done p { margin: 3px 0; }
+.dl-done .rb-acts { margin: 6px 0 0; }

@@ -2406,5 +2406,31 @@ test("the approve screen wires the table, the gates, the points dialog and the d
   assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8").includes("confirmPoints"));
 });
 
+test("dilemmaCounts, the labels and what a card's answer is", () => {
+  assert.deepStrictEqual(NM.dilemmaCounts([{ decision: null }, { decision: { text: "x" } }, {}, null]), { open: 3, decided: 1 });
+  assert.deepStrictEqual(NM.dilemmaCounts(undefined), { open: 0, decided: 0 });
+  assert.strictEqual(NM.scopeLabel("course"), "הצעה לכל הקורס");
+  assert.strictEqual(NM.scopeLabel("section"), "בסעיף");
+  assert.strictEqual(NM.scopeLabel("assignment"), "בכל המטלה");
+  assert.strictEqual(NM.scopeLabel("x"), "");
+  for (const s of ["new-grader", "lint", "import", "calibration", "sample", "manual"]) assert.ok(NM.sourceLabel(s), s);
+  assert.strictEqual(NM.sourceLabel("zzz"), "");
+  const sec = { section: { q: "קבוצות 11", letter: "א" }, options: ["כן", "לא"] }, free = { section: null, options: [] };
+  assert.deepStrictEqual(NM.dilemmaDecision({ pick: "1" }, sec), { text: "לא", scope: "section" });
+  assert.deepStrictEqual(NM.dilemmaDecision({ pick: "0", course: true }, sec), { text: "כן", scope: "course" });
+  assert.deepStrictEqual(NM.dilemmaDecision({ pick: "other", other: "  אחרת  " }, free), { text: "אחרת", scope: "assignment" });
+  assert.strictEqual(NM.dilemmaDecision({ pick: "other", other: "   " }, free), null);      // nothing written
+  assert.strictEqual(NM.dilemmaDecision({}, sec), null);                                       // nothing picked
+  assert.strictEqual(NM.dilemmaDecision({ pick: "5" }, sec), null);                            // an option that is not there
+  assert.strictEqual(NM.dilemmaDecision(null, null), null);
+});
+test("the dilemmas screen wires the cards, the decisions, my own dilemma and the two foot buttons", () => {
+  for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NM.dilemmaDecision(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(NEW_APP.includes(f), f);
+  for (const t of ["נראה ב-", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(NEW_APP.includes(t), t);
+  assert.ok(NEW_APP.includes('NA.setStep(A, btn.dataset.step)') || NEW_APP.includes("NA.setStep(A, step)"));
+  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(api.includes("api/new/rubric/dilemmas") && api.includes('action: "decide"') && api.includes('action: "add"') && api.includes('action: "remove"'));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

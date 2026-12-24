@@ -531,8 +531,9 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
     assert a0["draft"] is None and a0["lock"] is None and a0["job"] is None and _phase(a0) == "approved"
     assert a0["materials"]["sheet"] == ["Exercise sheet 1 - Sets.pdf"] and a0["materials"]["solution"] == "Official solution.pdf"
     assert a0["materials"]["points"] is True and a0["materials"]["pointsConfirmed"] is True
-    assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "approve"   # a built draft waits there
-    assert a1["draft"]["kind"] == "built" and a1["draft"]["step"] == "approve" and a1["draft"]["rendered"] is True
+    assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "dilemmas"   # a built draft waits at its dilemmas (Task 7)
+    assert a1["draft"]["kind"] == "built" and a1["draft"]["step"] == "dilemmas" and a1["draft"]["rendered"] is True
+    assert a1["dilemmas"] == {"open": 3, "decided": 1}
     assert a1["materials"]["sheet"] == [] and a1["materials"]["solution"] is None
     assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"] is None
 
@@ -590,3 +591,22 @@ def test_assignment_0s_approved_rubric_reopens_with_nothing_blocking(built):
     labels = [q["label"] for q in fake_folder.RUBRIC0]
     assert deliver.rubric_points(r, labels) == {q["label"]: q["points"] for q in fake_folder.RUBRIC0}
     assert edit.check_table(a0, r) == ([], [])
+
+
+def test_assignment_1_has_three_open_dilemmas_and_one_decided_for_the_grader(built, tmp_path, monkeypatch):
+    """Plan B, Task 7: the made-up dilemmas are all new-grader ones, about the draft's own questions, with no person's data."""
+    from rubric import dilemmas, draft
+    a1 = built / fake_folder.LA_ID / fake_folder.PULLED
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
+    monkeypatch.setenv("RUBRIC_WORK", str(tmp_path / "rubric-work"))
+    items = dilemmas.read(a1)
+    assert [d["id"] for d in items] == ["d1", "d2", "d3", "d4"] and {d["source"] for d in items} == {"new-grader"}
+    assert [bool(d["decision"]) for d in items] == [False, False, False, True] and dilemmas.counts(items) == {"open": 3, "decided": 1}
+    labels = [q["label"] for q in fake_folder.RUBRIC1]
+    assert all(d["q"] in labels and len(d["options"]) == 2 and d["seen"] > 0 for d in items)
+    assert items[3]["decision"]["scope"] == "assignment" and items[3]["decision"]["by"] == fake_folder.ME
+    notes = (draft.draft_dir(a1) / paths.GRADING_NOTES_MD).read_text(encoding="utf-8")
+    assert f"- {items[3]['q']}: חצי מהנקודות" in notes.splitlines()
+    text = (draft.notes_dir(a1) / paths.DILEMMAS).read_text(encoding="utf-8")
+    assert "@" not in text and not re.search(r"(?<![\d.])\d{8,}", text)
+    assert draft.read_state(a1)["step"] == "dilemmas" and draft.read_state(a1)["rendered_from"] == draft.rubric_sha(a1)

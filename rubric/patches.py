@@ -1,0 +1,94 @@
+"""תיקונים בטיוטה של המחוון: `apply_patches.py` של הסקיל על עותק זמני, כתיבה חזרה רק בהצלחה, ובנייה מחדש (item 16).
+
+תיקון הוא `{"q", "letter", "action": "add" | "reword" | "note", ...}` בדיוק כמו שהסקריפט של הסקיל מכיר (הניקוד אף פעם לא
+משתנה בו). `apply_to_draft` לוקחת את `rubric.json` של הטיוטה תחת `draft.writing`, מריצה עליו את הסקריפט בתיקייה זמנית
+מחוץ ל-OneDrive, וכותבת את התוצאה חזרה רק כשכל התיקונים נקלטו והמאמת עבר: תיקון שלא מתאים (שורה שאין כזו, סעיף שאין)
+לא משנה כלום. אחרי כתיבה מוצלחת ה-`rendered_from` נמחק באותה כתיבה, ו-`edit._render` (אותו זרם בנייה של עורך הטבלה: בונה מחוץ
+לנעילה וכותב את התוצאה רק אם `rubric.json` עדיין זה שנבנה) בונה את ה-PDF מחדש, כך ש-`rendered_from` אף פעם לא נשאר מצביע על
+טבלה ישנה.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from moodle import atomic, paths
+
+from . import draft, edit, skill
+
+ACTIONS = {"add": ("desc", "type", "regular", "strict"), "reword": ("old_desc", "desc"), "note": ("note",)}
+SCRIPT = "apply_patches"                      # scripts/apply_patches.py של הסקיל
+
+
+class PatchFailed(Exception):
+    """התיקון לא נקלט: הטקסט הוא מה שהסקריפט של הסקיל אמר (בעברית). שום דבר בטיוטה לא השתנה."""
+
+
+def _checked(items: list[dict]) -> list[dict]:
+    """כל תיקון הוא אובייקט עם q, letter ו-action מוכר ושדות הפעולה שלו, אחרת PatchFailed (בלי להריץ כלום)."""
+    if not isinstance(items, list) or not items:
+        raise PatchFailed("אין תיקונים להחיל")
+    for p in items:
+        if not isinstance(p, dict):
+            raise PatchFailed("תיקון לא תקין: צריך אובייקט")
+        need = ("q", "letter", "action") + ACTIONS.get(p.get("action"), ("action",))
+        missing = [k for k in need if not str(p.get(k, "")).strip()]
+        if p.get("action") not in ACTIONS:
+            raise PatchFailed(f"תיקון לא תקין: action לא מוכר {p.get('action')!r} ({', '.join(ACTIONS)})")
+        if missing:
+            raise PatchFailed(f"תיקון לא תקין: חסר {', '.join(missing)}")
+    return items
+
+
+def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:
+    """מריץ את הסקריפט על עותק זמני של `rubric.json`: (המחוון אחרי התיקונים, שורות הסקריפט). `PatchFailed` כשהוא נכשל."""
+    scratch = Path(tempfile.mkdtemp(prefix="rubric-patch-"))
+    try:
+        src, patches = scratch / paths.RUBRIC_JSON, scratch / "patches.json"
+        src.write_bytes(rubric_bytes)
+        patches.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+        done = skill.run_script(SCRIPT, str(src), str(patches), timeout=120)
+        out = [l for l in done.stdout.splitlines() if l.strip()]
+        if done.returncode:
+            text = done.stderr.strip() or "\n".join(out)
+            if "הבדיקה" in text and out:                        # the validator's own lines (stdout) say what is wrong
+                text += "\n" + "\n".join(l for l in out if l[:2] not in ("+ ", "= ", "~ ", "* "))
+            raise PatchFailed(text.strip() or "התיקונים לא נקלטו")
+        return json.loads(src.read_text(encoding="utf-8-sig")), [l for l in out if l[:2] in ("+ ", "= ", "~ ", "* ")]     # the script's own lines, not the validator's "OK"
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _log(a_dir: Path, line: str) -> None:
+    log = draft.draft_dir(a_dir) / paths.RUBRIC_LOG
+    text = log.read_text(encoding="utf-8-sig") if log.is_file() else ""
+    atomic.write_atomic(log, text.rstrip("\n") + ("\n" if text.strip() else "") + line + "\n")
+
+
+def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "") -> list[str]:
+    """מחילה את התיקונים על `rubric.json` של הטיוטה, בונה את ה-PDF מחדש ורושמת שורה ביומן השינויים של הטיוטה (`line`, או
+    שורה כללית). מחזירה את שורות הסקריפט (ושורה אחרונה כשהבנייה נכשלה: התיקון נשאר, וה-State אומר שה-PDF לא ממנו).
+    `PatchFailed` כשתיקון לא נקלט, `ValueError` כשאין טיוטה או אין בה `rubric.json`, `draft.Busy` / `draft.Conflict`
+    כשמישהו אחר מחזיק את הטיוטה: בכל אלה שום דבר לא נכתב."""
+    a_dir = Path(a_dir)
+    items = _checked(items)
+    with draft.writing(a_dir):
+        if draft.read_state(a_dir) is None:
+            raise ValueError(edit.NO_DRAFT)
+        file = draft.draft_dir(a_dir) / paths.RUBRIC_JSON
+        if not file.is_file():
+            raise ValueError("בטיוטה אין rubric.json לתקן")
+        before = file.read_bytes()
+        after, lines = _run(before, items)
+        if after == json.loads(before.decode("utf-8-sig")):
+            return lines                                         # every row was there already: nothing to write or build
+        sha = draft.save_rubric(a_dir, after)
+        draft.write_state(a_dir, rendered_from=None)             # in the same lock: a half-patched draft is never "rendered"
+        _log(a_dir, line or f"- דילמות: {len(items)} תיקונים בטיוטה ({by}, {datetime.now():%Y-%m-%d})")
+    built = edit._render(a_dir, after, sha, by)
+    if not built["rendered"]:
+        lines.append(f"ה-PDF לא נבנה: {built['error']}")
+    return lines
