@@ -730,10 +730,11 @@
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
   const RUBRIC_POLL_MS = 3000;
-  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.imp = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
     if (S.rm.aid !== A.id) S.rm = { aid: A.id, text: "", q: "", letter: "", off: {}, ticks: {} };
+    if (S.rb.imp && S.rb.imp.aid !== A.id) S.rb.imp = null;               // a chosen file and an unsaved text belong to the assignment they were made in
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
     if (rmQueue().length) rmFlush(true).then(() => rbRead(A));
     await rbRead(A);
@@ -767,8 +768,8 @@
     samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => `${rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.")}${rbStepFoot([["approve", "המשך לאישור", true]])}` },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
-    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -1042,25 +1043,29 @@
   }
   // ---------- an existing rubric brought in (POST api/new/rubric/import and import-text; rubric/importing.py) ----------
   // the drop zone: a file is chosen (or dropped), the cost line and the yes come before anything is sent; `restart` sets a stopped draft aside
-  function rbImportZoneHTML(restart) {
+  function rbImportZoneHTML(restart, title) {
     const f = S.rb.imp && S.rb.imp.file ? S.rb.imp : null, why = f ? NM.importCheck(f.name, f.size) : "";
-    const off = !!S.rb.busy || !f || !!why;
-    return `<div class="rb-import" role="group" aria-label="העלאת מחוון קיים"><h4 style="margin:18px 0 6px">יש כבר מחוון? העלאת מחוון קיים</h4>
+    const block = rbImportBlock(), off = !!S.rb.busy || !f || !!why || !!block;
+    return `<div class="rb-import" role="group" aria-label="העלאת מחוון קיים"><h4 style="margin:18px 0 6px">${esc(title || "יש כבר מחוון? העלאת מחוון קיים")}</h4>
       <label class="drop ${f ? "has" : ""}" data-imp-drop="1">${ICON.upload}<span>${f ? esc(f.name) : "גוררים לכאן קובץ, או לוחצים לבחירה"}</span>
         <small>${esc(NM.IMPORT_ACCEPT.join(" "))} · עד 30 MB</small>
         <input id="imp-file" type="file" accept="${esc(NM.IMPORT_ACCEPT.join(","))}"></label>
       ${why ? `<p class="warn-text" role="alert" style="margin:6px 0">${ICON.warn} ${esc(why)}</p>` : ""}
       ${f && !why ? `<p class="rb-cost lead-line" id="imp-cost" style="margin:8px 0 4px"><b>עלות:</b> ${esc(NM.importCostLine(f.name, f.size))}</p>` : ""}
-      <div class="rb-acts"><button class="btn secondary" data-act="rb-import" data-restart="${restart ? 1 : 0}" ${off ? "disabled" : ""}>תמלול המחוון והפיכתו לטיוטה</button></div>
+      <div class="rb-acts"><button class="btn secondary" data-act="rb-import" data-restart="${restart ? 1 : 0}" ${off ? "disabled" : ""} title="${esc(block)}">תמלול המחוון והפיכתו לטיוטה</button>
+        ${block ? `<span class="hint" id="imp-why">${esc(block)}</span>` : ""}</div>
       <p class="hint">Claude מתמלל את הקובץ מילה במילה, Python בודק אותו ומתאים את הניקוד לפרטי המטלה. הקובץ המקורי נשמר ונמסר יחד עם המחוון.</p></div>`;
   }
+  // why an import cannot run here now: only Claude Code of this computer (the build's materials are not needed: the rubric is brought in)
+  const rbImportBlock = () => (readyStep().step !== "ok" ? "Claude Code לא מוכן במחשב הזה (למעלה)" : S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "");
   function rbImportSet(file) {
-    S.rb.imp = file ? { file, name: file.name, size: file.size, md: null } : null;
+    const A = cur();
+    S.rb.imp = file ? { aid: A && A.id, file, name: file.name, size: file.size, md: null } : null;
     render();
   }
   function rbImport(restart) {
     const f = S.rb.imp && S.rb.imp.file;
-    if (!f || NM.importCheck(f.name, f.size) || !confirm(NM.importAsk(f.name, f.size, restart))) return;
+    if (!f || NM.importCheck(f.name, f.size) || rbImportBlock() || !confirm(NM.importAsk(f.name, f.size, restart))) return;
     rbDo("import", async (A) => {
       const data = NM.b64(new Uint8Array(await f.arrayBuffer()));
       await NA.importRubric(A, f.name, data, restart);
@@ -1068,6 +1073,10 @@
       toast("הייבוא התחיל. אפשר לצאת מהעמוד.");
     });
   }
+  // an imported rubric has no table to reopen and no round: it changes by importing again (the new file becomes a draft, the delivered one stays until it is approved)
+  const rbReimportHTML = (r, asIs) => `${rbJobError(r)}<p class="hint" style="margin:0 0 8px">${esc(NM.REIMPORT_LINE)}</p>
+    ${asIs ? `<div class="rb-acts"><button class="btn" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button></div>` : ""}
+    ${rbImportZoneHTML(true, "ייבוא מחדש")}`;
   function rbImportingHTML(r) {
     const j = r.job && r.job.kind === "import" ? r.job : null, d = r.draft || {};
     if (j && j.running) {
@@ -1078,7 +1087,7 @@
       : `<div class="banner warn" role="status">${ICON.warn}<div>הייבוא של ${esc(d.source || "הקובץ")} לא הסתיים. אפשר להעלות שוב.</div></div>`;
     return `${err}${rbImportZoneHTML(true)}<div class="rb-foot">${rbDiscardBtn()}</div>`;
   }
-  const impDirty = () => !!(S.rb.tb && S.rb.tb.data && S.rb.tb.data.kind === "imported" && S.rb.imp && S.rb.imp.md != null && S.rb.imp.md !== S.rb.tb.data.markdown);
+  const impDirty = () => !!(S.rb.tb && S.rb.tb.data && S.rb.tb.data.kind === "imported" && S.rb.imp && S.rb.imp.aid === S.rb.aid && S.rb.imp.md != null && S.rb.imp.md !== S.rb.tb.data.markdown);
   const impSave = () => rbDo("save", async (A) => {
     const md = S.rb.imp.md;
     try { await NA.importText(A, md); S.rb.imp.md = null; toast("הטקסט נשמר."); await tbLoad(A); }
@@ -1086,7 +1095,7 @@
   });
   // the review of an imported rubric: its points against the details, the [?] list, its text and the original file
   function rbImportedHTML(r, T, head) {
-    const D = T.data, rows = NM.importRows(D, D.now), imp = S.rb.imp || (S.rb.imp = { md: null });
+    const D = T.data, rows = NM.importRows(D, D.now), imp = S.rb.imp && S.rb.imp.aid === S.rb.aid ? S.rb.imp : (S.rb.imp = { aid: S.rb.aid, md: null });
     const text = imp.md != null ? imp.md : D.markdown;
     const kindText = { same: "זהה", differs: "ניקוד שונה", unmatched: "לא מתאים לשאלה במטלה", missing: "אין במחוון" };
     const tr = rows.map((x) => `<tr class="${x.kind === "same" ? "" : x.kind === "differs" ? "" : "bad"}"><td dir="auto">${esc(x.label)}${x.match && x.match !== x.label ? ` <small class="muted">← ${esc(x.match)}</small>` : ""}</td>
@@ -1099,7 +1108,7 @@
     const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>ניקוד שונה מהפרטים (${diff.map((x) => `${esc(x.label)}: ${esc(x.got)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
     const orig = D.file ? `<a class="link" href="${esc(NA.fileUrl(D.file))}" target="_blank" rel="noopener">הקובץ המקורי (${esc(D.source || "")})</a>` : "";
     const pdf = D.pdf ? `<a class="link" href="${esc(NA.fileUrl(D.pdf) + "&v=" + (D.pdfAt || ""))}" target="_blank" rel="noopener">ה-PDF של המחוון</a>`
-      : `<span class="hint">המחוון לא היה PDF: ה-PDF שנמסר קודם (אם יש) נשאר כמו שהוא</span>`;
+      : `<span class="hint">המחוון לא היה PDF: אחרי האישור אין PDF לאנשים (ה-PDF הקודם, אם יש, עובר לארכיון)</span>`;
     return `${head}${problems}${warns}${diffLine}
       <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span></div>
       <h4 style="margin:12px 0 6px">הניקוד במחוון מול פרטי המטלה</h4>
@@ -1184,8 +1193,8 @@
         <div class="row-start" style="gap:8px"><input class="tb-in" data-rm="q" value="${esc(S.rm.q)}" placeholder="שאלה (למשל קבוצות 11)" aria-label="שאלה" style="max-width:200px">
           <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
           <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
-      <div class="rb-acts"><button class="btn" data-act="rm-round" ${busy || !picked.length ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
-        <span class="hint">${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.</span></div>
+      <div class="rb-acts"><button class="btn" data-act="rm-round" ${busy || !picked.length || r.imported ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
+        <span class="hint">${r.imported ? esc(NM.REIMPORT_LINE) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.`}</span></div>
       ${rounds}</div>`;
   }
   async function rmAdd() {
@@ -1291,7 +1300,7 @@
   // Claude Code of this computer (item 1's readiness panel, the same one the grading page shows) where a build may be started
   function rbReadyHTML(A) {
     const ph = S.rb.data && S.rb.aid === A.id ? NM.rubricPhase(S.rb.data) : "";
-    return ["start", "interrupted"].includes(ph) ? readyPanelHTML(A, "build") : "";
+    return ["start", "interrupted", "importing"].includes(ph) || (S.rb.data && S.rb.data.imported && ["delivered", "approved"].includes(ph)) ? readyPanelHTML(A, "build") : "";
   }
   function rbHTML(A) {
     const R = S.rb;

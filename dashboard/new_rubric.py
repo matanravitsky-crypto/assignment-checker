@@ -59,7 +59,8 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - POST /api/new/rubric/import-text {markdown} (`can:rubric`): saves an edit of the imported Rubric.md (names removed) and answers
   rubric.importing.review (the points against the details, `unmatched`, `problems`); a label that matches no question is told here at once
   and is what GET table shows and approve refuses, naming it and linking the details screen. GET table of an imported draft answers
-  {kind: "imported", markdown, points: [{label, points, match}], now, unmatched, unsure, problems, warnings, source, file, pdf, rendered};
+  {kind: "imported", markdown, noTable, points: [{label, points, match}] (read from the saved Rubric.md), now, unmatched, unsure, problems, warnings, source, file, pdf, rendered}.
+  GET state has `imported`: the delivered rubric came from an import, so /open and /round answer 400 (it changes by importing again);
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
 """
@@ -192,7 +193,8 @@ def state(root: Path, a_dir: Path) -> dict:
     job = new_jobs.get(new_jobs.key_of(a_dir))
     out = {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
-           "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": []}
+           "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": [],
+           "imported": importing.delivered_import(a_dir)}      # the delivered rubric came from an import: no table to reopen, no round
     try:
         out["rounds"] = rounds.read_all(a_dir)
     except ValueError as e:
@@ -335,6 +337,8 @@ def _round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     gone = [i for i in ids if i not in have]
     if gone:
         return _err(f"ההערות האלה לא פתוחות (אולי כבר טופלו): {', '.join(gone)}")
+    if draft.read_state(a_dir) is None and importing.delivered_import(a_dir):
+        return _err(importing.REIMPORT)
     if draft.read_state(a_dir) is None and not (draft.notes_dir(a_dir) / paths.RUBRIC_JSON).is_file():
         return _err(rounds.NO_TABLE)
     key = new_jobs.key_of(a_dir)
@@ -509,6 +513,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             if path == "/api/new/rubric/render":
                 return edit.render_again(a_dir), OK
             if path == "/api/new/rubric/open":
+                if draft.read_state(a_dir) is None and importing.delivered_import(a_dir):
+                    return _err(importing.REIMPORT)
                 draft.open_draft(a_dir, _name())
                 return {"draft": _draft_view(a_dir)}, OK
             if path == "/api/new/rubric/step":

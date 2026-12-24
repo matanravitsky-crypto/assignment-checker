@@ -1250,6 +1250,34 @@ def test_an_imported_rubric_is_approved_through_the_route_with_the_points_yes(se
     assert state(server)[1]["draft"] is None
 
 
+def test_a_delivered_imported_rubric_says_so_and_cannot_be_reopened_or_run_in_a_round(server, importable, fake_claude):
+    import_it(server)
+    finished(server, "import")
+    assert state(server)[1]["imported"] is False                                    # a draft, not delivered yet
+    assert act(server, "approve", confirmPoints=0)[0] in (202, 409)
+    finished(server, "approve")
+    got = state(server)[1]
+    assert got["imported"] is True and got["draft"] is None
+    rid = remark_it(server)[1]["remarks"]["open"][0]["id"]
+    st, answer = act(server, "open")
+    assert st == 400 and "בייבוא מחדש" in answer["error"] and draft.read_state(importable) is None
+    st, answer = round_it(server, [rid])
+    assert st == 400 and "בייבוא מחדש" in answer["error"] and new_jobs.get(new_jobs.key_of(importable)).kind == "approve"
+    assert import_it(server, restart=True)[0] == 202                                # importing again is how it changes
+    finished(server, "import")
+    assert state(server)[1]["draft"]["kind"] == "imported"
+
+
+def test_a_transcription_with_no_table_is_kept_and_the_review_says_what_approve_needs(server, importable, fake_claude):
+    assert import_it(server, "# מחוון בלי טבלה\n\nרק טקסט\n")[0] == 202
+    assert finished(server, "import")["error"] == ""
+    st, got = table_of(server)
+    assert st == 200 and got["markdown"].startswith("# מחוון בלי טבלה") and got["noTable"] is True and got["points"] == []
+    assert any("אין טבלת ניקוד" in p and "#details" in p for p in got["problems"])
+    st, answer = act(server, "approve")
+    assert st == 409 and "#details" in answer["error"]                              # refused with the link until the details' points are confirmed
+
+
 def test_the_import_routes_are_listed_as_full_strings():
     from pathlib import Path
     source = Path(new_rubric.__file__).read_text(encoding="utf-8")

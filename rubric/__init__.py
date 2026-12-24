@@ -19,7 +19,7 @@ INTERFACE = {
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "label_matches", "question_labels", "rubric_points", "deliver"],
     "schemas": ["ERROR_TYPES", "TEXT", "RUBRIC", "MERGE", "NEW_GRADER", "ROUND", "IMPORT"],
     "importing": ["KIND", "ACCEPT", "MAX_BYTES", "MAX_TEXT", "check_upload", "save_source", "match_points", "review", "refuse_unmatched",
-                  "save_text", "run_import", "prompt", "lint_dilemmas"],
+                  "save_text", "run_import", "prompt", "lint_dilemmas", "delivered_import", "REIMPORT", "table_rows"],
     "remarks": ["Rejected", "FOLDER", "SOURCES", "MAX_TEXT", "add", "read", "open_remarks", "mark_handled"],
     "rounds": ["relevant", "named", "agent_paragraphs", "run_round", "accept", "read_all", "ROUND_COST", "NO_TABLE"],
     "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",

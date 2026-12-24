@@ -269,6 +269,9 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
         if state is not None and state.get("step") == "building":
             raise ValueError(BUILDING)
         if state is None:
+            from . import importing                  # an imported rubric has no table: it changes by importing again
+            if importing.delivered_import(a_dir):
+                raise ValueError(importing.REIMPORT)
             if not isinstance(atomic.read_json(draft.notes_dir(a_dir) / paths.RUBRIC_JSON), dict):
                 raise ValueError(NO_TABLE)
             draft.open_draft(a_dir, by)

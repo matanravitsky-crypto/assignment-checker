@@ -367,9 +367,12 @@ def _next_version(notes: Path) -> int:
     return top + 1
 
 
-def _archive(a_dir: Path, files: dict[str, Path]) -> list[str]:
+def _archive(a_dir: Path, files: dict[str, Path], stale: list[Path] | None = None) -> list[str]:
     """מה שנמסר מחליף ואדם אולי ערך נשמר ב-`Working notes` כ-`<שם> v<N>.<סיומת>`: מחוון מועצה (בלי rubric.json בראשו),
-    `Solution methods.md`, `findings.md`, `rubric.json`, רק כשהקובץ שונה ממה שנמסר."""
+    `Solution methods.md`, `findings.md`, `rubric.json`, רק כשהקובץ שונה ממה שנמסר.
+    מסירה של מחוון מיובא (יש בה `Imported/...`) אין בה `rubric.json` ואולי אין בה `Rubric.pdf`: ה-`rubric.json` הקודם וה-`Rubric.pdf`
+    שבראש `פדגוגי/` שייכים למחוון הקודם, ולכן נשמרים גם הם (`rubric vN.json`, `Rubric vN.pdf`) ומוכנסים ל-`stale`: `_write`
+    מסירה אותם בסוף, אחרי ש-`Rubric.md` החדש נכתב."""
     ped, notes = draft.pedagogy_dir(a_dir), draft.notes_dir(a_dir)
     n = _next_version(notes)
     todo: list[tuple[Path, str]] = []
@@ -381,6 +384,13 @@ def _archive(a_dir: Path, files: dict[str, Path]) -> list[str]:
                                 (paths.RUBRIC_JSON, notes / paths.RUBRIC_JSON, f"rubric v{n}.json")):
         if key in files and existing.is_file() and existing.read_bytes() != files[key].read_bytes():
             todo.append((existing, name))
+    if any(k.startswith(IMPORTED) for k in files):
+        for key, existing, name in ((paths.RUBRIC_JSON, notes / paths.RUBRIC_JSON, f"rubric v{n}.json"),
+                                    ("Rubric.pdf", ped / "Rubric.pdf", f"Rubric v{n}.pdf")):
+            if key not in files and existing.is_file():
+                todo.append((existing, name))
+                if stale is not None:
+                    stale.append(existing)
     out = []
     for src, name in todo:
         atomic.write_atomic(notes / name, src.read_bytes())
@@ -455,7 +465,8 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
         dest = _dest(a_dir, key)
         return _label(a_dir, dest), lambda: atomic.write_atomic(dest, files[key].read_bytes())
 
-    steps.append(("ארכיון", lambda: archived.extend(_archive(a_dir, files))))
+    stale: list[Path] = []
+    steps.append(("ארכיון", lambda: archived.extend(_archive(a_dir, files, stale))))
     for key in ([paths.RUBRIC_JSON, "findings.md"] + sorted(k for k in files if k.startswith(AGENTS))
                 + sorted(k for k in files if k.startswith(IMPORTED)) + ["Rubric.pdf"]):
         if key in files:
@@ -480,6 +491,7 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
         steps.append((paths.INFO, lambda: _write_details_points(a_dir, check, by)))
     if "Rubric.md" in files:
         steps.append(copy("Rubric.md"))
+    steps.append(("הסרת הישנים", lambda: [p.unlink() for p in stale if p.is_file()]))     # an imported delivery: the previous table and PDF (archived above)
     for i, (name, step) in enumerate(steps):
         try:
             step()
@@ -490,7 +502,7 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
             except OSError:
                 pass
             raise PartlyDelivered(delivered, rest, e) from e
-        if name not in ("ארכיון", paths.INFO):
+        if name not in ("ארכיון", "הסרת הישנים", paths.INFO):
             delivered.append(name)
     details = {"points_from": {label: check.points_now[label] for label in differ},
                "points_to": {label: check.points_new[label] for label in differ}} if differ else {}

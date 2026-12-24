@@ -179,7 +179,9 @@ def test_the_lints_open_questions_and_unsure_items_become_dilemmas(assignment, f
     lint = [i for i in items if i["source"] == "lint"]
     mine = [i for i in items if i["source"] == "import"]
     assert any("11.9" in i["text"] for i in lint)                                       # a contradiction (a row that is not there)
-    assert {i["q"] for i in lint if "אין" in i["text"] and i["q"]} == set(LABELS)       # sections_without_rows: the matched labels
+    # sections_without_rows: the lint compares what it is given with the row ids ("11" for 11.1), so only the section with no rows is
+    # flagged (not "קבוצות 11", which has 11.1 and 11.2), and its question is the assignment's own label
+    assert {i["q"] for i in lint if "אין" in i["text"] and i["q"]} == {"קבוצות 12"}
     assert [i["text"] for i in mine] == ["[?] הניקוד של 11.2: 3 או 8"]
     assert all(i["decision"] is None for i in items)
     assert dilemmas.counts(items)["open"] == len(items) >= 3
@@ -205,8 +207,9 @@ def test_the_lint_runs_on_a_folder_whose_details_hold_the_matched_points(assignm
             seen["rubric"] = (folder / "פדגוגי" / "Rubric.md").read_text(encoding="utf-8")
             return {"questions": [], "contradictions": [], "sections_without_rows": []}
     monkeypatch.setattr(importing.skill, "load", lambda name: Spy if name == "rubric_lint" else pytest.fail(name))
-    imported(assignment, fake_roles, points=[{"label": "11", "points": 50}, {"label": "שאלה 9", "points": 5}])
-    assert seen["details"]["rubric"]["questions"] == [{"label": "11", "points": 50}]          # the matched point only (P21)
+    imported(assignment, fake_roles, markdown="| שאלה | נק' |\n|---|---|\n| קבוצות 11 | 50 |\n| שאלה 9 | 5 |\n",
+             points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 5}])
+    assert seen["details"]["rubric"]["questions"] == [{"label": "11", "points": 50}]          # the matched point only (P21), as the row ids' prefix
     assert seen["details"]["id"] == "99000001" and "קבוצות 11" in seen["rubric"]
     assert not any(p.name == "Assignment details.json" for p in draft.draft_dir(assignment).rglob("*"))
 
@@ -227,7 +230,8 @@ def test_match_points_uses_the_deliver_rules():
 
 
 def test_an_unmatched_label_blocks_approve(assignment, fake_roles, tree_hash):
-    imported(assignment, fake_roles, points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 50}])
+    imported(assignment, fake_roles, markdown=TABLE.replace("קבוצות 12", "שאלה 9"),
+             points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 50}])
     assert draft.read_state(assignment)["unmatched"] == ["שאלה 9"]
     review = importing.review(assignment)
     assert review["unmatched"] == ["שאלה 9"] and "שאלה 9" in "\n".join(review["problems"])
@@ -241,7 +245,8 @@ def test_an_unmatched_label_blocks_approve(assignment, fake_roles, tree_hash):
 
 
 def test_the_review_lists_an_unmatched_label_at_once_and_after_each_save(assignment, fake_roles):
-    imported(assignment, fake_roles, points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 50}])
+    imported(assignment, fake_roles, markdown=TABLE.replace("קבוצות 12", "שאלה 9"),
+             points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 50}])
     assert importing.review(assignment)["points"] == [{"label": "קבוצות 11", "points": 50, "match": "קבוצות 11"},
                                                       {"label": "שאלה 9", "points": 50, "match": None}]
     fixed = TABLE.replace("| קבוצות 12 | 50 |", "| שאלה 9 | 50 |")
@@ -305,6 +310,135 @@ def test_saving_the_text_rewrites_the_points_and_removes_names(assignment, fake_
     assert draft.read_state(assignment)["edited_by"] == "נועה"
     with pytest.raises(ValueError):
         importing.save_text(assignment, "   ", "נועה")                              # an empty rubric is not a rubric
+
+
+def test_the_review_reads_the_saved_markdown_not_the_roles_points(assignment, fake_roles, tree_hash):
+    # the role's structured points say 45/55, its own markdown table says 50/50: the file grading reads is the truth, and a disagreement blocks
+    imported(assignment, fake_roles, markdown=TABLE, points=[{"label": "קבוצות 11", "points": 45}, {"label": "קבוצות 12", "points": 55}])
+    review = importing.review(assignment)
+    assert review["points"] == [{"label": "קבוצות 11", "points": 50, "match": "קבוצות 11"},
+                                {"label": "קבוצות 12", "points": 50, "match": "קבוצות 12"}]
+    assert review["unmatched"] == [] and len(review["problems"]) == 1 and "שונה מהטבלה" in review["problems"][0]
+    before = tree_hash(draft.pedagogy_dir(assignment))
+    with pytest.raises(deliver.NotDelivered, match="שונה מהטבלה"):
+        edit.approve(assignment, "מתן")
+    assert tree_hash(draft.pedagogy_dir(assignment)) == before
+    assert importing.save_text(assignment, TABLE, "נועה")["problems"] == []          # a save reads the table again: they agree
+    assert edit.precheck(assignment) is not None
+
+
+def test_a_label_the_role_missed_in_its_points_is_found_in_the_table(assignment, fake_roles):
+    imported(assignment, fake_roles, markdown=TABLE.replace("קבוצות 12", "שאלה 9"), points=[{"label": "קבוצות 11", "points": 50}])
+    review = importing.review(assignment)
+    assert review["unmatched"] == ["שאלה 9"] and draft.read_state(assignment)["unmatched"] == ["שאלה 9"]
+    assert any("שאלה 9" in p for p in review["problems"])
+
+
+def test_the_table_is_found_under_any_header_and_a_save_clears_stale_points(assignment, fake_roles):
+    assert importing.table_rows("| Question | Points |\n|---|---|\n| קבוצות 11 | 50 |\n| **סה\"כ** | 100 |\n") == [{"label": "קבוצות 11", "points": 50}]
+    assert importing.table_rows("| שאלה | ניקוד |\n|---|---|\n| 11 | 2.5 |\n\ntext\n\n| 12 | 7 |\n") == [{"label": "11", "points": 2.5}]   # the first table
+    assert importing.table_rows("no table at all\n| a | b |\n") == []
+    imported(assignment, fake_roles, markdown=TABLE.replace("קבוצות 12", "שאלה 9"),
+             points=[{"label": "קבוצות 11", "points": 50}, {"label": "שאלה 9", "points": 50}])
+    assert importing.review(assignment)["unmatched"] == ["שאלה 9"]
+    fixed = "| Question | Points |\n|---|---|\n| קבוצות 11 | 50 |\n| קבוצות 12 | 50 |\n"        # a header with no "נק"
+    got = importing.save_text(assignment, fixed, "נועה")
+    assert got["unmatched"] == [] and got["problems"] == [] and draft.read_state(assignment)["unmatched"] == []
+    assert importing._info(assignment)["points"] == [{"label": "קבוצות 11", "points": 50}, {"label": "קבוצות 12", "points": 50}]
+
+
+def test_a_row_grading_would_not_read_the_way_we_do_is_a_problem(assignment, fake_roles):
+    # a label in backticks: our table reader strips them and matches, grading's `pedagogy_points` does not, so it would keep today's value
+    text = "| שאלה | נק' |\n|---|---|\n| `קבוצות 11` | 45 |\n| קבוצות 12 | 50 |\n"
+    imported(assignment, fake_roles, markdown=text, points=[{"label": "קבוצות 11", "points": 45}, {"label": "קבוצות 12", "points": 50}])
+    problems = importing.review(assignment)["problems"]
+    assert len(problems) == 1 and "תקרא כלום" in problems[0] and "קבוצות 11" in problems[0]
+    with pytest.raises(deliver.NotDelivered, match="תקרא כלום"):
+        edit.approve(assignment, "מתן")
+    fixed = importing.save_text(assignment, text.replace("`", ""), "נועה")
+    assert fixed["problems"] == [] and edit.precheck(assignment) is not None
+
+
+def test_a_transcription_with_no_points_table_is_saved_and_approval_waits_for_confirmed_details(assignment, fake_roles):
+    imported(assignment, fake_roles, markdown="# מחוון\n\nאין כאן טבלה\n", points=[])
+    d = draft.draft_dir(assignment)
+    assert (d / "Rubric.md").read_text(encoding="utf-8").startswith("# מחוון") and draft.read_state(assignment)["step"] == "dilemmas"
+    review = importing.review(assignment)
+    assert review["noTable"] is True and review["points"] == [] and review["unmatched"] == []
+    assert any("אין טבלת ניקוד" in p and "#details" in p for p in review["problems"])   # details not confirmed: blocked, with the link
+    with pytest.raises(deliver.NotDelivered, match="#details"):
+        edit.precheck(assignment)
+    details = json.loads((assignment / paths.INFO).read_text(encoding="utf-8-sig"))
+    details["points_confirmed"] = {"by": "מתן", "at": "2026-12-24T10:00:00"}
+    (assignment / paths.INFO).write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8")
+    review = importing.review(assignment)
+    assert review["problems"] == [] and any("אין טבלת ניקוד" in w for w in review["warnings"])
+    assert edit.precheck(assignment) is not None
+    done = edit.approve(assignment, "מתן")
+    assert "Rubric.md" in done["delivered"] and edit.question_points(assignment) == {l: 50 for l in LABELS}
+
+
+def test_the_lint_gets_labels_it_can_match_to_row_ids(assignment, fake_roles, monkeypatch):
+    seen = {}
+
+    class Spy:
+        @staticmethod
+        def lint(folder):
+            seen["labels"] = [q["label"] for q in json.loads((folder / "Assignment details.json").read_text(encoding="utf-8"))["rubric"]["questions"]]
+            return {"questions": [], "contradictions": [], "sections_without_rows": ["12"]}
+    monkeypatch.setattr(importing.skill, "load", lambda name: Spy)
+    imported(assignment, fake_roles, markdown=TABLE, points=[{"label": "קבוצות 11", "points": 50}, {"label": "קבוצות 12", "points": 50}])
+    assert seen["labels"] == ["11", "12"]
+    assert [(i["source"], i["q"]) for i in dilemmas.read(assignment) if i["source"] == "lint"] == [("lint", "קבוצות 12")]
+
+
+def _previous_rubric(a):
+    """a rubric that was built and delivered before: its table in Working notes and its PDF and Rubric.md at the top of פדגוגי"""
+    (draft.notes_dir(a)).mkdir(parents=True, exist_ok=True)
+    (draft.notes_dir(a) / "rubric.json").write_text(json.dumps({"title": "old", "questions": []}), encoding="utf-8")
+    ped = draft.pedagogy_dir(a)
+    ped.mkdir(parents=True, exist_ok=True)
+    (ped / "Rubric.pdf").write_bytes(b"%PDF-old-people-pdf")
+    (ped / "Rubric.md").write_text("old", encoding="utf-8")
+
+
+def test_an_imported_delivery_archives_the_previous_table_and_pdf_and_leaves_no_stale_ones(assignment, fake_roles):
+    _previous_rubric(assignment)
+    imported(assignment, fake_roles, name="rubric.md", data=TABLE.encode("utf-8"))
+    done = edit.approve(assignment, "מתן")
+    notes, ped = draft.notes_dir(assignment), draft.pedagogy_dir(assignment)
+    assert (notes / "rubric v1.json").is_file() and (notes / "Rubric v1.pdf").read_bytes() == b"%PDF-old-people-pdf"
+    assert not (notes / "rubric.json").exists() and not (ped / "Rubric.pdf").exists()          # no stale table or PDF beside the new Rubric.md
+    assert (ped / "Rubric.md").read_text(encoding="utf-8").startswith("# מחוון מיובא")
+    assert "Rubric.pdf" not in done["delivered"] and "Rubric.md" in done["delivered"]
+    assert importing.delivered_import(assignment) is True
+
+
+def test_an_imported_pdf_delivery_replaces_the_pdf_and_still_archives_the_table(assignment, fake_roles):
+    _previous_rubric(assignment)
+    original = pdf_bytes(2)
+    imported(assignment, fake_roles, name="r.pdf", data=original)
+    edit.approve(assignment, "מתן")
+    ped, notes = draft.pedagogy_dir(assignment), draft.notes_dir(assignment)
+    assert (ped / "Rubric.pdf").read_bytes() == original and not (notes / "rubric.json").exists()
+    assert (notes / "rubric v1.json").is_file() and not (notes / "Rubric v1.pdf").exists()    # the PDF was replaced, the archive of it is the usual one
+
+
+def test_a_built_delivery_is_not_an_imported_one(assignment, rubric_json, built_draft):
+    assert importing.delivered_import(assignment) is False
+    edit.approve(assignment, "מתן")
+    assert importing.delivered_import(assignment) is False
+
+
+def test_an_imported_rubric_cannot_be_reopened_or_run_in_a_round(assignment, fake_roles):
+    from rubric import remarks, rounds
+    imported(assignment, fake_roles, name="rubric.md", data=TABLE.encode("utf-8"))
+    edit.approve(assignment, "מתן")
+    assert draft.read_state(assignment) is None and importing.delivered_import(assignment) is True
+    note = remarks.add(assignment, "מתן", "להוריד נקודה")
+    with pytest.raises(ValueError, match="בייבוא מחדש"):
+        rounds.run_round(assignment, [note["id"]], Job("round", "k"), by="מתן", role=fake_roles)
+    assert draft.read_state(assignment) is None                                   # nothing opened
 
 
 def test_the_text_of_an_unfinished_import_or_a_built_draft_is_not_saved(assignment, fake_roles, built_draft):

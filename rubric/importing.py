@@ -70,9 +70,18 @@ TOO_LONG = f"הטקסט ארוך מדי (עד {MAX_TEXT:,} תווים)"
 UNREADABLE = "הקובץ לא נקרא כמסמך תקין. מעלים אותו שוב, או בוחרים קובץ אחר"
 EMPTY_SOURCE = "בקובץ אין טקסט"
 EMPTY_ANSWER = "התמלול חזר ריק: לא נשמר כלום. אפשר להעלות שוב"
-NO_POINTS = "בתמלול אין טבלת ניקוד: בלי ניקוד לכל שאלה אי אפשר למסור מחוון. אפשר להעלות שוב או להוסיף את הטבלה בטקסט"
 LINK = "הניקוד והשאלות של המטלה נקבעים במסך 'פרטי המטלה' (#details)"
+REIMPORT = ("זה מחוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. מחוון מיובא משתנה בייבוא מחדש: מעלים את הקובץ החדש "
+            "ואחרי האישור הוא מחליף את הנוכחי")
 LOG_LINE = "- יובא מ-{source} ({by}, {date})"
+
+
+def delivered_import(a_dir: Path) -> bool:
+    """האם המחוון שנמסר (ואושר או ממתין) הוא מחוון מיובא: יש קובץ מקור ב-`Working notes/Imported/` ואין `rubric.json` שנבנה אחריו
+    (מסירה של מחוון מיובא מעבירה את ה-`rubric.json` הקודם לארכיון). לא מתאים אז לפתיחה לעריכה ולסבב הערות."""
+    folder = draft.notes_dir(Path(a_dir)) / "Imported"
+    has_file = folder.is_dir() and any(p.is_file() for p in folder.iterdir())
+    return has_file and not (draft.notes_dir(Path(a_dir)) / paths.RUBRIC_JSON).is_file()
 
 
 def _clean(x: float) -> int | float:
@@ -190,6 +199,39 @@ def _valid_points(raw) -> list[dict]:
     return out
 
 
+_TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$")
+_NUMBER = re.compile(r"\d+(\.\d+)?")
+
+
+def table_rows(markdown: str) -> list[dict]:
+    """טבלת הניקוד של ה-Rubric.md: הטבלה הראשונה שיש בה שורה `| תווית | מספר |` (כל כותרת: "נק'", "ניקוד", "Points"), כל שורות
+    הניקוד שלה בסדר, בלי שורת הסך. זו אותה קריאה ש-`grade.pedagogy_points` עושה (התא הראשון הוא התווית, השני מספר), כדי שמה שנבדק
+    כאן הוא מה שהבדיקה תקרא. ריקה כשאין טבלה כזו."""
+    blocks: list[list[list[str]]] = [[]]
+    for line in markdown.splitlines():
+        m = _TABLE_ROW.match(line)
+        if m:
+            blocks[-1].append([c.strip().strip("*").strip().strip("`").strip() for c in m.group(1).split("|")])
+        elif blocks[-1]:
+            blocks.append([])
+    for block in blocks:
+        rows = [{"label": c[0], "points": _clean(float(c[1]))} for c in block
+                if len(c) >= 2 and c[0] and _NUMBER.fullmatch(c[1]) and "סה" not in c[0] and c[0].lower() != "total"]
+        if rows:
+            return rows
+    return []
+
+
+def _points_confirmed(a_dir: Path, labels: list[str]) -> bool:
+    """האם הניקוד של כל שאלה כבר נקבע שלא מהטבלה שבתיקייה הפדגוגית: במכוון, או בפרטי המטלה אחרי שאדם אישר אותו
+    (`points_confirmed`). אז בדיקה בלי טבלת ניקוד במחוון המיובא קוראת את הניקוד משם."""
+    key = grade.official_key(a_dir)
+    if key and all(key.points.get(label) for label in labels):
+        return True
+    details = grade.read_details(a_dir) or {}
+    return bool(details.get("points_confirmed")) and all(edit._source(a_dir, label) != edit.TABLE for label in labels)
+
+
 def review(a_dir: Path) -> dict:
     """מה שמסך האישור של מחוון מיובא מציג, ומה חוסם: {kind, step, source, markdown, points: [{label, points, match}],
     now: {תווית: ניקוד היום}, unmatched, unsure, problems (חוסמים), warnings, pdf}. הניקוד של התוויות שלא התאימו נשאר, כדי
@@ -201,15 +243,35 @@ def review(a_dir: Path) -> dict:
     md = folder / paths.RUBRIC_MD
     markdown = md.read_text(encoding="utf-8-sig") if md.is_file() else ""
     now = edit.question_points(a_dir)
-    got = _resolve(_valid_points(info.get("points")), list(now))
+    labels = list(now)
+    rows = table_rows(markdown)                                         # the saved Rubric.md is the truth: grading reads this file
+    got = _resolve(rows, labels)
     matched = {r["match"] for r in got if r["match"]}
     problems = [r["why"] for r in got if r["why"]]
-    warnings = [f"{label} בפרטי המטלה ואין לו שורה במחוון המיובא" for label in now if label not in matched]
+    reads = grade.pedagogy_points(markdown, labels)                     # what grading will read from it (deliver uses the same reader)
+    for r in got:
+        if r["match"] and abs(reads.get(r["match"], -1.0) - float(r["points"])) > 1e-9:
+            problems.append(f"{r['label']}: בטבלה {_fmt(r['points'])}, אבל הבדיקה תקרא "
+                            f"{_fmt(reads[r['match']]) if r['match'] in reads else 'כלום'} מה-Rubric.md (שורה אחרת באותו שם קובעת): מתקנים בטקסט")
+    said = {p["label"]: float(p["points"]) for p in _valid_points(info.get("points"))}
+    mine = {r["label"]: float(r["points"]) for r in rows}
+    if info and said != mine and state.get("step") != "importing":
+        problems.append("הניקוד שהתמלול החזיר שונה מהטבלה שב-Rubric.md "
+                        f"({', '.join(f'{k} {_fmt(v)}' for k, v in said.items()) or 'בלי ניקוד'} לעומת "
+                        f"{', '.join(f'{k} {_fmt(v)}' for k, v in mine.items()) or 'בלי טבלה'}): מתקנים את הטבלה בטקסט ושומרים")
+    warnings = []
+    if not rows:
+        if _points_confirmed(a_dir, labels):
+            warnings.append("אין טבלת ניקוד במחוון המיובא: הבדיקה תקרא את הניקוד מפרטי המטלה (שאושר)")
+        else:
+            problems.append(f"אין טבלת ניקוד במחוון המיובא, והניקוד של המטלה עוד לא אושר: מוסיפים טבלה בטקסט, או מאשרים את הניקוד. {LINK}")
+    else:
+        warnings += [f"{label} בפרטי המטלה ואין לו שורה במחוון המיובא" for label in now if label not in matched]
     stated, summed = info.get("total"), sum(float(r["points"] or 0) for r in got)
     if isinstance(stated, (int, float)) and not isinstance(stated, bool) and got and abs(float(stated) - summed) > 1e-9:
         warnings.append(f"סכום הניקוד בטבלה ({_fmt(summed)}) שונה מהסך שהמחוון אומר ({_fmt(stated)})")
     return {"kind": KIND, "step": state.get("step"), "source": state.get("source") or info.get("source") or "",
-            "markdown": markdown,
+            "markdown": markdown, "noTable": not rows,
             "points": [{"label": r["label"], "points": r["points"], "match": r["match"]} for r in got], "now": now,
             "unmatched": [r["label"] for r in got if not r["match"]],
             "unsure": [u for u in info.get("unsure") or [] if isinstance(u, str)], "problems": problems,
@@ -230,31 +292,6 @@ def refuse_unmatched(a_dir: Path) -> None:
         raise deliver.NotDelivered("\n".join([*got["problems"], LINK]))
 
 
-_TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$")
-
-
-def table_points(markdown: str) -> list[dict]:
-    """טבלת הניקוד שבראש ה-Rubric.md ("| שאלה | נק' |"): `[{label, points}]` מהשורות שלה, בלי שורת הסך. ריקה כשאין טבלה."""
-    out: list[dict] = []
-    inside = False
-    for line in markdown.splitlines():
-        m = _TABLE_ROW.match(line)
-        if not m:
-            if inside:
-                break
-            continue
-        cells = [c.strip().strip("*`").strip() for c in m.group(1).split("|")]
-        if not inside:
-            inside = len(cells) >= 2 and "נק" in "".join(cells[1:])
-            continue
-        if set("".join(cells)) <= set("-: "):
-            continue
-        number = next((c for c in cells[1:] if re.fullmatch(r"\d+(?:\.\d+)?", c)), None)
-        if number is not None and cells[0] and "סה" not in cells[0]:
-            out.append({"label": cells[0], "points": _clean(float(number))})
-    return out
-
-
 def save_text(a_dir: Path, markdown: str, by: str) -> dict:
     """שומרת עריכה של ה-Rubric.md של טיוטה מיובאת (בלי שמות, מיילים ומספרי זהות) וקוראת מחדש את טבלת הניקוד שבו; מחזירה
     `review`. שמירה שעדיין יש בה תווית שלא התאימה נשמרת וקובעת `unmatched`: כך מתקנים אותה. `ValueError` על טקסט ריק או ארוך
@@ -267,13 +304,12 @@ def save_text(a_dir: Path, markdown: str, by: str) -> dict:
     if _state(a_dir).get("step") == "importing":
         raise ValueError(STILL_RUNNING)
     text = privacy.scrub(markdown.replace("\r\n", "\n"), _names(a_dir)).strip() + "\n"
-    found = table_points(text)
+    found = table_rows(text)
     with draft.writing(a_dir):
         atomic.write_atomic(draft.draft_dir(a_dir) / paths.RUBRIC_MD, text)
         info = _info(a_dir)
-        if found:
-            info["points"] = found
-            info["total"] = _clean(sum(p["points"] for p in found))
+        info["points"] = found                                   # the table of the saved text is the points now, also when it is gone
+        info["total"] = _clean(sum(p["points"] for p in found)) if found else None
         atomic.write_json_atomic(draft.draft_dir(a_dir) / INFO, info)
         got = review(a_dir)
         draft.write_state(a_dir, edited_by=by, edited_at=datetime.now().isoformat(timespec="seconds"), unmatched=got["unmatched"])
@@ -313,9 +349,9 @@ def _inputs(source: Path, scratch: Path) -> list[Path]:
     return [scratch / "source.txt"]
 
 
-def lint_dilemmas(report: dict, names=()) -> list[dict]:
+def lint_dilemmas(report: dict, names=(), qmap: dict | None = None) -> list[dict]:
     """הדילמות שדוח של `rubric_lint` מעלה (source "lint"): שאלה פתוחה של הקורס, סתירה, וסעיף עם ניקוד בלי שורות. כל נוסח
-    עובר `privacy.scrub`."""
+    עובר `privacy.scrub`. `qmap`: התווית שהבדיקה קיבלה ("11") -> התווית של המטלה ("קבוצות 11"), לשדה `q` של הדילמה."""
     out: list[dict] = []
 
     def add(q: str, text: str) -> None:
@@ -328,13 +364,14 @@ def lint_dilemmas(report: dict, names=()) -> list[dict]:
     for c in report.get("contradictions") or []:
         add("", f"{c.get('what', '')} (שורה {c['line']} במחוון)" if c.get("line") else str(c.get("what") or ""))
     for label in report.get("sections_without_rows") or []:
-        add(str(label), f"בסעיף {label} יש ניקוד ואין שורות טעות שהבדיקה מזהה: חסרות במחוון, או כתובות בלי מזהה לשורה (למשל 9א.1)")
+        add((qmap or {}).get(str(label), str(label)), f"בסעיף {label} יש ניקוד ואין שורות טעות שהבדיקה מזהה: חסרות במחוון, או כתובות בלי מזהה לשורה (למשל 9א.1)")
     return out
 
 
 def _lint(a_dir: Path, markdown: str, points: list[dict]) -> dict:
     """`rubric_lint.lint` על תיקייה זמנית (מחוץ ל-OneDrive): `פדגוגי/Rubric.md` ועותק של פרטי המטלה שה-`rubric.questions` שלו הן
-    הנקודות שהותאמו, בתוויות של המחוון עצמו (P21: בלי זה `sections_without_rows` לא יכולה לצאת)."""
+    הנקודות שהותאמו (P21: בלי זה `sections_without_rows` לא יכולה לצאת), בתוויות שה-lint יכול להשוות למזהי שורות ("11" של
+    "קבוצות 11"): `points` כבר בתוויות האלה (`_lint_points`)."""
     lint = skill.load("rubric_lint")
     with tempfile.TemporaryDirectory(prefix="rubric-lint-", ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
@@ -344,6 +381,18 @@ def _lint(a_dir: Path, markdown: str, points: list[dict]) -> dict:
         details["rubric"] = {"questions": [{"label": p["label"], "points": p["points"]} for p in points]}
         (folder / paths.INFO).write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8", newline="\n")
         return lint.lint(folder)
+
+
+def _lint_points(resolved: list[dict]) -> tuple[list[dict], dict[str, str]]:
+    """הנקודות שהותאמו, בתווית שמזהי השורות של ה-lint מתחילים בה (החלק האחרון של תווית המטלה: "11", "8א"), ומיפוי חזרה
+    לתווית המטלה."""
+    points, back = [], {}
+    for r in resolved:
+        if r["match"]:
+            tail = r["match"].split()[-1]
+            points.append({"label": tail, "points": r["points"]})
+            back[tail] = " / ".join(filter(None, [back.get(tail), r["match"]]))
+    return points, back
 
 
 def _sanitized(answer: dict, names) -> tuple[str, list[dict], list[str], float]:
@@ -363,7 +412,7 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
                role=claude_jobs.run_role) -> dict:
     """תמלול של `source` (הקובץ ש-`save_source` שמרה) והטיוטה המיובאת: ראו את ראש הקובץ. רצה מהחוט של עבודת הרקע ומחזיקה
     את המטלה; התפקיד רק מחזיר טקסט, וכל כתיבה כאן. מחזירה {"unmatched": [...], "unsure": n, "dilemmas": n}. `ValueError` (אין
-    ייבוא שמחכה, קובץ שלא נקרא, תמלול ריק או בלי טבלת ניקוד), `claude_jobs.RoleFailed`, `draft.Busy` / `draft.Conflict`,
+    ייבוא שמחכה, קובץ שלא נקרא או תמלול ריק; תמלול בלי טבלת ניקוד נשמר, וה-review אומר זאת), `claude_jobs.RoleFailed`, `draft.Busy` / `draft.Conflict`,
     `skill.SkillChanged`; הטיוטה נשארת ב-"importing" ואדם מעלה שוב או זורק אותה."""
     a_dir, source = Path(a_dir), Path(source)
     with draft.holding(a_dir) as lock:
@@ -382,13 +431,12 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
             shutil.rmtree(scratch, ignore_errors=True)
         draft.keep(lock)
         markdown, points, unsure, total = _sanitized(answer, names)
-        if not points:
-            raise ValueError(NO_POINTS)
-        matched, unmatched = match_points(points, labels)
+        rows = table_rows(markdown)                  # a transcription with no table is still saved: the review says so (never thrown away)
+        matched, _ = match_points(rows, labels)
         job.step("lint", 0, 1, "בודקים את המחוון מול הפרטים")
-        got = {r["label"]: r for r in _resolve(points, labels)}
+        lint_points, back = _lint_points(_resolve(rows, labels))
         try:
-            found = lint_dilemmas(_lint(a_dir, markdown, [p for p in points if got[p["label"]]["match"]]), names)
+            found = lint_dilemmas(_lint(a_dir, markdown, lint_points), names, back)
         except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             found = [{"source": "lint", "q": "", "text": f"בדיקת המחוון (rubric_lint) לא רצה ({type(e).__name__}): קוראים את המחוון בעצמם"}]
         found += [{"source": "import", "q": "", "text": u} for u in unsure]
@@ -405,6 +453,7 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
             old = log.read_text(encoding="utf-8-sig") if log.is_file() else ""
             atomic.write_atomic(log, old.rstrip("\n") + ("\n" if old.strip() else "") + line + "\n")
             added = dilemmas.add(a_dir, found)
+            unmatched = review(a_dir)["unmatched"]
             draft.write_state(a_dir, kind=KIND, step="dilemmas", rendered_from=KIND, unmatched=unmatched,
                               imported_at=datetime.now().isoformat(timespec="seconds"))
         job.step("draft", 1, 1, "הטיוטה מוכנה")

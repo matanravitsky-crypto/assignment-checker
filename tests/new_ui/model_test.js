@@ -2645,5 +2645,27 @@ test("jobLine and the api: an import has its own wording and calls", () => {
   assert.ok(api.includes('"api/new/rubric/import"') && api.includes('"api/new/rubric/import-text"') && api.includes("confirm: true"));
 });
 
+test("rubricPhase: another computer's import (a lock, no job here, step importing) is elsewhere, not a stopped local import", () => {
+  const draft = { kind: "imported", step: "importing" };
+  assert.strictEqual(NM.rubricPhase({ job: null, lock: { who: "נועה (OTHER-PC-9)", since: "2026-12-24T10:00:00" }, draft }), "elsewhere");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "import", error: "x" }, lock: { who: "נועה (OTHER-PC-9)" }, draft }), "elsewhere");
+  assert.strictEqual(NM.rubricPhase({ job: null, lock: null, draft }), "importing");                       // no lock: this computer's, stopped
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "import" }, lock: { who: "me" }, draft }), "importing");   // the run here holds the lock itself
+});
+
+test("an imported rubric has one line saying it changes by importing again", () => {
+  assert.ok(NM.REIMPORT_LINE.includes("ייבוא מחדש"));
+});
+
+test("app.js: the import zone is gated on Claude Code, a file and an unsaved text belong to their assignment, and a delivered import offers a new import", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  assert.ok(/const rbImportBlock = \(\) => \(readyStep\(\)\.step !== "ok"/.test(app));
+  assert.ok(/rbImportBlock\(\) \|\| !confirm\(/.test(app), "the click is refused before the yes dialog when Claude Code is not ready");
+  assert.ok(/S\.rb\.imp && S\.rb\.imp\.aid !== A\.id\) S\.rb\.imp = null/.test(app), "rbLoad drops another assignment's file and text");
+  assert.ok(/S\.rb\.imp = null; S\.rb\.stopAsked = false/.test(app), "rbForget drops them");
+  assert.ok(/S\.rb\.imp\.aid === S\.rb\.aid/.test(app), "the text is dirty only for its own assignment");
+  assert.ok(/r\.imported \? rbReimportHTML\(r, true\) : rbReopenHTML\(r, true\)/.test(app) && /r\.imported \? rbReimportHTML\(r, false\)/.test(app));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
