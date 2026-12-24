@@ -3504,6 +3504,56 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
     return rep
 
 
+def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask | None = None,
+                  model: str | None = None) -> tuple[dict, bytes]:
+    """בודק עבודה אחת בדיוק כמו ש-grade_assignment בודק אותה, ולא כותב שום דבר לשום מקום: לא שורת ציון, לא Grading notes,
+    לא PDF מסומן, לא סימון "לקחתי", לא יומן ולא סטטיסטיקה. בשביל 5 עבודות לדוגמה שנבדקות לפי טיוטת מחוון (rubric/samples.py,
+    item 19), שמביאה `ctx` משלה (load_context עם pedagogy_dir של הטיוטה).
+
+    מחזיר (ההערות כמו ש-graded_notes נותנת אותן ועוד "grade" ו-"feedback", ה-PDF המסומן). הצעדים הם של work שבתוך
+    grade_assignment, אחד לאחד (grade_assignment עצמה לא משתנה: קוד משותף רק גדל): הקובץ עם שומר הדיו, דף אחד ארוך,
+    grade_one עם השמות של העבודה (נמחקים מהפלט), העבודות הזהות, עמוד אחד, מעבר הזום רק כש-ask הוא None, הצ'קליסט לפני
+    שחרור כשהאפשרות פועלת, עמודים פגומים וקבצים שלא נבדקו. NoRubric בלי מחוון; GradingError לעבודה שאין לה קובץ."""
+    assignment_dir = Path(assignment_dir)
+    n = number_key(number)
+    require_rubric(ctx)
+    model = model or default_model()
+    via, locate_ask = "", None
+    if ask is None:
+        ask = claude_ask()
+        via = "api" if os.environ.get("ANTHROPIC_API_KEY") else "code"
+        from . import locate
+        if locate.enabled():  # רק בבדיקה אמיתית: בדיקה עם Claude מדומה לא שולחת חיתוכים
+            locate_ask = claude_ask(locate.SCHEMA, locate.EFFORT)
+    files = submission_files(assignment_dir).get(n)
+    if not files:
+        raise GradingError(f"אין קובץ כזה בתיקייה \"{paths.TO_GRADE}\".")
+    names = student_names(assignment_dir).get(n)  # במחשב בלבד: לא נשלח ל-Claude, ונמחק מכל מה שחוזר
+    copies = grades.identical(assignment_dir).get(n)
+    pdf, skipped = submission_pdf(files, guard=bool(ctx.options["ink_guard"]))
+    if not pdf:
+        raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
+    long_page = one_long_page(files, ctx.options["long_page_ratio"])
+    one_page = page_count(files) == 1
+    g, out = grade_one(pdf, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
+                       one_page=one_page)
+    if skipped:
+        g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
+    if ctx.options["release_check"]:
+        try:
+            def regrade(flat: bytes) -> tuple[Graded, bytes]:
+                return grade_one(flat, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
+                                 one_page=one_page)
+            g, out = release_check(files, pdf, out, g, ctx, regrade=regrade)
+        except Exception as e:  # noqa: BLE001 - as in grade_assignment: the check failing never holds a work back
+            g.release += [f"הצ'קליסט לא רץ: {e}"]
+    hurt = damaged.pages(files, mended=True)
+    if hurt:
+        g.review = " ".join(filter(None, [damaged.message(hurt), g.review]))
+        g.review_kind = "unreadable_file"
+    return {**graded_notes(g, model, via), "grade": g.grade, "feedback": g.feedback}, out
+
+
 # ---------- בדיקה ידנית ----------
 def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
     """מחליף את עמוד הסיכום (העמוד הראשון שהבדיקה הוסיפה) בעמוד עם הציון החדש. הסימונים על העבודה נשארים."""
@@ -3566,3 +3616,4 @@ def _update_stats(assignment_dir: Path) -> None:
         build(assignment_dir)
     except Exception as e:  # noqa: BLE001
         print(f"הסטטיסטיקה לא עודכנה: {e}", file=sys.stderr)
+

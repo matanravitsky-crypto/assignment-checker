@@ -306,7 +306,8 @@ testAsync("readiness: GET api/ready for the assignment, install and sign-in by P
 const NEW_API_CALLS = [[NA.regrade, { course: "c", assignment: "a", ids: ["0001"] }], [NA.regradeQueue, { courseFolder: "c", folder: "a" }],
   [NA.details, { courseFolder: "c", folder: "a" }], [NA.saveDetails, { course: "c", assignment: "a", maxGrade: 90 }],
   [NA.material, { courseFolder: "c", folder: "a" }], [NA.uploadMaterial, { course: "c", assignment: "a", kind: "sheet" }],
-  [NA.rubric, { courseFolder: "c", folder: "a" }], [NA.rubricBuild, { courseFolder: "c", folder: "a" }], [NA.rubricStop, { courseFolder: "c", folder: "a" }], [NA.tex], [NA.texCheck], [NA.texInstall]];
+  [NA.rubric, { courseFolder: "c", folder: "a" }], [NA.rubricBuild, { courseFolder: "c", folder: "a" }], [NA.rubricStop, { courseFolder: "c", folder: "a" }], [NA.tex], [NA.texCheck], [NA.texInstall],
+  [NA.samples, { courseFolder: "c", folder: "a" }], [NA.rubricSamples, { courseFolder: "c", folder: "a" }]];
 testAsync("regrade: POST api/new/regrade with the body as given; the queue by GET with the course and the assignment", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
   const body = { course: A.courseFolder, assignment: A.folder, ids: ["0002"], model: "claude-opus-5-5", parallel: 5, sendSolution: true, instructions: "x" };
@@ -422,6 +423,16 @@ testAsync("rubric build: POST api/new/rubric/build with y and the yes, POST api/
   assert.strictEqual(s.url, "/api/new/rubric/stop");
   assert.strictEqual(s.opts.method, "POST");
   assert.deepStrictEqual(JSON.parse(s.opts.body), { course: A.courseFolder, assignment: A.folder });
+});
+testAsync("samples: GET api/new/rubric/samples with the course and the assignment; the run POSTs the yes, and the numbers only when given", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
+  const [g, p, q] = await asked(async () => { await NA.samples(A); await NA.rubricSamples(A); await NA.rubricSamples(A, ["0004", "0011"]); });
+  assert.strictEqual(g.url, "/api/new/rubric/samples?course=2026-2027%2FA%2FLinear%20Algebra&assignment=Assignment%202");
+  assert.strictEqual(g.opts.method || "GET", "GET");
+  assert.strictEqual(p.url, "/api/new/rubric/samples");
+  assert.strictEqual(p.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(p.opts.body), { course: A.courseFolder, assignment: A.folder, confirm: true });
+  assert.deepStrictEqual(JSON.parse(q.opts.body), { course: A.courseFolder, assignment: A.folder, confirm: true, numbers: ["0004", "0011"] });
 });
 testAsync("tex: GET api/new/tex; the check POSTs {}; the install POSTs the yes and nothing else", async () => {
   const [t, c, i] = await asked(async () => { await NA.tex(); await NA.texCheck(); await NA.texInstall(); });

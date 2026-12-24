@@ -341,7 +341,7 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, cla
         print(f"עצירה: התיקייה לא בתוך {tmp} ({paths.data_dir()}, {paths.work_dir()}).", file=sys.stderr)
         return 1
     print(f"בונה תיקייה מדומה ב-{tmp} (כדקה)...", flush=True)
-    built = fake_folder.build(tmp / "shared")
+    built = fake_folder.build(tmp / "shared", tmp / "rubric-work")   # the sample works go to RUBRIC_WORK (isolate)
     root = shared_folder.find_root()
     if not inside(root, tmp) or built.resolve() != root.resolve() or paths.data_dir().resolve() != root.resolve():
         print(f"עצירה: נבנתה {built}, והשרת קורא את {root} ({paths.data_dir()}).", file=sys.stderr)

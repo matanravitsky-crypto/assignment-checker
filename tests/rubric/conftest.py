@@ -161,6 +161,14 @@ def fake_roles(rubric_json):
 
 
 @pytest.fixture
+def fake_ask():
+    """A fake grading Claude (tests/fakes.py FakeGrader, the `ask` of grading/grade.py) for the two questions of `assignment`:
+    answers like tests/new_ui/fake_folder.fake_answer and records every request. Never runs Claude Code."""
+    from tests.fakes import FakeGrader
+    return FakeGrader(LABELS)
+
+
+@pytest.fixture
 def built_draft(assignment, rubric_json, fake_render) -> Path:
     """A draft of `rubric_json` (kind "built", step "approve"), rendered from it: rubric.json, Rubric.md, Rubric.pdf and a
     changelog in `Working notes/Draft/`. Returns the draft's folder."""

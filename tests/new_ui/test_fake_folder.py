@@ -33,7 +33,7 @@ def built(tmp_path_factory) -> Path:
         mp.delenv("GRADER_NAME", raising=False)
         mp.setattr(claude_code, "find_claude", lambda: None)
         mp.setattr(grading, "claude_ask", _refuse)
-        return fake_folder.build(tmp / "shared")
+        return fake_folder.build(tmp / "shared", tmp / "rubric-work")
 
 
 @pytest.fixture(scope="module")
@@ -641,3 +641,21 @@ def test_assignment_1_has_three_open_dilemmas_and_one_decided_for_the_grader(bui
     text = (draft.notes_dir(a1) / paths.DILEMMAS).read_text(encoding="utf-8")
     assert "@" not in text and not re.search(r"(?<![\d.])\d{8,}", text)
     assert draft.read_state(a1)["step"] == "dilemmas" and draft.read_state(a1)["rendered_from"] == draft.rubric_sha(a1)
+
+
+def test_assignment_1_has_two_sample_works_graded_by_its_draft(built, monkeypatch):
+    """write_samples: 2 works graded by the draft as it is now, in the made-up computer's own work folder only (never the
+    shared folder), by number; each has its points per question and marks for the read-only view."""
+    from rubric import samples, work
+    monkeypatch.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
+    a1 = built / fake_folder.LA_ID / fake_folder.PULLED
+    got = samples.view(a1)
+    assert got["count"] == fake_folder.SAMPLES and got["older"] is False and got["by"] == fake_folder.ME and not got.get("error")
+    assert got["numbers"] == samples.pick(a1)[:fake_folder.SAMPLES] == [r["number"] for r in got["results"]]
+    for r in got["results"]:
+        assert [q["label"] for q in r["questions"]] == [q["label"] for q in fake_folder.RUBRIC1]
+        assert len(r["points"]) == len(fake_folder.RUBRIC1) and isinstance(r["marks"], list)
+    assert any(r["marks"] for r in got["results"]), "the read-only view has marks to draw"
+    assert samples.folder("99000002").is_relative_to(work.root()) and not samples.folder("99000002").is_relative_to(built.parent)
+    assert not list(a1.glob("Grades*.csv")) and not (a1 / paths.NOTES).exists(), "nothing graded in the shared folder"

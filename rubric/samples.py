@@ -1,0 +1,259 @@
+"""5 עבודות לדוגמה, נבדקות לפי **הטיוטה** לפני שמאשרים אותה (item 19, Plan B Task 12).
+
+`run_samples` בודקת כמה עבודות שלא שימשו לבנייה בדיוק כמו שהבדיקה תבדוק אותן אחרי המסירה של הטיוטה, ולא כותבת כלום
+לתיקייה המשותפת:
+- **ההקשר הוא של אחרי המסירה.** קובצי הטקסט שבראש `פדגוגי/` כמו שיהיו אחרי המסירה (`deliver._staging`, אותה תיקייה
+  זמנית שהמסירה בודקת בה: מה שיש שם עכשיו, ומעליו Rubric.md, Solutions.md, Solution methods.md והערות לבדיקה של
+  הטיוטה; findings.md, יומן השינויים ודוחות הסוכנים לא), והניקוד של כל שאלה כמו שהמסירה תכתוב אותו בפרטי המטלה
+  (`deliver.rubric_points` של rubric.json של הטיוטה, ובלעדיו הטבלה של Rubric.md; המכוון הרשמי גובר, כמו בבדיקה).
+- **כל עבודה** עוברת `grade.grade_offline`: הצעדים של `grade_assignment` אחד לאחד, בלי שום כתיבה.
+- **מה שנכתב** נכתב רק במחשב הזה, בתיקיית העבודה המקומית (`folder(id)` = `work.folder(id)/samples`, אף פעם לא OneDrive):
+  `<מספר>.json` לכל עבודה (מספרים בלבד: הציון, הניקוד, ההערות והסימונים, אחרי `privacy.scrub` עם השמות של העבודה), ה-PDF
+  המסומן `<מספר>.pdf` (נשאר כאן, האתר לא מגיש אותו), ו-`run.json` (מתי, מי, אילו עבודות, ממה בטיוטה). ריצה חדשה מחליפה
+  את הקודמת.
+- **שמירה:** לפני הריצה ואחריה נלקח "טביעה" של קבצי הבדיקה של המטלה (`Grades*.csv`, `Grading notes/`,
+  `2 - Graded with comments/`, `Who grades what/`: שם, גודל וזמן). כשהיא השתנתה, התוצאות נמחקות ו-`SamplesTouched`
+  (גם בדיקה אמיתית שרצה באותו זמן, במחשב הזה או דרך OneDrive, משנה אותה: אז מריצים שוב).
+
+הריצה היא עבודת רקע משלה (`new_jobs`, סוג "samples"), בחוט שלה; היא לא כותבת לטיוטה ולא לוקחת את הנעילה שלה (רק קוראת),
+ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). `job.stop` עוצר אחרי העבודה שרצה; המכסה של Claude עוצרת עם
+`grade.ClaudeLimit` (ו-`job.limit`), ומה שכבר נבדק נשאר.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+from datetime import datetime
+from pathlib import Path
+
+from grading import grade
+from moodle import atomic, paths
+
+from . import deliver, draft, privacy, work
+
+N = 5                                       # כמה עבודות לדוגמה
+COST = "≈ $0.6–1.1 לעבודה"                  # מה בדיקה של עבודה אחת עולה (Opus, docs/grading cost): נאמר לפני הכן (ruling 12)
+FOLDER = "samples"                          # בתוך תיקיית העבודה המקומית של המטלה
+RUN = "run.json"
+NO_DRAFT = "אין טיוטה של מחוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
+NONE_LEFT = "אין עבודות לבדוק: כל העבודות שנמשכו שימשו לבנייה"
+TOUCHED = ("קבצי הבדיקה של המטלה השתנו בזמן שהעבודות לדוגמה נבדקו (אולי בדיקה אמיתית רצה באותו זמן, כאן או במחשב אחר), "
+           "ולכן התוצאות לא נשמרו. מריצים שוב כשאין בדיקה")
+_KEEP = ("grade", "points", "comments", "marks", "unsure", "mistakes", "review", "review_kind", "feedback", "submitted",
+         "course_grade", "not_graded", "technical_note", "model", "graded_at")    # בלי firsts: מה שנקרא בראש התשובה
+
+
+class SamplesTouched(Exception):
+    """A sample run changed the assignment's grading files (or something else did while it ran): its results are not kept."""
+
+
+def folder(moodle_id: str) -> Path:
+    return work.folder(moodle_id) / FOLDER
+
+
+def _moodle_id(a_dir: Path) -> str:
+    got = (grade.read_details(a_dir) or {}).get("id")
+    if not got:
+        raise ValueError("למטלה אין עדיין מזהה מודל, ולכן אין לה תיקיית עבודה במחשב הזה")
+    return str(got)
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def _read_by_build(moodle_id: str) -> set[str]:
+    """The works the build read: the sample and the fresh works of its manifest (with the pages) and of its own mark
+    (`build.json`, which stays after the pages are deleted)."""
+    read: set[str] = set()
+    for path in (work.pages_dir(moodle_id) / "manifest.json", work.folder(moodle_id) / "build.json"):
+        got = _read_json(path)
+        if isinstance(got, dict):
+            for key in ("sample", "fresh"):
+                read |= {grade.number_key(str(n)) for n in got.get(key) or [] if isinstance(n, (str, int))}
+    return read
+
+
+def pick(a_dir: Path, n: int = N) -> list[str]:
+    """`n` works that the build did not read, the same ones every time for the same folder (by the Moodle id), by number."""
+    a_dir = Path(a_dir)
+    moodle_id = _moodle_id(a_dir)
+    left = sorted(set(grade.submission_numbers(a_dir)) - _read_by_build(moodle_id))
+    return sorted(random.Random(int(moodle_id)).sample(left, k=min(max(n, 0), len(left))))
+
+
+def _grading_files(a_dir: Path) -> dict[str, tuple[int, int]]:
+    """Name -> (size, mtime) of every grading file of the assignment: what a write would change (no file is read)."""
+    out: dict[str, tuple[int, int]] = {}
+    found = list(a_dir.glob("Grades*.csv"))
+    for sub in (paths.NOTES, paths.MARKED, paths.CLAIMS):
+        base = a_dir / sub
+        found += [p for p in base.rglob("*") if p.is_file()] if base.is_dir() else []
+    for p in found:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        out[p.relative_to(a_dir).as_posix()] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def _draft_sha(a_dir: Path) -> str:
+    """What of the draft grading would read: rubric.json and the text files that go to the top of פדגוגי."""
+    h = hashlib.sha256()
+    d = draft.draft_dir(a_dir)
+    for name in (paths.RUBRIC_JSON, *(k for k in deliver.TOP if k.lower().endswith(".md"))):
+        try:
+            h.update(name.encode("utf-8") + b"\0" + (d / name).read_bytes() + b"\0")
+        except OSError:
+            h.update(name.encode("utf-8") + b"\0-\0")
+    return h.hexdigest()
+
+
+def _context(a_dir: Path):
+    """The grading context as it will be after the draft is delivered (the module's docstring)."""
+    files = deliver.from_draft(draft.draft_dir(a_dir))
+    if "Rubric.md" not in files:
+        raise ValueError(NO_DRAFT + " (בטיוטה אין Rubric.md)")
+    rubric = draft.read_rubric(a_dir)
+    with deliver._staging(a_dir, files) as staged:                 # the same folder the delivery checks against
+        ctx = grade.load_context(a_dir, pedagogy_dir=staged)
+        labels = [q.label for q in ctx.questions]
+        found = (deliver.rubric_points(rubric, labels) if rubric is not None
+                 else grade.pedagogy_points(grade.pedagogy_text(grade.pedagogy_files(a_dir, folder=staged)), labels))
+    key = ctx.official_key
+    for q in ctx.questions:
+        if found.get(q.label) and not (key and key.points.get(q.label)):
+            q.points = found[q.label]
+    if ctx.no_rubric and all(q.points for q in ctx.questions):    # the draft gives the points the details lacked
+        ctx.no_rubric = ""
+    return ctx
+
+
+def _write_run(out: Path, run: dict) -> None:
+    atomic.write_json_atomic(out / RUN, run)
+
+
+def _clear(out: Path) -> None:
+    """The files of the last run (only what a run writes: its .json and .pdf files)."""
+    for p in list(out.glob("*.json")) + list(out.glob("*.pdf")) if out.is_dir() else []:
+        p.unlink(missing_ok=True)
+
+
+def _result(n: str, note: dict, ctx, names: list[str]) -> dict:
+    out = {"number": n, **{k: note[k] for k in _KEEP if k in note},
+           "questions": [{"label": q.label, "points": q.points} for q in ctx.questions], "max_grade": ctx.max_grade}
+    return privacy.scrub_all(out, names)
+
+
+def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, ask=None, model: str | None = None) -> dict:
+    """Grades `numbers` (default `pick`) by the draft, one after the other, on the job's own thread. `ask`/`model`: as in
+    `grade.grade_offline` (None = the real Claude of this computer, with the zoom pass). Returns {numbers, graded, failed,
+    stopped}. ValueError (no draft, a number with no work, nothing left), `draft.Busy`, `SamplesTouched`, `grade.ClaudeLimit`."""
+    a_dir = Path(a_dir)
+    moodle_id = _moodle_id(a_dir)
+    if draft.read_state(a_dir) is None:
+        raise ValueError(NO_DRAFT)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    if numbers is None:
+        numbers = pick(a_dir)
+    else:
+        have = set(grade.submission_numbers(a_dir))
+        numbers = list(dict.fromkeys(grade.number_key(str(n)) for n in numbers))
+        unknown = [n for n in numbers if n not in have]
+        if unknown:
+            raise ValueError(f"אין במטלה עבודות כאלה: {', '.join(unknown[:10])}")
+    if not numbers:
+        raise ValueError(NONE_LEFT)
+    total = len(numbers)
+    job.step("prepare", 0, total, "מכינים את הטיוטה לבדיקה…")
+    ctx = _context(a_dir)
+    grade.require_rubric(ctx)
+    every = grade.student_names(a_dir)                             # only to scrub what is written here
+    out = folder(moodle_id)
+    before = _grading_files(a_dir)
+    _clear(out)
+    out.mkdir(parents=True, exist_ok=True)
+    run = {"at": datetime.now().isoformat(timespec="seconds"), "by": by, "numbers": numbers, "draft": _draft_sha(a_dir),
+           "model": model or grade.default_model(), "done": [], "failed": {}, "stopped": False, "finished": False}
+    _write_run(out, run)
+    failure: Exception | None = None
+    try:
+        for i, n in enumerate(numbers):
+            if job.stop.is_set():
+                run["stopped"] = True
+                break
+            job.step("grading", i, total, f"בודקים את עבודה {n} לפי הטיוטה ({i + 1} מתוך {total})")
+            try:
+                note, marked = grade.grade_offline(a_dir, n, ctx, ask=ask, model=model)
+            except grade.NoApiKey:
+                raise
+            except Exception as e:  # noqa: BLE001 - one work that failed does not stop the others (as in grade_assignment)
+                if grade.is_limit(str(e)):
+                    job.limit = True
+                    raise grade.ClaudeLimit(f"המכסה של Claude נגמרה אחרי {len(run['done'])} עבודות לדוגמה. "
+                                            f"אפשר להריץ שוב כשהיא מתחדשת. ({e})") from e
+                run["failed"][n] = privacy.scrub(str(e) or type(e).__name__, every.get(n, []))
+                _write_run(out, run)
+                continue
+            atomic.write_json_atomic(out / f"{n}.json", _result(n, note, ctx, every.get(n, [])))
+            atomic.write_atomic(out / f"{n}.pdf", marked)
+            run["done"].append(n)
+            _write_run(out, run)
+    except Exception as e:  # noqa: BLE001 - told below, after the check of the folder
+        failure = e
+    if _grading_files(a_dir) != before:
+        _clear(out)
+        _write_run(out, {**run, "done": [], "error": TOUCHED})
+        raise SamplesTouched(TOUCHED) from failure
+    if failure is not None:
+        _write_run(out, {**run, "error": str(failure) or type(failure).__name__})
+        raise failure
+    run["finished"] = True
+    _write_run(out, run)
+    job.step("done", len(run["done"]), total, f"נבדקו {len(run['done'])} מתוך {total} עבודות לדוגמה")
+    return {"numbers": numbers, "graded": run["done"], "failed": run["failed"], "stopped": run["stopped"]}
+
+
+def _run_of(a_dir: Path) -> dict | None:
+    try:
+        got = _read_json(folder(_moodle_id(a_dir)) / RUN)
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def results(a_dir: Path) -> list[dict]:
+    """The results of the last run, in its order: [{number, grade, points, comments, marks, unsure, review, feedback,
+    questions: [{label, points}], max_grade, ...}]; [] when none ran or the last run was not kept."""
+    a_dir = Path(a_dir)
+    run = _run_of(a_dir)
+    if not run or run.get("error") == TOUCHED:
+        return []
+    out = folder(_moodle_id(a_dir))
+    got = [_read_json(out / f"{n}.json") for n in run.get("done") or [] if isinstance(n, str)]
+    return [r for r in got if isinstance(r, dict)]
+
+
+def view(a_dir: Path) -> dict:
+    """What the screen shows: {count, numbers, at, by, failed, stopped, finished, older (the draft changed since), error?,
+    next (the works a new run would grade), cost, results}."""
+    a_dir = Path(a_dir)
+    run = _run_of(a_dir) or {}
+    rows = results(a_dir)
+    try:
+        upcoming = pick(a_dir)
+    except ValueError:
+        upcoming = []
+    out = {"count": len(rows), "numbers": run.get("numbers") or [], "at": run.get("at"), "by": run.get("by"),
+           "failed": run.get("failed") or {}, "stopped": bool(run.get("stopped")), "finished": bool(run.get("finished")),
+           "older": bool(run) and run.get("draft") != _draft_sha(a_dir), "next": upcoming, "cost": COST, "results": rows}
+    if run.get("error"):
+        out["error"] = run["error"]
+    return out

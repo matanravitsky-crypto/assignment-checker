@@ -21,7 +21,9 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `remarks`: {"open": [remark...], "handled": n} of every writer's file in Working notes/Rubric remarks/ (rubric/remarks.py), or `error`;
 - `rounds`: the remark rounds of the draft (Draft/Rounds/round-N.json: n, at, by, remarks, voices, patches, questions, accepted,
   withoutPages), oldest first; `roundsError` says when a file cannot be read.
-Later tasks add `samples`, `skill` and `calibration`.
+- `samples`: rubric.samples.view without its results (count, numbers, at, by, failed, stopped, finished, older, next, cost, error?):
+  the last run of sample works on THIS computer (they are kept in its local work folder, never in the shared one).
+Later tasks add `skill` and `calibration`.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
@@ -63,6 +65,15 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   GET state has `imported`: the delivered rubric came from an import, so /open and /round answer 400 (it changes by importing again);
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
+
+Five sample works graded by the draft (rubric/samples.py, item 19), both `can:rubric`:
+- POST /api/new/rubric/samples {confirm: true, numbers? (at most samples.N)}: a job of kind "samples" (202 {job}; rubric.samples.run_samples on its own
+  thread) that grades the works (default: samples.pick, works the build did not read) exactly as grading would after the draft is
+  delivered, and writes nothing to the shared folder. Only after the person's yes (the cost per work is shown first, ruling 12).
+  400 without a draft, for numbers that are not works of the assignment, when no work is left, or no `confirm: true`; 409 while a job
+  runs here or another computer holds the assignment;
+- GET /api/new/rubric/samples: rubric.samples.view with the results (by work number only: grade, points, comments, marks, unsure,
+  review, feedback, questions). The marked PDFs stay on this computer and are not served.
 """
 from __future__ import annotations
 
@@ -74,7 +85,7 @@ from pathlib import Path
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, tex, work
+from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, tex, work
 
 from . import actions, new_jobs
 
@@ -87,11 +98,14 @@ DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשל
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
           "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
-          "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text",
+          "/api/new/rubric/samples")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 IMPORT_NEEDS_YES = "ייבוא מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
+SAMPLES_NEEDS_YES = ("בדיקה של עבודות לדוגמה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי "
+                     f"שלוחץ ({samples.COST})")
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -183,6 +197,15 @@ def _remarks_view(a_dir: Path) -> dict:
     return {"open": [r for r in every if r.get("id") not in handled], "handled": len(handled)}
 
 
+def _samples_view(a_dir: Path) -> dict:
+    """The last sample run of this computer, without its results (GET samples has them); what cannot be read says so."""
+    try:
+        got = samples.view(a_dir)
+    except (ValueError, OSError) as e:
+        return {"count": 0, "next": [], "cost": samples.COST, "error": str(e)}
+    return {k: v for k, v in got.items() if k != "results"}
+
+
 def state(root: Path, a_dir: Path) -> dict:
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     moodle_id = str(moodle_id) if moodle_id else None
@@ -193,7 +216,7 @@ def state(root: Path, a_dir: Path) -> dict:
     job = new_jobs.get(new_jobs.key_of(a_dir))
     out = {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
-           "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": [],
+           "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": [], "samples": _samples_view(a_dir),
            "imported": importing.delivered_import(a_dir)}      # the delivered rubric came from an import: no table to reopen, no round
     try:
         out["rounds"] = rounds.read_all(a_dir)
@@ -223,6 +246,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             return _table(root, new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/dilemmas":
             return _dilemmas(new_api._assignment(root, first("course"), first("assignment"))), OK
+        if path == "/api/new/rubric/samples":
+            return samples.view(new_api._assignment(root, first("course"), first("assignment"))), OK
     except Exception as e:
         told = error_of(e)
         if told is None:
@@ -432,6 +457,41 @@ def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"job": job.view()}, ACCEPTED
 
 
+def _samples(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST samples {confirm: true, numbers?}: everything that can be refused is refused here, before a job starts; the job then
+    runs `samples.run_samples` on its own thread, with this computer's own Claude (grading's claude_ask, as a grading run)."""
+    numbers = body.get("numbers")
+    if numbers is not None and (not isinstance(numbers, list) or not numbers
+                                or not all(isinstance(n, str) and n.strip() for n in numbers)):
+        return _err("numbers היא רשימה של מספרי עבודות")
+    if numbers is not None and len(numbers) > samples.N:
+        return _err(f"עבודות לדוגמה: עד {samples.N} עבודות בריצה אחת")
+    if body.get("confirm") is not True:
+        return _err(SAMPLES_NEEDS_YES)
+    if draft.read_state(a_dir) is None:
+        return _err(samples.NO_DRAFT)
+    if numbers is not None:
+        have = set(grading.submission_numbers(a_dir))
+        unknown = [n for n in (grading.number_key(x) for x in numbers) if n not in have]
+        if unknown:
+            return _err(f"אין במטלה עבודות כאלה: {', '.join(unknown[:10])}")
+    elif not samples.pick(a_dir):
+        return _err(samples.NONE_LEFT)
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        return samples.run_samples(a_dir, job, by=by, numbers=numbers)
+    job = new_jobs.start("samples", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
 def role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
     """The one role call of a build job (`claude_jobs.run_role`: a locked-down `claude -p`). Looked up at every call, so the
     test server (tests/new_ui/serve.py) and the tests put a fake Claude in its place."""
@@ -539,6 +599,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _import(a_dir, body)
             if path == "/api/new/rubric/import-text":
                 return _import_text(a_dir, body)
+            if path == "/api/new/rubric/samples":
+                return _samples(a_dir, body)
     except Exception as e:
         told = error_of(e)
         if told is None:

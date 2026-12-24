@@ -137,3 +137,49 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
                             {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?"}],
                 "fixes": ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]}
     return {"text": "# דוח\n- טעות נפוצה בסעיף א (0002)\n"}
+
+
+# ---------- a fake grading Claude (the `ask` of grading/grade.py) ----------
+class FakeGrader:
+    """An `ask` of grading/grade.py that never runs Claude: answers in the grading schema for `labels` (each worth `points`), like
+    tests/new_ui/fake_folder.fake_answer: the work's own page images pick its points, so the same work gets the same answer
+    every time, a question that lost points has a comment and a mark. `requests` keeps every request it was given; `say` is
+    a made-up name it writes into the first comment and the feedback (a work whose own page shows the student's name).
+    Tests only; it imports nothing above `moodle`."""
+    LOST = (0, 0, 2, 5)
+    COMMENTS = ("חסר נימוק", "טעות חישוב בשורה השנייה", "ההכלה בכיוון אחד בלבד")
+
+    def __init__(self, labels, points: float = 50, say: str = ""):
+        import threading
+        self.labels, self.points, self.say = list(labels), points, say
+        self.requests: list[dict] = []
+        self.lock = threading.Lock()
+
+    def system(self, i: int = -1) -> str:
+        """The system text of request `i` as one string (the shared text of the assignment, where the rubric is)."""
+        return "\n".join(b.get("text", "") for b in self.requests[i].get("system") or [] if isinstance(b, dict))
+
+    def __call__(self, req: dict) -> str:
+        import json
+        import random
+        import zlib
+        with self.lock:
+            self.requests.append(req)
+        blocks = (req.get("messages") or [{}])[0].get("content") or []
+        images = "".join(b["source"]["data"] for b in blocks if isinstance(b, dict) and b.get("type") == "image")
+        rnd = random.Random(zlib.crc32(images.encode("ascii")))
+        questions, marks = [], []
+        for i, label in enumerate(self.labels):
+            lost = rnd.choice(self.LOST)
+            comment = rnd.choice(self.COMMENTS) if lost else "נכון"
+            if i == 0 and self.say:
+                comment = f"{comment} ({self.say} כתב את התשובה)"
+            y0 = 100 + 400 * (i % 2)
+            questions.append({"label": label, "points": self.points - lost, "comment": comment, "submitted": True,
+                              "page": 1, "x0": 80, "y0": y0, "x1": 920, "y1": y0 + 200})
+            if lost:
+                marks.append({"page": 1, "x0": 100, "y0": y0 + 50, "x1": 900, "y1": y0 + 110, "text": comment, "part": label,
+                              "deduct": lost})
+        feedback = f"עבודה טובה{', ' + self.say if self.say else ''}. שימו לב לנימוקים."
+        return json.dumps({"questions": questions, "feedback": feedback, "annotations": marks, "needs_review": False,
+                           "review_reason": "", "review_kind": ""}, ensure_ascii=False)

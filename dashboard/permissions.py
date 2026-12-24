@@ -75,6 +75,7 @@ GET = {
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
     "/api/new/rubric/import": "can:rubric",     # מחוון קיים (PDF, תמונה, Word, טקסט) לתמלול ולטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
+    "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -144,6 +145,7 @@ POST = {
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
     "/api/new/rubric/import": "can:rubric",     # מחוון קיים (PDF, תמונה, Word, טקסט) לתמלול ולטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
+    "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",

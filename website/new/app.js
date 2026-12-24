@@ -247,9 +247,10 @@
       "הכרעה על סעיף נכנסת לטיוטה כהערה באותו סעיף (וה-PDF נבנה מחדש); הכרעה על כל המטלה נכנסת כשורה ב\"הערות לבדיקה\" של הטיוטה, שהבדיקה קוראת אחרי האישור.",
       "\"נוגע לכל הקורס\" נשמרת כהצעה בלבד: שום דבר בטיוטה לא משתנה, ומנהל הקורס מחליט אם זה כלל. הכרעה שנכנסה לטיוטה נערכת בטבלה, לא כאן."]],
     rubricSamples: ["5 עבודות לדוגמה", [
-      "שלב רשות: בודקים כמה עבודות לפי הטיוטה, כדי לראות איך המחוון מתנהג לפני שמאשרים.",
-      "זו בדיקה על העתק: שום ציון לא נשמר ושום דבר לא עולה למודל.",
-      "אפשר לדלג ולעבור ישר לאישור."]],
+      "שלב רשות: 5 עבודות שהבנייה לא קראה נבדקות לפי <b>הטיוטה</b>, בדיוק כמו שהבדיקה תבדוק אחרי האישור (אותו מחוון, אותו ניקוד, אותם כללים), כדי לראות איך המחוון מתנהג לפני שמאשרים.",
+      "הבדיקה רצה ב-Claude של המחשב הזה ועולה ממנוי של מי שלוחץ (המחיר לעבודה כתוב ליד הכפתור, ונשאלים לפני). שום ציון לא נשמר, שום דבר לא נכתב לתיקייה המשותפת ושום דבר לא עולה למודל: התוצאות נשמרות רק במחשב הזה, לפי מספר העבודה.",
+      "לוחצים על עבודה כדי לראות אותה עם הסימונים, לקריאה בלבד. משהו לא נכון? כותבים מתחת לסעיף ב\"מה לא נכון כאן?\", וזה נכנס להערות על המחוון שבשלב האישור.",
+      "ריצה חדשה מחליפה את הקודמת. אפשר לדלג ולעבור ישר לאישור."]],
     rubricApprove: ["אישור המחוון", [
       "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה. אפשרי רק כש-ה-PDF נבנה מהטבלה כמו שהיא.",
       "בטבלה אפשר לערוך את השלבים והניקוד שלהם ואת ההורדות; \"שמירה\" בונה את ה-PDF מחדש. שינוי ניקוד אחרי שנבדקו עבודות דורש אישור עם מספר העבודות, ומסירה חדשה מבטלת אישור קודם.",
@@ -310,6 +311,7 @@
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
     rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
+    sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },  // the sample works of the draft (GET api/new/rubric/samples): the work open read only, the remark typed under each question, a run seen running
     rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },  // remarks on the rubric: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
@@ -730,7 +732,7 @@
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
   const RUBRIC_POLL_MS = 3000;
-  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.imp = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  const rbForget = () => { S.dl.aid = null; S.sm.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.imp = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
     if (S.rm.aid !== A.id) S.rm = { aid: A.id, text: "", q: "", letter: "", off: {}, ticks: {} };
@@ -753,6 +755,9 @@
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
         if (route() === "rubric" && ph === "approve" && S.rb.data.draft && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
         if (route() === "rubric" && ph === "dilemmas" && S.dl.aid !== A.id) dlLoad(A);
+        const smRun = !!(S.rb.data && S.rb.data.job && S.rb.data.job.running && S.rb.data.job.kind === "samples");
+        if (route() === "rubric" && ph === "samples" && (S.sm.aid !== A.id || (S.sm.run && !smRun))) smLoad(A);   // and again when a run ended
+        if (S.sm.aid === A.id) S.sm.run = smRun;
         if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere", "importing"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
       }
     }
@@ -765,7 +770,7 @@
     interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
     elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
     dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
-    samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => `${rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.")}${rbStepFoot([["approve", "המשך לאישור", true]])}` },
+    samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
@@ -1197,6 +1202,138 @@
         <span class="hint">${r.imported ? esc(NM.REIMPORT_LINE) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.`}</span></div>
       ${rounds}</div>`;
   }
+  // ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; item 19) ----------
+  // the results of the last run on this computer (by work number only); read when the phase shows and again when a run ends
+  async function smLoad(A) {
+    const keep = S.sm.aid === A.id;
+    S.sm = { aid: A.id, data: keep ? S.sm.data : null, error: "", loading: true, open: keep ? S.sm.open : null, text: keep ? S.sm.text : {}, run: keep && S.sm.run };
+    const M = S.sm;
+    try { M.data = await NA.samples(A); }
+    catch (e) { M.error = NA.describeError(e); }
+    finally { if (S.sm === M) { M.loading = false; if (route() === "rubric") render(); } }
+  }
+  // the pages of a sample work (GET api/pages, the submission as it is in the folder; the marked PDF stays on the computer that graded)
+  function smPages(A, n) {
+    const key = workKey(A.id, n), known = S.pages[key];
+    if (known !== undefined) return known;
+    S.pages[key] = null;
+    NA.pages(pagesQ(A, n)).then(
+      (r) => { S.pages[key] = pagesFrom(r); },
+      (e) => { S.pages[key] = { n: 0, sizes: [], v: "", error: NA.describeError(e) }; },
+    ).then(() => { if (route() === "rubric" && S.sm.open === n) render(); });
+    return null;
+  }
+  // why a run cannot start here now, in one line ("" = it may)
+  function smBlock(r, n) {
+    if (!n) return "אין עבודות לבדוק: כל העבודות שנמשכו שימשו לבנייה";
+    if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
+    if (r.lock) return "מחשב אחר עובד עכשיו על המחוון של המטלה";
+    return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
+  }
+  function rbSamplesHTML(r) {
+    const A = cur(), M = S.sm, sv = r.samples || {}, j = r.job || {};
+    const head = rbDraftHTML(r, "עבודות שהבנייה לא קראה נבדקות כאן לפי הטיוטה, בדיוק כמו שהבדיקה תבדוק אותן אחרי האישור. שום ציון לא נשמר ושום דבר לא נכתב לתיקייה המשותפת.");
+    if (j.running && j.kind === "samples") {
+      const line = j.message || "בודקים עבודות לדוגמה…";
+      const bar = j.total ? `<progress max="${esc(j.total)}" value="${esc(j.current)}" aria-label="${esc(line)}"></progress>` : "";
+      const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: הבדיקה נעצרת אחרי העבודה שנבדקת עכשיו, ומה שכבר נבדק נשאר.</p>`
+        : `<div class="rb-acts"><button class="btn secondary small" data-act="sm-stop" ${S.rb.busy ? "disabled" : ""}>עצירה</button></div>`;
+      return `${head}<div class="banner" role="status">${ICON.spin}<div>${esc(line)}</div></div>${bar}${stop}
+        <p class="hint">אפשר לצאת מהעמוד: הבדיקה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
+    }
+    const data = A && M.aid === A.id ? M.data : null, results = (data && data.results) || [];
+    const open = M.open && results.find((x) => x.number === M.open);
+    if (open) return smWorkHTML(A, r, open);
+    const rows = NM.sampleRows(results), next = sv.next || [], why = smBlock(r, next.length);
+    const failed = Object.entries(sv.failed || {});
+    const notes = [
+      j.kind === "samples" && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>הבדיקה האחרונה לא הסתיימה: ${esc(j.error)}</div></div>` : "",
+      sv.error && !(j.kind === "samples" && j.error) ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(sv.error)}</div></div>` : "",
+      M.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>העבודות לדוגמה לא נקראו: ${esc(M.error)}</div></div>` : "",
+      rows.length && sv.older ? `<div class="banner warn">${ICON.warn}<div>הטיוטה השתנתה מאז שהעבודות האלה נבדקו, ולכן הציונים כאן לפי טיוטה קודמת. אפשר לבדוק שוב.</div></div>` : "",
+      failed.length ? `<p class="hint">לא נבדקו: ${failed.map(([n, e]) => `עבודה ${esc(n)} (${esc(e)})`).join(" · ")}</p>` : "",
+      sv.stopped ? `<p class="hint">הבדיקה נעצרה לפני שכל העבודות נבדקו.</p>` : "",
+    ].join("");
+    const grid = M.loading && !data ? `<div class="banner">${ICON.spin}<div>קורא את העבודות לדוגמה…</div></div>`
+      : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>בדיקת ניסיון: ${rows.length === 1 ? "עבודה אחת שלא שימשה" : `${rows.length} עבודות שלא שימשו`} לבנייה נבדקו לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}. לוחצים על עבודה כדי לראות אותה עם הסימונים.</div></div>
+        <div class="samples">${rows.map((x) => {
+          const res = results.find((y) => y.number === x.number) || {};
+          return `<button type="button" class="sample" data-act="sm-open" data-n="${esc(x.number)}" aria-label="עבודה ${esc(x.number)}, ציון ${esc(num(x.grade))}">
+            <span class="sn">עבודה ${esc(x.number)}</span><span class="sg num">${esc(num(x.grade))}<small> / ${esc(num(res.max_grade ?? 100))}</small></span>
+            <span class="ss">${x.flagged ? "⚑ " : ""}${x.notes === 1 ? "הערה אחת" : `${x.notes} הערות`} · לפתוח</span></button>`;
+        }).join("")}</div>`
+      : `<p class="lead-line" style="margin:0 0 6px">עוד לא נבדקו עבודות לדוגמה לפי הטיוטה הזו.</p>`;
+    const run = `<div class="rb-run" style="margin-top:14px">
+        ${next.length ? `<p class="hint" style="margin:0">${rows.length ? "ריצה חדשה תחליף את הקודמת. " : ""}ייבדקו ${next.length === 1 ? "עבודה" : `${next.length} עבודות`}: ${next.map((n) => `<span class="num">${esc(n)}</span>`).join(", ")}</p>
+        <p class="hint">עלות: <b><bdi>${esc(NM.SAMPLE_COST)}</bdi></b>, מהמנוי של Claude שלך (נשאלים לפני).</p>` : ""}
+        <div class="rb-acts"><button class="btn ${rows.length ? "secondary" : ""}" data-act="sm-run" ${why ? `disabled title="${esc(why)}"` : ""}>${rows.length ? "לבדוק שוב" : `לבדוק ${next.length === 1 ? "עבודה אחת" : `${next.length} עבודות`} לדוגמה`}</button>${why ? `<span class="hint" style="margin:0">${esc(why)}</span>` : ""}</div></div>`;
+    return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לדילמות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", true]])}`;
+  }
+  // one sample work, read only: its pages with the marks of the draft's grading, the points per question, and under each question
+  // "מה לא נכון כאן?", a remark on the rubric (source "sample") that waits in the approve step for the next round
+  function smWorkHTML(A, r, res) {
+    const M = S.sm, pg = smPages(A, res.number), qs = res.questions || [], pts = res.points || [];
+    const marks = NM.sampleMarks(res), labels = qs.map((q) => q.label);
+    const qName = (part) => (part && labels.includes(part) ? part : part || "בלי סעיף");
+    const markHTML = (x) => `<div class="mk" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
+    const noteCard = (x) => {
+      const ded = Number(x.m.deduct) || 0;
+      return `<div class="note"><div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>
+        <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span></div><p>${esc(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p></div>`;
+    };
+    const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, res.number), page: p, v: pg.v });
+    const onPage = (p) => marks.filter((x) => x.page === p);
+    const pagesHTML = pg === null ? `<div class="rv-page loading">${ICON.spin}טוען את העבודה…</div>`
+      : pg.error ? `<div class="rv-page empty">העמודים לא נטענו: ${esc(pg.error)}</div>`
+      : !pg.n ? `<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.</div>`
+      : Array.from({ length: pg.n }, (_, k) => k + 1).map((p) => {
+        const size = pg.sizes[p - 1];
+        return `<div class="wk-page">
+          <div class="paper real"><img src="${esc(imgOf(p))}" alt="עבודה ${esc(res.number)}, עמוד ${p}" ${p === 1 ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
+            ${onPage(p).map(markHTML).join("")}</div>
+          <div class="notes">${pg.n > 1 ? `<div class="page-no">עמוד ${p} מתוך ${pg.n}</div>` : ""}${onPage(p).map(noteCard).join("") || `<div class="notes-empty">אין הערות בעמוד ${p}</div>`}</div>
+        </div>`;
+      }).join("");
+    const stray = pg && !pg.error ? marks.filter((x) => !(x.page >= 1 && x.page <= pg.n)) : [];
+    const qCards = qs.map((q, i) => {
+      const t = M.text[i] || "", why = NM.remarkCheck(t), lost = pts[i] != null && Number(pts[i]) < Number(q.points);
+      const comment = (res.comments || [])[i], unsure = (res.unsure || [])[i];
+      return `<div class="note" style="border-inline-start-color:${lost ? "var(--red)" : "var(--ok)"}">
+        <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span><span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
+        ${comment ? `<p>${esc(comment)}</p>` : ""}
+        <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במחוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
+        <div class="rb-acts" style="margin-top:6px"><button class="btn secondary small" data-act="sm-remark" data-i="${i}" ${why || S.rb.busy ? "disabled" : ""} title="${esc(why)}">הוספה להערות על המחוון</button></div></div>`;
+    }).join("");
+    return `<div class="wk-head">
+        <button type="button" class="wk-back" data-act="sm-back">${ICON.back}לכל העבודות לדוגמה</button>
+        <h1>עבודה ${esc(res.number)}</h1><span class="st todo">לפי הטיוטה, לקריאה בלבד</span>
+        <span class="num" dir="ltr" style="margin-inline-start:auto;font-weight:700">${esc(num(res.grade))} / ${esc(num(res.max_grade ?? 100))}</span>
+      </div>
+      <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. הציון לא נשמר בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המחוון שבשלב האישור.</p>
+      ${res.review || res.not_graded ? `<div class="rv-issue" style="margin-bottom:10px"><span class="rv-kind">⚑ הבדיקה הייתה שולחת אותה לאדם</span><p>${esc(res.not_graded || res.review)}</p></div>` : ""}
+      ${res.feedback ? `<p class="hint" style="margin:0 0 10px"><b>משוב:</b> ${esc(res.feedback)}</p>` : ""}
+      <div class="notes" style="margin-bottom:12px">${qCards}</div>
+      <div class="wk-pages">${pagesHTML}${stray.length ? `<div class="notes"><div class="page-no">הערות בלי מקום בעמודים</div>${stray.map(noteCard).join("")}</div>` : ""}</div>
+      ${rbStepFoot([["approve", "המשך לאישור", true]])}`;
+  }
+  const smRun = () => {
+    const r = S.rb.data || {}, next = (r.samples || {}).next || [];
+    if (smBlock(r, next.length) || !confirm(NM.samplesAsk(next.length))) return;
+    rbDo("samples", async (A) => { await NA.rubricSamples(A, next); S.rb.stopAsked = false; S.sm.open = null; toast("הבדיקה התחילה. אפשר לצאת מהעמוד."); });
+  };
+  const smStop = () => rbDo("stop", async (A) => {
+    const got = await NA.rubricStop(A);
+    S.rb.stopAsked = !!got.stopped;
+    toast(got.stopped ? "העצירה התבקשה: הבדיקה נעצרת אחרי העבודה שנבדקת עכשיו." : "שום בדיקה לא רצה כאן.", got.stopped ? undefined : ICON.warn);
+  });
+  function smRemark(i) {
+    const A = cur(), res = ((S.sm.data || {}).results || []).find((x) => x.number === S.sm.open), q = res && (res.questions || [])[i];
+    if (!A || !res || !q || S.rb.busy) return;
+    const text = S.sm.text[i] || "", why = NM.remarkCheck(text);
+    if (why) { toast(why, ICON.warn); return; }
+    const body = NM.remarkBody(A, { text, number: res.number, q: q.label }, "sample");
+    rbDo("remark", async () => { await NA.addRemark(body); S.sm.text[i] = ""; toast("ההערה נוספה להערות על המחוון, והיא מחכה בשלב האישור."); });
+  }
   async function rmAdd() {
     const A = cur();
     if (!A || S.rb.busy) return;
@@ -1300,7 +1437,7 @@
   // Claude Code of this computer (item 1's readiness panel, the same one the grading page shows) where a build may be started
   function rbReadyHTML(A) {
     const ph = S.rb.data && S.rb.aid === A.id ? NM.rubricPhase(S.rb.data) : "";
-    return ["start", "interrupted", "importing"].includes(ph) || (S.rb.data && S.rb.data.imported && ["delivered", "approved"].includes(ph)) ? readyPanelHTML(A, "build") : "";
+    return ["start", "interrupted", "importing", "samples"].includes(ph) || (S.rb.data && S.rb.data.imported && ["delivered", "approved"].includes(ph)) ? readyPanelHTML(A, "build") : "";
   }
   function rbHTML(A) {
     const R = S.rb;
@@ -4500,6 +4637,11 @@
       case "dl-mine-off": S.dl.mine = null; render(); return;
       case "dl-add": dlAdd(); return;
       case "rm-add": rmAdd(); return;
+      case "sm-run": smRun(); return;
+      case "sm-stop": smStop(); return;
+      case "sm-open": S.sm.open = btn.dataset.n; render(); window.scrollTo(0, 0); return;
+      case "sm-back": S.sm.open = null; render(); return;
+      case "sm-remark": smRemark(Number(btn.dataset.i)); return;
       case "rm-flush": rmFlush(false).then(() => { const A = cur(); if (A) rbRead(A); }); return;
       case "rm-round": rmRound(); return;
       case "rm-apply": rmApply(Number(btn.dataset.n)); return;
@@ -4705,6 +4847,12 @@
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
     if (t.id === "ne-rm-text" && S.work && S.work.edit && S.work.edit.rm) { S.work.edit.rm.text = t.value; return; }
+    if (t.dataset && t.dataset.smQ != null) {                   // "מה לא נכון כאן?" under a question of a sample work: kept as typed, the button follows
+      S.sm.text[t.dataset.smQ] = t.value;
+      const go = document.querySelector(`[data-act="sm-remark"][data-i="${t.dataset.smQ}"]`), why = NM.remarkCheck(t.value);
+      if (go) { go.disabled = !!why || !!S.rb.busy; go.title = why; }
+      return;
+    }
     if (t.dataset && t.dataset.rm != null) {                    // the new remark's box: kept as typed; the button follows with no new drawing
       S.rm[t.dataset.rm] = t.value;
       const go = document.querySelector('[data-act="rm-add"]'), why = NM.remarkCheck(S.rm.text);

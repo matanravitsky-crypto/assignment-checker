@@ -2667,5 +2667,44 @@ test("app.js: the import zone is gated on Claude Code, a file and an unsaved tex
   assert.ok(/r\.imported \? rbReimportHTML\(r, true\) : rbReopenHTML\(r, true\)/.test(app) && /r\.imported \? rbReimportHTML\(r, false\)/.test(app));
 });
 
+// ---------- five sample works graded by the draft (rubric/samples.py; Plan B Task 12, item 19) ----------
+test("rubricPhase: a samples run here is the samples phase, whatever the draft's step says", () => {
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "samples" }, draft: { step: "approve" } }), "samples");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "samples" }, draft: { step: "dilemmas" }, lock: null }), "samples");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "samples" }, draft: { step: "approve" } }), "approve");   // ended: the step decides
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "samples", error: "x" }, draft: { step: "samples" } }), "samples");
+});
+test("sampleRows: by number, the grade, and flagged when the grading would ask a person", () => {
+  const rows = NM.sampleRows([
+    { number: "0004", grade: 88, points: [40, 48], unsure: [false, false], review: "", marks: [{}, {}] },
+    { number: "0011", grade: 61, points: [20, 41], unsure: [true, false], review: "", marks: [] },
+    { number: "0017", grade: 70, points: [30, 40], unsure: [], review: "סעיף לא קריא", marks: [{}] },
+    { number: "0020", grade: 0, points: [0, 0], unsure: [], review: "", not_graded: "עמוד אחד ארוך", marks: [] },
+  ]);
+  assert.deepStrictEqual(rows.map((r) => [r.number, r.grade, r.flagged]), [["0004", 88, false], ["0011", 61, true], ["0017", 70, true], ["0020", 0, true]]);
+  assert.deepStrictEqual(rows.map((r) => r.notes), [2, 0, 1, 0]);
+  assert.deepStrictEqual(NM.sampleRows(null), []);
+  assert.deepStrictEqual(NM.sampleRows([{ grade: 5 }, null, { number: "0003" }]).map((r) => r.number), ["0003"]);   // no number, no row
+});
+test("samples: the cost comes first and the yes names how many works", () => {
+  assert.strictEqual(NM.SAMPLE_COST, "≈ $0.6–1.1 לעבודה");
+  const ask = NM.samplesAsk(5);
+  assert.ok(ask.indexOf(NM.SAMPLE_COST) === 0 && ask.includes("5 עבודות") && ask.includes("?"), ask);
+  assert.ok(NM.samplesAsk(1).includes("עבודה אחת"));
+  assert.ok(NM.samplesAsk(3).includes("שום דבר לא נשמר"), "it says nothing is saved");
+});
+test("sampleMarks: a sample's marks as the work view draws them, numbered by page and from the top", () => {
+  const marks = NM.sampleMarks({ marks: [{ page: 2, y0: 100, text: "b" }, { page: 1, y0: 500, text: "a2" }, { page: 1, y0: 50, text: "a1" }] });
+  assert.deepStrictEqual(marks.map((x) => [x.n, x.page, x.m.text]), [[1, 1, "a1"], [2, 1, "a2"], [3, 2, "b"]]);
+  assert.deepStrictEqual(NM.sampleMarks(null), []);
+});
+test("app.js: the samples phase shows the works, opens one read only, and a remark from it is of source sample", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  assert.ok(/samples: \{ title: "5 עבודות לדוגמה", lg: "rubricSamples", body: \(r\) => rbSamplesHTML\(r\) \}/.test(app));
+  assert.ok(/NM\.remarkBody\(A, [^)]*, "sample"\)/.test(app), "a remark from a sample work is sent with source sample");
+  assert.ok(/NA\.rubricSamples\(A, /.test(app) && /confirm\(NM\.samplesAsk\(/.test(app), "the run starts only after the yes");
+  assert.ok(!/samples\/pdf|samples\/file/.test(app), "the marked PDF of a sample is never asked for");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

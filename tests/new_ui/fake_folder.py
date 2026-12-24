@@ -1,7 +1,7 @@
 """A made-up shared folder for the new interface (website/new): for its tests and for trying its screens against the
 real server (tests/new_ui/serve.py). Product code never imports it.
 
-    build(target) -> target / "Exercise Checking System"
+    build(target, work_root=None) -> target / "Exercise Checking System"
 
 The layout of the data folder since #201 (CLAUDE.md, "Years and semesters"): <year>/<semester>/<course>/<assignment>.
 Two years, 2025-2026 and 2026-2027, each with its three semesters A, B and C (most of them empty, as
@@ -21,6 +21,9 @@ moodle/new_folders.open_years opens them), and:
           new-grader dilemmas and 1 decided (write_dilemmas): "דלג לאישור" goes on to the table editor. It has everything a build
           needs (exercise sheet, official solution, confirmed points, 18 works): throw the draft away and "בניית מחוון מעבודות"
           builds one with `fake_role` (the test server's Claude) in a few seconds.
+          With `work_root` (the rubric engine's local work folder, RUBRIC_WORK of the test server), 2 of its works were graded
+          by that draft as the samples phase grades them (write_samples): "המשך ל-5 עבודות לדוגמה" shows them, each opens read
+          only with its marks, and "מה לא נכון כאן?" adds a remark of source "sample". Never written without `work_root`.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
@@ -36,6 +39,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import itertools
 import json
 import os
 import random
@@ -218,8 +222,9 @@ def _details(moodle_id: str, folder: str, title: str, rubric: list[dict], due: s
             "rubric": {"questions": rubric}, "due": due}
 
 
-def build(target: Path) -> Path:
-    """The made-up data folder under `target`. Returns `target / "Exercise Checking System"`."""
+def build(target: Path, work_root: Path | None = None) -> Path:
+    """The made-up data folder under `target`. Returns `target / "Exercise Checking System"`. `work_root`: the rubric engine's
+    local work folder of this made-up computer (RUBRIC_WORK), where the sample works of Assignment 1 are written; None = none."""
     root = Path(target) / SYSTEM
     root.mkdir(parents=True, exist_ok=True)
     new_folders.open_years(root, YEARS[0], YEARS[-1])
@@ -285,6 +290,8 @@ def build(target: Path) -> Path:
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
     write_built_draft(a1, RUBRIC1)
     write_dilemmas(a1)
+    if work_root is not None:
+        write_samples(a1, Path(work_root))    # after the dilemmas: graded by the draft as it is now (not "older")
     # OTHER holds this assignment's pull: the event actions.set_task writes ("<slot>:pull", claims.set_task), as OTHER
     claims.set_task(la, claims.task_key(PULLED, "pull"), True, who=OTHER)
 
@@ -352,6 +359,29 @@ def write_dilemmas(a: Path) -> None:
          "options": ["הכול", "חצי"]}])
     dilemmas.decide(a, got[3]["id"], "חצי מהנקודות", "assignment", ME)
     draft.write_state(a, step="dilemmas")
+
+
+SAMPLES = 2                                                     # Assignment 1's sample works graded by its draft (write_samples)
+
+
+def write_samples(a: Path, work_root: Path) -> None:
+    """Two works of Assignment 1 graded by its draft exactly as the samples phase grades them (rubric/samples.py run_samples,
+    with the made-up Claude `fake_answer` for RUBRIC1): their results go to `work_root/<moodle id>/samples/` only, by number,
+    and nothing is written to the shared folder (run_samples checks it). The first works `samples.pick` gives."""
+    from dashboard import new_jobs
+    from rubric import samples
+    old = os.environ.get("RUBRIC_WORK")
+    os.environ["RUBRIC_WORK"] = str(work_root)
+    try:
+        seeds = itertools.count(21)
+        numbers = samples.pick(a)[:SAMPLES]
+        samples.run_samples(a, new_jobs.Job("samples", "fake-folder"), by=ME, numbers=numbers, model="claude-opus-5-5",
+                            ask=lambda req: fake_answer(next(seeds), RUBRIC1, False))
+    finally:
+        if old is None:
+            os.environ.pop("RUBRIC_WORK", None)
+        else:
+            os.environ["RUBRIC_WORK"] = old
 
 
 def write_approved_rubric(a: Path, rubric: list[dict]) -> None:

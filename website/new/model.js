@@ -1603,10 +1603,29 @@
     if (job && job.running && job.kind === "import") return "importing";                 // an existing rubric being read: its own phase (never a build, an approve or an approved draft)
     if (!r.lock && r.draft && !r.draft.error && !r.draft.orphan && r.draft.step === "importing") return "importing";   // the same, after a restart or a failed run: the screen says so and offers a new try (a lock with no job here is another computer's run: "elsewhere" below)
     if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
+    if (job && job.running && job.kind === "samples") return "samples";  // sample works graded by the draft: their own phase shows the progress, whatever the step
     if (r.lock && !(job && job.running)) return "elsewhere";
     if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
     if (!f.md && !f.pdf) return "start";
     return f.approved ? "approved" : "delivered";
+  }
+  // ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; Plan B Task 12, item 19) ----------
+  const SAMPLE_COST = "≈ $0.6–1.1 לעבודה";              // rubric.samples.COST: shown before the click (ruling 12: whoever clicks pays)
+  // the yes before a run: the cost first, then how many works and that nothing is saved
+  const samplesAsk = (n) => `${SAMPLE_COST} מהמנוי של Claude שלך, בערך דקה עד שתיים לעבודה. שום דבר לא נשמר בתיקייה המשותפת ושום ציון לא נכתב.\n\nלבדוק ${Number(n) === 1 ? "עבודה אחת" : `${n} עבודות`} לפי הטיוטה?`;
+  // a sample whose grading would ask a person: a part that cannot be read (unsure), a reason to look, or not graded at all
+  const sampleFlagged = (r) => !!(r && (String(r.review || "").trim() || (Array.isArray(r.unsure) && r.unsure.some(Boolean)) || String(r.not_graded || "").trim()));
+  // the works of a sample run (results of GET samples), by number only: [{number, grade, flagged, notes}]
+  function sampleRows(results) {
+    return (Array.isArray(results) ? results : []).filter((r) => r && r.number)
+      .map((r) => ({ number: String(r.number), grade: r.grade, flagged: sampleFlagged(r), notes: Array.isArray(r.marks) ? r.marks.length : 0 }));
+  }
+  // a sample's marks as the work view draws them: [{key, i, m, page, n}], by page and then from the top, numbered from 1
+  function sampleMarks(result) {
+    const out = ((result && result.marks) || []).map((m, i) => ({ key: `s${i}`, i, m, page: Number(m.page) || 0 }));
+    out.sort((a, b) => a.page - b.page || (Number(a.m.y0) || 0) - (Number(b.m.y0) || 0));
+    out.forEach((x, k) => { x.n = k + 1; });
+    return out;
   }
   // ---------- remarks and remark rounds (rubric/remarks.py, rubric/rounds.py) ----------
   const REMARK_MAX = 1000;                               // characters of a remark (remarks.MAX_TEXT)
@@ -1905,7 +1924,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
