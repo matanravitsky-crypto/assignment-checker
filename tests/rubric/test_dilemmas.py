@@ -246,3 +246,41 @@ def test_another_thread_cannot_write_while_a_job_holds_the_draft(assignment, bui
         release.set()
         t.join(10)
     assert not _file(assignment).exists()
+
+
+@pytest.mark.parametrize("arrives", ["conflict copy", "another computers lock"])
+def test_something_arriving_during_the_render_never_leaves_a_patched_draft_with_the_dilemma_open(assignment, built_draft, monkeypatch, arrives):
+    from rubric import edit
+    d = dilemmas.add(assignment, [ITEM])[0]
+    real = edit._render
+
+    def render_then_it_arrives(*a, **k):
+        if arrives == "conflict copy":
+            (draft.notes_dir(assignment) / "Dilemmas-DESKTOP1.json").write_text("{}", encoding="utf-8")
+        else:
+            (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).write_text(f"{OTHER} pid=1", encoding="utf-8")
+        return real(*a, **k)
+    monkeypatch.setattr(edit, "_render", render_then_it_arrives)
+    done = dilemmas.decide(assignment, d["id"], "לא מורידים על סימון", "section", "מתן")
+    note = draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"]
+    assert note == "לא מורידים על סימון" and done["decision"]["text"] == "לא מורידים על סימון"
+    assert dilemmas.read(assignment)[0]["decision"] is not None                      # patched and recorded together, never one alone
+    if arrives == "conflict copy":
+        (draft.notes_dir(assignment) / "Dilemmas-DESKTOP1.json").unlink()
+    else:
+        (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).unlink()
+
+
+def test_a_decision_that_finds_the_patch_already_there_is_still_recorded(assignment, built_draft):
+    patch = {"q": "קבוצות 11", "letter": "א", "action": "add", "desc": "שוכח סוגריים", "type": "סימון", "regular": "2", "strict": "3"}
+    patches.apply_to_draft(assignment, [patch], by="מתן")
+    d = dilemmas.add(assignment, [{**ITEM, "options": ["הוסיפו", "השאירו"], "patch": patch}])[0]
+    assert dilemmas.decide(assignment, d["id"], "הוסיפו", "section", "מתן")["decision"]["scope"] == "section"
+
+
+def test_an_item_with_a_patch_and_no_section_gets_the_patchs_section_and_decides_with_it(assignment, built_draft):
+    patch = {"q": "קבוצות 11", "letter": "א", "action": "reword", "old_desc": "מחסיר איבר משותף", "desc": "מחסיר איבר מהחיתוך"}
+    d = dilemmas.add(assignment, [{"source": "lint", "q": "", "section": None, "text": "ניסוח לא ברור", "options": ["תקנו", "השאירו"], "patch": patch}])[0]
+    assert d["section"] == {"q": "קבוצות 11", "letter": "א"} and d["q"] == "קבוצות 11"
+    dilemmas.decide(assignment, d["id"], "תקנו", "section", "מתן")
+    assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["errors"][0]["desc"] == "מחסיר איבר מהחיתוך"

@@ -14,6 +14,7 @@ import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from moodle import atomic, paths
 
@@ -68,11 +69,12 @@ def _log(a_dir: Path, line: str) -> None:
     atomic.write_atomic(log, text.rstrip("\n") + ("\n" if text.strip() else "") + line + "\n")
 
 
-def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "") -> list[str]:
+def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", then: Callable[[], None] | None = None) -> list[str]:
     """מחילה את התיקונים על `rubric.json` של הטיוטה, בונה את ה-PDF מחדש ורושמת שורה ביומן השינויים של הטיוטה (`line`, או
     שורה כללית). מחזירה את שורות הסקריפט (ושורה אחרונה כשהבנייה נכשלה: התיקון נשאר, וה-State אומר שה-PDF לא ממנו).
     `PatchFailed` כשתיקון לא נקלט, `ValueError` כשאין טיוטה או אין בה `rubric.json`, `draft.Busy` / `draft.Conflict`
-    כשמישהו אחר מחזיק את הטיוטה: בכל אלה שום דבר לא נכתב."""
+    כשמישהו אחר מחזיק את הטיוטה: בכל אלה שום דבר לא נכתב. `then` (אופציונלי) רצה בתוך אותה כתיבה, מיד אחרי שהטבלה נשמרה
+    (גם כשאין מה לשמור): כך רישום שתלוי בתיקון נכתב באותה כתיבה קצרה, ורק הבנייה נשארת מחוץ לנעילה."""
     a_dir = Path(a_dir)
     items = _checked(items)
     with draft.writing(a_dir):
@@ -84,10 +86,14 @@ def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "") -
         before = file.read_bytes()
         after, lines = _run(before, items)
         if after == json.loads(before.decode("utf-8-sig")):
+            if then is not None:
+                then()
             return lines                                         # every row was there already: nothing to write or build
         sha = draft.save_rubric(a_dir, after)
         draft.write_state(a_dir, rendered_from=None)             # in the same lock: a half-patched draft is never "rendered"
         _log(a_dir, line or f"- דילמות: {len(items)} תיקונים בטיוטה ({by}, {datetime.now():%Y-%m-%d})")
+        if then is not None:
+            then()
     built = edit._render(a_dir, after, sha, by)
     if not built["rendered"]:
         lines.append(f"ה-PDF לא נבנה: {built['error']}")

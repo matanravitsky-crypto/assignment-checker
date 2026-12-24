@@ -95,6 +95,8 @@ def _new(raw: dict) -> dict:
     seen = raw.get("seen") or 0
     if isinstance(seen, bool) or not isinstance(seen, int) or seen < 0:
         raise ValueError("מספר העבודות ש(ראו את הדילמה) הוא מספר שלם")
+    if section is None and isinstance(patch, dict) and str(patch.get("q", "")).strip() and str(patch.get("letter", "")).strip():
+        section = {"q": str(patch["q"]).strip(), "letter": str(patch["letter"]).strip()}     # Ruling T7-m1: its own patch is reachable as a section
     item = {"source": raw["source"], "q": str(raw.get("q") or (section or {}).get("q") or "").strip(), "section": section,
             "seen": seen, "text": _text(raw.get("text"), "נוסח הדילמה"),
             "options": [_text(o, "אפשרות") for o in options], "patch": patch, "decision": None, "applied": ""}
@@ -179,16 +181,21 @@ def _note_line(a_dir: Path, line: str) -> None:
 def _record(a_dir: Path, id: str, decision: dict, applied: str, line: str | None) -> dict:
     """כותבת את ההכרעה בפריט (ושורת הערה לבודק עם יומן, כשיש), הכול בכתיבה אחת."""
     with draft.writing(a_dir):
-        have, nxt = _load(a_dir)
-        item = next((i for i in have if i.get("id") == id), None)
-        if item is None:
-            raise ValueError(f"אין דילמה {id}")
-        if line is not None:
-            _note_line(a_dir, line)
-            patches._log(a_dir, f"- דילמה {id}: שורה בהערות לבדיקה ({decision['by']}, {decision['at'][:10]})")
-        item["decision"], item["applied"] = decision, applied
-        _save(a_dir, have, nxt)
-        return item
+        return _record_locked(a_dir, id, decision, applied, line)
+
+
+def _record_locked(a_dir: Path, id: str, decision: dict, applied: str, line: str | None) -> dict:
+    """`_record` בלי הנעילה: הקורא כבר בתוך `draft.writing` (`patches.apply_to_draft(then=...)`)."""
+    have, nxt = _load(a_dir)
+    item = next((i for i in have if i.get("id") == id), None)
+    if item is None:
+        raise ValueError(f"אין דילמה {id}")
+    if line is not None:
+        _note_line(a_dir, line)
+        patches._log(a_dir, f"- דילמה {id}: שורה בהערות לבדיקה ({decision['by']}, {decision['at'][:10]})")
+    item["decision"], item["applied"] = decision, applied
+    _save(a_dir, have, nxt)
+    return item
 
 
 def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
@@ -213,12 +220,12 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
         sec, options = item["section"], item.get("options") or []
         own = item.get("patch") if item.get("patch") and options and text == options[0] else None
         patch = dict(own) if own else {"q": sec["q"], "letter": sec["letter"], "action": "note", "note": text}
-        lines = patches.apply_to_draft(a_dir, [patch], by=by, line=f"- דילמה {id}: {'תיקון' if own else 'הערה'} בסעיף "
-                                       f"{patch['letter']} של {patch['q']} ({by}, {decision['at'][:10]})")
         applied = f"{'תיקון' if own else 'הערה'} בסעיף {patch['letter']} של {patch['q']}"
-        if any(l.startswith("ה-PDF לא נבנה") for l in lines):
-            applied += " (ה-PDF לא נבנה: בונים אותו שוב בעורך הטבלה)"
-        return _record(a_dir, id, decision, applied, None)
+        done: list[dict] = []
+        # the record is written inside the patch's own short write: a patched draft never has its dilemma still open
+        patches.apply_to_draft(a_dir, [patch], by=by, line=f"- דילמה {id}: {applied} ({by}, {decision['at'][:10]})",
+                               then=lambda: done.append(_record_locked(a_dir, id, decision, applied, None)))
+        return done[0]
     if scope == "course":
         return _record(a_dir, id, decision, "נשמר כהצעה לכל הקורס: מנהל הקורס מחליט אם זה כלל", None)
     return _record(a_dir, id, decision, "שורה בהערות לבדיקה של הטיוטה", _grader_line(a_dir, item, text, scope))
