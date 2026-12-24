@@ -153,6 +153,14 @@ def fake_render(monkeypatch):
 
 
 @pytest.fixture
+def fake_roles(rubric_json):
+    """A fake `claude_jobs.run_role` (tests/rubric/fake_roles.py): answers by role and schema, the chair with `rubric_json`,
+    and records every call. Never runs Claude Code."""
+    from tests.rubric.fake_roles import FakeRoles
+    return FakeRoles(rubric_json)
+
+
+@pytest.fixture
 def built_draft(assignment, rubric_json, fake_render) -> Path:
     """A draft of `rubric_json` (kind "built", step "approve"), rendered from it: rubric.json, Rubric.md, Rubric.pdf and a
     changelog in `Working notes/Draft/`. Returns the draft's folder."""

@@ -1,0 +1,48 @@
+"""הסכמות של התשובות של תפקידי הבנייה (`claude -p --json-schema`): מה כל תפקיד מחזיר במקום לכתוב קובץ.
+
+`TEXT`: דוח של תפקיד (הקובץ שהסקיל היה כותב, כטקסט). `RUBRIC`: `rubric.json` עם כל שדה של `references/format.md`.
+`MERGE`: היו"ר מחזיר את המחוון, את הממצאים (`errors-summary.md`) ואת דרכי הפתרון (`Solution methods.md`). `NEW_GRADER`: הבודק
+החדש מחזיר כל ניחוש שלו (עבודה, שאלה, סעיף, מה ניחש) ואת התיקונים שהוא מציע. השדות החובה הם מה שהמאמת של הסקיל דורש
+(`scripts/validate_rubric.py`); שדות הרשות של format.md (`example`, `solution`, `note`, `count`, `alt_methods`, `american`)
+נשארים רשות.
+"""
+from __future__ import annotations
+
+# the error types of references/format.md and scripts/validate_rubric.py (TYPES); tests/rubric/test_build.py compares them
+ERROR_TYPES = ["הבנה", "חוסר", "חישוב", "סימון", "נימוק חסר"]
+
+_STR = {"type": "string"}
+_INT = {"type": "integer"}
+
+
+def _object(properties: dict, required: list[str] | None = None) -> dict:
+    return {"type": "object", "properties": properties,
+            "required": list(properties) if required is None else required, "additionalProperties": False}
+
+
+def _list(items: dict) -> dict:
+    return {"type": "array", "items": items}
+
+
+TEXT = _object({"text": _STR})
+
+_STEP = _object({"desc": _STR, "points": _INT})
+_ERROR = _object({"desc": _STR, "type": {"type": "string", "enum": ERROR_TYPES}, "regular": _STR, "strict": _STR,
+                  "example": _STR}, ["desc", "type", "regular", "strict"])
+_ALT_METHOD = _object({"name": _STR, "steps": _list(_STEP)})
+_SECTION = _object({"letter": _STR, "points": _INT, "count": _INT, "title": _STR, "answer": _STR, "solution": _STR,
+                    "note": _STR, "steps": _list(_STEP), "errors": _list(_ERROR), "alt_methods": _list(_ALT_METHOD)},
+                   ["letter", "points", "title", "answer", "steps", "errors"])
+_QUESTION = _object({"n": _STR, "points": _INT, "sections": _list(_SECTION)})
+_AMERICAN = _object({"n": _STR, "answer": _STR, "points": _INT, "reason": _STR}, ["n", "answer", "points"])
+_RULE = _object({"label": _STR, "text": _STR})
+
+RUBRIC = _object({"course": _STR, "code": _STR, "term": _STR, "date": _STR, "lecturer": _STR, "ta": _STR,
+                  "max_grade": _INT, "general_rules": _list(_RULE), "questions": _list(_QUESTION),
+                  "american": _list(_AMERICAN)},
+                 ["course", "code", "term", "date", "lecturer", "ta", "general_rules", "questions"])
+
+MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR})
+
+NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, "q": _STR, "letter": _STR, "text": _STR})),
+                      "fixes": _list(_STR)})

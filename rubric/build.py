@@ -1,0 +1,718 @@
+"""בניית מחוון מ-Y עבודות בלי שיחה: השלבים 1–4 של הסקיל rubric-builder, בתפקידים של Claude Code שרצים ברקע (item 14).
+
+`run(a_dir, y, job, by=)` רצה מהחוט של עבודת הרקע ומחזיקה את המטלה (`draft.holding`) מההתחלה ועד הסוף:
+1. **החומרים** (Step 1): הכלל האחד של "מוכן" (`rubric.materials`), אחרת `BuildFailed` עם מה שחסר. תיקיית העבודה המקומית
+   `work.folder(<מזהה מודל>)` (לא OneDrive): `Solutions.md`, `Solution methods.md`, `findings.md` ומחוון מועצה מועתקים
+   ל-`inputs/`; דפי התרגיל (`inputs/sheet/`) ובלי `Solutions.md` גם הפתרון הרשמי (`inputs/solution/`) הופכים לתמונות אפורות
+   (`pages`, PyMuPDF: השרת לא מריץ את prep_inputs.py); המדגם הוא `grading.sample.build` (Y עבודות ועוד `FRESH` שהוועדה לא רואה).
+2. **הוועדה** (Step 2): תפקיד 0 לבד כשאין `Solutions.md`; אחריו הבודקים (`grader-1..K`, K = ⌈Y/10⌉, קבוצות מאוזנות לפי
+   עמודים, `SONNET` ב-effort medium) והפותר, הסטודנט, המרצה והמתרגל, `PARALLEL` בבת אחת. ההוראות מ-`references/roles.md`
+   (`skill.role_prompt`), שורת הניקוד מ-`edit.question_points`.
+3. **היו"ר** (Step 3): `merge-rules.md` + `format.md` + הדוחות → `rubric.json`, הממצאים (`errors-summary.md`) ודרכי הפתרון. מה
+   ש-`edit.check_table` חוסם (המאמת של הסקיל קודם, אחריו שאלה שלא מתאימה לתווית) ושגיאת TeX חוזרים ליו"ר עם השורה, עד
+   `MERGE_RETRIES` פעמים, ואז `BuildFailed` עם השורה. בלי xelatex הטיוטה נשמרת בלי PDF (`rendered_from` None).
+4. **הבודק החדש** (Step 4, פעם אחת): `rubric.json` כטקסט ו-`NEW_GRADER_WORKS` העבודות שהוועדה לא ראתה עם הכי הרבה עמודים;
+   הניחושים והתיקונים שלו הם דילמות (`dilemmas.add`), לא תיקונים בשקט. אין עבודות כאלה (Y = כל העבודות): לא רץ, והדוח אומר.
+5. **הטיוטה**: הקבצים של `deliver.from_work` ב-`Working notes/Draft/`, שורה ביומן "- נבנה מ-Y עבודות (<מי>)" ו-`State.json`
+   `{kind: "built", step: "dilemmas" | "approve", y, by, at, rendered_from, report}`. ראש `פדגוגי/` לא משתנה עד האישור.
+
+**פרטיות**: כל טקסט של תפקיד עובר `scrub` (השמות של העבודות שנקראו, מטבלת המפתח; מספרי זהות; מיילים) לפני שהוא נכתב,
+גם בתיקיית העבודה. **החזקות הן לחוט**: רק החוט של העבודה כותב (תיקיית העבודה, הטיוטה, `dilemmas.add`); חוטי התפקידים
+רק מריצים את `role` ומחזירים טקסט. אחרי כל תפקיד `draft.keep`. **עצירה**: `job.stop` לא מתחיל אף תפקיד חדש; מה שהסתיים נשמר.
+**המשך**: טיוטה ב-step "building" היא בנייה שנעצרה (מכסה, עצירה, השרת עלה מחדש): אותה תיקיית עבודה ואותו מדגם (מדגם של Y
+אחר = ValueError), ורק תפקיד שהדוח שלו ב-`agents/` חסר או ריק רץ שוב. בנייה חדשה (אין טיוטה) מתחילה מתיקיית עבודה ריקה.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import shutil
+import tempfile
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import pymupdf
+
+from grading import claude_jobs, grade, sample
+from moodle import atomic, paths
+
+from . import deliver, dilemmas, draft, edit, pdf, schemas, skill
+from . import materials as rule
+from . import work as workdir
+
+GROUP = 10                    # עבודות לבודק אחד (SKILL.md Step 1.4: "~10 submissions balanced by page count")
+FRESH = 6                     # עבודות שהוועדה לא רואה, לבודק החדש (Step 1.4: --fresh 6)
+NEW_GRADER_WORKS = 4          # מהן, אלה עם הכי הרבה עמודים (Step 4; roles.md אומר 3: Ruling Q5/P23)
+MAX_SIDE = 1000               # עמודי המדגם (Step 1.4: --max-side 1000 --crop)
+PAGE_WIDTH = 1100             # עמודי דף התרגיל והפתרון
+JPEG_QUALITY = 70
+MERGE_RETRIES = 2             # היו"ר שוב עם השורה של הבדיקה, לכל היותר כך
+PARALLEL = 4                  # תפקידים בבת אחת
+SONNET = "claude-sonnet-5-5"  # הבודקים והבודק החדש (Step 2, Step 4)
+GRADER_EFFORT = "medium"
+LINES = {"solutions": 150, "solver": 50, "student": 40, "lecturer": 40, "grader": 60, "ta": 60, "new-grader": 50}  # roles.md
+SHEET_ROLES = ("solver", "student", "lecturer", "ta")
+
+SOLUTIONS, METHODS, FINDINGS, COUNCIL = draft.SOLUTIONS, draft.METHODS, draft.FINDINGS, paths.RUBRIC_MD
+COPIES = (("solutions_md", SOLUTIONS), ("methods", METHODS), ("findings", FINDINGS), ("council", COUNCIL))  # Step 1.2
+WORK_FILES = ("rubric.json", "Rubric.md", "rubric.pdf", "CHANGELOG.md", METHODS)   # בתיקיית העבודה (deliver.from_work)
+SUMMARY = "errors-summary.md"
+NEW_GRADER_SAVED = "new-grader.json"
+
+# מה שחסר, לפי הכלל האחד (rubric.materials.materials): המפתח שלו והשורה
+NEEDS = (("sheet", "בלי דף התרגיל אין בנייה"), ("solution", "בלי פתרון רשמי אין בנייה"),
+         ("points", "בלי ניקוד לכל סעיף אין בנייה"), ("pointsConfirmed", "בלי אישור הניקוד אין בנייה"),
+         ("submissions", "בלי עבודות שנמשכו אין בנייה"))
+BUILT_LINE = "- נבנה מ-{y} עבודות ({by})"
+STOPPED = "הבנייה נעצרה. מה שהסתיים נשמר, ואפשר להמשיך מאיפה שנעצרה"
+HAS_DRAFT = "כבר יש טיוטה של המחוון: ממשיכים בה, או זורקים אותה ובונים מחדש"
+ORPHAN = ("בתיקיית הטיוטה יש קבצים בלי State.json: אולי OneDrive עוד מביא אותה. חכו לסנכרון, או זרקו את הטיוטה")
+NO_PAGES = "לאף עבודה במדגם אין עמוד שאפשר לקרוא: אין מה לתת לבודקים"
+SAMPLED = ("בתיקיית העבודה כבר יש מדגם של {have} עבודות ולא {y}: ממשיכים עם {have}, או זורקים את הטיוטה ומתחילים מחדש")
+NOT_MERGED = "המחוון לא עבר את הבדיקה גם אחרי {n} ניסיונות של היו\"ר:\n{line}"
+EMPTY = "התפקיד {name} החזיר תשובה ריקה"
+NO_NEW_GRADER = "הבודק החדש לא רץ: לא נשארו עבודות שהוועדה לא קראה"
+NO_PDF = "ה-PDF לא נבנה (אין MiKTeX במחשב הזה): בונים אותו מהמסך אחרי ההתקנה"
+WHERE = "הקבצים בטיוטה (Working notes/Draft), והבדיקה לא קוראת אותם עד האישור"
+
+# an email, or 8 digits or more in a row (an ID number): the same pattern rubric/dilemmas.py refuses in Dilemmas.json
+PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\d{8,}")
+
+
+class BuildFailed(Exception):
+    """הבנייה לא הושלמה: ההודעה בעברית אומרת למה (חסרים חומרים, נעצרה, היו"ר לא הצליח). מה שהסתיים נשמר."""
+
+
+# ---------- materials ----------
+def materials(a_dir: Path) -> dict:
+    """הקבצים שהבנייה קוראת (`rubric.materials.files`: `sheet` רשימת דפי התרגיל, `solution` ה-PDF של הפתרון הרשמי,
+    `solutions_md`, `council`, `methods`, `findings`; None כשאין), ו-`ready`: הכלל האחד של "מוכן" (`rubric.materials.materials`)."""
+    return {**rule.files(a_dir), "ready": rule.materials(a_dir)}
+
+
+def missing(m: dict) -> list[str]:
+    """מה שחסר כדי לבנות, שורה לכל פריט, לפי `m["ready"]` (הכלל האחד); רשימה ריקה = אפשר לבנות."""
+    ready = m.get("ready") or {}
+    return [line for key, line in NEEDS if not ready.get(key)]
+
+
+# ---------- pages and groups ----------
+def pages(pdf: Path, out: Path, width: int = PAGE_WIDTH, *, start: int = 1) -> list[Path]:
+    """כל עמוד של `pdf` כתמונה אפורה ברוחב `width` (JPEG באיכות 70): `out/page-NN.jpg`, מ-`start` והלאה (כמה קבצים
+    לאותה תיקייה). מחזירה את הנתיבים לפי הסדר."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    made: list[Path] = []
+    with pymupdf.open(pdf) as doc:
+        for i, page in enumerate(doc):
+            zoom = width / page.rect.width
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+            path = out / f"page-{start + i:02d}.jpg"
+            pix.save(str(path), jpg_quality=JPEG_QUALITY)
+            made.append(path)
+    return made
+
+
+def groups(manifest: dict, size: int = GROUP) -> list[list[str]]:
+    """העבודות של המדגם שיש להן עמוד, ב-⌈n/size⌉ קבוצות של `size` לכל היותר, מאוזנות לפי מספר העמודים: הכבדה הבאה
+    לקבוצה הקלה ביותר שיש בה מקום. כל קבוצה ממוינת; בלי עבודות עם עמוד, אין קבוצות."""
+    pages_of = manifest.get("pages") or {}
+    works = [n for n in manifest.get("sample") or [] if pages_of.get(n)]
+    if not works:
+        return []
+    k = math.ceil(len(works) / size)
+    bins: list[list[str]] = [[] for _ in range(k)]
+    loads = [0] * k
+    for n in sorted(works, key=lambda n: (-len(pages_of[n]), n)):
+        i = min((i for i in range(k) if len(bins[i]) < size), key=lambda i: (loads[i], len(bins[i]), i))
+        bins[i].append(n)
+        loads[i] += len(pages_of[n])
+    return [sorted(b) for b in bins]
+
+
+# ---------- privacy ----------
+def scrub(text: str, names: list[str]) -> str:
+    """הטקסט בלי השמות (`grade.scrub`), בלי מספרי זהות (8 ספרות ברצף ויותר) ובלי מיילים. טקסט שאין בו אף אחד מהם חוזר
+    כמו שהוא, בייט בבייט (`grade.scrub` גם מסדר רווחים, וזה היה משנה בלי צורך נוסחאות וטבלאות). הפונקציה האחת של החלק
+    להסרת פרטים של אדם מטקסט של Claude."""
+    if not isinstance(text, str) or not text:
+        return text
+    named = grade.scrub(text, names)
+    if named == grade.scrub(text, []) and not PERSONAL.search(text):
+        return text
+    return re.sub(r"[ \t]{2,}", " ", PERSONAL.sub("", named)).strip()
+
+
+def _scrub_all(value, names: list[str]):
+    """`scrub` על כל מחרוזת בתוך dict/list (המפתחות כמו שהם)."""
+    if isinstance(value, str):
+        return scrub(value, names)
+    if isinstance(value, list):
+        return [_scrub_all(v, names) for v in value]
+    if isinstance(value, dict):
+        return {k: _scrub_all(v, names) for k, v in value.items()}
+    return value
+
+
+# ---------- small helpers ----------
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _num(value) -> float:
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return x if x == x and abs(x) != float("inf") else 0.0
+
+
+def _fmt(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def _filled(path: Path) -> bool:
+    try:
+        return path.is_file() and bool(path.read_text(encoding="utf-8-sig", errors="replace").strip())
+    except OSError:
+        return False
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+
+
+def _date(due) -> str:
+    """`due` של פרטי המטלה ("2026-11-01T23:59") כמו בכותרת של המחוון: dd/mm/yyyy, או "" כשאין."""
+    try:
+        return datetime.fromisoformat(str(due)[:10]).strftime("%d/%m/%Y")
+    except ValueError:
+        return ""
+
+
+def _text(answer, name: str) -> str:
+    text = answer.get("text") if isinstance(answer, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise claude_jobs.RoleFailed(EMPTY.format(name=name))
+    return text
+
+
+# ---------- the prompts that are not in roles.md ----------
+def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, y: int, k: int, council: bool) -> str:
+    """היו"ר: `merge-rules.md` ו-`format.md` של הסקיל כמו שהם, ואחריהם העובדות של הריצה הזו ומה מחזירים במקום קבצים."""
+    rules = skill.section(skill.SKILL / "references" / "merge-rules.md", "# Merging")
+    fmt = skill.section(skill.SKILL / "references" / "format.md", "# rubric.json")
+    reports = "solver.md, student.md, lecturer.md, ta.md" + (f" and grader-1.md … grader-{k}.md" if k else "")
+    facts = [
+        "## This run",
+        f"You are the chair: merge the committee's reports (the input files: {reports}) into rubric.json by the rules "
+        "above, in the format above." + (" Rubric.md is the course's council rubric: it wins on points and deductions."
+                                         if council else ""),
+        f"- course: {course}",
+        f"- the questions of the assignment: {', '.join(questions)}. Every question's `n` is \"<sheet> <number>\" as in "
+        "format.md and ends with one of these; never a question that is not here.",
+        "- the points, fixed, per grading label (a label such as \"8א\" is section א of the question whose `n` ends with 8); "
+        f"never change them: {points}",
+        *([f"- date: {date}"] if date else []),
+        f"- the graders read {y} submissions: every count is out of {y}.",
+        "Math only as LaTeX ($\\cap$, $\\mathbb{R}$, $\\times$), never Unicode math symbols; no Markdown (** or backticks) "
+        "anywhere in the rubric. מחמיר = רגיל + 1 on every row, capped at the section's points.",
+        "Do not write any file. Return three fields:",
+        "- rubric: the whole rubric.json object.",
+        f"- findings: errors-summary.md in Hebrew Markdown: per question the most common errors with counts out of {y}, "
+        "missing or unreadable submissions by number, rows added, open questions for the lecturer, and one ⚠ line for "
+        "every disagreement with Rubric.md.",
+        "- methods: Solution methods.md in Hebrew Markdown, from solver.md: the accepted methods per section and what is "
+        "outside the course scope, for people and for the grading bot.",
+        "Privacy: refer to a submission only by its 4-digit number. Never write a name, ID number or email, even if a "
+        "report has one.",
+    ]
+    return rules.rstrip() + "\n\n" + fmt.rstrip() + "\n\n" + "\n".join(facts) + "\n"
+
+
+def _again(line: str, r: dict) -> str:
+    """מה שמתווסף להוראות של היו"ר כשהתשובה הקודמת נדחתה: השורות של הבדיקה (או של TeX) והמחוון שנדחה."""
+    return ("\n## The previous answer was refused\nThe checker said:\n" + line.strip() + "\n"
+            "Return the whole answer again (rubric, findings, methods) with exactly that fixed and everything else as it "
+            "was. The refused rubric:\n" + json.dumps(r, ensure_ascii=False, indent=1) + "\n")
+
+
+def _new_grader_answer(k: int) -> str:
+    return (f"\n## This run\nHere you have {k} submissions (their pages are the .jpg files) and rubric.json. Do not write "
+            "any file and do not return `text`. Return two fields instead. `guesses`: every moment you had to guess, one "
+            "item each: `number` (the submission's 4-digit number), `q` (the question's `n` exactly as in rubric.json), "
+            "`letter` (the section's letter, or \"\" for the whole question), `text` (what you had to guess and why, in "
+            "Hebrew, one or two sentences). `fixes`: the list \"תיקונים מוצעים למחוון\", one concrete edit per item, in "
+            "Hebrew, at most 10. Both lists empty when you could grade every submission without guessing. Never write a "
+            "name, ID number or email.\n")
+
+
+# ---------- the run ----------
+@dataclass
+class _Task:
+    name: str
+    prompt: str
+    inputs: list[Path]
+    model: str
+    effort: str | None
+
+
+@dataclass
+class _Run:
+    a_dir: Path
+    w: Path
+    moodle_id: str
+    y: int
+    by: str
+    job: claude_jobs.Job
+    role: Callable[..., dict]
+    lock: Path
+    m: dict
+    details: dict
+    names: list[str] = field(default_factory=list)
+    manifest: dict = field(default_factory=dict)
+    points: dict = field(default_factory=dict)
+    reports: list[Path] = field(default_factory=list)
+
+    @property
+    def inputs(self) -> Path:
+        return self.w / "inputs"
+
+    @property
+    def agents(self) -> Path:
+        return self.w / "agents"
+
+    @property
+    def pages_folder(self) -> Path:
+        return workdir.pages_dir(self.moodle_id) / "pages"
+
+    def go(self) -> dict:
+        self._open()
+        self.points = edit.question_points(self.a_dir)
+        self._prepare()
+        self._solutions()
+        asked = self._committee()
+        r, rendered = self._merge(fresh=asked)
+        self._new_grader(r)
+        return self._to_draft(r, rendered)
+
+    # --- the parts every step uses
+    def _stopped(self) -> None:
+        if self.job.stop.is_set():
+            raise BuildFailed(STOPPED)
+
+    def _write(self, path: Path, text: str) -> None:
+        """כל טקסט שנכתב (תיקיית העבודה או הטיוטה) עובר כאן: בלי פרטים של אדם."""
+        atomic.write_atomic(path, scrub(text, self.names))
+
+    def _points_line(self) -> str:
+        return ", ".join(f"{label}: {_fmt(p)}" for label, p in self.points.items())
+
+    # --- Step 1
+    def _open(self) -> None:
+        """טיוטה בבנייה = המשך; אין טיוטה = בנייה חדשה מתיקיית עבודה ריקה; כל טיוטה אחרת נשארת כמו שהיא."""
+        state = draft.read_state(self.a_dir)
+        if state is not None:
+            if state.get("kind") == "built" and state.get("step") == "building":
+                return
+            raise BuildFailed(HAS_DRAFT)
+        folder = draft.draft_dir(self.a_dir)
+        if folder.is_dir() and any(folder.iterdir()):
+            raise BuildFailed(ORPHAN)
+        workdir.delete_pages(self.moodle_id)
+        for name in ("inputs", "agents"):
+            if (self.w / name).exists():
+                shutil.rmtree(self.w / name)
+        for name in WORK_FILES:
+            (self.w / name).unlink(missing_ok=True)
+        draft.write_state(self.a_dir, kind="built", step="building", y=self.y, by=self.by, opened_at=_now())
+
+    def _prepare(self) -> None:
+        self._stopped()
+        self.job.step("prepare", 0, 0, f"מכין את דף התרגיל ואת {self.y} העבודות")
+        self.inputs.mkdir(parents=True, exist_ok=True)
+        self.agents.mkdir(parents=True, exist_ok=True)
+        for key, name in COPIES:
+            if self.m.get(key):
+                shutil.copyfile(self.m[key], self.inputs / name)
+        sheet, solution = self.inputs / "sheet", self.inputs / "solution"
+        for folder in (sheet, solution):
+            if folder.exists():
+                shutil.rmtree(folder)
+        n = 1
+        for p in self.m["sheet"]:
+            n += len(pages(p, sheet, start=n))
+        if not _filled(self.inputs / SOLUTIONS):
+            if not self.m.get("solution"):             # an empty Solutions.md and no PDF: nothing to solve from
+                raise BuildFailed(dict(NEEDS)["solution"])
+            pages(self.m["solution"], solution)
+        self.manifest = self._sample()
+        if not any((self.manifest.get("pages") or {}).get(n) for n in self.manifest.get("sample") or []):
+            raise BuildFailed(NO_PAGES)
+        every = grade.student_names(self.a_dir)
+        read = [*(self.manifest.get("sample") or []), *(self.manifest.get("fresh") or [])]
+        self.names = sorted({name for n in read for name in every.get(n, [])}, key=len, reverse=True)
+
+    def _sample(self) -> dict:
+        """המדגם שכבר בתיקיית העבודה כשהוא של Y עבודות (מדגם של Y אחר: ValueError), אחרת `grading.sample.build`."""
+        folder = workdir.pages_dir(self.moodle_id)
+        manifest = _read_json(folder / "manifest.json")
+        if isinstance(manifest, dict) and isinstance(manifest.get("sample"), list):
+            have = len(manifest["sample"])
+            if have != self.y:
+                raise ValueError(SAMPLED.format(have=have, y=self.y))
+            return manifest
+        if folder.exists():
+            workdir.delete_pages(self.moodle_id)          # a sample cut short: pages without a manifest
+        try:
+            return sample.build(self.a_dir, folder, n=self.y, fresh=FRESH, max_side=MAX_SIDE, crop=True)
+        except sample.BadOut as e:
+            raise BuildFailed(str(e)) from e
+
+    # --- Step 2
+    def _solutions(self) -> None:
+        """תפקיד 0, לבד, כשאין `Solutions.md`: הפתרון המלא מדף התרגיל ומהפתרון הרשמי."""
+        target = self.inputs / SOLUTIONS
+        if _filled(target):
+            return
+        self._stopped()
+        self.job.step("solutions", 0, 1, "כותב את הפתרון המלא (Solutions.md)")
+        prompt = skill.role_prompt("solutions", lines=LINES["solutions"], points=self._points_line())
+        answer = self.role(prompt, [self.inputs / "sheet", self.inputs / "solution"], schemas.TEXT,
+                           model=grade.default_model(), tools="Read")
+        self._write(target, _text(answer, "solutions"))
+        draft.keep(self.lock)
+        self.job.step("solutions", 1, 1, "הפתרון המלא נכתב")
+
+    def _tasks(self) -> list[_Task]:
+        """הבודקים קודם (הם הארוכים), ואחריהם ארבעת התפקידים של הדף; לכל אחד הקבצים של SKILL.md Step 2."""
+        points, solutions, sheet = self._points_line(), self.inputs / SOLUTIONS, self.inputs / "sheet"
+
+        def have(name: str) -> list[Path]:
+            return [self.inputs / name] if (self.inputs / name).is_file() else []
+        tasks: list[_Task] = []
+        prompt = skill.role_prompt("grader", lines=LINES["grader"], points=points)
+        listed = self.manifest.get("pages") or {}
+        for k, group in enumerate(groups(self.manifest), 1):
+            files = [self.pages_folder / name for n in group for name in listed[n]]
+            tasks.append(_Task(f"grader-{k}", prompt, [solutions, *files], SONNET, GRADER_EFFORT))
+        inputs = {"solver": [sheet, solutions, *have(METHODS)], "student": [sheet, solutions],
+                  "lecturer": [sheet, solutions, *have(COUNCIL)],
+                  "ta": [solutions, *have(METHODS), *have(COUNCIL), *have(FINDINGS)]}
+        model = grade.default_model()
+        for name in SHEET_ROLES:
+            tasks.append(_Task(name, skill.role_prompt(name, lines=LINES[name], points=points), inputs[name], model, None))
+        return tasks
+
+    def _committee(self) -> bool:
+        """התפקידים שהדוח שלהם חסר, `PARALLEL` בבת אחת. החוטים רק מריצים; החוט הזה כותב כל דוח כשהוא מגיע. כשל (או
+        עצירה) לא מתחיל אף תפקיד נוסף; מה שהסתיים נכתב, ואז הכשל עולה. True כשתפקיד כלשהו רץ עכשיו."""
+        tasks = self._tasks()
+        self.reports = [self.agents / f"{t.name}.md" for t in tasks]
+        todo = [t for t in tasks if not _filled(self.agents / f"{t.name}.md")]
+        done = len(tasks) - len(todo)
+        self.job.step("committee", done, len(tasks), "הוועדה קוראת")
+        if not todo:
+            return False
+        self._stopped()
+        halt = threading.Event()
+
+        def call(t: _Task):
+            if self.job.stop.is_set() or halt.is_set():
+                return t, None, None
+            try:
+                answer = self.role(t.prompt, t.inputs, schemas.TEXT, model=t.model, effort=t.effort, tools="Read")
+                return t, _text(answer, t.name), None
+            except Exception as e:                        # noqa: BLE001 - raised on the job's thread below
+                halt.set()
+                return t, None, e
+        failed: Exception | None = None
+        with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="rubric-role") as pool:
+            try:
+                for future in as_completed([pool.submit(call, t) for t in todo]):
+                    t, text, error = future.result()
+                    if text is not None:
+                        self._write(self.agents / f"{t.name}.md", text)
+                        draft.keep(self.lock)
+                        done += 1
+                        self.job.step("committee", done, len(tasks), "הוועדה קוראת")
+                    elif error is not None and failed is None:
+                        failed = error
+            except BaseException:
+                halt.set()
+                raise
+        if failed is not None:
+            raise failed
+        self._stopped()
+        return True
+
+    # --- Step 3
+    def _merge(self, fresh: bool) -> tuple[dict, bool]:
+        """(המחוון, האם ה-PDF נבנה). מחוון ששמור מהמשך של ריצה שהוועדה שלה לא רצה שוב נבדק כמו תשובה של היו"ר."""
+        target, summary, methods = self.w / "rubric.json", self.agents / SUMMARY, self.w / METHODS
+        r = _read_json(target) if not fresh and _filled(summary) and _filled(methods) else None
+        if not isinstance(r, dict):
+            r = None
+            for p in (target, summary, methods):
+                p.unlink(missing_ok=True)
+        for name in ("Rubric.md", "rubric.pdf"):
+            (self.w / name).unlink(missing_ok=True)
+        council = (self.inputs / COUNCIL).is_file()
+        base = _chair_prompt(course=self._course(), questions=grade.question_labels(self.details) or list(self.points),
+                             points=self._points_line(), date=_date(self.details.get("due")), y=self.y,
+                             k=len(groups(self.manifest)), council=council)
+        inputs = [*self.reports, *([self.inputs / COUNCIL] if council else [])]
+        asked, extra, line = 0, "", ""
+        while True:
+            if r is None:
+                if asked > MERGE_RETRIES:
+                    raise BuildFailed(NOT_MERGED.format(n=asked, line=line))
+                self._stopped()
+                for p in (self.agents / NEW_GRADER_SAVED, self.agents / "new-grader.md"):   # read another rubric
+                    p.unlink(missing_ok=True)
+                self.job.step("merge", asked + 1, MERGE_RETRIES + 1, "היו\"ר מאחד את הדוחות למחוון")
+                answer = self.role(base + extra, inputs, schemas.MERGE, model=grade.default_model(), tools="Read")
+                asked += 1
+                draft.keep(self.lock)
+                r = self._take(answer)
+            blocking, _ = edit.check_table(self.a_dir, r)
+            if blocking:
+                line, extra, r = "\n".join(blocking), _again("\n".join(blocking), r), None
+                continue
+            self.job.step("pdf", 0, 0, "בונה את ה-PDF")
+            try:
+                self._render(r)
+                return r, True
+            except pdf.RenderFailed as e:
+                if e.kind == "missing":
+                    return r, False
+                line, extra, r = e.text, _again(e.text, r), None
+
+    def _course(self) -> str:
+        return str(self.details.get("course_title") or self.details.get("course") or "")
+
+    def _take(self, answer) -> dict:
+        """תשובה של היו"ר לתיקיית העבודה, בלי פרטים של אדם: `rubric.json` (עם התאריך, שם הקורס כשחסר והסך מהניקוד),
+        `agents/errors-summary.md`, `Solution methods.md`."""
+        answer = answer if isinstance(answer, dict) else {}
+        r = answer.get("rubric")
+        r = dict(_scrub_all(r, self.names)) if isinstance(r, dict) else {}
+        if not str(r.get("course") or "").strip() and self._course():
+            r["course"] = self._course()
+        if _date(self.details.get("due")):
+            r["date"] = _date(self.details.get("due"))
+        total = sum(self.points.values())
+        if total > 0 and float(total).is_integer():
+            r["max_grade"] = int(total)
+        self._write(self.agents / SUMMARY, str(answer.get("findings") or ""))
+        self._write(self.w / METHODS, str(answer.get("methods") or ""))
+        atomic.write_atomic(self.w / "rubric.json", json.dumps(r, ensure_ascii=False, indent=2) + "\n")
+        return r
+
+    def _render(self, r: dict) -> None:
+        """`Rubric.md` ו-`rubric.pdf` לתיקיית העבודה (השמות של `deliver.from_work`), דרך `pdf.render` בתיקייה זמנית."""
+        scratch = Path(tempfile.mkdtemp(prefix="rubric-build-"))
+        try:
+            md, built = pdf.render(r, scratch)
+            shutil.copyfile(md, self.w / "Rubric.md")
+            shutil.copyfile(built, self.w / "rubric.pdf")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    # --- Step 4
+    def _new_grader(self, r: dict) -> None:
+        """הבודק החדש על העבודות שהוועדה לא ראתה; תשובה שכבר שמורה (המשך) לא נשאלת שוב, ודילמה זהה לא נוספת פעמיים."""
+        listed = self.manifest.get("pages") or {}
+        chosen = sorted((n for n in self.manifest.get("fresh") or [] if listed.get(n)),
+                        key=lambda n: (-len(listed[n]), n))[:NEW_GRADER_WORKS]
+        if not chosen:
+            return
+        saved = self.agents / NEW_GRADER_SAVED
+        answer = _read_json(saved)
+        if not isinstance(answer, dict):
+            self._stopped()
+            self.job.step("new-grader", 0, 1, f"בודק חדש מנסה את המחוון על {len(chosen)} עבודות")
+            # role 6 of roles.md as it is (it says 3 submissions; SKILL.md Step 4 says 4: Ruling Q5/P23) and what to
+            # return instead of text. Not SKILL.md's Step 4 itself: it tells the one who runs the role to apply the fixes
+            prompt = (skill.role_prompt("new-grader", lines=LINES["new-grader"], points=self._points_line())
+                      + _new_grader_answer(len(chosen)))
+            files = [self.w / "rubric.json", *(self.pages_folder / name for n in sorted(chosen) for name in listed[n])]
+            raw = self.role(prompt, files, schemas.NEW_GRADER, model=SONNET, tools="Read")
+            draft.keep(self.lock)
+            answer = self._guesses(raw)
+            atomic.write_atomic(saved, json.dumps(answer, ensure_ascii=False, indent=1))
+        items = self._dilemmas(answer, r)
+        if items:
+            dilemmas.add(self.a_dir, items)
+        self._write(self.agents / "new-grader.md", _new_grader_md(sorted(chosen), answer))
+        self.job.step("new-grader", 1, 1, "הבודק החדש סיים")
+
+    def _guesses(self, raw) -> dict:
+        """התשובה של הבודק החדש, נקייה: מספר עבודה רק כשהוא מספר קצר, כל טקסט בלי פרטים של אדם, בלי טקסטים ריקים."""
+        raw = raw if isinstance(raw, dict) else {}
+        guesses = []
+        for g in raw.get("guesses") or []:
+            if not isinstance(g, dict):
+                continue
+            text = scrub(str(g.get("text") or ""), self.names).strip()
+            number = str(g.get("number") or "").strip()
+            if text:
+                guesses.append({"number": number if re.fullmatch(r"\d{1,6}", number) else "",
+                                "q": scrub(str(g.get("q") or ""), self.names).strip(),
+                                "letter": scrub(str(g.get("letter") or ""), self.names).strip(), "text": text})
+        fixes = [t for t in (scrub(str(f), self.names).strip() for f in raw.get("fixes") or [] if isinstance(f, str)) if t]
+        return {"guesses": guesses, "fixes": fixes}
+
+    def _place(self, r: dict, q: str, letter: str) -> tuple[str, str]:
+        """(ה-`n` של השאלה ב-rubric.json, אות הסעיף או "") של ניחוש: `q` שהוא `n`, או תווית של הבדיקה דרך המיפוי היחיד
+        (`deliver.label_matches`); אות שאין בשאלה, או שאלה שלא נמצאה, = בלי סעיף."""
+        entries = [e for e in r.get("questions") or [] if isinstance(e, dict)]
+        found = next((e for e in entries if str(e.get("n", "")).strip() == q), None)
+        if found is None:
+            for e in entries:
+                match = next((m for m in deliver.label_matches(e, list(self.points)) if m["label"] == q), None)
+                if match is not None:
+                    found, letter = e, letter or match["letter"]
+                    break
+        if found is None:
+            return q, ""
+        letters = {x.strip() for s in found.get("sections") or [] if isinstance(s, dict)
+                   for x in str(s.get("letter") or "").split(",") if x.strip()}
+        return str(found.get("n", "")).strip(), letter if letter in letters else ""
+
+    def _dilemmas(self, answer: dict, r: dict) -> list[dict]:
+        """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף), וכל תיקון מוצע דילמה של כל המטלה."""
+        placed = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
+        seen = Counter(where for where, _ in placed)
+        items = [{"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
+                  "seen": seen[(q, letter)], "text": g["text"]} for (q, letter), g in placed]
+        return items + [{"source": "new-grader", "text": fix} for fix in answer.get("fixes") or []]
+
+    # --- the draft
+    def _to_draft(self, r: dict, rendered: bool) -> dict:
+        """הקבצים של `deliver.from_work` לטיוטה, `rubric.json` דרך `draft.save_rubric` (ה-sha שלו הוא `rendered_from`
+        כשה-PDF נבנה ממנו), היומן עם שורת הבנייה אחרי ההיסטוריה של המחוון שנמסר, ו-`State.json`."""
+        self.job.step("draft", 0, 1, "שומר את הטיוטה")
+        log = draft.notes_dir(self.a_dir) / paths.RUBRIC_LOG
+        history = _read_text(log).rstrip("\n")
+        atomic.write_atomic(self.w / "CHANGELOG.md", history + ("\n" if history.strip() else "")
+                            + BUILT_LINE.format(y=self.y, by=self.by) + "\n")
+        files = deliver.from_work(self.w)
+        lines = report(self.w, r)
+        with draft.writing(self.a_dir):
+            folder = draft.draft_dir(self.a_dir)
+            for key, src in files.items():
+                if key != paths.RUBRIC_JSON:
+                    dest = folder / (paths.RUBRIC_LOG if key == deliver.CHANGELOG else key)
+                    atomic.write_atomic(dest, src.read_bytes())
+            sha = draft.save_rubric(self.a_dir, r)
+            waiting = dilemmas.counts(dilemmas.read(self.a_dir))["open"]
+            draft.write_state(self.a_dir, kind="built", step="dilemmas" if waiting else "approve", y=self.y, by=self.by,
+                              at=_now(), rendered_from=sha if rendered else None, report=lines)
+        self.job.step("draft", 1, 1, "הטיוטה נשמרה")
+        return {"report": lines}
+
+
+def _new_grader_md(chosen: list[str], answer: dict) -> str:
+    out = ["# הבודק החדש", "", f"עבודות: {', '.join(chosen)}", ""]
+    guesses, fixes = answer.get("guesses") or [], answer.get("fixes") or []
+    if not guesses and not fixes:
+        return "\n".join(out + ["בדק את כל העבודות בלי לנחש"]) + "\n"
+    out += ["## ניחושים"] + [f"- {' '.join(x for x in (g['number'], g['q'], g['letter']) if x)}: {g['text']}"
+                             for g in guesses] + ["", "## תיקונים מוצעים למחוון"] + [f"- {f}" for f in fixes]
+    return "\n".join(out) + "\n"
+
+
+def run(a_dir: Path, y: int, job: claude_jobs.Job, *, by: str, role: Callable[..., dict] = claude_jobs.run_role) -> dict:
+    """בונה מחוון מ-`y` עבודות לטיוטה (ראו את ראש הקובץ) ומחזירה {"report": [שורות]}. נקראת מהחוט של עבודת הרקע (`job`:
+    התקדמות ב-`step`, עצירה ב-`stop`). `BuildFailed` (חסרים חומרים, נעצרה, היו"ר לא הצליח, כבר יש טיוטה אחרת),
+    `ValueError` (Y לא מתאים, מדגם של Y אחר), `draft.Busy` (מישהו אחר מחזיק), `claude_jobs.RoleFailed` (תפקיד נכשל; `limit`
+    כשנגמרה המכסה): בכל אלה מה שהסתיים נשמר והטיוטה נשארת ב-step "building", כדי להמשיך מאיפה שנעצרה."""
+    a_dir = Path(a_dir)
+    if isinstance(y, bool) or not isinstance(y, int) or y < 1:
+        raise ValueError(f"Y הוא מספר העבודות לבנייה, מספר שלם חיובי (לא {y!r})")
+    m = materials(a_dir)
+    lacking = missing(m)
+    if lacking:
+        raise BuildFailed("\n".join(lacking))
+    if y > m["ready"]["submissions"]:
+        raise ValueError(f"יש {m['ready']['submissions']} עבודות, לא {y}")
+    details = grade.read_details(a_dir)
+    moodle_id = str(details.get("id") or "")
+    folder = workdir.folder(moodle_id)
+    with draft.holding(a_dir) as lock:
+        return _Run(a_dir, folder, moodle_id, y, by, job, role, lock, m, details).go()
+
+
+# ---------- the report ----------
+_LISTED = re.compile(r"\s*([-*•]|\|)")
+_RULER = re.compile(r"[|:\-\s]+")
+
+
+def _bare(line: str) -> str:
+    """שורה של רשימה או של טבלה, בלי הסימנים: "- x" -> "x", "| a | 3/5 |" -> "a — 3/5"."""
+    line = line.strip()
+    if line.startswith("|"):
+        return " — ".join(c.strip() for c in line.strip("|").split("|") if c.strip())
+    return line.lstrip("-*• ").strip()
+
+
+def _clip(text: str, n: int = 140) -> str:
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def _deduction(value) -> int:
+    found = [int(x) for x in re.findall(r"\d+", str(value or ""))]
+    return max(found) if found else 0
+
+
+def report(work: Path, r: dict) -> list[str]:
+    """עד 10 שורות בעברית על הבנייה (SKILL.md Step 5.4), בלי Claude: הסך ומכמה עבודות, הניקוד לשאלה, שלושת הניכויים
+    הכבדים, הטעויות הנפוצות (מהממצאים), הבודק החדש, כל ⚠ מול Rubric.md, ה-PDF כשלא נבנה, ואיפה הקבצים."""
+    work = Path(work)
+    manifest = _read_json(work.joinpath(*workdir.PAGES, "manifest.json"))
+    manifest = manifest if isinstance(manifest, dict) else {}
+    entries = [q for key in ("questions", "american") for q in r.get(key) or [] if isinstance(q, dict)]
+    total = sum(_num(q.get("points")) for q in entries)
+    lines = [f"מחוון של {_fmt(total)} נקודות, נבנה מ-{len(manifest.get('sample') or [])} עבודות",
+             "ניקוד לשאלה: " + ", ".join(f"{q.get('n')}: {_fmt(_num(q.get('points')))}" for q in entries)]
+    rows = [(_deduction(e.get("regular")), str(e.get("desc", "")).strip(), q.get("n"), s.get("letter"), e.get("regular"))
+            for q in r.get("questions") or [] if isinstance(q, dict)
+            for s in q.get("sections") or [] if isinstance(s, dict)
+            for e in s.get("errors") or [] if isinstance(e, dict)]
+    heavy = sorted(rows, key=lambda x: -x[0])[:3]
+    if heavy:
+        lines.append("הניכויים הכבדים: " + "; ".join(f"{d} ({n} {letter}, {reg})" for _, d, n, letter, reg in heavy))
+    findings = _read_text(work / "agents" / SUMMARY).splitlines()
+    common = [l for l in findings if _LISTED.match(l) and re.search(r"\d", l) and "⚠" not in l
+              and not _RULER.fullmatch(l.strip())]
+    lines += [f"נפוץ: {_clip(_bare(l))}" for l in common[:2]]
+    saved = _read_json(work / "agents" / NEW_GRADER_SAVED)
+    listed = manifest.get("pages") or {}
+    if isinstance(saved, dict):
+        g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
+        lines.append(f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, הם עכשיו דילמות" if g or f
+                     else "הבודק החדש בדק את המחוון בלי לנחש")
+    elif not any(listed.get(n) for n in manifest.get("fresh") or []):
+        lines.append(NO_NEW_GRADER)
+    lines += [_clip(_bare(l)) for l in findings if "⚠" in l][:2]
+    if not (work / "rubric.pdf").is_file():
+        lines.append(NO_PDF)
+    lines.append(WHERE)
+    return lines[:10]

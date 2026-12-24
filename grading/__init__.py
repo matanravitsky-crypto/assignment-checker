@@ -10,6 +10,8 @@ INTERFACE = {
         # המחוון, המכוון וחומר הבדיקה
         "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",
         "parse_points", "pedagogy_files", "pedagogy_text", "pedagogy_points",
+        # פרטים של אדם בטקסט של Claude (rubric/build.py מסיר אותם מכל מה שהתפקידים כותבים)
+        "scrub", "student_names",
         "KEY_MEDIA", "SOLUTION",
         # מה שהבדיקה כתבה
         "read_grades", "read_notes", "notes_path", "marked_files", "is_approved", "number_key",
@@ -19,6 +21,7 @@ INTERFACE = {
     ],
     "claude_cli": ["run_bounded"],
     "claude_jobs": ["run_role", "RoleFailed", "Job", "start", "ROLE_TIMEOUT_S"],
+    "sample": ["build", "BadOut"],
     "grade_edit": ["connect_database", "connect_stats", "connect_moodle_table", "history", "history_all",
                    "EditIncomplete", "ReasonRequired", "ACTION_FAILED"],
 }

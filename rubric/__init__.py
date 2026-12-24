@@ -9,7 +9,7 @@ INTERFACE = {
     "draft": ["LOCK_MINUTES", "pedagogy_dir", "notes_dir", "draft_dir", "Busy", "Conflict", "busy", "holding", "keep",
               "writing", "conflict_copies", "read_state", "write_state", "read_rubric", "save_rubric", "rubric_sha",
               "open_draft", "discard", "approved_after_delivery"],
-    "materials": ["materials"],
+    "materials": ["materials", "files"],
     "tex": ["DIRS", "MISSING", "find", "env", "ready", "check", "install_command", "install"],
     "pdf": ["RenderFailed", "problems", "warnings", "render"],
     "edit": ["APPROVED_LINE", "STEPS", "NO_DRAFT", "question_points", "question_matches", "coverage", "check_table", "rendered", "save_table", "render_again", "precheck",
@@ -17,4 +17,7 @@ INTERFACE = {
     "dilemmas": ["SOURCES", "SCOPES", "read", "counts", "add", "add_manual", "remove", "decide"],
     "patches": ["PatchFailed", "apply_to_draft"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "label_matches", "question_labels", "rubric_points", "deliver"],
+    "schemas": ["ERROR_TYPES", "TEXT", "RUBRIC", "MERGE", "NEW_GRADER"],
+    "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",
+              "BuildFailed", "materials", "missing", "pages", "groups", "scrub", "run", "report"],
 }

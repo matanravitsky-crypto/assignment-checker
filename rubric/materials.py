@@ -3,6 +3,7 @@
 החומרים: דף התרגיל (`פדגוגי/Exercise sheet *.pdf`, השמות ש-dashboard/new_material.py כותב), הפתרון הרשמי
 (`Official solution.pdf` בתיקיית המטלה, או `פדגוגי/Official solution*.pdf`, או `פדגוגי/Solutions.md`), המכוון של המרצה,
 ניקוד לכל סעיף (כמו שהבדיקה תיקח אותו: `grade.load_context`), ואישור הניקוד. עותק אחד של הכלל, בשום מקום אחר לא מחשבים אותו שוב.
+`files` מוצאת את הקבצים עצמם (מנוע הבנייה, `rubric/build.py`, קורא אותם), ו-`materials` אומרת לפיה אם הם שם.
 """
 from __future__ import annotations
 
@@ -15,20 +16,24 @@ from . import draft
 from .deliver import _rendered_from_json
 
 
-def _sheets(ped: Path) -> list[str]:
-    return sorted(p.name for p in ped.glob("Exercise sheet *.pdf") if p.is_file()) if ped.is_dir() else []
+def _file(path: Path) -> Path | None:
+    return path if path.is_file() else None
 
 
-def _solution(a_dir: Path, ped: Path) -> str | None:
-    if (a_dir / grade.SOLUTION).is_file():
-        return grade.SOLUTION
-    if ped.is_dir():
-        pdfs = sorted(p.name for p in ped.glob("Official solution*.pdf") if p.is_file())
-        if pdfs:
-            return pdfs[0]
-        if (ped / "Solutions.md").is_file():
-            return "Solutions.md"
-    return None
+def files(a_dir: Path) -> dict:
+    """הקבצים שהכלל מוצא, כנתיבים (מנוע הבנייה קורא אותם; `materials` אומר רק אם הם שם): `sheet` (דפי התרגיל, רשימה),
+    `solution` (ה-PDF של הפתרון הרשמי, בתיקיית המטלה או ב-`פדגוגי/`), `solutions_md` (`פדגוגי/Solutions.md`), `council` (
+    `פדגוגי/Rubric.md` של מועצה: לא נוצר מ-rubric.json), `methods` (`פדגוגי/Solution methods.md`), `findings`
+    (`Working notes/findings.md`); None כשאין. קוראת בלבד."""
+    a_dir = Path(a_dir)
+    ped = draft.pedagogy_dir(a_dir)
+    sheets = sorted(p for p in ped.glob("Exercise sheet *.pdf") if p.is_file()) if ped.is_dir() else []
+    pdfs = sorted(p for p in ped.glob("Official solution*.pdf") if p.is_file()) if ped.is_dir() else []
+    solution = _file(a_dir / grade.SOLUTION) or (pdfs[0] if pdfs else None)
+    council = ped / paths.RUBRIC_MD
+    return {"sheet": sheets, "solution": solution, "solutions_md": _file(ped / draft.SOLUTIONS),
+            "council": council if council.is_file() and not _rendered(ped) else None,
+            "methods": _file(ped / draft.METHODS), "findings": _file(draft.notes_dir(a_dir) / draft.FINDINGS)}
 
 
 def _clean(x: float) -> int | float:
@@ -50,6 +55,8 @@ def materials(a_dir: Path) -> dict:
     ונוצר מ-rubric.json, אחרת None, "submissions": כמה עבודות נמשכו}. קוראת בלבד."""
     a_dir = Path(a_dir)
     ped = draft.pedagogy_dir(a_dir)
+    found = files(a_dir)
+    solution = found["solution"].name if found["solution"] else ("Solutions.md" if found["solutions_md"] else None)
     details = grade.read_details(a_dir)
     details = details if isinstance(details, dict) else {}
     labels = grade.question_labels(details) if isinstance(details.get("questions"), list) else []
@@ -68,6 +75,6 @@ def materials(a_dir: Path) -> dict:
         confirmed = True
     else:
         confirmed = None
-    return {"sheet": _sheets(ped), "solution": _solution(a_dir, ped), "key": key, "points": points,
+    return {"sheet": [p.name for p in found["sheet"]], "solution": solution, "key": key, "points": points,
             "pointsBy": {label: _clean(points_by.get(label, 0)) for label in labels}, "pointsConfirmed": confirmed,
             "submissions": len(grade.submission_numbers(a_dir))}
