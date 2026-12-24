@@ -68,6 +68,8 @@ GET = {
     "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
     "/api/new/rubric/discard": "can:rubric",
     "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
+    "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -130,6 +132,8 @@ POST = {
     "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
     "/api/new/rubric/discard": "can:rubric",
     "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
+    "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",

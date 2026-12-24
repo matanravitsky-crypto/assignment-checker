@@ -16,7 +16,9 @@ moodle/new_folders.open_years opens them), and:
           OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
           its three questions, Rubric.md and a placeholder Rubric.pdf rendered from it, step "approve"): the rubric
           screen shows the table editor and the approval; nothing is delivered. Its draft waits at the step "dilemmas" with 3 open
-          new-grader dilemmas and 1 decided (write_dilemmas): "דלג לאישור" goes on to the table editor.
+          new-grader dilemmas and 1 decided (write_dilemmas): "דלג לאישור" goes on to the table editor. It has everything a build
+          needs (exercise sheet, official solution, confirmed points, 18 works): throw the draft away and "בניית מחוון מעבודות"
+          builds one with `fake_role` (the test server's Claude) in a few seconds.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
           any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
@@ -44,6 +46,7 @@ import pymupdf
 from grading import grade as grading
 from copying import check as copying
 from moodle import claims, course_settings, new_folders, paths, upload_log
+from tests.fakes import fake_role          # the build's made-up Claude (rubric/build.py roles): serve.py puts it in dashboard/new_rubric.py
 
 SYSTEM = "Exercise Checking System"
 LA, DM = "Linear Algebra", "Discrete Mathematics"
@@ -266,8 +269,16 @@ def build(target: Path) -> Path:
         grading.grade_assignment(a3, [n], who=ME, parallel=1,
                                  ask=lambda req, s=i, x=last: fake_answer(s, RUBRIC0, False, x))
 
-    a1 = _assignment(la, PULLED, _details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1,
-                                          "2026-12-04T23:59:00"), "2026-12-05T00:09:00", N_PULLED, seed=11)
+    a1 = _assignment(la, PULLED, {**_details("99000002", PULLED, "הגשה 1 - וקטורים במישור ובמרחב", RUBRIC1, "2026-12-04T23:59:00"),
+                                  "points_confirmed": {"by": ME, "at": "2026-12-05T09:30:00"}},
+                     "2026-12-05T00:09:00", N_PULLED, seed=11)
+    # what a build needs (rubric/materials.py): the exercise sheet in פדגוגי, the official solution next to the details, the
+    # points confirmed (above) and the works pulled, so the rubric screen of this assignment can start one (the draft below is
+    # thrown away first; the test server builds with fake_role)
+    sheet1 = a1 / paths.PEDAGOGY[1] / "Exercise sheet 1 - Vectors.pdf"
+    sheet1.parent.mkdir(parents=True, exist_ok=True)
+    sheet1.write_bytes(_material_pdf("Exercise sheet 1 - Vectors", 2))
+    (a1 / grading.SOLUTION).write_bytes(_material_pdf("Official solution", 2))
     claims.take(a1, TAKEN_BY_OTHER, OTHER)
     write_built_draft(a1, RUBRIC1)
     write_dilemmas(a1)

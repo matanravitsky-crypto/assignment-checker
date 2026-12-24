@@ -225,11 +225,13 @@
     rubricStart: ["מתחילים מחוון", [
       "מכינים מחוון מהחומרים ומ-Y עבודות של סטודנטים. Claude רץ במחשב הזה, מהמנוי שלך, והמחוון נכנס לבדיקה רק אחרי אישור.",
       "כאן רואים מה כבר יש: דף תרגיל, פתרון רשמי, ניקוד מאושר לכל סעיף ועבודות שנמשכו. מה שחסר מקושר למקום שבו משלימים אותו.",
-      "כל מה שמוצג נקרא מהתיקייה המשותפת. עד כאן שום דבר לא נכתב."]],
+      "<b>מי שלוחץ משלם:</b> הבנייה רצה במחשב שלך ולוקחת טוקנים מהמנוי של Claude שלך. העלות כתובה לפני הכפתור, ומתחילים רק אחרי כן.",
+      "עד הלחיצה שום דבר לא נכתב."]],
     rubricBuilding: ["בונים מחוון", [
       "הבנייה רצה עכשיו <b>במחשב הזה</b>, מהמנוי שלך: Claude קורא את הפתרון ואת העבודות שנבחרו וכותב טיוטה.",
       "הטיוטה נשמרת בתיקייה המשותפת בנפרד מהמחוון שהבדיקה קוראת. שום דבר לא נכנס לבדיקה לפני אישור.",
-      "אם המחשב הופעל מחדש באמצע, הבנייה נעצרת והדף אומר זאת."]],
+      "אפשר לצאת מהעמוד ולחזור. \"עצירה\" נעצרת אחרי התפקיד שרץ עכשיו, ומה שהסתיים נשמר.",
+      "אם המחשב הופעל מחדש או שהמכסה נגמרה, הדף אומר זאת ומציע להמשיך מאיפה שנעצר."]],
     rubricElsewhere: ["מחשב אחר בונה", [
       "בתיקייה המשותפת יש נעילה טרייה של <b>מחשב אחר</b>: הוא בונה מחוון למטלה הזאת עכשיו.",
       "ריצה אחת בכל פעם, בכל המחשבים, כדי ששני בודקים לא יכתבו על אותם קבצים. כאן אין מה להתחיל.",
@@ -301,7 +303,7 @@
     // integ.fix = {aid, stage: "asking" | "plan" | "busy", plan: [what would change], shownAt, error}
     sync: { busy: false, box: null },
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
-    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "" },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
+    rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
@@ -714,15 +716,15 @@
     const status = A.noRubric ? "אין מחוון" : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
     const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
     return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
-      ${rbHTML(A)}
+      ${rbReadyHTML(A)}${rbHTML(A)}
       <div class="split wide-first">
         <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
         <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
       </div>`;
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
-  const RB_POLL_MS = 3000;
-  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; clearTimeout(S.rb.timer); };  // read again each time the page opens
+  const RUBRIC_POLL_MS = 3000;
+  const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
@@ -742,7 +744,7 @@
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
         if (route() === "rubric" && ph === "approve" && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
         if (route() === "rubric" && ph === "dilemmas" && S.dl.aid !== A.id) dlLoad(A);
-        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RB_POLL_MS); }
+        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
       }
     }
   }
@@ -761,23 +763,78 @@
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
+  // ---------- start, follow, stop and resume a build (POST api/new/rubric/build and stop; rubric/build.py) ----------
+  // the number of works typed (or the default for this many works pulled), as typed; NM.buildY says whether it is accepted
+  const rbYText = (n) => (S.rb.y != null ? S.rb.y : String(NM.buildDefaultY(n)));
+  // why the start button is off, in one line: "" when a build may start
+  function rbBlock(r) {
+    const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
+    if (!m.ready) return `עוד חסר: ${m.missing.join(", ")}`;
+    if (n < 5) return "צריך לפחות 5 עבודות שנמשכו";
+    if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
+    if (NM.buildY(rbYText(n), n) == null) return `מספר העבודות הוא מספר שלם מ-5 עד ${n}`;
+    return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
+  }
+  // after a key in the number field: the cost line and the button follow, with no new drawing (the field keeps its focus)
+  function rbYPaint() {
+    const r = S.rb.data;
+    if (!r) return;
+    const n = Number((r.materials || {}).submissions) || 0, y = NM.buildY(rbYText(n), n), why = rbBlock(r);
+    const cost = $("#rb-cost"), go = $('[data-act="rb-build"]');
+    if (cost) cost.textContent = y == null ? "" : NM.buildCostLine(y);
+    if (go) { go.disabled = !!why; go.title = why; }
+    document.querySelectorAll("[data-rb-chip]").forEach((c) => c.setAttribute("aria-pressed", String(String(c.dataset.rbChip) === String(rbYText(n)).trim())));
+  }
+  const rbBuildError = (r) => {
+    const j = r.job && r.job.kind === "build" && !r.job.running && r.job.error ? r.job : null;
+    return j ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
+  };
   function rbStartHTML(r) {
-    const m = NM.startItems(r.materials);
+    const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
     const rows = m.items.map((i) => `<li class="${i.ok ? "ok" : "missing"}"><span class="rb-n">${i.ok ? ICON.check : ICON.warn}</span>
         <span>${esc(i.label)}</span>${i.ok ? "" : `<a class="link" href="${i.link}">להשלים</a>`}</li>`).join("");
-    const w = r.work || {};
-    return `<ul class="rb-list">${rows}</ul>
-      <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`} עבודות לדוגמה לבנייה: ${esc(NM.buildDefaultY((r.materials || {}).submissions))} (ברירת המחדל).</p>
-      ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}
-      <p class="hint">כפתור ההתחלה יבוא בהמשך: עד אז מחוון חדש בונים בסקיל rubric-builder.</p>`;
+    const w = r.work || {}, text = rbYText(n), y = NM.buildY(text, n), why = rbBlock(r);
+    const chips = NM.buildChips(n).map((c) => `<button class="chip" type="button" data-act="rb-y" data-rb-chip="${esc(c.y)}" data-y="${esc(c.y)}" aria-pressed="${String(c.y) === text.trim()}">${esc(c.label)}</button>`).join("");
+    const form = n >= 5 ? `<div class="field rb-y"><label for="rb-y">כמה עבודות לתת לוועדה</label>
+        <div class="row-start" style="gap:8px"><input id="rb-y" type="number" min="5" max="${esc(n)}" value="${esc(text)}" inputmode="numeric" style="width:90px"><span class="muted">מתוך ${esc(n)} שנמשכו</span>${chips}</div></div>` : "";
+    return `${rbBuildError(r)}<ul class="rb-list">${rows}</ul>
+      <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`}</p>
+      ${form}
+      <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
+      <div class="rb-acts"><button class="btn" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
+        ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
+      <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
+      ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
   }
+  // the yes before a build: the cost first (whoever clicks pays), then the question
+  const rbBuild = (y) => {
+    if (y == null || !confirm(NM.buildAsk(y))) return;
+    rbDo("build", async (A) => { await NA.rubricBuild(A, y); S.rb.stopAsked = false; toast("הבנייה התחילה. אפשר לצאת מהעמוד."); });
+  };
+  const rbStop = () => rbDo("stop", async (A) => {
+    const got = await NA.rubricStop(A);
+    S.rb.stopAsked = !!got.stopped;
+    toast(got.stopped ? "העצירה התבקשה: הבנייה נעצרת אחרי התפקיד שרץ עכשיו." : "שום בנייה לא רצה כאן.", got.stopped ? undefined : ICON.warn);
+  });
   function rbJobHTML(r, fallback) {
     const j = r.job || {};
     const bar = j.total ? ` (${esc(j.current)} מתוך ${esc(j.total)})` : "";
     return `<div class="banner">${ICON.spin}<div>${esc(j.message || fallback)}${bar}</div></div>`;
   }
-  const rbBuildingHTML = (r) => rbJobHTML(r, "הוועדה בונה את הטיוטה…");
-  const rbInterruptedHTML = () => `<div class="banner warn" role="alert">${ICON.warn}<div>הבנייה נקטעה, כנראה כי המחשב הופעל מחדש. הטיוטה נשארה כמו שהייתה, והבנייה לא ממשיכה מעצמה.</div></div>`;
+  function rbBuildingHTML(r) {
+    const j = r.job || {}, line = NM.jobLine(j) || "הוועדה בונה את הטיוטה…";
+    const bar = j.phase === "committee" && j.total ? `<progress max="${esc(j.total)}" value="${esc(j.current)}" aria-label="${esc(line)}"></progress>` : "";
+    const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: הבנייה נעצרת אחרי התפקיד שרץ עכשיו, ומה שהסתיים נשמר.</p>`
+      : `<div class="rb-acts"><button class="btn secondary small" data-act="rb-stop" ${S.rb.busy ? "disabled" : ""}>עצירה</button></div>`;
+    return `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(line)}</div></div>${bar}${stop}
+      <p class="hint">אפשר לצאת מהעמוד: הבנייה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
+  }
+  function rbInterruptedHTML(r) {
+    const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0;
+    return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}${y ? `, שנבנית מ-${esc(y)} עבודות` : ""}.</small></div></div>
+      <div class="rb-acts"><button class="btn" data-act="rb-resume" ${S.rb.busy || !y ? "disabled" : ""}>להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
+      <p class="hint">ההמשך רץ שוב רק את מה שלא הסתיים, באותו מספר עבודות${y ? ` (${esc(y)})` : ""}, מהמנוי שלך. לבנות מחדש ממספר אחר: זורקים את הטיוטה.</p>`;
+  }
   const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>
     <p class="hint">ריצה אחת בכל פעם. כשהיא מסתיימת הדף מתעדכן מעצמו.</p>`;
   function rbDraftHTML(r, text) {
@@ -1042,6 +1099,11 @@
     if (!confirm("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא.")) return;
     rbDo("discard", async (A) => { await NA.discard(A); S.rb.tb = null; toast("הטיוטה נזרקה."); });
   };
+  // Claude Code of this computer (item 1's readiness panel, the same one the grading page shows) where a build may be started
+  function rbReadyHTML(A) {
+    const ph = S.rb.data && S.rb.aid === A.id ? NM.rubricPhase(S.rb.data) : "";
+    return ["start", "interrupted"].includes(ph) ? readyPanelHTML(A, "build") : "";
+  }
   function rbHTML(A) {
     const R = S.rb;
     if (!R.data) {
@@ -1067,7 +1129,7 @@
       : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
     return panel("המחוון", `<div class="panel-body">${body}
         <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
-        <p class="hint">מחוון חדש עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), לא מכאן. כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
+        <p class="hint">מחוון חדש בונים למעלה, מ-Y עבודות, או כמו קודם ב-Claude Code (הסקיל rubric-builder). כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
         <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, הניקוד והציון המרבי, דף התרגיל והפתרון הרשמי.</p></div>`,
       { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
   }
@@ -1454,11 +1516,11 @@
     if (!readyStep().busy) { R.since = 0; return; }
     R.since = R.since || Date.now();
     if (Date.now() - R.since >= NM.READY_GIVE_UP_MS) { R.gaveUp = true; render(); return; }
-    R.timer = setTimeout(() => { if (route() === "grade" && cur() && cur().id === A.id) readyLoad(A); }, NM.READY_POLL_MS);
+    R.timer = setTimeout(() => { if (["grade", "rubric"].includes(route()) && cur() && cur().id === A.id) readyLoad(A); }, NM.READY_POLL_MS);
   }
   // the panel: nothing for a person who may not grade (api/ready is for staff), and nothing once Claude Code is ready
-  function readyPanelHTML(A) {
-    if (mayNot("grade")) return "";
+  function readyPanelHTML(A, thing = "grade") {
+    if (mayNot(thing)) return "";
     const R = S.ready;
     if (R.aid !== A.id) { readyReset(); S.ready.aid = A.id; setTimeout(() => readyLoad(A), 0); }
     const st = readyStep();
@@ -4228,6 +4290,10 @@
       case "dl-mine-on": S.dl.mine = { q: "", text: "" }; render(); return;
       case "dl-mine-off": S.dl.mine = null; render(); return;
       case "dl-add": dlAdd(); return;
+      case "rb-y": { S.rb.y = String(btn.dataset.y); render(); return; }
+      case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
+      case "rb-resume": rbBuild(Number(((S.rb.data || {}).draft || {}).y) || null); return;
+      case "rb-stop": rbStop(); return;
       case "rb-step": { const step = btn.dataset.step; rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;
       case "tb-render": tbRender(); return;
@@ -4392,6 +4458,7 @@
       const go = $("#grade-go-n");
       if (go) go.textContent = `בדוק ${Math.min(S.grade.count, Number(t.max) || S.grade.count)}`;
     }
+    if (t.id === "rb-y") { S.rb.y = t.value; rbYPaint(); return; }
     if (t.id === "team-count") { S.grade.teamCount = Math.max(1, parseInt(t.value, 10) || 1); store.set("teamCount", S.grade.teamCount); }
     if (t.id === "pull-limit") {
       S.pull.limit = Math.max(0, parseInt(t.value, 10) || 0);
@@ -4501,6 +4568,7 @@
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
+    if (route() === "rubric" && was !== "rubric") readyReset();  // and each time the rubric page opens: a build needs Claude Code here
     if (route() === "rubric" && was !== "rubric") { refForget(); rbForget(); }  // read again each time the page opens, unless a draft waits
     if (route() !== "rubric" && was === "rubric") clearTimeout(S.rb.timer);
     if (route() === "details" && was !== "details") detForget();  // read again each time the page opens, unless a draft waits

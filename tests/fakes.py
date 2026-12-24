@@ -59,3 +59,57 @@ class FakeGradesDriver(FakeDriver):
         if dry_run:
             return GradesResult("dry_run_ok", preview=expected, skipped=0)
         return GradesResult("imported", preview=expected, skipped=0, updated=expected)
+
+
+# ---------- a fake Claude for the rubric builder's roles (grading.claude_jobs.run_role) ----------
+def _labels_of(prompt: str) -> dict[str, float]:
+    """The chair's own prompt says the question labels and their points ("never change them: <label>: <points>, ...")."""
+    import re
+    line = re.search(r"never change them: (.+)", prompt)
+    out: dict[str, float] = {}
+    for item in (line.group(1).split(", ") if line else []):
+        label, _, points = item.rpartition(": ")
+        try:
+            out[label] = float(points)
+        except ValueError:
+            pass
+    return out
+
+
+def _made_up_rubric(points: dict[str, float]) -> dict:
+    """A valid rubric.json for the labels: a question per label, one section, steps that add up to its points, two error rows
+    (strict = regular + 1, capped at the section's points)."""
+    def whole(x: float):
+        return int(x) if float(x).is_integer() else x
+
+    def question(label: str, p: float) -> dict:
+        p = whole(p)
+        steps = [{"desc": "מוצא את התשובה", "points": p}] if p <= 5 else [
+            {"desc": "מוצא את התשובה", "points": p - 5}, {"desc": "כותב אותה בסימון נכון", "points": 5}]
+        first = 1 if p >= 2 else p
+        errors = [{"desc": "מחסיר איבר", "type": "חישוב", "regular": str(first), "strict": str(min(first + 1, p))},
+                  {"desc": "כותב איחוד במקום חיתוך", "type": "הבנה", "regular": str(min(2, p)), "strict": str(min(3, p))}]
+        return {"n": label, "points": p, "sections": [{"letter": "א", "points": p, "title": "חיתוך קבוצות",
+                "answer": "$A \\cap B$", "steps": steps, "errors": errors}]}
+    return {"course": "אלגברה לינארית", "max_grade": whole(sum(points.values())),
+            "questions": [question(label, p) for label, p in points.items()]}
+
+
+def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
+    """A `claude_jobs.run_role` that never runs Claude Code and answers by the schema it is given: the chair (a schema with
+    `rubric`) gets a valid rubric for the labels its own prompt names, the new grader (`guesses`) two guesses on the first work
+    it was given, any other role a short report (`text`). Tests only; it imports nothing above `moodle`."""
+    props = set((schema or {}).get("properties") or {})
+    if "rubric" in props:
+        return {"rubric": _made_up_rubric(_labels_of(prompt)), "findings": "# ממצאים\n- חיתוך בלי נימוק, 3 מתוך 5\n",
+                "methods": "# דרכי פתרון\n- לפי ההגדרה\n"}
+    if "guesses" in props:
+        import json
+        names = [Path(p).name for p in inputs]
+        first = next((n.split("_")[0] for n in names if n.endswith(".jpg")), "0001")
+        rubric = next((Path(p) for p in inputs if Path(p).name == "rubric.json"), None)
+        q = json.loads(rubric.read_text(encoding="utf-8"))["questions"][0]["n"] if rubric else ""
+        return {"guesses": [{"number": first, "q": q, "letter": "א", "text": "תשובה נכונה בלי נימוק: לא ברור כמה מורידים"},
+                            {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?"}],
+                "fixes": ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]}
+    return {"text": "# דוח\n- טעות נפוצה בסעיף א (0002)\n"}

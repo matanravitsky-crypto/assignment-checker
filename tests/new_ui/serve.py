@@ -16,6 +16,8 @@ Moodle, OneDrive, the desktop or the repo's .env:
     {byScript} skip require_moodle, so those are refused on their own), and the fake folder's Moodle ids (99000001,
     99000002) can't be real ones;
   - no process is started and nothing is opened on the desktop (POST /api/open);
+  - a rubric build (the rubric screen's "בניית מחוון מעבודות", Assignment 1 once its draft is thrown away) asks a fake Claude
+    (fake_folder.fake_role: a made-up rubric for the assignment's own labels, two made-up guesses): a few seconds, no tokens;
   - the rubric's PDF is built without TeX (rubric.pdf.render is fake_render: render_md.py and a placeholder PDF), so the
     table editor of Assignment 1's made-up draft saves and approves, and a dilemma decided into a section patches it
     (apply_patches.py runs in this process: fake_run_script);
@@ -37,10 +39,12 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
 PORT, REAL_PORT = 8766, 8765
+ROLE_DELAY_S = 2.0       # each made-up role of a build takes this long, so the build screen can be looked at (and stopped)
 NAME = "מתן"
 # --access: made-up people only (example.com is reserved for examples), one per role
 ADMIN = ("lecturer@example.com", "מרצה לדוגמה")
@@ -232,6 +236,13 @@ def patch(tmp: Path, claude: str = "none") -> None:
 
     new_understand.ask = no_understanding
     rubric_pdf.render = fake_render                  # the table editor's save builds its PDF without xelatex
+    from dashboard import new_rubric
+    from tests.new_ui.fake_folder import fake_role
+
+    def slow_role(*a, **k):                          # a build (POST api/new/rubric/build) asks fake_role, never `claude`; slowly, to be seen
+        time.sleep(ROLE_DELAY_S)
+        return fake_role(*a, **k)
+    new_rubric.role = slow_role
     from rubric import skill as rubric_skill
     rubric_skill.run_script = fake_run_script(rubric_skill.run_script)   # a dilemma decided into a section patches the draft with no process
     onedrive_check._cloud_files = lambda: None

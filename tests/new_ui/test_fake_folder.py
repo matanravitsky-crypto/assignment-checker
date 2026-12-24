@@ -534,8 +534,39 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
     assert a1["file"]["md"] is None and a1["file"]["approved"] is False and _phase(a1) == "dilemmas"   # a built draft waits at its dilemmas (Task 7)
     assert a1["draft"]["kind"] == "built" and a1["draft"]["step"] == "dilemmas" and a1["draft"]["rendered"] is True
     assert a1["dilemmas"] == {"open": 3, "decided": 1}
-    assert a1["materials"]["sheet"] == [] and a1["materials"]["solution"] is None
-    assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"] is None
+    assert a1["materials"]["sheet"] == ["Exercise sheet 1 - Vectors.pdf"] and a1["materials"]["solution"] == "Official solution.pdf"
+    assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"]["by"] == fake_folder.ME
+
+
+def test_assignment_1_has_everything_a_build_needs(built, tmp_path, monkeypatch):
+    """Plan B, Task 9: the exercise sheet, the official solution, the confirmed points and the works: `build.missing` is empty,
+    so the rubric screen of Assignment 1 can start a build (after its draft is thrown away)."""
+    from rubric import build
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
+    m = build.materials(built / fake_folder.LA_ID / fake_folder.PULLED)
+    assert build.missing(m) == [] and m["ready"]["submissions"] == fake_folder.N_PULLED
+
+
+def test_fake_role_answers_by_the_schema_and_the_merge_is_a_rubric_for_the_labels_it_was_told(built, tmp_path, monkeypatch):
+    """The test server's Claude (tests/fakes.py, re-exported as fake_folder.fake_role): the chair gets a valid rubric for the
+    labels and points of its own prompt, the new grader two guesses on the first work it was given, any other role a text."""
+    from rubric import schemas, skill
+    points = {q["label"]: q["points"] for q in fake_folder.RUBRIC1}
+    prompt = "x\n- the points, fixed, per grading label: never change them: " + ", ".join(f"{k}: {v}" for k, v in points.items()) + "\nend"
+    got = fake_folder.fake_role(prompt, [], schemas.MERGE, model="m")
+    assert [q["n"] for q in got["rubric"]["questions"]] == list(points) and got["findings"] and got["methods"]
+    assert {q["n"]: q["points"] for q in got["rubric"]["questions"]} == points
+    assert skill.load("validate_rubric").problems(got["rubric"]) == []
+    assert got["rubric"]["max_grade"] == 100
+    work = tmp_path / "pages"
+    work.mkdir()
+    (work / "0007_1.jpg").write_bytes(b"x")
+    (tmp_path / "rubric.json").write_text(json.dumps(got["rubric"], ensure_ascii=False), encoding="utf-8")
+    new = fake_folder.fake_role("p", [tmp_path / "rubric.json", work / "0007_1.jpg"], schemas.NEW_GRADER, model="m")
+    assert [g["number"] for g in new["guesses"]] == ["0007", "0007"] and new["guesses"][0]["q"] == fake_folder.RUBRIC1[0]["label"]
+    assert new["fixes"]
+    assert fake_folder.fake_role("p", [], schemas.TEXT, model="m")["text"].strip()
+    assert "new_rubric.role = slow_role" in Path(serve.__file__).read_text(encoding="utf-8")
 
 
 def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built):

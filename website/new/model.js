@@ -1083,6 +1083,7 @@
     // the integrity fix (POST api/integrity/fix, ADMIN on the server): no action of the list gives it, only the admin role
     // and "הוספה" (POST api/course, ADMIN on the server too): a year, a course or assignments
     material: ["rubric", "אין לך הרשאה לשנות את פרטי המטלה או את החומרים שלה."],
+    build: ["rubric", "אין לך הרשאה לבנות מחוון."],
     admin: [null, "רק האדמין יכול לעשות את זה: לתקן את שלמות הנתונים, או לפתוח שנה, קורס ומטלות."],
   };
   // what a viewer may see (moodle/access.allows "sees:<what>", website/access.js sees): no list (me null) and the admin
@@ -1222,6 +1223,7 @@
     material: ["details-save", "details-add-q", "details-del-q", "details-ack-yes", "details-ack-no", "details-reset",
       "material-sheet", "material-solution"],
     admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
+    build: ["rb-build", "rb-resume", "rb-stop"],
     reports: ["report-open"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
@@ -1598,6 +1600,47 @@
   }
   // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
   const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : n < 50 ? n : 30; };
+  // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
+  function buildChips(n) {
+    n = Number(n) || 0;
+    if (n < 5 || n >= 50) return [];
+    return [...[10, 20, 30].filter((y) => y < n).map((y) => ({ y, label: String(y) })), { y: n, label: "כולן" }];
+  }
+  // what the person typed as the number of works: a whole number from 5 to the works pulled, else null
+  function buildY(text, n) {
+    const t = String(text ?? "").trim();
+    if (!/^\d+$/.test(t)) return null;
+    const y = Number(t);
+    return y >= 5 && y <= (Number(n) || 0) ? y : null;
+  }
+  // what a build costs, before the click (ruling 12: whoever clicks pays): tokens of the person's own Claude subscription and minutes
+  const buildCost = (y) => ({ tokens: 670000 + 14000 * Math.max(0, Number(y) || 0), minutes: "20–45" });
+  const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  function buildCostLine(y) {
+    const c = buildCost(y);
+    return `כ-${thousands(c.tokens)} טוקנים מהמנוי של Claude שלך, ${c.minutes} דקות.`;
+  }
+  // the yes dialog: the cost first, then the question
+  const buildAsk = (y) => `${buildCostLine(y)} אפשר לצאת מהעמוד.\n\nלהתחיל לבנות מחוון מ-${y} עבודות?`;
+  // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
+  const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
+    merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
+    draft: "שומרים את הטיוטה" };
+  function jobLine(job) {
+    const j = job || {}, text = JOB_PHASES[j.phase];
+    if (!text) return j.message || "";
+    if (j.phase === "committee" && j.total) return `${text}: ${j.current} מתוך ${j.total}`;
+    if (j.phase === "merge" && j.current > 1) return `${text} (ניסיון ${j.current} מתוך ${j.total})`;
+    return text;
+  }
+  // why a build that began is not running (the draft waits at step "building"): the quota, a stop, a failure, or no job at all (a restart)
+  function interruptedWhy(r) {
+    const j = r && r.job && r.job.kind === "build" && !r.job.running ? r.job : null;
+    if (!j) return "השרת במחשב הזה הופעל מחדש באמצע (או שהמחשב כבה), והבנייה נעצרה.";
+    if (j.limit) return "המכסה של Claude נגמרה. כשהיא מתאפסת אפשר להמשיך מאיפה שנעצר.";
+    if (!j.error) return "";
+    return j.error.startsWith("הבנייה נעצרה") ? j.error : `הבנייה נעצרה: ${j.error}`;
+  }
   const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
   // which of the four steps is done, now or waits in each phase
   const STEP_NOW = { start: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
@@ -1755,7 +1798,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

@@ -998,7 +998,7 @@ const ME = {
   admin: { role: "admin", can: EVERY }, manager: { role: "manager", can: EVERY }, grader: { role: "editor", can: EVERY },
   gradeReview: { role: "editor", can: ["grade", "review"] }, viewer: { role: "viewer", can: [] },
 };
-const THINGS = ["pull", "grade", "upload", "key", "settings", "review", "reports", "material"];
+const THINGS = ["pull", "grade", "upload", "key", "settings", "review", "reports", "material", "build"];
 test("denied: no permissions list on the system (me null) hides nothing, as before", () => {
   THINGS.forEach((t) => assert.strictEqual(NM.denied(null, t), "", t));
 });
@@ -2430,6 +2430,56 @@ test("the dilemmas screen wires the cards, the decisions, my own dilemma and the
   assert.ok(NEW_APP.includes('NA.setStep(A, btn.dataset.step)') || NEW_APP.includes("NA.setStep(A, step)"));
   const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
   assert.ok(api.includes("api/new/rubric/dilemmas") && api.includes('action: "decide"') && api.includes('action: "add"') && api.includes('action: "remove"'));
+});
+
+test("the cost of a build before the click, and the yes dialog that says it first", () => {
+  assert.deepStrictEqual(NM.buildCost(50), { tokens: 1370000, minutes: "20–45" });
+  assert.strictEqual(NM.buildCost(5).tokens, 740000);
+  assert.strictEqual(NM.buildCostLine(30), "כ-1,090,000 טוקנים מהמנוי של Claude שלך, 20–45 דקות.");
+  const ask = NM.buildAsk(30);
+  assert.ok(ask.startsWith("כ-1,090,000 טוקנים מהמנוי של Claude שלך, 20–45 דקות. אפשר לצאת מהעמוד."), ask);   // the cost comes first
+  assert.ok(ask.includes("30 עבודות"));
+});
+test("the line under a running build, by the phase of rubric/build.py", () => {
+  assert.strictEqual(NM.jobLine({ phase: "committee", current: 3, total: 9 }), "הוועדה קוראת: 3 מתוך 9");
+  assert.strictEqual(NM.jobLine({ phase: "prepare" }), "מכינים את דף התרגיל ואת העבודות");
+  assert.strictEqual(NM.jobLine({ phase: "solutions", current: 0, total: 1 }), "כותבים את הפתרון המלא");
+  assert.strictEqual(NM.jobLine({ phase: "merge", current: 1, total: 3 }), "היושב ראש מאחד את הדוחות למחוון");
+  assert.strictEqual(NM.jobLine({ phase: "merge", current: 2, total: 3 }), "היושב ראש מאחד את הדוחות למחוון (ניסיון 2 מתוך 3)");
+  for (const p of ["pdf", "new-grader", "draft"]) assert.ok(NM.jobLine({ phase: p }).length > 0, p);
+  assert.strictEqual(NM.jobLine({ phase: "unknown", message: "משהו אחר" }), "משהו אחר");      // a phase it does not know: the server's own words
+  assert.strictEqual(NM.jobLine(null), "");
+});
+test("how many works to build from: the chips below 50 works, and a number that is accepted", () => {
+  assert.deepStrictEqual(NM.buildChips(18).map((c) => [c.y, c.label]), [[10, "10"], [18, "כולן"]]);
+  assert.deepStrictEqual(NM.buildChips(40).map((c) => c.y), [10, 20, 30, 40]);
+  assert.deepStrictEqual(NM.buildChips(8).map((c) => c.y), [8]);
+  assert.deepStrictEqual(NM.buildChips(50), []);                                                    // from 50 on the default 30 is typed over
+  assert.deepStrictEqual(NM.buildChips(3), []);                                                     // under 5 there is no build from works
+  assert.strictEqual(NM.buildY("12", 18), 12);
+  assert.strictEqual(NM.buildY(" 5 ", 18), 5);
+  for (const bad of ["4", "19", "", "1.5", "abc", "-7", null]) assert.strictEqual(NM.buildY(bad, 18), null, String(bad));
+});
+test("why a build is interrupted: no job (a restart), the quota, a stop or a failure", () => {
+  assert.ok(NM.interruptedWhy({ job: null }).includes("הופעל מחדש"));
+  assert.ok(NM.interruptedWhy({ job: { kind: "build", running: false, limit: true, error: "נגמרה המכסה" } }).includes("המכסה"));
+  const stopped = "הבנייה נעצרה. מה שהסתיים נשמר";
+  assert.strictEqual(NM.interruptedWhy({ job: { kind: "build", running: false, error: stopped } }), stopped);
+  assert.strictEqual(NM.interruptedWhy({ job: { kind: "build", running: false, error: "תפקיד נכשל" } }), "הבנייה נעצרה: תפקיד נכשל");
+  assert.ok(NM.interruptedWhy({ job: { kind: "approve", running: false } }).includes("הופעל מחדש"));   // not a build's job
+});
+test("an interrupted draft resumes only where no other computer holds the run (rubricPhase)", () => {
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: null, lock: null }), "interrupted");
+  assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: null, lock: { who: "x", since: "2026-12-23T10:00:00" } }), "elsewhere");
+});
+test("the build screens wire the start, the cost, the yes dialog, the follow, the stop and the resume", () => {
+  for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(NEW_APP.includes(f), f);
+  for (const t of ["בניית מחוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(NEW_APP.includes(t), t);
+  assert.ok(!NEW_APP.includes("כפתור ההתחלה יבוא בהמשך"));
+  assert.strictEqual(NM.denied({ role: "editor", can: ["grade"] }, "build").includes("אין לך הרשאה לבנות מחוון"), true);
+  assert.strictEqual(NM.denied({ role: "editor", can: ["rubric"] }, "build"), "");
+  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(api.includes("api/new/rubric/build") && api.includes("confirm: true") && api.includes("api/new/rubric/stop"));
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

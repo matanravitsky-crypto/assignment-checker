@@ -153,6 +153,10 @@
     openDraft: (A) => post("api/new/rubric/open", { course: A.courseFolder, assignment: A.folder }),
     setStep: (A, step) => post("api/new/rubric/step", { course: A.courseFolder, assignment: A.folder, step }),
     approve: (A, confirmPoints) => post("api/new/rubric/approve", { course: A.courseFolder, assignment: A.folder, ...(confirmPoints != null ? { confirmPoints } : {}) }),
+    // a build from y works on this computer (202 {job}; the job is followed through `rubric`). Only after the person's yes: the call
+    // always carries confirm: true, so a caller cannot skip it by accident. Resume = the same call with the draft's own y. stop: {stopped}
+    rubricBuild: (A, y) => post("api/new/rubric/build", { course: A.courseFolder, assignment: A.folder, y, confirm: true }),
+    rubricStop: (A) => post("api/new/rubric/stop", { course: A.courseFolder, assignment: A.folder }),
     discard: (A) => post("api/new/rubric/discard", { course: A.courseFolder, assignment: A.folder, yes: true }),
     // the dilemmas of the draft (rubric/dilemmas.py): GET → {items, open, decided}; each POST answers the same list (and `item`, the one
     // decided or added): decide a dilemma (scope section | assignment | course), add one of my own, or remove a record

@@ -32,6 +32,12 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
   {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
   while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
+- POST /api/new/rubric/build {y, confirm: true}: a build from y works on this computer, as a job of kind "build" (202 {job}; the
+  job calls rubric.build.run on its own thread). 400 when y is not a whole number from 5 to the works pulled or confirm is not
+  true (before anything starts); 409 with the Hebrew list of what is missing (`missing`), with who and since while another
+  computer's run holds the assignment, and while a job runs here. A draft stopped at step "building" resumes with the same y
+  (the same route; build.run refuses another y). POST .../stop: asks the running job to stop, {"stopped": true | false}; what was
+  done is kept and the draft waits at "building";
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
 """
@@ -40,9 +46,10 @@ from __future__ import annotations
 from http import HTTPStatus
 from pathlib import Path
 
+from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import deliver, dilemmas, draft, edit, materials, patches, pdf, tex, work
+from rubric import build, deliver, dilemmas, draft, edit, materials, patches, pdf, tex, work
 
 from . import actions, new_jobs
 
@@ -53,7 +60,10 @@ NOT_HERE = "הכתובת לא נמצאה"
 TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
 DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
-          "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
+          "/api/new/rubric/stop")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
+MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -254,6 +264,43 @@ def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"job": job.view()}, ACCEPTED
 
 
+def role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
+    """The one role call of a build job (`claude_jobs.run_role`: a locked-down `claude -p`). Looked up at every call, so the
+    test server (tests/new_ui/serve.py) and the tests put a fake Claude in its place."""
+    return claude_jobs.run_role(prompt, inputs, schema, **kwargs)
+
+
+def _build(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST build {y, confirm: true}: everything that can be refused is refused here, before a job starts (400 the request, 409
+    the materials, another computer's run, a job here); the job then runs `build.run` (a new build, or the resume of a stopped one)."""
+    m = build.materials(a_dir)
+    y, works = body.get("y"), m["ready"].get("submissions") or 0
+    if isinstance(y, bool) or not isinstance(y, int) or not MIN_Y <= y <= works:
+        return _err(f"y הוא מספר העבודות לבנייה: מספר שלם מ-{MIN_Y} עד {works} (העבודות שנמשכו)")
+    if body.get("confirm") is not True:
+        return _err(BUILD_NEEDS_YES)
+    lacking = build.missing(m)
+    if lacking:
+        return _err("\n".join(lacking), CONFLICT, missing=lacking)
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        return build.run(a_dir, y, job, by=by, role=role)
+    job = new_jobs.start("build", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
+def _stop(a_dir: Path) -> tuple[dict, HTTPStatus]:
+    return {"stopped": new_jobs.stop(new_jobs.key_of(a_dir))}, OK
+
+
 def _discard(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     if body.get("yes") is not True:
         return _err(DISCARD_NEEDS_YES)
@@ -276,7 +323,7 @@ def _step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
 
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
     """POST /api/new/tex/check (a real build of a tiny rubric, in the background) and /api/new/tex/install (after {"yes": true}),
-    and the table editor's routes (the top of this file). The rest is not written from here yet: the build, the dilemmas, the
+    the build, its stop and the table editor's routes (the top of this file). The rest is not written from here yet: the
     remarks and the rest come with their tasks."""
     from . import new_api
     try:
@@ -304,6 +351,10 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _step(a_dir, body)
             if path == "/api/new/rubric/approve":
                 return _approve(a_dir, body)
+            if path == "/api/new/rubric/build":
+                return _build(a_dir, body)
+            if path == "/api/new/rubric/stop":
+                return _stop(a_dir)
             if path == "/api/new/rubric/discard":
                 return _discard(a_dir, body)
             if path == "/api/new/rubric/dilemmas":
