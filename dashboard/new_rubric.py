@@ -112,6 +112,8 @@ def error_of(e: Exception):
         return _err(str(e), CONFLICT)
     if isinstance(e, FileNotFoundError):
         return _err(str(e), NOT_FOUND)
+    if isinstance(e, remarks.Rejected):
+        return _err(str(e), kind="content")                 # the remark itself is refused: the site never sends it again
     if isinstance(e, ValueError):
         return _err(str(e))
     return None
@@ -272,7 +274,7 @@ def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
 def _text_or_none(body: dict, key: str):
     value = body.get(key)
     if value is not None and not isinstance(value, str):
-        raise ValueError(f"{key} הוא טקסט")
+        raise remarks.Rejected(f"{key} הוא טקסט")       # (the other routes' ValueError handling is the same: a 400)
     return value
 
 
@@ -280,7 +282,7 @@ def _remark(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     """POST remark {text, number?, q?, letter?, source?}: the remark as saved, and the open list as it is now."""
     text = body.get("text")
     if not isinstance(text, str):
-        return _err("חסר טקסט להערה")
+        return _err("חסר טקסט להערה", kind="content")
     got = remarks.add(a_dir, _name(), text, number=_text_or_none(body, "number"), q=_text_or_none(body, "q"),
                       letter=_text_or_none(body, "letter"), source=_text_or_none(body, "source") or "rubric")
     return {"remark": got, "remarks": _remarks_view(a_dir)}, OK

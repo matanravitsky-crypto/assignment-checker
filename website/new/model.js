@@ -1625,6 +1625,24 @@
     for (const k of ["number", "q", "letter"]) if (d[k] != null && String(d[k]).trim() !== "") out[k] = String(d[k]).trim();
     return out;
   }
+  // The remarks waiting to be sent (a "זו הערה למחוון" of an edited grade whose send was refused): a list of whole request bodies,
+  // kept by app.js in localStorage. Pure: every function returns a new list.
+  const pendingKey = (b) => [b.course, b.assignment, b.number || "", b.q || "", b.letter || "", b.source || "", String(b.text || "").trim()].join("\u0001");
+  const pendingValid = (b) => !!(b && typeof b === "object" && String(b.text || "").trim() && b.course && b.assignment);
+  // `body` added once: the same remark twice (a double click, a retry of the same save) is one entry
+  function pendingAdd(queue, body) {
+    const q = (queue || []).filter(pendingValid);
+    return pendingValid(body) && !q.some((x) => pendingKey(x) === pendingKey(body)) ? [...q, body] : q;
+  }
+  // the ones of this course and assignment (the rubric screen shows only its own)
+  const pendingFor = (queue, course, assignment) => (queue || []).filter((b) => pendingValid(b) && b.course === course && b.assignment === assignment);
+  // after sending `body` the answer was `status` (0 = no answer, 200 = saved) and `data` (the server's answer): it goes only when it is saved
+  // or when the server says the text itself can never be accepted (400 with kind "content"). A 409 (conflict copy, who holds it), a 500,
+  // no answer and any 400 that is not about the content (an unreadable remarks file, still syncing) keep it for the next try.
+  function pendingAfterSend(queue, body, status, data) {
+    const done = status === 200 || (status === 400 && !!data && data.kind === "content");
+    return (queue || []).filter((x) => !(done && pendingKey(x) === pendingKey(body)));
+  }
   // one patch of a round as a line, as the skill's apply_patches prints it: "+ added row", "~ reworded row", "* note"
   function patchLine(p) {
     p = p || {};
@@ -1838,7 +1856,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

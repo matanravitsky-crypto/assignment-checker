@@ -29,6 +29,11 @@ _NUMBER = re.compile(r"\d{1,6}")                # מספר עבודה, לא מס
 _LABEL_MAX = 100
 
 
+class Rejected(ValueError):
+    """A remark whose own content is refused (empty after the scrub, too long, a bad question, number or source): resending the same
+    text can never work. The server answers it with `kind: "content"`; an unreadable remarks file is a plain ValueError (may pass)."""
+
+
 def folder(a_dir: Path) -> Path:
     return draft.notes_dir(Path(a_dir)) / FOLDER
 
@@ -83,7 +88,7 @@ def _label(value, what: str, names) -> str | None:
     if value is None or value == "":
         return None
     if not isinstance(value, str) or len(value.strip()) > _LABEL_MAX:
-        raise ValueError(f"{what} של ההערה אינו טקסט קצר")
+        raise Rejected(f"{what} של ההערה אינו טקסט קצר")
     return privacy.scrub(value.strip(), names) or None
 
 
@@ -93,20 +98,20 @@ def add(a_dir: Path, who: str, text: str, *, number: str | None = None, q: str |
     `ValueError` (טקסט ריק או ארוך, מקור או מספר לא תקינים, קובץ שלא נקרא), `draft.Conflict` (עותק מתנגש בתיקיית ההערות): שום דבר לא נכתב. אין `Busy`: לא נעילת הטיוטה."""
     a_dir = Path(a_dir)
     if source not in SOURCES:
-        raise ValueError("מקור ההערה לא מוכר: " + ", ".join(SOURCES))
+        raise Rejected("מקור ההערה לא מוכר: " + ", ".join(SOURCES))
     if not isinstance(who, str) or not who.strip():
-        raise ValueError("חסר שם של מי שכותב")
+        raise Rejected("חסר שם של מי שכותב")
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("חסר טקסט להערה")
+        raise Rejected("חסר טקסט להערה")
     if len(text.strip()) > MAX_TEXT:
-        raise ValueError(f"ההערה ארוכה מדי: עד {MAX_TEXT} תווים")
+        raise Rejected(f"ההערה ארוכה מדי: עד {MAX_TEXT} תווים")
     if number is not None and number != "" and not (isinstance(number, str) and _NUMBER.fullmatch(number)):
-        raise ValueError("מספר העבודה הוא ספרות בלבד")
+        raise Rejected("מספר העבודה הוא ספרות בלבד")
     number = number or None
     names = grade.student_names(a_dir).get(number, []) if number else []
     clean = privacy.scrub(text.strip(), names).strip()
     if not clean:
-        raise ValueError("אחרי הסרת פרטים של אדם לא נשאר טקסט להערה")
+        raise Rejected("אחרי הסרת פרטים של אדם לא נשאר טקסט להערה")
     remark = {"at": datetime.now().isoformat(timespec="seconds"), "by": who.strip(), "text": clean, "source": source}
     for key, value, what in (("number", number, "מספר"), ("q", q, "השאלה"), ("letter", letter, "הסעיף")):
         got = value if key == "number" else _label(value, what, names)

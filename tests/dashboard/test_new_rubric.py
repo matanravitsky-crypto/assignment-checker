@@ -984,6 +984,16 @@ def test_a_wrong_remark_is_a_400_and_writes_nothing(server, a_dir, body):
     assert st == 400 and got["error"] and not (notes(a_dir) / "Rubric remarks").exists()
 
 
+def test_only_a_refusal_of_the_text_itself_is_marked_as_content_and_an_unreadable_own_file_is_not(server, a_dir):
+    for body in ({"text": "א" * 1001}, {"text": "123456782"}, {"source": "other"}, {"number": "12ab"}, {"text": 5}, {"q": 7}):
+        st, got = remark_it(server, **body)
+        assert st == 400 and got["kind"] == "content", (body, st, got)
+    assert remark_it(server)[0] == 200
+    (notes(a_dir) / "Rubric remarks" / "מתן.json").write_text("{not json", encoding="utf-8")          # half-synced own file
+    st, got = remark_it(server)
+    assert st == 400 and "קובץ ההערות" in got["error"] and "kind" not in got                         # a refusal that may pass: the site keeps the remark
+
+
 def test_a_remark_while_another_computer_builds_is_added_and_a_conflict_copy_is_a_409_with_its_name(server, a_dir):
     notes(a_dir).mkdir(parents=True, exist_ok=True)
     (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")

@@ -1139,8 +1139,8 @@
   // course, the assignment, the work's number, the question and the source "review", so a refusal (a conflict copy, a computer that
   // is off the network) loses nothing and a retry scrubs with that work's names exactly as the first try. Sent again whenever the
   // rubric screen opens, after the next save, and by the button of the remarks panel.
-  const rmQueue = () => store.get("pendingRemarks", []).filter((b) => b && b.text);
-  const rmWaiting = (A) => rmQueue().filter((b) => b.course === A.courseFolder && b.assignment === A.folder);
+  const rmQueue = () => store.get("pendingRemarks", []);
+  const rmWaiting = (A) => NM.pendingFor(rmQueue(), A.courseFolder, A.folder);
   let rmFlushing = false;
   async function rmFlush(quiet) {
     if (rmFlushing) return;
@@ -1148,18 +1148,21 @@
     try {
       let sent = 0, failed = "";
       for (const b of rmQueue()) {
-        try { await NA.addRemark(b); sent++; store.set("pendingRemarks", rmQueue().filter((x) => x.id !== b.id)); }
+        let status = 200, data = {};
+        try { await NA.addRemark(b); sent++; }
         catch (e) {
-          if (e.status === 400) { store.set("pendingRemarks", rmQueue().filter((x) => x.id !== b.id)); toast(`ההערה על המחוון נדחתה ולכן לא תישלח שוב: ${NA.describeError(e)}`, ICON.warn); }
+          status = e.status; data = e.data || {};
+          if (status === 400 && data.kind === "content") toast(`ההערה על המחוון נדחתה ולכן לא תישלח שוב: ${NA.describeError(e)}`, ICON.warn);
           else failed = NA.describeError(e);
         }
+        store.set("pendingRemarks", NM.pendingAfterSend(rmQueue(), b, status, data));    // the decision (keep or drop) is NM's
       }
       if (sent) toast(sent === 1 ? "ההערה על המחוון נשלחה לצוות." : `${sent} הערות על המחוון נשלחו לצוות.`);
       if (failed && !quiet) toast(`ההערה על המחוון עוד לא נשלחה: ${failed}. היא נשמרת כאן ונשלחת שוב בפתיחת מסך המחוון.`, ICON.warn);
     } finally { rmFlushing = false; }
   }
   function rmQueueAdd(body) {
-    store.set("pendingRemarks", [...rmQueue(), { ...body, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }]);
+    store.set("pendingRemarks", NM.pendingAdd(rmQueue(), body));
     return rmFlush(false);
   }
   // an action of this screen that asks the server and then reads the state again

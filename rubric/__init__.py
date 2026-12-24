@@ -18,7 +18,7 @@ INTERFACE = {
     "patches": ["PatchFailed", "apply_to_draft"],
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "label_matches", "question_labels", "rubric_points", "deliver"],
     "schemas": ["ERROR_TYPES", "TEXT", "RUBRIC", "MERGE", "NEW_GRADER", "ROUND"],
-    "remarks": ["FOLDER", "SOURCES", "MAX_TEXT", "add", "read", "open_remarks", "mark_handled"],
+    "remarks": ["Rejected", "FOLDER", "SOURCES", "MAX_TEXT", "add", "read", "open_remarks", "mark_handled"],
     "rounds": ["relevant", "named", "agent_paragraphs", "run_round", "accept", "read_all", "ROUND_COST", "NO_TABLE"],
     "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",
               "BuildFailed", "materials", "missing", "pages", "groups", "run", "report"],

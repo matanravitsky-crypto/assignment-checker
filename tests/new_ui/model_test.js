@@ -2554,11 +2554,31 @@ test("the screens wire the remarks, the round with its yes dialog, the ticked pa
   assert.strictEqual((sw.match(/rmQueueAdd\(remark\)/g) || []).length, 2, sw);
   // the queue is durable (localStorage via store), whole bodies (number, source), resent on opening the rubric screen and by a button
   const q = NEW_APP.slice(NEW_APP.indexOf("const rmQueue = "), NEW_APP.indexOf("// an action of this screen that asks the server"));
-  assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("e.status === 400"), q);
+  assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("NM.pendingAfterSend(") && q.includes("NM.pendingAdd("), q);
   assert.ok(NEW_APP.includes("rmFlush(true).then(() => rbRead(A))") && NEW_APP.includes('data-act="rm-flush"') && !NEW_APP.includes("sendEditRemark"));
   const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
   assert.ok(api.includes("api/new/rubric/remark") && api.includes("api/new/rubric/round") && api.includes("api/new/rubric/patches") && api.includes("confirm: true"));
   assert.ok(!/RUBRIC\s*\+/.test(api));
+});
+
+test("pending remarks: isolated per assignment, added once, kept on anything but success or a content rejection", () => {
+  const mk = (o) => ({ course: "2026-2027/A/Linear Algebra", assignment: "Assignment 0", text: "ההורדה גבוהה", source: "review", number: "0003", q: "קבוצות 11", ...o });
+  const a = mk(), b = mk({ assignment: "Assignment 1" }), c = mk({ text: "אחרת" });
+  let q = NM.pendingAdd([], a);
+  q = NM.pendingAdd(q, a);                                                    // no double entry (a double click, a retry of the same save)
+  assert.strictEqual(q.length, 1);
+  q = NM.pendingAdd(NM.pendingAdd(q, b), c);
+  assert.strictEqual(q.length, 3);
+  assert.deepStrictEqual(NM.pendingFor(q, a.course, "Assignment 0"), [a, c]);          // per assignment
+  assert.deepStrictEqual(NM.pendingFor(q, a.course, "Assignment 1"), [b]);
+  assert.deepStrictEqual(NM.pendingFor(q, "other", "Assignment 0"), []);
+  assert.strictEqual(NM.pendingAdd(q, { text: "  ", course: "x", assignment: "y" }).length, 3);   // an empty or unaddressed body is never queued
+  assert.strictEqual(NM.pendingAdd(null, a).length, 1);
+  for (const [status, data] of [[409, { names: ["x.json"] }], [409, { who: "p", since: "t" }], [500, {}], [0, {}], [404, {}], [400, { error: "קובץ ההערות לא נקרא" }], [400, {}], [400, { kind: "other" }]])
+    assert.strictEqual(NM.pendingAfterSend(q, a, status, data).length, 3, `${status} ${JSON.stringify(data)}`);        // kept
+  assert.deepStrictEqual(NM.pendingAfterSend(q, a, 200, {}), [b, c]);                            // sent: gone, the others stay
+  assert.deepStrictEqual(NM.pendingAfterSend(q, c, 400, { kind: "content", error: "x" }), [a, b]);   // the text itself refused: gone
+  assert.strictEqual(q.length, 3);                                                              // the input list is never changed
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
