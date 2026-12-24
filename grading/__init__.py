@@ -10,8 +10,8 @@ INTERFACE = {
         # המחוון, המכוון וחומר הבדיקה
         "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",
         "parse_points", "pedagogy_files", "pedagogy_text", "pedagogy_points",
-        # פרטים של אדם בטקסט של Claude (rubric/build.py מסיר אותם מכל מה שהתפקידים כותבים)
-        "scrub", "student_names",
+        # השמות של העבודות (rubric/privacy.py מוחק אותם מכל מה שתפקידי הבנייה כותבים)
+        "student_names",
         "KEY_MEDIA", "SOLUTION",
         # מה שהבדיקה כתבה
         "read_grades", "read_notes", "notes_path", "marked_files", "is_approved", "number_key",

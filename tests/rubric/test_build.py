@@ -22,6 +22,11 @@ MOODLE_ID = "99000001"            # the `assignment` fixture's
 NAMES = ["Dana Levi", "Noa Cohen", "Avi Mizrahi", "Tamar Golan", "Yossi Katz", "Rina Bar", "Eli Shem", "Maya Tal"]
 ID_NUMBER = "123456782"           # made up
 EMAIL = "dana.levi@example.com"   # made up
+COUNCIL = ("# הגשה 0 – מחוון (0–100)\nקורס אלגברה לינארית\n\n"
+           "## §0 עמוד אחד לבודק\n| שאלה | נק' | סעיפים |\n|---|---|---|\n| קבוצות 11 | 50 | א 50 |\n| קבוצות 12 | 50 | א 50 |\n"
+           "טבלת-נקודות\n\n## §1 עקרונות\nע1 עיקרון-אחד\n\n## §2 סדר הבדיקה\n1. צעד-בדיקה\n\n"
+           "## §3 כללים גלובליים\n### 3.1 העתקה\n| מצב | נקודות | הערה |\nכלל-גלובלי\n\n"
+           "## §4 טבלאות לפי סעיף\n#### קבוצות 11 א (50): $A$\nטבלת-סעיף\n\n## §5 לבודק אנושי\nבודק-אנושי\n")
 
 
 # ---------- helpers ----------
@@ -138,16 +143,27 @@ def test_pages_are_grey_jpegs_of_the_width(tmp_path):
     assert pymupdf.Pixmap(str(tmp_path / "out" / "page-03.jpg")).width == 500
 
 
-def test_the_scrub_takes_names_id_numbers_and_emails_and_leaves_other_text_as_it_is(assignment):
-    text = f"0001: Dana  Levi כתבה ת\"ז {ID_NUMBER} ומייל {EMAIL}; Levi Dana שוב"
-    out = build.scrub(text, ["Dana Levi", "Levi Dana"])
-    assert "Dana" not in out and "Levi" not in out and ID_NUMBER not in out and EMAIL not in out
-    assert out.startswith("0001:")                                      # numbers of works stay
-    plain = "- $-1$ היא התשובה  | 2 | 3 |\n  - שורה פנימית"
-    assert build.scrub(plain, ["Dana Levi"]) == plain                  # nothing personal: byte for byte
-    assert build.scrub("סכום 1234567 ב-12345678", []) == "סכום 1234567 ב-"
-    # what the scrub leaves is what Dilemmas.json takes (one rule: an email, or 8 digits or more)
-    assert dilemmas.add(assignment, [{"source": "new-grader", "text": out}])
+def test_the_council_parts_are_the_headings_asked_for():
+    got = build.council_parts(COUNCIL, (0, 3, 4))
+    assert got.startswith("# הגשה 0 – מחוון") and "טבלת-נקודות" in got and "כלל-גלובלי" in got and "טבלת-סעיף" in got
+    assert "עיקרון-אחד" not in got and "צעד-בדיקה" not in got and "בודק-אנושי" not in got
+    assert build.council_parts(COUNCIL, (0, 1, 2, 3)).rstrip().endswith("כלל-גלובלי")
+    assert build.council_parts("# מחוון\n## עמוד אחד\nטקסט\n", (0,)) is None             # no § headings: no parts
+    assert build.council_parts(COUNCIL, (0, 9)) is None
+
+
+def test_the_new_graders_count_is_an_anchor_in_step_4(monkeypatch, ready, fake_roles):
+    build.check_step4()                                                 # the skill as it is: 4 works
+    a = ready(6)
+    real = skill.section
+
+    def three(path, heading):
+        text = real(path, heading)
+        return text.replace("4 of the `fresh` submissions", "3 of the `fresh` submissions") if heading == "## Step 4" else text
+    monkeypatch.setattr(skill, "section", three)
+    with pytest.raises(skill.SkillChanged, match="Step 4"):
+        build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert fake_roles.calls == [] and draft.read_state(a) is None
 
 
 def test_the_schemas_take_what_the_format_and_the_validator_know():
@@ -164,6 +180,17 @@ def test_the_schemas_take_what_the_format_and_the_validator_know():
 
 
 # ---------- materials ----------
+def test_an_empty_solutions_md_is_no_solution(assignment, fake_roles):
+    (assignment / PEDAGOGY / "Official solution.pdf").unlink()
+    (assignment / PEDAGOGY / "Solutions.md").write_text(" \n\n", encoding="utf-8")
+    _details(assignment, points_confirmed={"by": "מתן", "at": "2026-12-20T10:00:00"})
+    assert rule.materials(assignment)["solution"] is None                # the start screen says so too
+    assert build.missing(build.materials(assignment)) == ["בלי פתרון רשמי אין בנייה"]
+    with pytest.raises(build.BuildFailed, match="בלי פתרון רשמי אין בנייה"):
+        build.run(assignment, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert fake_roles.calls == [] and draft.read_state(assignment) is None   # no "building" draft to continue
+
+
 def test_no_official_solution_no_build(assignment, fake_roles):
     (assignment / PEDAGOGY / "Official solution.pdf").unlink()
     _details(assignment, points_confirmed={"by": "מתן", "at": "2026-12-20T10:00:00"})
@@ -219,7 +246,10 @@ def test_a_build_with_a_fake_claude(ready, fake_roles, fake_render):
     assert set().union(*(_group_pages(c) for c in graders)) == {p for n in _manifest()["sample"] for p in _manifest()["pages"][n]}
     by = {c.role: c for c in fake_roles.calls}
     assert by["solver"].model == grade.default_model() and by["merge"].model == grade.default_model()
-    assert set(by["student"].input_names) == {"sheet", "Solutions.md"} and "sheet" not in by["ta"].input_names
+    assert set(by["solver"].input_names) == {"sheet", "Solutions.md"}       # no Solution methods.md in פדגוגי
+    assert set(by["student"].input_names) == {"sheet", "Solutions.md"}
+    assert set(by["lecturer"].input_names) == {"sheet", "Solutions.md"}     # no council Rubric.md
+    assert set(by["ta"].input_names) == {"Solutions.md"}
     assert set(by["merge"].input_names) == {"solver.md", "student.md", "lecturer.md", "ta.md", "grader-1.md"}
     ng = by["new-grader"]
     fresh = _manifest()["fresh"]
@@ -284,7 +314,105 @@ def test_a_resume_with_another_y_is_refused(ready, fake_roles, fake_render, samp
     with pytest.raises(ValueError, match="5"):
         build.run(a, 6, Job("build", "k"), by="מתן", role=fake_roles)
     assert len(sampled) == 1 and len(_manifest()["sample"]) == 5
-    assert fake_roles.roles() == ["solutions"]
+    work.delete_pages(MOODLE_ID)                                        # no sample left to compare with: State.json says 5
+    with pytest.raises(ValueError, match="5"):
+        build.run(a, 6, Job("build", "k"), by="מתן", role=fake_roles)
+    assert len(sampled) == 1 and fake_roles.roles() == ["solutions"]
+
+
+def _stopped_at_grader_1(a, fake_roles, monkeypatch) -> None:
+    """A build of 5 of `a`'s works stopped right after grader-1, one role at a time: solutions and grader-1 are done."""
+    monkeypatch.setattr(build, "PARALLEL", 1)
+    job = Job("build", "k")
+    fake_roles.hook = lambda c: job.stop.set() if c.role == "grader-1" else None
+    with pytest.raises(build.BuildFailed, match="נעצרה"):
+        build.run(a, 5, job, by="מתן", role=fake_roles)
+    assert fake_roles.roles() == ["solutions", "grader-1"]
+    fake_roles.calls.clear()
+    fake_roles.hook = None
+
+
+def test_a_swept_sample_drawn_again_the_same_keeps_the_reports(ready, fake_roles, fake_render, sampled, monkeypatch):
+    a = ready(6)
+    _stopped_at_grader_1(a, fake_roles, monkeypatch)
+    first = _manifest()["sample"]
+    work.delete_pages(MOODLE_ID)                                        # work.sweep after 14 idle days: pages and manifest
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert len(sampled) == 2 and _manifest()["sample"] == first        # the same works came out again
+    assert "grader-1" not in fake_roles.roles() and "solutions" not in fake_roles.roles()
+    assert draft.read_state(a)["step"] == "dilemmas"
+
+
+def test_a_resume_that_draws_other_works_reads_them_again(ready, fake_roles, fake_render, sampled, monkeypatch):
+    a = ready(6)
+    _stopped_at_grader_1(a, fake_roles, monkeypatch)
+    first = _manifest()["sample"]
+    work.delete_pages(MOODLE_ID)
+    folder = a / paths.TO_GRADE                                         # a night pull: one work gone, a new one came
+    (folder / f"{first[0]}.pdf").unlink()
+    _inked(folder / "0007.pdf", 2)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert len(sampled) == 2 and _manifest()["sample"] != first
+    roles = fake_roles.roles()
+    assert {"grader-1", "solver", "student", "lecturer", "ta", "merge"} <= set(roles)   # reports of other works: gone
+    assert "solutions" not in roles                                     # Solutions.md does not depend on the sample
+    m = json.loads((work.folder(MOODLE_ID) / "build.json").read_text(encoding="utf-8"))
+    assert m["sample"] == _manifest()["sample"] and m["fresh"] == _manifest()["fresh"]
+
+
+def test_a_work_folder_of_another_build_is_not_reused(ready, fake_roles, fake_render, sampled, monkeypatch):
+    a = ready(6)
+    _stopped_at_grader_1(a, fake_roles, monkeypatch)
+    mark = work.folder(MOODLE_ID) / "build.json"                        # as another computer's older build left it
+    mark.write_text(json.dumps({**json.loads(mark.read_text(encoding="utf-8")), "opened_at": "2026-01-01T09:00:00"}),
+                    encoding="utf-8")
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert fake_roles.roles()[:2] == ["solutions", "grader-1"] and len(sampled) == 2   # everything read again
+    assert json.loads(mark.read_text(encoding="utf-8"))["opened_at"] == draft.read_state(a)["opened_at"]
+
+
+def _council(a, text: str) -> None:
+    (a / PEDAGOGY / "Rubric.md").write_text(text, encoding="utf-8")
+    (a / PEDAGOGY / "Solutions.md").write_text("# פתרונות\n- קבוצות 11 א: $A \\cap B$\n", encoding="utf-8")
+    (a / PEDAGOGY / "Solution methods.md").write_text("# דרכים\n- לפי ההגדרה\n", encoding="utf-8")
+    draft.notes_dir(a).mkdir(parents=True, exist_ok=True)
+    (draft.notes_dir(a) / "findings.md").write_text("# ממצאים קודמים\n", encoding="utf-8")
+
+
+def _given(call, name: str) -> str:
+    return next(p for p in call.inputs if p.name == name).read_text(encoding="utf-8")
+
+
+def test_the_lecturer_and_the_ta_get_their_parts_of_the_council_rubric(ready, fake_roles, fake_render):
+    a = ready(6)
+    _council(a, COUNCIL)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    by = {c.role: c for c in fake_roles.calls}
+    assert "solutions" not in by                                        # Solutions.md came from פדגוגי
+    assert set(by["solver"].input_names) == {"sheet", "Solutions.md", "Solution methods.md"}
+    assert set(by["student"].input_names) == {"sheet", "Solutions.md"}
+    assert set(by["lecturer"].input_names) == {"sheet", "Solutions.md", "Rubric.md"}
+    assert set(by["ta"].input_names) == {"Solutions.md", "Solution methods.md", "Rubric.md", "findings.md"}
+    assert set(by["merge"].input_names) == {"solver.md", "student.md", "lecturer.md", "ta.md", "grader-1.md", "Rubric.md"}
+    assert all("Rubric.md" not in by[r].input_names for r in ("solver", "student", "grader-1", "new-grader"))
+    lecturer = _given(by["lecturer"], "Rubric.md")
+    assert all(x in lecturer for x in ("טבלת-נקודות", "עיקרון-אחד", "צעד-בדיקה", "כלל-גלובלי"))
+    assert "טבלת-סעיף" not in lecturer and "בודק-אנושי" not in lecturer                 # §0–§3
+    ta = _given(by["ta"], "Rubric.md")
+    assert all(x in ta for x in ("טבלת-נקודות", "כלל-גלובלי", "טבלת-סעיף"))
+    assert "עיקרון-אחד" not in ta and "צעד-בדיקה" not in ta and "בודק-אנושי" not in ta  # §0, §3, §4
+    assert _given(by["merge"], "Rubric.md") == ta
+    assert build.COUNCIL_WHOLE not in draft.read_state(a)["report"]
+
+
+def test_a_council_rubric_without_its_headings_goes_whole_and_the_report_says_so(ready, fake_roles, fake_render):
+    a = ready(6)
+    whole = "# מחוון של מועצה\n## עמוד אחד לבודק\n| קבוצות 11 | 50 |\n| קבוצות 12 | 50 |\n## טבלאות\nטבלת-סעיף\n"
+    _council(a, whole)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    by = {c.role: c for c in fake_roles.calls}
+    assert _given(by["lecturer"], "Rubric.md") == whole == _given(by["ta"], "Rubric.md")
+    assert build.COUNCIL_WHOLE in draft.read_state(a)["report"] and len(draft.read_state(a)["report"]) <= 10
 
 
 def test_the_merge_is_retried_with_the_validators_line(ready, fake_roles, fake_render, rubric_json):

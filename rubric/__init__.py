@@ -19,5 +19,5 @@ INTERFACE = {
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "label_matches", "question_labels", "rubric_points", "deliver"],
     "schemas": ["ERROR_TYPES", "TEXT", "RUBRIC", "MERGE", "NEW_GRADER"],
     "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",
-              "BuildFailed", "materials", "missing", "pages", "groups", "scrub", "run", "report"],
+              "BuildFailed", "materials", "missing", "pages", "groups", "run", "report"],
 }
