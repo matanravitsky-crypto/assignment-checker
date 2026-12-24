@@ -39,3 +39,19 @@ def test_scrub_all_goes_into_lists_and_objects_and_keeps_the_keys():
     r = {"questions": [{"n": "קבוצות 11", "points": 50, "note": f"כמו אצל Dana Levi ({EMAIL})"}], "Dana Levi": 1}
     assert privacy.scrub_all(r, NAMES) == {"questions": [{"n": "קבוצות 11", "points": 50, "note": "כמו אצל  ()"}],
                                            "Dana Levi": 1}
+
+
+def test_a_name_followed_by_its_own_email_loses_both_in_every_name_order_and_hash_seed():
+    import os
+    import subprocess
+    import sys
+    code = ("from rubric import privacy; names = ['Dana Levi', 'Levi Dana']; "
+            "print(repr(privacy.scrub('Dana Levi dana.levi@example.com', names)), repr(privacy.scrub('x Levi Dana dana.levi@example.com y', names[::-1])))")
+    outs = set()
+    for seed in ("0", "1", "2", "3", "4", "random"):
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", cwd=os.getcwd(),
+                             env={**os.environ, "PYTHONHASHSEED": seed})
+        assert got.returncode == 0, got.stderr
+        outs.add(got.stdout.strip())
+    assert outs == {"' ' 'x   y'"}, outs                                          # nothing of the name or email, the same under every seed
+    assert privacy._names(["Dana Levi", "Levi Dana"])[0].pattern == privacy._names(["Levi Dana", "Dana Levi"])[0].pattern   # a fixed order

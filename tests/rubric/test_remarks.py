@@ -87,14 +87,13 @@ def test_a_remark_on_a_work_is_scrubbed(assignment):
         remarks.add(assignment, "נועה", f"Dana Levi {ID_NUMBER}", number="0001")
 
 
-def test_a_remark_is_refused_while_another_computer_builds_and_on_a_conflict_copy(assignment, tree_hash):
+def test_a_remark_is_added_while_another_computer_builds_but_not_handled_and_a_conflict_copy_refuses(assignment, tree_hash):
     first = remarks.add(assignment, "דנה", "הראשונה")
     (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).write_text("dana (OTHER-PC) pid=1", encoding="utf-8")
-    before = tree_hash(assignment)
-    with pytest.raises(draft.Busy) as busy:
-        remarks.add(assignment, "נועה", "השנייה")
-    assert busy.value.who == "dana (OTHER-PC)" and tree_hash(assignment) == before
-    with pytest.raises(draft.Busy):
+    second = remarks.add(assignment, "נועה", "השנייה")                       # T10-remark-lock: only her own file, no draft lock
+    assert second["id"].endswith("-1") and [r["id"] for r in remarks.open_remarks(assignment)] == [first["id"], second["id"]]
+    assert (remarks.folder(assignment) / f"{claims.file_name('נועה')}.json").is_file()
+    with pytest.raises(draft.Busy):                                          # marking handled belongs to a round, which holds the draft
         remarks.mark_handled(assignment, "נועה", [first["id"]], 1)
     (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).unlink()
     mine = remarks.folder(assignment) / f"{claims.file_name('דנה')}.json"

@@ -7,7 +7,7 @@
 הערה: `{"id", "at", "by", "text", "number"?, "q"?, "letter"?, "source": "review" | "sample" | "rubric"}`. הטקסט עד
 `MAX_TEXT` תווים ועובר `privacy.scrub` עם השמות של העבודה שההערה עליה (הטבלה של המפתח), מיילים ומספרי זהות (Ruling C5).
 
-כל כתיבה תחת `draft.writing`: `Busy` (מי ומאז מתי) כשמחשב אחר מחזיק נעילה טרייה, `Conflict` כש-OneDrive השאיר עותק מתנגש
+הוספת הערה כותבת רק את הקובץ של הכותב (מחוץ ל-`Draft/`) ולכן בלי נעילת הטיוטה: רק `Conflict` מסרבת. סימון "טופלה" תחת `draft.writing`: `Busy` (מי ומאז מתי) כשמחשב אחר מחזיק נעילה טרייה, `Conflict` כש-OneDrive השאיר עותק מתנגש
 (של הקבצים של המחוון או של תיקיית ההערות עצמה). קריאה לא נועלת.
 """
 from __future__ import annotations
@@ -50,6 +50,11 @@ def _files(a_dir: Path) -> list[Path]:
     return sorted(base.glob("*.json"), key=lambda p: p.name) if base.is_dir() else []
 
 
+def _file_lock(a_dir: Path):
+    """The process lock around read-modify-write of a writer's file (add and mark_handled may write the same file from two threads)."""
+    return atomic.process_lock("remarks:" + str(folder(a_dir).resolve()))
+
+
 def _mine(a_dir: Path, who: str) -> tuple[Path, dict]:
     path = folder(a_dir) / f"{claims.file_name(who)}.json"
     return path, (_read_file(path) if path.is_file() else {"remarks": [], "handled": {}})
@@ -85,7 +90,7 @@ def _label(value, what: str, names) -> str | None:
 def add(a_dir: Path, who: str, text: str, *, number: str | None = None, q: str | None = None, letter: str | None = None,
         source: str = "rubric") -> dict:
     """רושמת הערה בקובץ של `who` ומחזירה אותה. הטקסט (עד `MAX_TEXT` תווים) מנוקה משמות העבודה `number`, ממיילים ומספרי זהות.
-    `ValueError` (טקסט ריק או ארוך, מקור או מספר לא תקינים, קובץ שלא נקרא), `draft.Busy`, `draft.Conflict`: שום דבר לא נכתב."""
+    `ValueError` (טקסט ריק או ארוך, מקור או מספר לא תקינים, קובץ שלא נקרא), `draft.Conflict` (עותק מתנגש בתיקיית ההערות): שום דבר לא נכתב. אין `Busy`: לא נעילת הטיוטה."""
     a_dir = Path(a_dir)
     if source not in SOURCES:
         raise ValueError("מקור ההערה לא מוכר: " + ", ".join(SOURCES))
@@ -107,7 +112,9 @@ def add(a_dir: Path, who: str, text: str, *, number: str | None = None, q: str |
         got = value if key == "number" else _label(value, what, names)
         if got:
             remark[key] = got
-    with draft.writing(a_dir):
+    # R6 (T10-remark-lock): only the writer's own file in `Rubric remarks/`, outside `Draft/`, so no draft lock: a build, a round or an
+    # approve on any computer never refuses a remark; only a conflict copy in this folder (or an unreadable own file) does
+    with _file_lock(a_dir):
         copies = draft.conflict_copies(folder(a_dir))
         if copies:
             raise draft.Conflict(copies)
@@ -123,7 +130,7 @@ def mark_handled(a_dir: Path, who: str, ids: list[str], round_no: int) -> None:
     """רושמת בקובץ של המטפל (`who`) שההערות `ids` טופלו בסבב `round_no`: הן יוצאות מ-`open_remarks` אצל כולם. הקובץ של
     הכותב לא נוגע. חייבת לרוץ תחת `draft.writing` (ואם הקורא מחזיק את המטלה, בחוט שלו)."""
     a_dir = Path(a_dir)
-    with draft.writing(a_dir):
+    with draft.writing(a_dir), _file_lock(a_dir):
         copies = draft.conflict_copies(folder(a_dir))
         if copies:
             raise draft.Conflict(copies)

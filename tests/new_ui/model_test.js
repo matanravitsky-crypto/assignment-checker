@@ -2548,7 +2548,14 @@ test("the screens wire the remarks, the round with its yes dialog, the ticked pa
   const round = NEW_APP.slice(NEW_APP.indexOf("const rmRound = "), NEW_APP.indexOf("const rmApply = "));
   assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
   const save = NEW_APP.slice(NEW_APP.indexOf("function saveNote()"), NEW_APP.indexOf("function deleteNote()"));
-  assert.ok(save.includes('"review"') && save.includes("number: s.id") && save.includes("sendEditRemark(remark)") && save.includes("if (ok && remark)"), save);   // after the saved edit
+  assert.ok(save.includes('"review"') && save.includes("number: s.id") && /\.\", remark\);/.test(save), save);   // handed to saveWork with the work's number and source
+  // saveWork queues the remark after a saved edit AND after a partly saved one (EditIncomplete 409), never drops it
+  const sw = NEW_APP.slice(NEW_APP.indexOf("async function saveWork("), NEW_APP.indexOf("async function saved("));
+  assert.strictEqual((sw.match(/rmQueueAdd\(remark\)/g) || []).length, 2, sw);
+  // the queue is durable (localStorage via store), whole bodies (number, source), resent on opening the rubric screen and by a button
+  const q = NEW_APP.slice(NEW_APP.indexOf("const rmQueue = "), NEW_APP.indexOf("// an action of this screen that asks the server"));
+  assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("e.status === 400"), q);
+  assert.ok(NEW_APP.includes("rmFlush(true).then(() => rbRead(A))") && NEW_APP.includes('data-act="rm-flush"') && !NEW_APP.includes("sendEditRemark"));
   const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
   assert.ok(api.includes("api/new/rubric/remark") && api.includes("api/new/rubric/round") && api.includes("api/new/rubric/patches") && api.includes("confirm: true"));
   assert.ok(!/RUBRIC\s*\+/.test(api));

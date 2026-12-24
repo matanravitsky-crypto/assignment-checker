@@ -14,18 +14,19 @@ PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\d{8,}")     # an email, or a r
 
 
 def _names(names) -> list[re.Pattern]:
-    """הארוך קודם ("Dana Levi Cohen" לפני "Dana Levi"), כל רווח בשם = כל רווח בטקסט."""
+    """הארוך קודם ("Dana Levi Cohen" לפני "Dana Levi"), ובשווים סדר קבוע (לא סדר של set), כל רווח בשם = כל רווח בטקסט."""
     clean = {" ".join(n.split()) for n in names or [] if isinstance(n, str) and len(n.strip()) >= 2}
-    return [re.compile(re.escape(n).replace(r"\ ", r"\s+"), re.IGNORECASE) for n in sorted(clean, key=len, reverse=True)]
+    return [re.compile(re.escape(n).replace(r"\ ", r"\s+"), re.IGNORECASE) for n in sorted(clean, key=lambda n: (-len(n), n.lower(), n))]
 
 
 def scrub(text: str, names) -> str:
     """`text` בלי השמות, המיילים ומספרי הזהות שבו, ובלי שום שינוי אחר."""
     if not isinstance(text, str) or not text:
         return text
+    text = PERSONAL.sub("", text)             # first: "Dana Levi dana.levi@x" must lose the email whole before a reversed name eats half of it
     for name in _names(names):
         text = name.sub("", text)
-    return PERSONAL.sub("", text)
+    return text
 
 
 def scrub_all(value, names):

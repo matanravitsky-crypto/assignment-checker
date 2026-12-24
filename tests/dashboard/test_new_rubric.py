@@ -984,11 +984,11 @@ def test_a_wrong_remark_is_a_400_and_writes_nothing(server, a_dir, body):
     assert st == 400 and got["error"] and not (notes(a_dir) / "Rubric remarks").exists()
 
 
-def test_a_remark_while_another_computer_builds_is_a_409_with_who_and_since_and_on_a_conflict_copy_with_its_name(server, a_dir):
+def test_a_remark_while_another_computer_builds_is_added_and_a_conflict_copy_is_a_409_with_its_name(server, a_dir):
     notes(a_dir).mkdir(parents=True, exist_ok=True)
     (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
-    st, got = remark_it(server)
-    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and got["since"] and not (notes(a_dir) / "Rubric remarks").exists()
+    st, got = remark_it(server)                                              # T10-remark-lock: no draft lock for a remark
+    assert st == 200 and got["remark"]["id"] == "מתן-1" and (notes(a_dir) / "Rubric remarks" / "מתן.json").is_file()
     (notes(a_dir) / paths.RUBRIC_LOCK).unlink()
     assert remark_it(server)[0] == 200
     mine = notes(a_dir) / "Rubric remarks" / "מתן.json"
@@ -1061,17 +1061,18 @@ def test_a_round_with_no_rubric_at_all_is_a_400_before_a_job_starts(server, a_di
     assert st == 400 and "אין מחוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
 
 
-def test_a_second_round_while_one_runs_is_refused_and_so_is_a_remark_by_this_computers_other_thread(server, a_dir, hw_draft, fake_round):
+def test_a_second_round_while_one_runs_is_refused_but_a_remark_is_added_and_stays_open(server, a_dir, hw_draft, fake_round):
     rid = remark_it(server)[1]["remark"]["id"]
     fake_round.hold.clear()
     assert round_it(server, [rid])[0] == 202
-    other = remark_it(server, text="עוד אחת")                                              # the job holds the draft: a write waits
-    assert other[0] == 409 and other[1]["who"]
+    other = remark_it(server, text="עוד אחת")                                              # T10-remark-lock: a remark needs no draft lock
+    assert other[0] == 200
     st, got = round_it(server, [rid])
     assert st == 409 and got["error"] == new_jobs.RUNNING
     assert state(server)[1]["job"]["kind"] == "round" and state(server)[1]["job"]["running"] is True
     fake_round.hold.set()
     assert finished(server, "round")["error"] == ""
+    assert [r["id"] for r in state(server)[1]["remarks"]["open"]] == [other[1]["remark"]["id"]]    # the round marked only the id it read
     assert remark_it(server, text="אחרי הסבב")[0] == 200
 
 

@@ -730,6 +730,7 @@
     clearTimeout(S.rb.timer);
     if (S.rm.aid !== A.id) S.rm = { aid: A.id, text: "", q: "", letter: "", off: {}, ticks: {} };
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
+    if (rmQueue().length) rmFlush(true).then(() => rbRead(A));
     await rbRead(A);
   }
   // reads the state; while a job runs here, or another computer holds the lock, it asks again in a few seconds
@@ -1095,6 +1096,9 @@
     return `<div class="rm-box" role="group" aria-label="הערות על המחוון">
       <h4 style="margin:16px 0 6px">הערות על המחוון</h4>
       ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>` : ""}${r.roundsError ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.roundsError)}</div></div>` : ""}
+      ${rmWaiting(asg(S.rb.aid) || {}).length ? `<div class="banner warn" role="status">${ICON.warn}<div>${rmWaiting(asg(S.rb.aid)).length === 1 ? "הערה אחת שנכתבה בבדיקה עוד לא נשלחה" : `${rmWaiting(asg(S.rb.aid)).length} הערות שנכתבו בבדיקה עוד לא נשלחו`}:
+        ${rmWaiting(asg(S.rb.aid)).map((b) => `<span dir="auto">"${esc(b.text.slice(0, 60))}"</span>`).join(", ")}
+        <button class="btn secondary small" data-act="rm-flush">שליחה עכשיו</button></div></div>` : ""}
       ${running ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(job) || "הוועדה בסבב הערות…")}</div></div>` : ""}${jobError}
       ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למחוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
       <div class="rm-add">
@@ -1131,13 +1135,32 @@
       toast(lastBad ? `התיקונים נכנסו לטיוטה. ${lastBad}` : `${idx.length === 1 ? "תיקון אחד נכנס" : `${idx.length} תיקונים נכנסו`} לטיוטה וה-PDF נבנה מחדש.`, lastBad ? ICON.warn : undefined);
     });
   };
-  // the remark of an edited grade ("זו הערה למחוון"): sent after the edit was saved; if it fails the text waits in the rubric screen's box
-  async function sendEditRemark(body) {
-    try { await NA.addRemark(body); toast("ההערה על המחוון נשלחה לצוות."); }
-    catch (e) {
-      S.rm.text = body.text; S.rm.q = body.q || "";
-      toast(`הציון נשמר, אבל ההערה על המחוון לא נשלחה: ${NA.describeError(e)}. הטקסט מחכה במסך המחוון.`, ICON.warn);
-    }
+  // Remarks waiting to be sent ("זו הערה למחוון" of an edited grade, or a box that failed): kept in this browser (localStorage), whole, with the
+  // course, the assignment, the work's number, the question and the source "review", so a refusal (a conflict copy, a computer that
+  // is off the network) loses nothing and a retry scrubs with that work's names exactly as the first try. Sent again whenever the
+  // rubric screen opens, after the next save, and by the button of the remarks panel.
+  const rmQueue = () => store.get("pendingRemarks", []).filter((b) => b && b.text);
+  const rmWaiting = (A) => rmQueue().filter((b) => b.course === A.courseFolder && b.assignment === A.folder);
+  let rmFlushing = false;
+  async function rmFlush(quiet) {
+    if (rmFlushing) return;
+    rmFlushing = true;
+    try {
+      let sent = 0, failed = "";
+      for (const b of rmQueue()) {
+        try { await NA.addRemark(b); sent++; store.set("pendingRemarks", rmQueue().filter((x) => x.id !== b.id)); }
+        catch (e) {
+          if (e.status === 400) { store.set("pendingRemarks", rmQueue().filter((x) => x.id !== b.id)); toast(`ההערה על המחוון נדחתה ולכן לא תישלח שוב: ${NA.describeError(e)}`, ICON.warn); }
+          else failed = NA.describeError(e);
+        }
+      }
+      if (sent) toast(sent === 1 ? "ההערה על המחוון נשלחה לצוות." : `${sent} הערות על המחוון נשלחו לצוות.`);
+      if (failed && !quiet) toast(`ההערה על המחוון עוד לא נשלחה: ${failed}. היא נשמרת כאן ונשלחת שוב בפתיחת מסך המחוון.`, ICON.warn);
+    } finally { rmFlushing = false; }
+  }
+  function rmQueueAdd(body) {
+    store.set("pendingRemarks", [...rmQueue(), { ...body, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }]);
+    return rmFlush(false);
   }
   // an action of this screen that asks the server and then reads the state again
   async function rbDo(label, fn, after) {
@@ -2773,7 +2796,7 @@
     const c = await askChanges();
     if (!c || c.sig !== lastSig) { await loadFresh(); if (c) lastSig = c.sig; }
   }
-  async function saveWork(d, okMsg) {
+  async function saveWork(d, okMsg, remark) {
     const W = S.work, aid = W.aid, id = W.id, key = workKey(aid, id);
     W.busy = true; W.error = ""; W.notice = "";
     render();
@@ -2799,6 +2822,7 @@
       const r = await NA.review(body);
       await saved(aid, id, body, r, okMsg, false);
       W.edit = null; W.placing = false; W.base = null;
+      if (remark) rmQueueAdd(remark);                       // the edit is saved: the reason goes to the team (kept and retried if refused)
       return true;
     } catch (e) {
       const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
@@ -2807,6 +2831,7 @@
         // grade_edit.EditIncomplete: the places before the failed one were written (the notes come before the grade).
         // What was sent is kept, to save again (NM.resendBody); nothing else changes on this work until then
         S.retry[key] = { body, before: s, why: `${why}${dot}`, updated: (e.data && e.data.updated) || [] };
+        if (remark) rmQueueAdd(remark);                     // partly saved (EditIncomplete): the reason is kept too, never dropped with the edit
         if (S.fb[key] === body.feedback) delete S.fb[key];
         delete S.logs[key];
         W.edit = null; W.placing = false; W.base = null;
@@ -3083,7 +3108,7 @@
       remark = NM.remarkBody(A, { text: e.rm.text, number: s.id, q: (A.rubric || [])[questionOfEdit(A, s, e)]?.label }, "review");
     }
     saveWork(d, e.add ? "ההערה שלך נוספה לעבודה." : (Number(m.deduct) || 0) !== e.deduct
-      ? `ההורדה שונתה מ-${num(Number(m.deduct) || 0)} ל-${num(e.deduct)}.` : "ההערה עודכנה.").then((ok) => { if (ok && remark) sendEditRemark(remark); });
+      ? `ההורדה שונתה מ-${num(Number(m.deduct) || 0)} ל-${num(e.deduct)}.` : "ההערה עודכנה.", remark);
   }
   function deleteNote() {
     const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
@@ -4385,6 +4410,7 @@
       case "dl-mine-off": S.dl.mine = null; render(); return;
       case "dl-add": dlAdd(); return;
       case "rm-add": rmAdd(); return;
+      case "rm-flush": rmFlush(false).then(() => { const A = cur(); if (A) rbRead(A); }); return;
       case "rm-round": rmRound(); return;
       case "rm-apply": rmApply(Number(btn.dataset.n)); return;
       case "rb-y": { S.rb.y = String(btn.dataset.y); render(); return; }
