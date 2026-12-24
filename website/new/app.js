@@ -766,14 +766,18 @@
   // ---------- start, follow, stop and resume a build (POST api/new/rubric/build and stop; rubric/build.py) ----------
   // the number of works typed (or the default for this many works pulled), as typed; NM.buildY says whether it is accepted
   const rbYText = (n) => (S.rb.y != null ? S.rb.y : String(NM.buildDefaultY(n)));
+  // why a build cannot run here now, in one line: the materials and Claude Code of this computer (start and resume both need them)
+  function rbRunBlock(r) {
+    const m = NM.startItems(r.materials);
+    if (!m.ready) return `עוד חסר: ${m.missing.join(", ")}`;
+    if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
+    return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
+  }
   // why the start button is off, in one line: "" when a build may start
   function rbBlock(r) {
-    const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
-    if (!m.ready) return `עוד חסר: ${m.missing.join(", ")}`;
-    if (n < 5) return "צריך לפחות 5 עבודות שנמשכו";
-    if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
-    if (NM.buildY(rbYText(n), n) == null) return `מספר העבודות הוא מספר שלם מ-5 עד ${n}`;
-    return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
+    const n = Number((r.materials || {}).submissions) || 0;
+    if (n < 5 && NM.startItems(r.materials).ready) return "צריך לפחות 5 עבודות שנמשכו";
+    return rbRunBlock(r) || (NM.buildY(rbYText(n), n) == null ? `מספר העבודות הוא מספר שלם מ-5 עד ${n}` : "");
   }
   // after a key in the number field: the cost line and the button follow, with no new drawing (the field keeps its focus)
   function rbYPaint() {
@@ -830,9 +834,10 @@
       <p class="hint">אפשר לצאת מהעמוד: הבנייה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
   }
   function rbInterruptedHTML(r) {
-    const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0;
+    const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0, block = rbRunBlock(r);
     return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}${y ? `, שנבנית מ-${esc(y)} עבודות` : ""}.</small></div></div>
-      <div class="rb-acts"><button class="btn" data-act="rb-resume" ${S.rb.busy || !y ? "disabled" : ""}>להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
+      <div class="rb-acts"><button class="btn" data-act="rb-resume" ${block || !y ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
+      ${block ? `<p class="hint">${esc(block)}</p>` : ""}
       <p class="hint">ההמשך רץ שוב רק את מה שלא הסתיים, באותו מספר עבודות${y ? ` (${esc(y)})` : ""}, מהמנוי שלך. לבנות מחדש ממספר אחר: זורקים את הטיוטה.</p>`;
   }
   const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>
@@ -4292,7 +4297,7 @@
       case "dl-add": dlAdd(); return;
       case "rb-y": { S.rb.y = String(btn.dataset.y); render(); return; }
       case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
-      case "rb-resume": rbBuild(Number(((S.rb.data || {}).draft || {}).y) || null); return;
+      case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null); return;
       case "rb-stop": rbStop(); return;
       case "rb-step": { const step = btn.dataset.step; rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;

@@ -2472,6 +2472,26 @@ test("an interrupted draft resumes only where no other computer holds the run (r
   assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: null, lock: null }), "interrupted");
   assert.strictEqual(NM.rubricPhase({ draft: { step: "building" }, job: null, lock: { who: "x", since: "2026-12-23T10:00:00" } }), "elsewhere");
 });
+test("the readiness buttons of the rubric page are pressable by a person who may build but not grade; a viewer still not", () => {
+  const builder = { role: "editor", can: ["rubric"] }, grader = { role: "editor", can: ["grade"] }, viewer = { role: "viewer", can: [] };
+  for (const a of ["ready-install", "ready-install-yes", "ready-login", "ready-login-again"]) {
+    assert.strictEqual(NM.actDenied(builder, a), "", a);                 // may build: allowed
+    assert.strictEqual(NM.actDenied(grader, a), "", a);                  // the grading page as it was
+    assert.ok(NM.actDenied(viewer, a).length > 0, a);                    // neither: denied
+    assert.strictEqual(NM.actDenied(null, a), "", a);
+  }
+  assert.ok(NM.actDenied(builder, "grade-go").length > 0);               // nothing else of grading opens up
+  assert.ok(NM.actDenied(grader, "rb-build").length > 0);                // and building still needs "rubric"
+});
+test("resume is gated like start: the materials and Claude Code of this computer (rbRunBlock)", () => {
+  const src = NEW_APP;
+  const resume = src.slice(src.indexOf('case "rb-resume"'), src.indexOf('case "rb-stop"'));
+  assert.ok(resume.includes("rbRunBlock(S.rb.data)"), resume);
+  const html = src.slice(src.indexOf("function rbInterruptedHTML"), src.indexOf("const rbElsewhereHTML"));
+  assert.ok(html.includes("rbRunBlock(r)") && html.includes('data-act="rb-resume" ${block || !y ? "disabled"'), html);
+  const start = src.slice(src.indexOf("function rbBlock(r)"), src.indexOf("// after a key in the number field"));
+  assert.ok(start.includes("rbRunBlock(r)"));                            // the one check, shared by start and resume
+});
 test("the build screens wire the start, the cost, the yes dialog, the follow, the stop and the resume", () => {
   for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(NEW_APP.includes(f), f);
   for (const t of ["בניית מחוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(NEW_APP.includes(t), t);

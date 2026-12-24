@@ -1228,7 +1228,14 @@
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const EDIT_ACTS = ["courses-edit", "course-edit-open", "course-edit-go"];   // their reason is the one of the design, not the general admin line
-  const actDenied = (me, act) => { const why = ACT_THING[act] ? denied(me, ACT_THING[act]) : ""; return why && EDIT_ACTS.includes(act) ? EDIT_NOT_ADMIN : why; };
+  // the readiness buttons (install Claude Code, sign in) are the grading page's, and also the rubric page's start panel: a person
+  // who may build but not grade may press them there (the server lets any staff member: dashboard/permissions.py)
+  const ALSO_THING = { "ready-install": "build", "ready-install-yes": "build", "ready-login": "build", "ready-login-again": "build" };
+  const actDenied = (me, act) => {
+    let why = ACT_THING[act] ? denied(me, ACT_THING[act]) : "";
+    if (why && ALSO_THING[act] && !denied(me, ALSO_THING[act])) why = "";
+    return why && EDIT_ACTS.includes(act) ? EDIT_NOT_ADMIN : why;
+  };
   // this computer's Claude Code, from GET api/ready (actions.readiness): install first, then sign-in, then ready. A running
   // install or sign-in is busy (the panel asks again every READY_POLL_MS, and stops after READY_GIVE_UP_MS = LOGIN_MINUTES)
   const READY_POLL_MS = 3000, READY_GIVE_UP_MS = 600000;
