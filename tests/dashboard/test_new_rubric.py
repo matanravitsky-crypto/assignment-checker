@@ -585,3 +585,15 @@ def test_the_table_routes_are_listed_as_full_strings():
     text = Path(new_rubric.__file__).read_text(encoding="utf-8")
     for route in ("table", "open", "render", "step", "approve", "discard"):
         assert f'"/api/new/rubric/{route}"' in text
+
+
+def test_a_draft_that_cannot_be_removed_after_the_approval_reaches_the_state_the_screen_reads(server, a_dir, hw_draft, monkeypatch):
+    def locked(a):
+        raise PermissionError(13, "הקובץ פתוח בתוכנה אחרת")
+    monkeypatch.setattr(draft, "discard", locked)
+    assert act(server, "approve")[0] == 202
+    job = finished(server)
+    assert job["error"] == "" and "הטיוטה לא נמחקה" in job["result"]["draftError"]
+    now = state(server)[1]
+    assert now["job"]["result"]["draftError"] == job["result"]["draftError"] and now["draft"] is not None   # the draft stays: the discard button is there
+    assert now["file"]["approved"] is True

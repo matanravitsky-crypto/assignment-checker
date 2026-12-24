@@ -470,20 +470,20 @@ def test_reference_fields_are_reports():
 
 
 def test_slot_0_has_wording_for_its_questions(built):
-    """Assignment 0 has a made-up rubric.json: report.sources.blocks reads a question, a final answer and a solution for each of
-    the rubric's questions (the lecturer's tex sheets are not in the made-up folder). Its `n` is the tail of the grading label
-    ("קבוצות 11" for "דף קבוצות 11", the rule deliver.rubric_points matches by, so the table can be reopened and approved), and
-    a section letter follows it in the block's own label, so report.reference answers every label, without wording for it."""
+    """The manual-review panel of Assignment 0 has something to show: its rubric.json `n` is the tail of the grading label (so
+    the table reopens, see the test below), which leaves report.reference no rubric block per label, so the made-up folder
+    holds the team's own wording (Reports/Reference edits.json): per label a question, a final answer and a solution."""
     import report
     from report import sources
 
     a0 = built / fake_folder.LA_ID / fake_folder.GRADED
     labels = [q["label"] for q in fake_folder.RUBRIC0]
-    blocks = sources.blocks(a0)
-    assert [b["question"] for b in blocks] == [lb.removeprefix("דף ") for lb in labels]
-    assert all(b["title"].strip() and b["answer"].strip() and b["solution"].strip() and b["errors"] for b in blocks)
+    assert [b["question"] for b in sources.blocks(a0)] == [lb.removeprefix("דף ") for lb in labels]
     got = report.reference(a0, labels)
-    assert [g["label"] for g in got] == labels and got[0]["edits"] == {}
+    assert [g["label"] for g in got] == labels
+    for g in got:
+        assert set(g["edits"]) == set(report.REFERENCE_FIELDS)
+        assert all(g["edits"][f]["text"].strip() and g["edits"][f]["by"] for f in report.REFERENCE_FIELDS)
 
 
 def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
@@ -492,7 +492,7 @@ def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
         mp.setenv("ASSIGNMENT_DATA", str(built))
         got = actions.reference(built, fake_folder.LA_ID, fake_folder.GRADED)
     assert [g["label"] for g in got] == [q["label"] for q in fake_folder.RUBRIC0]
-    assert len(got) == len(fake_folder.RUBRIC0)
+    assert all(g["edits"].get("question", {}).get("text", "").strip() for g in got)
 
 
 def test_slot_0_has_a_sheet_and_a_solution(built, state):

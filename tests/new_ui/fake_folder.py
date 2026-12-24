@@ -235,6 +235,7 @@ def build(target: Path) -> Path:
             grading.grade_assignment(a0, [n], who=who, parallel=1,
                                      ask=lambda req, s=seed, u=(n in UNREADABLE): fake_answer(s, RUBRIC0, u))
     write_approved_rubric(a0, RUBRIC0)    # approved after the works were graded, as in the real order of things
+    write_reference_edits(a0, RUBRIC0)
     for n, who in APPROVED.items():
         note = json.loads((a0 / paths.NOTES / f"{n}.json").read_text(encoding="utf-8"))
         row = grading.read_grades(a0)[n]
@@ -347,6 +348,21 @@ def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
     pdf.close()
     (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).write_text(
         f"- סבב 1: נבנה\n- נמסר ({ME}, 2026-11-19)\n- מאושר ({ME}, 2026-11-19)\n", encoding="utf-8")
+
+
+def write_reference_edits(a: Path, rubric: list[dict]) -> None:
+    """The team's own wording of each question, its final answer and its solution (report/reference_edits.py, `Reports/Reference
+    edits.json`): what the manual-review panel shows for Assignment 0, whose rubric.json labels do not match its grading labels
+    (see write_approved_rubric), so the wording has no other source in the made-up folder."""
+    edits = {}
+    for q in rubric:
+        title, answer, solution = WORDING[q["label"]]
+        at = "2026-11-19T10:00:00"
+        edits[q["label"]] = {"question": {"text": title, "by": ME, "at": at}, "final": {"text": answer, "by": ME, "at": at},
+                             "solution": {"text": solution, "by": ME, "at": at}}
+    path = a / paths.REPORTS / paths.REFERENCE_EDITS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def write_usage(root: Path, runs: int = 30) -> None:
