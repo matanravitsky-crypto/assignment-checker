@@ -816,8 +816,11 @@
   }
 
   // ---------- the table editor, reopening and approve (rubric/edit.py; GET/POST api/new/rubric/table, open, render, approve, discard) ----------
-  const rbJobError = (r) => (r.job && r.job.kind === "approve" && r.job.error
-    ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(r.job.error)}</div></div>` : "");
+  const rbJobError = (r) => {
+    const j = r.job && r.job.kind === "approve" ? r.job : null;
+    const text = j && (j.error || (j.result && j.result.draftError));
+    return text ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(text)}</div></div>` : "";
+  };
   const rbDiscardBtn = () => `<button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>`;
   // "פתיחה לעריכה" (a draft from the rubric as delivered) for an approved or a delivered rubric; a delivered one can also be approved as it is
   const rbReopenHTML = (r, asIs) => `${rbJobError(r)}<div class="rb-acts">

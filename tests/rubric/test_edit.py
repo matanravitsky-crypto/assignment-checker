@@ -316,3 +316,35 @@ def test_rendered_follows_the_sha_of_the_table_or_the_imported_mark(assignment, 
     assert edit.rendered(assignment) is True
     draft.write_state(assignment, rendered_from=None)
     assert edit.rendered(assignment) is False
+
+
+def test_an_edited_imported_draft_is_not_rendered_while_its_render_is_not_written(
+        assignment, rubric_json, built_draft, fake_render, monkeypatch):
+    draft.write_state(assignment, kind="imported", step="approve", by="מתן", rendered_from=edit.IMPORTED)
+    assert edit.rendered(assignment) is True                                        # the imported Rubric.md is what rubric.json says
+    lock = draft.notes_dir(assignment) / paths.RUBRIC_LOCK
+    real = fake_render
+
+    def render_then_another_computer_starts_a_run(r, out):
+        got = real(r, out)
+        lock.write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+        return got
+    monkeypatch.setattr(pdf, "render", render_then_another_computer_starts_a_run)
+    got = edit.save_table(assignment, move(rubric_json, 45, 55), "מתן")
+    assert got["saved"] is True and got["rendered"] is False                        # the write of the render met the other run
+    assert edit.rendered(assignment) is False                                       # the mark was cleared with the save
+    lock.unlink()
+    with pytest.raises(deliver.NotDelivered, match="לא נבנו מהטבלה האחרונה"):
+        edit.approve(assignment, "מתן")
+    assert draft.draft_dir(assignment).is_dir()
+
+
+def test_a_draft_that_cannot_be_removed_after_the_delivery_is_told_and_the_approval_stands(
+        assignment, rubric_json, built_draft, work_root, monkeypatch):
+    def locked(a_dir):
+        raise PermissionError(13, "הקובץ פתוח בתוכנה אחרת")
+    monkeypatch.setattr(draft, "discard", locked)
+    out = edit.approve(assignment, "מתן")
+    assert "הטיוטה לא נמחקה" in out["draftError"] and "הקובץ פתוח" in out["draftError"]
+    assert draft.approved_after_delivery(assignment) is True and out["delivered"]   # delivered and approved all the same
+    assert not (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).exists()

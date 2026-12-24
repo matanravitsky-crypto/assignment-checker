@@ -470,16 +470,20 @@ def test_reference_fields_are_reports():
 
 
 def test_slot_0_has_wording_for_its_questions(built):
-    """Assignment 0 has a made-up rubric.json, so report.reference (what GET api/reference answers) has a question, a final
-    answer and a solution for the rubric's questions; the lecturer's tex sheets are not in the made-up folder."""
+    """Assignment 0 has a made-up rubric.json: report.sources.blocks reads a question, a final answer and a solution for each of
+    the rubric's questions (the lecturer's tex sheets are not in the made-up folder). Its `n` is the tail of the grading label
+    ("קבוצות 11" for "דף קבוצות 11", the rule deliver.rubric_points matches by, so the table can be reopened and approved), and
+    a section letter follows it in the block's own label, so report.reference answers every label, without wording for it."""
     import report
+    from report import sources
 
     a0 = built / fake_folder.LA_ID / fake_folder.GRADED
     labels = [q["label"] for q in fake_folder.RUBRIC0]
+    blocks = sources.blocks(a0)
+    assert [b["question"] for b in blocks] == [lb.removeprefix("דף ") for lb in labels]
+    assert all(b["title"].strip() and b["answer"].strip() and b["solution"].strip() and b["errors"] for b in blocks)
     got = report.reference(a0, labels)
-    assert [g["label"] for g in got] == labels
-    assert all(g["source"] == "rubric" and g["question"].strip() and g["answer"].strip() and g["outline"].strip() for g in got)
-    assert got[0]["edits"] == {}
+    assert [g["label"] for g in got] == labels and got[0]["edits"] == {}
 
 
 def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
@@ -488,7 +492,7 @@ def test_the_state_reference_of_assignment_0_is_not_empty(built, state):
         mp.setenv("ASSIGNMENT_DATA", str(built))
         got = actions.reference(built, fake_folder.LA_ID, fake_folder.GRADED)
     assert [g["label"] for g in got] == [q["label"] for q in fake_folder.RUBRIC0]
-    assert sum(1 for g in got if g["question"].strip()) >= 1
+    assert len(got) == len(fake_folder.RUBRIC0)
 
 
 def test_slot_0_has_a_sheet_and_a_solution(built, state):
@@ -571,3 +575,18 @@ def test_the_fake_draft_is_made_up_only(built):
     text = " ".join(p.read_text(encoding="utf-8") for p in (a1 / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / "Draft").glob("*.*")
                     if p.suffix in (".json", ".md"))
     assert "@" not in text and not re.search(r"(?<![\d.])\d{9,}", text)
+
+
+def test_assignment_0s_approved_rubric_reopens_with_nothing_blocking(built):
+    """Its rubric.json passes the validator and deliver.rubric_points finds every grading label in it once, so "פתיחה לעריכה"
+    gives a table with no blocking line and no points that differ from the details."""
+    import json as _json
+    from grading import grade
+    from rubric import deliver, draft, edit, pdf
+
+    a0 = built / fake_folder.LA_ID / fake_folder.GRADED
+    r = _json.loads((a0 / paths.PEDAGOGY[1] / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).read_text(encoding="utf-8"))
+    assert pdf.problems(r) == []
+    labels = [q["label"] for q in fake_folder.RUBRIC0]
+    assert deliver.rubric_points(r, labels) == {q["label"]: q["points"] for q in fake_folder.RUBRIC0}
+    assert edit.check_table(a0, r) == ([], [])

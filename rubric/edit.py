@@ -156,7 +156,9 @@ def save_table(a_dir: Path, r: dict, by: str) -> dict:
     blocking, warnings = check_table(a_dir, r)
     if blocking:
         raise ValueError("\n".join(blocking))
-    sha = draft.save_rubric(a_dir, r)
+    with draft.writing(a_dir):                       # the mark is cleared in the same write: a half-saved table is never "rendered"
+        sha = draft.save_rubric(a_dir, r)
+        draft.write_state(a_dir, rendered_from=None)
     return {"saved": True, **_render(a_dir, r, sha, by), "warnings": warnings + list(pdf.warnings(r))}
 
 
@@ -220,7 +222,10 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             except (OSError, ValueError) as e:       # the approval stands; the pages are deleted by the sweep after 14 days
                 result["pagesError"] = str(e)
         if state is not None:
-            draft.discard(a_dir)
+            try:
+                draft.discard(a_dir)
+            except OSError as e:                      # delivered and approved already; only the folder is left behind
+                result["draftError"] = f"המחוון נמסר ואושר, אבל תיקיית הטיוטה לא נמחקה ({e}): זורקים אותה ידנית"
         if publish is not None:
             try:
                 result["skill"] = publish(a_dir, by)

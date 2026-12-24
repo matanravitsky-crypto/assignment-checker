@@ -294,17 +294,6 @@ def build(target: Path) -> Path:
     return root
 
 
-def _split(label: str) -> tuple[str, str]:
-    """A rubric question's label as report.sources.blocks writes it: the question's name and the section's letter, joined with
-    nothing between them (both are stripped). The made-up rubric labels end in a number, so the cut is made inside them,
-    at the first place that leaves no space at either edge."""
-    for k in range(1, len(label)):
-        name, letter = label[:-k], label[-k:]
-        if name == name.strip() and letter == letter.strip():
-            return name, letter
-    raise ValueError(label)
-
-
 def write_built_draft(a: Path, rubric: list[dict]) -> None:
     """A draft the committee built and nobody approved yet (rubric/draft.py): `Working notes/Draft/` with a made-up rubric.json
     (a question per rubric label, one section each, two steps and the label's deductions as errors, strict = regular + 1),
@@ -339,7 +328,7 @@ def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
     questions = []
     for q in rubric:
         title, answer, solution = WORDING[q["label"]]
-        name, letter = _split(q["label"])
+        name, letter = q["label"].removeprefix("דף "), "א"       # "קבוצות 11", as grade.pedagogy_points and deliver.rubric_points read n
         questions.append({"n": name, "points": q["points"], "sections": [{
             "letter": letter, "points": q["points"], "title": title, "answer": answer, "solution": solution,
             "steps": [{"desc": "מוצא את המבנה הנכון", "points": q["points"] - 5}, {"desc": "כותב את התשובה", "points": 5}],
