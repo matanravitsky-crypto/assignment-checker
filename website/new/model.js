@@ -1661,8 +1661,11 @@
     return out;
   }
   // per question of the table: its total (sections × count) against what grading uses now (`points`, by assignment label, as
-  // GET api/new/rubric/table gives it). A question is matched to the label that ends with its `n` (the server's rule). A
-  // difference (ok false) is shown as a warning, never a block: the new total takes effect at approve, after a yes
+  // GET api/new/rubric/table gives it). Which labels a question sets is what the server says (`matches`, per question
+  // [{label, letter}], from deliver.label_matches, the one mapping): the JS never cuts a label to find its question or section
+  // ("8א" of "וקטורים 8" and "8" of "וקטורים 8" are the server's to say, Ruling L1b). Without `matches` (an older server),
+  // the label that ends with `n`. A difference (ok false) is shown as a warning, never a block: the new total takes effect at
+  // approve, after a yes
   function tableTotals(r, points, matches) {
     const keys = Object.keys(points || {});
     return ((r && r.questions) || []).map((q, i) => {
@@ -1684,10 +1687,20 @@
         const known = parts.every((x) => x.expected != null);
         return { label: n, total, expected: known ? parts.reduce((p, x) => p + x.expected, 0) : null, ok: parts.every((x) => x.ok), parts };
       }
-      const label = n ? keys.find((k) => k === n || k.endsWith(" " + n)) : undefined;
-      const expected = label !== undefined && num(points[label]) ? num(points[label]) : null;
+      // question level: the label the server says (letter ""); without one, the label that ends with `n`
+      const said = ((matches && matches[i]) || []).find((m) => !m.letter);
+      const label = said ? said.label : n ? keys.find((k) => k === n || k.endsWith(" " + n)) : undefined;
+      const expected = label !== undefined && num((points || {})[label]) ? num(points[label]) : null;
       return { label: label !== undefined ? label : n, total, expected, ok: expected == null || expected === total };
     });
+  }
+  // the one warnings banner of the table screen: what the server says the table and the assignment's labels disagree on
+  // (`coverage` of GET api/new/rubric/table, Ruling L1c: a section with no label, a label with no section; no edit on the
+  // screen changes them) and what the last save said (`msg.warnings`), each line once
+  function tableWarnings(data, msg) {
+    const out = [];
+    for (const w of [...((data && data.coverage) || []), ...((msg && msg.warnings) || [])]) if (!out.includes(w)) out.push(w);
+    return out;
   }
   // what stands between the draft and its approval: not rendered from the table as it is blocks; open dilemmas and no sample
   // works only warn (r.dilemmas / r.samples come with their tasks: absent = nothing known, and the samples line shows)
@@ -1723,7 +1736,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, approveGates, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

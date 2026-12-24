@@ -2341,6 +2341,29 @@ test("tableTotals: section-level labels are compared one by one, with the labels
   assert.deepStrictEqual(NM.tableTotals(r, { "9א": 6 }, matches)[0].expected, null);                     // a label with no points now: nothing to compare
   assert.deepStrictEqual(NM.tableTotals(tbl(), { "קבוצות 11": 50 }, [[{ label: "קבוצות 11", letter: "" }], []])[0], { label: "קבוצות 11", total: 50, expected: 50, ok: true });   // question-level: as before
 });
+test("tableTotals: labels without the sheet's name (\"8א\", \"16\" of n \"וקטורים 8\", \"וקטורים 16\") are compared by what the server says", () => {
+  const sec = (letter, points) => ({ letter, points, steps: [{ desc: "a", points }] });
+  const r = { questions: [{ n: "וקטורים 8", sections: [sec("א", 6), sec("ב", 9)] }, { n: "וקטורים 16", sections: [sec("א", 4), sec("ב", 4)] }] };
+  const matches = [[{ label: "8א", letter: "א" }, { label: "8ב", letter: "ב" }], [{ label: "16", letter: "" }]];   // as GET api/new/rubric/table sends them
+  const points = { "8א": 7, "8ב": 8, "16": 8 };
+  const rows = NM.tableTotals(r, points, matches);
+  assert.deepStrictEqual(rows[0].parts.map((x) => [x.label, x.total, x.expected, x.ok]), [["8א", 6, 7, false], ["8ב", 9, 8, false]]);
+  assert.deepStrictEqual([rows[0].label, rows[0].total, rows[0].expected, rows[0].ok], ["וקטורים 8", 15, 15, false]);   // the total alone would hide both
+  assert.deepStrictEqual(rows[1], { label: "16", total: 8, expected: 8, ok: true });                     // question level: the label the server named
+  assert.deepStrictEqual(NM.tableTotals(r, { ...points, "16": 10 }, matches)[1], { label: "16", total: 8, expected: 10, ok: false });
+  assert.deepStrictEqual(NM.tableTotals(r, points)[1], { label: "וקטורים 16", total: 8, expected: null, ok: true });   // no word from the server: no guess finds "16"
+  // the section is the server's letter, never a cut of the label: a label that does not end with its letter still finds it
+  assert.deepStrictEqual(NM.tableTotals(r, { "Q8-1": 7 }, [[{ label: "Q8-1", letter: "א" }], []])[0].parts, [{ label: "Q8-1", total: 6, expected: 7, ok: false }]);
+});
+test("tableWarnings: the server's coverage lines (Ruling L1c) and the last save's warnings, each once", () => {
+  const cover = ["סעיף ד של וקטורים 11 במחוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במחוון"];
+  assert.deepStrictEqual(NM.tableWarnings({ coverage: cover }, null), cover);                             // before any save
+  assert.deepStrictEqual(NM.tableWarnings({ coverage: cover }, { error: "", warnings: ["8א: 6 בטבלה, 7 בפרטי המטלה", cover[1]] }),
+    [...cover, "8א: 6 בטבלה, 7 בפרטי המטלה"]);
+  assert.deepStrictEqual(NM.tableWarnings({}, undefined), []);
+  assert.deepStrictEqual(NM.tableWarnings(null, { warnings: ["x"] }), ["x"]);
+  assert.ok(NEW_APP.includes("NM.tableWarnings(T.data, T.msg)"));                                         // the approve screen shows them
+});
 test("withPoints follows the steps: section = sum of steps, question = sum of sections × count (a copy)", () => {
   const r = tbl();
   r.questions[0].sections[0].steps[0].points = 25;

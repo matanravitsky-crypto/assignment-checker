@@ -893,8 +893,9 @@
     const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
     if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
     if (T.error) return `${head}<div class="banner warn" role="alert">${ICON.warn}<div>${esc(T.error)}</div></div>${rbApproveFoot(r, T)}`;
-    const notes = T.msg ? `${T.msg.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(T.msg.error)}</div></div>` : ""}
-        ${(T.msg.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${T.msg.warnings.map(esc).join("<br>")}</div></div>` : ""}` : "";
+    const warns = NM.tableWarnings(T.data, T.msg);          // the save's warnings and the server's coverage lines (Ruling L1c), each once
+    const notes = `${T.msg && T.msg.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(T.msg.error)}</div></div>` : ""}
+        ${warns.length ? `<div class="banner" role="status">${ICON.warn}<div>${warns.map(esc).join("<br>")}</div></div>` : ""}`;
     const standing = (T.data.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${T.data.problems.map(esc).join("\n")}</div></div>` : "";
     const diff = NM.tableTotals(T.edit, T.data.points, T.data.matches).flatMap((x) => x.parts || [x]).filter((x) => !x.ok);
     const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";

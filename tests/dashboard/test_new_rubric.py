@@ -378,6 +378,49 @@ def test_the_table_of_a_draft_with_its_points_and_pdf(server, a_dir, hw_draft):
     assert got["pdf"].endswith("/Draft/Rubric.pdf") and call(server, "GET", f"/api/file?path={quote(got['pdf'])}", headers=HDR)[0] == 200
 
 
+LA1 = {"8א": 7, "8ב": 8, "11א": 7, "11ב": 7, "11ג": 7}    # made-up points; the shape of LA1's labels, no sheet name (Ruling L1b)
+
+
+def la1_rubric(extra_11: bool = False) -> dict:
+    """A valid rubric.json for LA1-style labels: n "וקטורים 8" (א, ב) and "וקטורים 11" (א, ב, ג, and ד when asked)."""
+    sec = lambda letter, p: {"letter": letter, "points": p, "title": "t", "answer": "a",
+                             "steps": [{"desc": "שלב ראשון", "points": p - 2}, {"desc": "שלב שני", "points": 2}],
+                             "errors": [{"desc": "טעות", "type": "חישוב", "regular": "1", "strict": "2"}]}
+    q8 = {"n": "וקטורים 8", "points": 15, "sections": [sec("א", 7), sec("ב", 8)]}
+    s11 = [sec(x, 7) for x in "אבג"] + ([sec("ד", 5)] if extra_11 else [])
+    q11 = {"n": "וקטורים 11", "points": sum(s["points"] for s in s11), "sections": s11}
+    return {"course": "x", "max_grade": q8["points"] + q11["points"], "questions": [q8, q11]}
+
+
+def la1_draft(a_dir, render, labels: dict, r: dict) -> None:
+    info = json.loads((a_dir / paths.INFO).read_text(encoding="utf-8"))
+    info["max_grade"] = sum(labels.values())
+    info["rubric"] = {"questions": [{"label": l, "points": p} for l, p in labels.items()]}
+    (a_dir / paths.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    sha = draft.save_rubric(a_dir, r)
+    render(r, draft.draft_dir(a_dir))
+    draft.write_state(a_dir, kind="built", step="approve", by="מתן", opened_at="2026-12-23T09:00:00", rendered_from=sha)
+
+
+def test_the_table_of_an_la1_style_assignment_says_which_section_each_label_is(server, a_dir, render):
+    la1_draft(a_dir, render, LA1, la1_rubric())
+    st, got = call(server, "GET", table_url(), headers=HDR)
+    assert st == 200 and got["problems"] == [] and got["warnings"] == [] and got["coverage"] == []
+    assert got["points"] == LA1
+    assert got["matches"] == [[{"label": "8א", "letter": "א"}, {"label": "8ב", "letter": "ב"}],
+                              [{"label": "11א", "letter": "א"}, {"label": "11ב", "letter": "ב"}, {"label": "11ג", "letter": "ג"}]]
+
+
+def test_the_table_tells_a_section_with_no_label_and_a_label_with_no_section_as_warnings(server, a_dir, render):
+    la1_draft(a_dir, render, {**LA1, "12א": 6}, la1_rubric(extra_11=True))
+    st, got = call(server, "GET", table_url(), headers=HDR)
+    lines = ["סעיף ד של וקטורים 11 במחוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במחוון"]
+    assert st == 200 and got["problems"] == [] and got["coverage"] == lines and got["warnings"][:2] == lines
+    assert [m["label"] for m in got["matches"][1]] == ["11א", "11ב", "11ג"]                  # ד has no label: nothing to compare
+    st, saved = act(server, "table", rubric=got["rubric"])                                     # warnings never stop a save
+    assert st == 200 and saved["saved"] is True and saved["warnings"][:2] == lines
+
+
 def test_only_the_drafts_pdf_is_served_from_the_draft_folder(server, a_dir, hw_draft):
     got = call(server, "GET", table_url(), headers=HDR)[1]["pdf"]
     folder = got.rsplit("/", 1)[0]

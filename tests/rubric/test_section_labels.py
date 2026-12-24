@@ -1,5 +1,7 @@
 """Ruling L1: a rubric.json question maps to grading labels per section ("9" + "א" = "9א") or per question (the label ends with
-`n`), in one function (deliver.question_labels) that rubric_points, the table checks and the screen's totals all use."""
+`n`), in one function (deliver.question_labels) that rubric_points, the table checks and the screen's totals all use.
+Ruling L1b: a label may also be the tail of `n` + letter or of `n` after a space ("8א" of "וקטורים 8"); L1c: what the table and
+the labels disagree on warns."""
 import copy
 import json
 
@@ -112,3 +114,136 @@ def test_delivering_changed_section_points_asks_with_the_labels_and_then_writes_
     assert out["points"] == moved(**{"9ב": 8, "9ג": 6})
     written = {q["label"]: q["points"] for q in grade.read_details(sections)["rubric"]["questions"]}
     assert written == moved(**{"9ב": 8, "9ג": 6})
+
+
+# ---------- Ruling L1b/L1c: labels without the sheet's name ("8א"), as in the published LA1-6 packages ----------
+LA1 = ["8א", "8ב", "11א", "11ב", "11ג"]                 # made-up points, the shape of the real labels: "<number><letter>"
+LA1_NOW = dict(zip(LA1, (7, 8, 7, 7, 7)))
+N8, N11 = "וקטורים 8", "וקטורים 11"                      # `n` as the validator wants it: "<name> <number>"
+
+
+def la1_rubric(points: dict | None = None) -> dict:
+    """A valid rubric.json for LA1: question 8 (sections א, ב) and 11 (א, ב, ג); `points` changes a label's section."""
+    p = {**LA1_NOW, **(points or {})}
+    q = lambda n, k, letters: {"n": n, "points": sum(p[f"{k}{x}"] for x in letters),
+                               "sections": [_section(x, p[f"{k}{x}"]) for x in letters]}
+    r = {"course": "אלגברה לינארית", "questions": [q(N8, 8, "אב"), q(N11, 11, "אבג")]}
+    r["max_grade"] = sum(x["points"] for x in r["questions"])
+    return r
+
+
+def with_question(r: dict, q: dict) -> dict:
+    """`r` with one more question (and max_grade grown by it, so the validator still passes)."""
+    r = copy.deepcopy(r)
+    r["questions"].append(q)
+    r["max_grade"] += q["points"]
+    return r
+
+
+def _write_details(a, points: dict) -> None:
+    d = grade.read_details(a)
+    d["max_grade"] = sum(points.values())
+    d["rubric"] = {"questions": [{"label": lb, "points": p} for lb, p in points.items()]}
+    (a / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture
+def la1(assignment):
+    """`assignment` whose details name the questions as LA1's do: "8א", "8ב", "11א"... (no sheet name)."""
+    _write_details(assignment, LA1_NOW)
+    return assignment
+
+
+def test_la1_labels_are_the_tail_of_n_and_the_letter_and_get_their_sections_points():
+    r = la1_rubric()
+    assert pdf.problems(r) == []                                                    # n "וקטורים 8" is what the validator wants
+    assert deliver.rubric_points(r, LA1) == LA1_NOW
+    assert deliver.label_matches(r["questions"][0], LA1) == [{"label": "8א", "points": 7, "section": 0, "letter": "א"},
+                                                             {"label": "8ב", "points": 8, "section": 1, "letter": "ב"}]
+    assert deliver.question_labels(r["questions"][1], LA1) == {"11א": 7, "11ב": 7, "11ג": 7}
+    assert deliver.rubric_points(r, ["וקטורים 8א", "8ב"]) == {"וקטורים 8א": 7}       # the full name first: today's result as it was
+    assert deliver.rubric_points(r, ["ם 8א", "קטורים 8א", "8"]) == {"8": 15}           # a tail starts after a space, not mid-word
+
+
+def test_a_question_level_label_that_is_the_tail_of_n_gets_the_sum_of_the_sections():
+    r = la1_rubric()
+    assert deliver.rubric_points(r, ["8", "11"]) == {"8": 15, "11": 21}
+    assert deliver.label_matches(r["questions"][0], ["8"]) == [{"label": "8", "points": 15, "section": None, "letter": ""}]
+    sixteen = {"n": "וקטורים 16", "points": 8, "sections": [_section("א", 4), _section("ב", 4)]}
+    assert deliver.rubric_points(with_question(r, sixteen), LA1 + ["16"]) == {**LA1_NOW, "16": 8}   # LA1's own mix: sections and a "16"
+
+
+def test_a_question_found_today_by_its_full_name_keeps_it():
+    """Byte for byte: a label today's rule gives a question stays that question's, also when another one ends with it."""
+    q8 = {"n": N8, "points": 15, "sections": [_section("א", 7), _section("ב", 8)]}
+    assert deliver.question_labels(q8, [N8, "8א"]) == {N8: 15}                        # today: question level; "8א" is not added
+    longer = {"n": "דף " + N8, "points": 20, "sections": [_section("א", 20)]}        # "וקטורים 8" is its tail
+    assert deliver.rubric_points({"questions": [longer, q8]}, [N8]) == {N8: 15}       # the full-name match wins, not the first
+
+
+def test_check_table_of_an_la1_assignment(la1):
+    assert edit.check_table(la1, la1_rubric()) == ([], [])
+    assert edit.coverage(la1, la1_rubric()) == []
+
+
+def test_a_changed_la1_section_warns_on_its_own_label_and_the_official_key_blocks_it(la1):
+    changed = la1_rubric({"8א": 6, "8ב": 9})                                         # the question's total stays 15
+    assert edit.check_table(la1, changed) == ([], ["8א: 6 בטבלה, 7 בפרטי המטלה", "8ב: 9 בטבלה, 8 בפרטי המטלה"])
+    (la1 / paths.OFFICIAL_KEY_TEXT).write_text("המכוון", encoding="utf-8")
+    d = grade.read_details(la1)
+    d["official_key_points"] = {"8א": 7}
+    (la1 / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    blocking, warnings = edit.check_table(la1, changed)
+    assert len(blocking) == 1 and blocking[0].startswith("8א: 6 בטבלה, 7 במכוון") and warnings == ["8ב: 9 בטבלה, 8 בפרטי המטלה"]
+
+
+def test_a_section_with_no_label_in_the_details_only_warns(la1):
+    r = la1_rubric()
+    r["questions"][1]["sections"].append(_section("ד", 5))                           # 11ד: the details have no such label
+    r["questions"][1]["points"] += 5
+    r["max_grade"] += 5
+    assert pdf.problems(r) == []
+    line = f"סעיף ד של {N11} במחוון ואין לו שאלה בפרטי המטלה"
+    assert edit.check_table(la1, r) == ([], [line])
+    assert edit.coverage(la1, r) == [line]
+
+
+def test_a_label_no_section_covers_only_warns(assignment):
+    _write_details(assignment, {**LA1_NOW, "12א": 6})                                 # the details ask 12א; the table has no 12
+    line = "12א בפרטי המטלה ואין לו סעיף במחוון"
+    assert edit.check_table(assignment, la1_rubric()) == ([], [line])
+    assert edit.coverage(assignment, la1_rubric()) == [line]
+
+
+def test_two_questions_matching_one_label_block_and_rubric_points_takes_the_first(la1):
+    other = {"n": "מטריצות 8", "points": 5, "sections": [_section("א", 5)]}           # "8א" is the tail of both
+    r = with_question(la1_rubric(), other)
+    blocking, _ = edit.check_table(la1, r)
+    assert blocking == [f"8א מתאים ליותר משאלה אחת במחוון ({N8}, מטריצות 8)"]
+    assert deliver.rubric_points(r, LA1)["8א"] == 7                                    # the first question's section, not 5
+    assert edit.check_table(la1, la1_rubric({"8א": 6, "8ב": 9}))[0] == []              # one question per label: nothing blocks
+
+
+def test_question_matches_takes_the_letter_from_the_section_not_from_the_label(la1):
+    assert edit.question_matches(la1, la1_rubric()) == [[{"label": "8א", "letter": "א"}, {"label": "8ב", "letter": "ב"}],
+                                                        [{"label": f"11{x}", "letter": x} for x in "אבג"]]
+    _write_details(la1, {"8": 15, "11": 21})                                          # question-level labels: no letter
+    assert edit.question_matches(la1, la1_rubric()) == [[{"label": "8", "letter": ""}], [{"label": "11", "letter": ""}]]
+
+
+def test_delivering_an_la1_draft_with_changed_sections_asks_per_label_and_then_writes_them(la1, make_draft, md_for):
+    grades.write_file(la1 / "Grades.csv", {f"{n:04d}": {"grade": "80", "feedback": "x"} for n in (1, 2, 3)})
+    d = make_draft()
+    moved_la1 = {**LA1_NOW, "8א": 6, "8ב": 9}
+    (d / "rubric.json").write_text(json.dumps(la1_rubric(moved_la1), ensure_ascii=False, indent=2), encoding="utf-8")
+    (d / "Rubric.md").write_text(md_for({N8: 15, N11: 21}), encoding="utf-8")       # the render's table is per question
+    files = deliver.from_draft(d)
+    check = deliver.precheck(la1, files)
+    assert check.points_now == LA1_NOW and check.points_new == moved_la1 and check.graded == 3
+    with pytest.raises(deliver.PointsChange) as e:
+        deliver.deliver(la1, files, by="מתן")
+    assert e.value.count == 3 and (e.value.now["8א"], e.value.new["8א"]) == (7, 6) and (e.value.now["8ב"], e.value.new["8ב"]) == (8, 9)
+    assert "8א: 7 ← 6" in str(e.value) and "11א" not in str(e.value)
+    out = deliver.deliver(la1, files, by="מתן", confirm_points=3)
+    assert out["points"] == moved_la1
+    assert {q["label"]: q["points"] for q in grade.read_details(la1)["rubric"]["questions"]} == moved_la1

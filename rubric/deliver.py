@@ -178,37 +178,81 @@ def _letters(section: dict) -> list[str]:
     return [x.strip() for x in str(section.get("letter") or "").split(",") if x.strip()]
 
 
+def _tail(full: str, label: str) -> bool:
+    """`label` הוא סוף `full` אחרי רווח: "8א" של "וקטורים 8א", "8" של "וקטורים 8" (Ruling L1b: התוויות של המטלות
+    האמיתיות הן "<מספר><אות>" בלי שם הדף, והמאמת של הסקיל דורש `n` = "<שם> <מספר>")."""
+    return 0 < len(label) < len(full) and full.endswith(label) and full[-len(label) - 1].isspace()
+
+
+def _matches(q: dict, labels: list[str]) -> tuple[list[dict], bool]:
+    """המיפוי היחיד של שאלה `q` של rubric.json לתוויות הבדיקה: `([{"label", "points", "section", "letter"}], full)`.
+    `section` הוא המקום של הסעיף ב-`q["sections"]` ו-`letter` אות הסעיף שהתווית שלה (None ו-"" ברמת השאלה); `full` אומר
+    שהתוויות נמצאו בשמן המלא (הכלל של היום) ולא בסופן. הסדר: (1) סעיף, בשם המלא: תווית ששווה ל-`n` ואות הסעיף בלי רווח
+    ("וקטורים 8" + "א"); (2) שאלה, בשם המלא: תווית שסופה `n` אחרי רווח או בתחילתה; (3) סעיף, בסוף: תווית שהיא סוף
+    "`n` + אות" אחרי רווח ("8א"); (4) שאלה, בסוף: תווית שהיא סוף `n` אחרי רווח ("8"). הראשון שמוצא משהו קובע, ולכן שאלה
+    שנמצאה היום בשמה המלא מקבלת בדיוק את מה שקיבלה (Ruling L1b)."""
+    n = str(q.get("n", "")).strip()
+    if not n:
+        return [], True
+    sections = [(j, s) for j, s in enumerate(q.get("sections") or []) if isinstance(s, dict)]
+
+    def per_section(same) -> list[dict]:
+        found: list[dict] = []
+        for j, sec in sections:
+            letters = _letters(sec)
+            each = _num(sec.get("points")) * (int(_num(sec.get("count"))) or 1) / (len(letters) if len(letters) > 1 else 1)
+            for letter in letters:
+                for label in labels:
+                    if same(f"{n}{letter}", label) and all(m["label"] != label for m in found):
+                        found.append({"label": label, "points": _clean(each), "section": j, "letter": letter})
+        return found
+
+    def per_question(same) -> list[dict]:
+        return [{"label": label, "points": _clean(_question_points(q)), "section": None, "letter": ""}
+                for label in labels if same(label)]
+
+    whole = re.compile(r"(^|\s)" + re.escape(n) + "$")
+    for found, full in ((lambda: per_section(lambda name, label: label == name), True),
+                        (lambda: per_question(lambda label: whole.search(label)), True),
+                        (lambda: per_section(_tail), False),
+                        (lambda: per_question(lambda label: _tail(n, label)), False)):
+        got = found()
+        if got:
+            return got, full
+    return [], True
+
+
+def label_matches(q: dict, labels: list[str]) -> list[dict]:
+    """התוויות של הבדיקה ששאלה `q` של rubric.json קובעת, כל אחת עם הניקוד שלה והסעיף שלה:
+    `[{"label", "points", "section", "letter"}]` (`section` = המקום ב-`q["sections"]`, `letter` = אות הסעיף; None ו-""
+    ברמת השאלה). המיפוי היחיד; ראו `question_labels`."""
+    return _matches(q, labels)[0]
+
+
 def question_labels(q: dict, labels: list[str]) -> dict[str, float]:
     """אילו תוויות של הבדיקה שייכות לשאלה `q` של rubric.json, ומה הניקוד של כל אחת (המיפוי היחיד, ברמת הסעיף או השאלה):
     (א) ברמת הסעיף: תווית ששווה ל-`n` ואות הסעיף בלי רווח ("9" + "א" = "9א", כמו ש-`report.model.group_units` מתאימה),
         וניקודה הוא ניקוד הסעיף כפול `count` (ברירת מחדל 1; בסעיף שאותיותיו כמה, "א, ב", הניקוד לכל אות הוא `count` חלקי
         מספר האותיות: סעיף שנספר פעמיים באות אחת לכל אחת ניקודו כניקוד הסעיף). שאלה משתמשת בכך כשסעיף שלה מתאים לתווית.
     (ב) ברמת השאלה, אחרת: תווית שסוף שמה הוא `n` אחרי רווח או בתחילתה (הכלל של `pedagogy_points`), וניקודה סכום הסעיפים
-        (או `points` של שאלה בלי סעיפים, אמריקאית)."""
-    n = str(q.get("n", "")).strip()
-    if not n:
-        return {}
-    sections = [s for s in q.get("sections") or [] if isinstance(s, dict)]
-    by_label: dict[str, float] = {}
-    for sec in sections:
-        letters = _letters(sec)
-        each = _num(sec.get("points")) * (int(_num(sec.get("count"))) or 1) / (len(letters) if len(letters) > 1 else 1)
-        for letter in letters:
-            if f"{n}{letter}" in labels and f"{n}{letter}" not in by_label:
-                by_label[f"{n}{letter}"] = _clean(each)
-    if by_label:
-        return by_label
-    return {label: _clean(_question_points(q)) for label in labels if re.search(r"(^|\s)" + re.escape(n) + "$", label)}
+        (או `points` של שאלה בלי סעיפים, אמריקאית).
+    ובשאלה ששתי אלה לא מצאו לה כלום (Ruling L1b, תוויות בלי שם הדף): אותו דבר לפי הסוף, (א) תווית שהיא סוף "`n` + אות"
+    אחרי רווח ("8א" של "וקטורים 8" + "א"), ואחריה (ב) תווית שהיא סוף `n` אחרי רווח ("8")."""
+    return {m["label"]: m["points"] for m in _matches(q, labels)[0]}
 
 
 def rubric_points(r: dict, labels: list[str]) -> dict[str, float]:
     """הניקוד לכל תווית של הבדיקה לפי rubric.json, לפי `question_labels` (ברמת הסעיף או השאלה). תווית שכמה שאלות מתאימות
-    לה מקבלת את הראשונה."""
+    לה מקבלת את הראשונה שמצאה אותה בשמה המלא, ואם אין כזו את הראשונה שמצאה אותה בסופה (כך מה שנמצא היום לא משתנה;
+    `edit.check_table` חוסמת טבלה שבה שתי שאלות מתאימות לאותה תווית)."""
     entries = [q for key in ("questions", "american") for q in (r.get(key) or []) if isinstance(q, dict)]
+    found = [_matches(q, labels) for q in entries]
     out: dict[str, float] = {}
-    for q in entries:
-        for label, points in question_labels(q, labels).items():
-            out.setdefault(label, points)
+    for want in (True, False):
+        for got, full in found:
+            if full is want:
+                for m in got:
+                    out.setdefault(m["label"], m["points"])
     return out
 
 

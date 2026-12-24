@@ -5,8 +5,9 @@
 אחרי שורת "נמסר", מוחק את עמודי ההגשות מהמחשב וזורק את הטיוטה.
 
 **חוסם ומזהיר** (`check_table` מחזירה `(חוסם, מזהיר)`): חוסם = שגיאות המאמת של הסקיל; שאלה בטבלה שאין לה שאלה במטלה;
-סך של שאלה שונה מהניקוד כשהניקוד מגיע מהמכוון הרשמי (המסירה לא תעבור אותו). מזהיר = סך של שאלה שונה מהניקוד היום
-(פרטי המטלה או מחוון שנמסר): הטבלה נשמרת, והניקוד משתנה רק באישור, אחרי `PointsChange` וה"כן" של אדם.
+תווית של הבדיקה ששתי שאלות בטבלה מתאימות לה; סך של שאלה שונה מהניקוד כשהניקוד מגיע מהמכוון הרשמי (המסירה לא תעבור
+אותו). מזהיר = סך של שאלה (או סעיף) שונה מהניקוד היום (פרטי המטלה או מחוון שנמסר): הטבלה נשמרת, והניקוד משתנה רק
+באישור, אחרי `PointsChange` וה"כן" של אדם; וגם סעיף בטבלה שאין לו תווית בבדיקה, ותווית שאין לה סעיף בטבלה (`coverage`).
 
 **מה הטבלה בנויה ממנו** נקבע בקובץ אחד: ה-PDF וה-`Rubric.md` נבנים מ-`rubric.json` ורק ממנו, ו-`State.json` זוכר ממה
 (`rendered_from` = ה-sha של `rubric.json` שנבנה, או "imported" לטיוטה מיובאת). אישור מסרב כש-`rendered_from` אינו הטבלה
@@ -72,10 +73,43 @@ def _source(a_dir: Path, label: str) -> str:
     return TABLE
 
 
+def _entries(r: dict) -> list[dict]:
+    return [q for key in ("questions", "american") for q in (r.get(key) or []) if isinstance(q, dict)]
+
+
+def _coverage(r: dict, labels: list[str]) -> list[str]:
+    """Ruling L1c, מזהיר: אות של סעיף בשאלה שמתאימה ברמת הסעיף ואין לה תווית בבדיקה, ותווית של הבדיקה שאף שאלה או סעיף
+    בטבלה לא קובעים (שתיהן לפי `deliver.label_matches`, המיפוי היחיד)."""
+    lines: list[str] = []
+    for q in _entries(r):
+        got = deliver.label_matches(q, labels)
+        if not any(m["section"] is not None for m in got):
+            continue                                    # a question-level question has no section to miss
+        n = str(q.get("n", "")).strip()
+        for j, sec in enumerate(q.get("sections") or []):
+            if not isinstance(sec, dict):
+                continue
+            for letter in deliver._letters(sec):
+                if not any(m["section"] == j and m["letter"] == letter for m in got):
+                    lines.append(f"סעיף {letter} של {n} במחוון ואין לו שאלה בפרטי המטלה")
+    covered = deliver.rubric_points(r, labels)
+    return lines + [f"{label} בפרטי המטלה ואין לו סעיף במחוון" for label in labels if label not in covered]
+
+
+def coverage(a_dir: Path, r: dict) -> list[str]:
+    """השורות של Ruling L1c שהטבלה מזהירה בהן (`check_table` מוסיפה אותן למזהירות): סעיף בטבלה שאין לו תווית בפרטי המטלה,
+    ותווית בפרטי המטלה שאין לה סעיף בטבלה. ריקה לטבלה שהמאמת דוחה. המסך מציג אותן עם שאר האזהרות; עריכה במסך לא משנה
+    אותן (אותיות ו-`n` לא נערכים שם)."""
+    if pdf.problems(r):
+        return []
+    return _coverage(r, list(question_points(a_dir)))
+
+
 def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
-    """(חוסם, מזהיר) של טבלה: שורות בעברית, רשימה ריקה = אין. חוסם: שגיאות המאמת, שאלה שאין לה שאלה במטלה, וסך שונה
-    מהניקוד כשהמכוון הרשמי קובע אותו. מזהיר: סך של שאלה שונה מהניקוד היום, לפי "<שאלה>: 45 בטבלה, 50 בפרטי המטלה" (או
-    "במחוון", "במכוון"). שאלה שאין לה היום ניקוד אינה שינוי (מחוון ראשון)."""
+    """(חוסם, מזהיר) של טבלה: שורות בעברית, רשימה ריקה = אין. חוסם: שגיאות המאמת, שאלה שאין לה שאלה במטלה, תווית
+    שיותר משאלה אחת בטבלה מתאימות לה ("8א מתאים ליותר משאלה אחת במחוון (...)", Ruling L1b), וסך שונה מהניקוד כשהמכוון
+    הרשמי קובע אותו. מזהיר: סך של שאלה (או סעיף) שונה מהניקוד היום, לפי "<שאלה>: 45 בטבלה, 50 בפרטי המטלה" (או "במחוון",
+    "במכוון"), ו-`coverage` (Ruling L1c). שאלה שאין לה היום ניקוד אינה שינוי (מחוון ראשון)."""
     blocking = list(pdf.problems(r))
     if blocking:
         return blocking, []
@@ -85,6 +119,13 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
         for q in r.get(key) or []:
             if isinstance(q, dict) and not deliver.rubric_points({"questions": [q]}, labels):
                 blocking.append(f"השאלה {str(q.get('n'))!r} שבטבלה לא מתאימה לאף שאלה של המטלה ({', '.join(labels)})")
+    owners: dict[str, list[str]] = {}
+    for q in _entries(r):
+        for label in deliver.question_labels(q, labels):
+            owners.setdefault(label, []).append(str(q.get("n", "")).strip())
+    for label, ns in owners.items():
+        if len(ns) > 1:
+            blocking.append(f"{label} מתאים ליותר משאלה אחת במחוון ({', '.join(ns)})")
     warnings: list[str] = []
     for label, new in deliver.rubric_points(r, labels).items():
         if not now[label] or new == now[label]:
@@ -95,20 +136,17 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
             blocking.append(line + ": המכוון הרשמי קובע את הניקוד, משנים קודם את המכוון")
         else:
             warnings.append(line)
-    return blocking, warnings
+    return blocking, warnings + _coverage(r, labels)
 
 
 def question_matches(a_dir: Path, r: dict) -> list[list[dict]]:
     """לכל שאלה של `r["questions"]` (לפי המקום), התוויות של הבדיקה שהיא קובעת: `[{"label", "letter"}]`, כש-`letter` היא אות
-    הסעיף כשהמיפוי ברמת הסעיף ("9א") ו-"" ברמת השאלה (`deliver.question_labels`, המיפוי היחיד). המסך משווה לפיו."""
+    הסעיף שהתווית שלו כשהמיפוי ברמת הסעיף ("8א" של "וקטורים 8" סעיף א) ו-"" ברמת השאלה. האות באה מהסעיף שהמיפוי מצא
+    (`deliver.label_matches`, המיפוי היחיד), לא מחיתוך התווית; אותיות הסעיפים של שאלה שונות זו מזו (המאמת), ולכן האות אומרת
+    למסך איזה סעיף. המסך משווה לפיו ולא מנחש בעצמו."""
     labels = list(question_points(a_dir))
-    out = []
-    for q in r.get("questions") or []:
-        n = str(q.get("n", "")).strip() if isinstance(q, dict) else ""
-        letters = {x for s in (q.get("sections") or [] if isinstance(q, dict) else []) if isinstance(s, dict) for x in deliver._letters(s)}
-        out.append([{"label": lb, "letter": lb[len(n):] if lb.startswith(n) and lb[len(n):] in letters else ""}
-                    for lb in (deliver.question_labels(q, labels) if isinstance(q, dict) else {})])
-    return out
+    return [[{"label": m["label"], "letter": m["letter"]} for m in deliver.label_matches(q, labels)] if isinstance(q, dict) else []
+            for q in r.get("questions") or []]
 
 
 def rendered(a_dir: Path, state: dict | None = None) -> bool:

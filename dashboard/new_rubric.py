@@ -184,7 +184,9 @@ def _table(root: Path, a_dir: Path) -> dict:
         rel, at = None, None
     return {"rubric": r, "problems": blocking, "warnings": warnings + (list(pdf.warnings(r)) if r is not None and not blocking else []),
             "points": edit.question_points(a_dir),
-            "matches": edit.question_matches(a_dir, r) if r is not None else [], "rendered": edit.rendered(a_dir), "pdf": rel, "pdfAt": at}
+            "matches": edit.question_matches(a_dir, r) if r is not None else [],
+            "coverage": edit.coverage(a_dir, r) if r is not None else [],          # Ruling L1c: shown with the other warnings
+            "rendered": edit.rendered(a_dir), "pdf": rel, "pdfAt": at}
 
 
 def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
