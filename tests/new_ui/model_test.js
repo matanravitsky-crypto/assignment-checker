@@ -2207,6 +2207,46 @@ test("#details: every path that drops the prompt goes through detDrop, which als
   assert.ok(app.includes("${esc(s.file)}"), "the sheet's file name is listed");
 });
 
+// ---------- the grading skill and "behind" (Plan B, Task 13, item 20) ----------
+test("skillLine: published and up to date, behind with the files, none yet, and an unreadable package", () => {
+  assert.strictEqual(NM.skillLine({ names: ["grade-linear-1"], published: true, behind: {}, canPublish: true }), "סקיל הבדיקה grade-linear-1 פורסם ומעודכן");
+  assert.strictEqual(NM.skillLine({ names: ["grade-linear-1"], published: true, behind: { "grade-linear-1": ["פדגוגי/Rubric.md", "Course settings.json"] }, canPublish: true }),
+    "הסקיל מאחור: פדגוגי/Rubric.md, הגדרות הקורס");
+  assert.ok(NM.skillLine({ names: [], published: false, behind: {}, canPublish: true }).startsWith("עוד אין סקיל"));
+  assert.ok(NM.skillLine({ names: [], published: false, behind: {}, canPublish: false }).includes("מחוון שנמסר"));
+  assert.strictEqual(NM.skillLine({ names: [], behind: {}, error: "boom" }), "הסקיל לא נקרא: boom");
+  assert.strictEqual(NM.skillLine(null), "");
+});
+test("skillLine: two packages of one assignment list each changed file once", () => {
+  const s = { names: ["a", "b"], published: true, behind: { a: ["x.md"], b: ["x.md", "y.md"] } };
+  assert.strictEqual(NM.skillLine(s), "הסקיל מאחור: x.md, y.md");
+});
+test("publishNote: a first publish says it writes the standard options, a published one says it keeps its rules", () => {
+  assert.ok(NM.publishNote({ published: false }).includes("grading_options") && NM.publishNote(undefined).includes("grading_options"));
+  assert.ok(NM.publishNote({ published: false }).includes("29.11"));
+  assert.ok(NM.publishNote({ published: true }).includes("בלי לשנות אותם") && !NM.publishNote({ published: true }).includes("grading_options"));
+});
+test("skillFailure: a failed publish after an approval is the approval's result; a failed rebuild is the job's error; nothing while it runs", () => {
+  assert.strictEqual(NM.skillFailure({ job: { kind: "approve", running: false, error: "", result: { skill: { error: "x" } } } }), "x");
+  assert.strictEqual(NM.skillFailure({ job: { kind: "approve", running: false, error: "", result: { skill: { skill: "g", version: 1 } } } }), "");
+  assert.strictEqual(NM.skillFailure({ job: { kind: "publish", running: false, error: "no points", result: null } }), "no points");
+  assert.strictEqual(NM.skillFailure({ job: { kind: "publish", running: true, error: "" } }), "");
+  assert.strictEqual(NM.skillFailure({ job: { kind: "approve", running: false, error: "refused", result: null } }), "");   // the approval's own error is shown by the approve line
+  assert.strictEqual(NM.skillFailure({}), "");
+});
+test("rubricPhase: a rebuild of the skill shows as the publishing phase", () => {
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "publish" }, file: { md: "x", approved: true } }), "publishing");
+});
+test("skillsBehindLine: one assignment or several", () => {
+  assert.ok(NM.skillsBehindLine([{}]).includes("מטלה אחת") && NM.skillsBehindLine([{}, {}, {}]).includes("3 מטלות"));
+});
+test("the rubric screen shows the skill line and 'לבנות שוב' where the rubric is delivered or approved, and the course settings link each assignment", () => {
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  assert.ok(app.includes("${rbSkillHTML(r)}") && (app.match(/\$\{rbSkillHTML\(r\)\}/g) || []).length === 2, "delivered and approved both show it");
+  assert.ok(app.includes('data-act="rb-publish"') && app.includes('case "rb-publish": rbPublish()') && app.includes("NA.publish(A)"));
+  assert.ok(app.includes("NM.publishNote(r.skill)") && app.includes("data-skill-rubric") && app.includes("NM.skillsBehindLine(E.skillsBehind)"));
+});
+
 // ---------- the rubric screen's state (Plan B, Task 4) ----------
 test("rubricPhase: the job here, the draft's step, and the files when there is no draft", () => {
   assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "build" } }), "building");

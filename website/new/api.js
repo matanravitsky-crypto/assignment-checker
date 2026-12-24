@@ -152,6 +152,8 @@
     renderTable: (A) => post("api/new/rubric/render", { course: A.courseFolder, assignment: A.folder }),
     openDraft: (A) => post("api/new/rubric/open", { course: A.courseFolder, assignment: A.folder }),
     setStep: (A, step) => post("api/new/rubric/step", { course: A.courseFolder, assignment: A.folder, step }),
+    // build the assignment's grading skill again from the delivered rubric (202 {job}, followed through `rubric`; its `skill` says when it is behind)
+    publish: (A) => post("api/new/rubric/publish", { course: A.courseFolder, assignment: A.folder }),
     approve: (A, confirmPoints) => post("api/new/rubric/approve", { course: A.courseFolder, assignment: A.folder, ...(confirmPoints != null ? { confirmPoints } : {}) }),
     // a build from y works on this computer (202 {job}; the job is followed through `rubric`). Only after the person's yes: the call
     // always carries confirm: true, so a caller cannot skip it by accident. Resume = the same call with the draft's own y. stop: {stopped}

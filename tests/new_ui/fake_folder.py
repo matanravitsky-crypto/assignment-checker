@@ -13,6 +13,9 @@ moodle/new_folders.open_years opens them), and:
           It has two open remarks on its rubric by OTHER (write_remarks: Rubric remarks/): the approve phase's remarks
           panel lists them, "לכנס את הוועדה" runs a round with fake_role and its patches can be ticked.
           Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
+          Its grading skill is published (write_skill: the package in the course's Grading skills folder, assembled into
+          the temp tree's "installed skills", never ~/.claude/skills) and then its Rubric.md changed: the rubric screen says
+          "הסקיל מאחור" with "לבנות שוב", and a course-settings save lists it.
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
           OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
@@ -248,6 +251,7 @@ def build(target: Path, work_root: Path | None = None) -> Path:
     write_approved_rubric(a0, RUBRIC0)    # approved after the works were graded, as in the real order of things
     write_reference_edits(a0, RUBRIC0)
     write_remarks(a0)
+    write_skill(a0, root, Path(target) / "installed skills")
     for n, who in APPROVED.items():
         note = json.loads((a0 / paths.NOTES / f"{n}.json").read_text(encoding="utf-8"))
         row = grading.read_grades(a0)[n]
@@ -413,6 +417,27 @@ def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
     pdf.close()
     (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).write_text(
         f"- סבב 1: נבנה\n- נמסר ({ME}, 2026-11-19)\n- מאושר ({ME}, 2026-11-19)\n", encoding="utf-8")
+
+
+BEHIND_NOTE = "\nהערה שנוספה אחרי שהסקיל נבנה.\n"      # what write_skill adds to Assignment 0's Rubric.md: the skill is then behind
+
+
+def write_skill(a: Path, root: Path, install_to: Path) -> None:
+    """Publishes Assignment 0's grading skill (tools/assignment_skill.build, as the approval does) into the made-up folder's own
+    "Grading skills" and the temp tree's `install_to`, then changes its Rubric.md, so the rubric screen shows the skill as behind.
+    The factory finds the assignment by its Moodle id under ASSIGNMENT_DATA, which is pointed at this folder only while it builds."""
+    from tools import assignment_skill
+    before = os.environ.get("ASSIGNMENT_DATA")
+    os.environ["ASSIGNMENT_DATA"] = str(root)
+    try:
+        assignment_skill.build(str(grading.read_details(a)["id"]), by=ME, install_to=Path(install_to))
+    finally:
+        if before is None:
+            os.environ.pop("ASSIGNMENT_DATA", None)
+        else:
+            os.environ["ASSIGNMENT_DATA"] = before
+    md = a / paths.PEDAGOGY[1] / paths.RUBRIC_MD
+    md.write_text(md.read_text(encoding="utf-8") + BEHIND_NOTE, encoding="utf-8")
 
 
 def write_remarks(a: Path) -> None:

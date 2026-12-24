@@ -573,7 +573,7 @@ def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built)
     ped = built / fake_folder.LA_ID / fake_folder.GRADED / paths.PEDAGOGY[1]
     md = (ped / paths.RUBRIC_MD).read_text(encoding="utf-8")
     full = json.loads((ped / paths.RUBRIC_NOTES / paths.RUBRIC_JSON).read_text(encoding="utf-8"))
-    assert "rubric.json" in md[:600] and md == skill.load("render_md").render(full)       # Rubric.md is that file, rendered
+    assert "rubric.json" in md[:600] and md == skill.load("render_md").render(full) + fake_folder.BEHIND_NOTE       # Rubric.md is that file, rendered, and the note that makes the skill behind
     assert [q["points"] for q in full["questions"]] == [q["points"] for q in fake_folder.RUBRIC0]
     assert all(s["steps"] and s["errors"] and s["solution"] for q in full["questions"] for s in q["sections"])
     assert all(q["n"] in md for q in full["questions"])
@@ -659,3 +659,21 @@ def test_assignment_1_has_two_sample_works_graded_by_its_draft(built, monkeypatc
     assert any(r["marks"] for r in got["results"]), "the read-only view has marks to draw"
     assert samples.folder("99000002").is_relative_to(work.root()) and not samples.folder("99000002").is_relative_to(built.parent)
     assert not list(a1.glob("Grades*.csv")) and not (a1 / paths.NOTES).exists(), "nothing graded in the shared folder"
+
+
+def test_assignment_0_has_a_published_skill_that_is_behind_its_rubric(built, monkeypatch):
+    """The screen's "הסקיל מאחור": the package is in the made-up folder's own Grading skills, the skill in the temp tree (never
+    ~/.claude/skills), and Rubric.md changed after the build."""
+    from dashboard import new_rubric
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
+    a0 = built / fake_folder.LA_ID / fake_folder.GRADED
+    s = new_rubric.skill_state(a0)
+    assert s["published"] is True and s["canPublish"] is True and "error" not in s
+    (name,) = s["names"]
+    assert s["behind"] == {name: ["פדגוגי/Rubric.md"]}
+    assert (built / fake_folder.LA_ID / paths.GRADING_SKILLS / name / "MANIFEST.json").is_file()
+    installed = built.parent / "installed skills" / name
+    assert (installed / "SKILL.md").is_file() and Path.home() / ".claude" not in installed.parents and built.parent in installed.parents
+    # the other assignments have none, and a rebuild (what "לבנות שוב" does) catches the skill up
+    assert new_rubric.skill_state(built / fake_folder.LA_ID / fake_folder.PULLED)["published"] is False
+    assert (a0 / paths.INFO).read_text(encoding="utf-8").count("grading_options") == 1

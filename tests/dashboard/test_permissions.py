@@ -861,7 +861,8 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/round", {"ids": [SEEDED_REMARK], "confirm": True}),
               ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]}),
               ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"}),
-              ("GET", "/api/new/rubric/samples", None), ("POST", "/api/new/rubric/samples", {"confirm": True})]
+              ("GET", "/api/new/rubric/samples", None), ("POST", "/api/new/rubric/samples", {"confirm": True}),
+              ("POST", "/api/new/rubric/publish", {})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -890,7 +891,8 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/rubric/import",             YES, NO, NO, YES),     # can:rubric (the transcription itself is a fake: see `started`)
                 ("POST", "/api/new/rubric/import-text",        YES, NO, NO, YES),
                 ("GET",  nq("/api/new/rubric/samples", assignment=HW), YES, NO, NO, YES),   # can:rubric (the results of the sample run)
-                ("POST", "/api/new/rubric/samples",            YES, NO, NO, YES)]    # can:rubric (the run itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/samples",            YES, NO, NO, YES),    # can:rubric (the run itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/publish",            YES, NO, NO, YES)]    # can:rubric (the build itself is a fake: see `started`)
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -930,6 +932,10 @@ def started(monkeypatch):
     # five sample works graded by the draft on this computer: the engine is tested in tests/rubric
     from rubric import samples
     monkeypatch.setattr(samples, "run_samples", lambda *a, **k: {"numbers": [], "failed": {}, "stopped": False})
+    # the grading skill of this computer: a fake build (it is tested in tests/dashboard/test_new_rubric.py) that the screen may start
+    from dashboard import new_rubric
+    monkeypatch.setattr(new_rubric, "can_publish", lambda a_dir: None)
+    monkeypatch.setattr(new_rubric, "publish", lambda a_dir, by: {"skill": "grade-fake", "version": 1, "installed": "installed"})
     return got
 
 

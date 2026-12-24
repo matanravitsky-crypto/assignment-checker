@@ -243,6 +243,9 @@ def patch(tmp: Path, claude: str = "none") -> None:
         time.sleep(ROLE_DELAY_S)
         return fake_role(*a, **k)
     new_rubric.role = slow_role
+    from tools import extract_skill
+    extract_skill._commit = lambda: "test-server"       # the skill's manifest asks git, and this process starts none
+    new_rubric.SKILLS_DIR = tmp / "installed skills"     # an approval and "לבנות שוב" assemble the grading skill here, never into ~/.claude/skills
     from rubric import skill as rubric_skill
     rubric_skill.run_script = fake_run_script(rubric_skill.run_script)   # a dilemma decided into a section patches the draft with no process
     onedrive_check._cloud_files = lambda: None

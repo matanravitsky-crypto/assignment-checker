@@ -53,6 +53,17 @@ def fresh_dashboard_state(monkeypatch, tmp_path):
     monkeypatch.setattr(claude_driver, "open_chrome", lambda *a, **k: False)
 
 
+@pytest.fixture(autouse=True)
+def skills_stay_in_tmp(monkeypatch, tmp_path):
+    """An approve job or a publish installs the assignment's grading skill: into a temp folder, never into the real
+    ~/.claude/skills, and a draft package never into the real ~/.grading-skill-drafts (Plan B P15)."""
+    from dashboard import new_rubric
+    from tools import assignment_skill, extract_skill
+    monkeypatch.setattr(extract_skill, "_commit", lambda: "test")      # the skeleton's manifest asks git; no test starts a process
+    monkeypatch.setattr(new_rubric, "SKILLS_DIR", tmp_path / "installed skills")
+    monkeypatch.setattr(assignment_skill, "DRAFTS", tmp_path / "skill drafts")
+
+
 class ConnectedChrome:
     """Claude in Chrome in the tests: the extension is connected and Moodle is logged in."""
     answer = {"chrome": True, "moodle": True, "message": "Chrome ו-Moodle מוכנים.", "answered": True}
@@ -103,6 +114,7 @@ def root(tmp_path, monkeypatch):
     write_key(a, rows)
     (a / "Moodle download 2026-10-21 16-28.zip").write_bytes(b"original download")
     monkeypatch.setenv("ASSIGNMENT_CHECKER_ROOT", str(course_folder))
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(r))      # as web_server.serve sets it at start: the factory finds assignments by it
     return r
 
 

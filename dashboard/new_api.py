@@ -275,7 +275,9 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             if "assignment" in body:
                 return _err(NO_ASSIGNMENT_HERE)
             course_dir = _course_dir(root, body.get("course"))
-            return course_settings.save(course_dir, actions.me()["name"], body.get("settings")), OK
+            from . import new_rubric
+            saved = course_settings.save(course_dir, actions.me()["name"], body.get("settings"))
+            return {**saved, "skillsBehind": new_rubric.skills_behind(course_dir)}, OK   # the grading skills that do not have these settings yet
         if path == "/api/new/details":
             return _details(root, body)
         if path == "/api/new/course-settings/understand":

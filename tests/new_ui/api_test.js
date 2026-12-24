@@ -434,6 +434,13 @@ testAsync("samples: GET api/new/rubric/samples with the course and the assignmen
   assert.deepStrictEqual(JSON.parse(p.opts.body), { course: A.courseFolder, assignment: A.folder, confirm: true });
   assert.deepStrictEqual(JSON.parse(q.opts.body), { course: A.courseFolder, assignment: A.folder, confirm: true, numbers: ["0004", "0011"] });
 });
+testAsync("publish: POST api/new/rubric/publish with the course and the assignment and nothing else", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
+  const [p] = await asked(async () => { await NA.publish(A); });
+  assert.strictEqual(p.url, "/api/new/rubric/publish");
+  assert.strictEqual(p.opts.method, "POST");
+  assert.deepStrictEqual(JSON.parse(p.opts.body), { course: A.courseFolder, assignment: A.folder });
+});
 testAsync("tex: GET api/new/tex; the check POSTs {}; the install POSTs the yes and nothing else", async () => {
   const [t, c, i] = await asked(async () => { await NA.tex(); await NA.texCheck(); await NA.texInstall(); });
   assert.strictEqual(t.url, "/api/new/tex");

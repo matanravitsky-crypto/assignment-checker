@@ -772,9 +772,9 @@
     dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
     samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
-    publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
-    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -974,6 +974,17 @@
   }
 
   // ---------- the table editor, reopening and approve (rubric/edit.py; GET/POST api/new/rubric/table, open, render, approve, discard) ----------
+  // the grading skill of the assignment (state.skill): its line, why the last build left none, and "לבנות שוב"; shown where the rubric is
+  // delivered or approved (the approval stands when the build fails)
+  function rbSkillHTML(r) {
+    const s = r.skill || {}, behind = Object.keys(s.behind || {}).length > 0, fail = NM.skillFailure(r);
+    const off = S.rb.busy || !s.canPublish;
+    return `<div class="rb-skill" role="group" aria-label="סקיל הבדיקה">
+      ${fail ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line"><b>הסקיל לא נבנה.</b> ${esc(fail)}${(r.job && r.job.kind === "approve") ? "<br>האישור נשאר בתוקף." : ""}</div></div>` : ""}
+      <div class="banner ${behind || s.error ? "warn" : ""}" role="status">${behind || s.error ? ICON.warn : ICON.check}<div id="rb-skill-line">${esc(NM.skillLine(s))}</div>
+        <button class="btn secondary small" data-act="rb-publish" ${off ? "disabled" : ""} ${s.canPublish ? "" : 'title="צריך מחוון שנמסר ומזהה של המטלה במודל"'}>לבנות שוב</button></div></div>`;
+  }
+  const rbPublish = () => rbDo("publish", async (A) => { await NA.publish(A); toast("בונים את הסקיל. אפשר לצאת מהעמוד."); });
   const rbJobError = (r) => {
     const j = r.job && r.job.kind === "approve" ? r.job : null;
     const text = j && (j.error || (j.result && j.result.draftError));
@@ -1152,6 +1163,7 @@
     const dirty = tbDirty() ? [{ text: "יש שינויים שלא נשמרו: שומרים לפני האישור", blocking: true }] : [];
     return `<div class="tb-gates">${[...dirty, ...gates].map((g) => `<p class="${g.blocking ? "warn-text" : "hint"}" style="margin:4px 0">${g.blocking ? ICON.warn : ICON.check} ${esc(g.text)}</p>`).join("")}</div>
       ${rbJobError(r)}
+      <p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>
       <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
         <button class="btn" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
   }
@@ -3576,6 +3588,8 @@
         ${C ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>${esc(C.by || "מישהו בצוות")} שמר/ה את הגדרות הקורס${C.at ? ` ב-${esc(whenLtr(C.at))}` : ""}, אחרי שהדף נפתח.</b> השינויים שלך עוד לא נשמרו.</div>
           <div class="cs-bar-row"><button class="btn secondary small" data-act="cs-take" ${E.busy ? "disabled" : ""}>לבטל את שלי ולטעון את מה שנשמר</button><button class="btn primary small" data-act="cs-force" ${E.busy ? "disabled" : ""}>לשמור את שלי במקום</button></div></div>` : ""}
         ${E.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נשמר.</b> ${esc(E.error)}</div></div>` : ""}
+        ${(E.skillsBehind || []).length ? `<div class="banner warn" role="status" id="cs-skills-behind">${ICON.warn}<div><b>${NM.skillsBehindLine(E.skillsBehind)}</b>
+          ${E.skillsBehind.map((x) => `<button type="button" class="link" data-skill-rubric="${esc(x.assignment)}">${esc(x.assignment)}</button> <small class="muted">(${esc(x.changes.map(NM.skillChange).join(", "))})</small>`).join(" · ")}</div></div>` : ""}
         ${E.notice ? `<div class="banner" role="status">${ICON.warn}<div>${esc(E.notice)}</div><button type="button" class="icon-act" data-act="cs-notice-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
         <div class="cs-bar-row"><span class="${dirty ? "warn-text" : "muted"}" role="status">${status}</span>
           ${dirty && !E.busy ? `<button class="btn ghost" data-act="cs-undo">ביטול השינויים</button>` : ""}
@@ -3643,6 +3657,7 @@
       }
       const saved = await NA.saveCourseSettings(folder, body);
       E.base = saved; E.draft = NM.csDraft(saved); E.conflict = null;
+      E.skillsBehind = Array.isArray(saved.skillsBehind) ? saved.skillsBehind : [];   // the grading skills that do not have these settings yet
       S.cset[folder] = { data: saved };  // the grading page's line
       if (saved.by && saved.by !== myName()) {
         E.notice = `נשמר, אבל ההגדרות ש${saved.by} שמר/ה${saved.at ? ` ב-${whenLtr(saved.at)}` : ""} חדשות יותר, ולכן הן שבתוקף ומוצגות כאן.`;
@@ -4477,6 +4492,12 @@
 
     const cc = t.closest("[data-course]");
     if (cc) { setSel(NM.chooseCourse(S.state, sel(), cc.dataset.course)); S.work = null; }
+    const sk = t.closest("[data-skill-rubric]");     // a skill that is behind (course settings): that assignment's rubric screen, where "לבנות שוב" is
+    if (sk) {
+      const to = courseAsgs().find((a) => a.folder === sk.dataset.skillRubric);
+      if (to) { setSel(NM.chooseAssignment(S.state, sel(), to.id)); S.work = null; location.hash = "#rubric"; }
+      return;
+    }
     const ar = t.closest("[data-asg]");
     // a row of the course page goes to the assignment's board; on the board itself (chooseView) the hash is already #home
     if (ar) { setSel(NM.chooseAssignment(S.state, sel(), ar.dataset.asg)); S.work = null; if (route() === "home") render(); else location.hash = "#home"; return; }
@@ -4658,6 +4679,7 @@
       case "tb-render": tbRender(); return;
       case "rb-approve": case "rb-approve-asis": rbApprove(); return;
       case "rb-open": rbOpen(); return;
+      case "rb-publish": rbPublish(); return;
       case "rb-discard": rbDiscard(); return;
       case "tex-check": texAct("check"); return;
       case "tex-install": texAct("install"); return;

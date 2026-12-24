@@ -1599,7 +1599,7 @@
     r = r || {};
     const job = r.job, d = r.draft && !r.draft.error && !r.draft.orphan ? r.draft : null, f = r.file || {};
     if (job && job.running && job.kind === "build") return "building";
-    if (job && job.running && job.kind === "approve") return "publishing";
+    if (job && job.running && (job.kind === "approve" || job.kind === "publish")) return "publishing";
     if (job && job.running && job.kind === "import") return "importing";                 // an existing rubric being read: its own phase (never a build, an approve or an approved draft)
     if (!r.lock && r.draft && !r.draft.error && !r.draft.orphan && r.draft.step === "importing") return "importing";   // the same, after a restart or a failed run: the screen says so and offers a new try (a lock with no job here is another computer's run: "elsewhere" below)
     if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
@@ -1608,6 +1608,35 @@
     if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
     if (!f.md && !f.pdf) return "start";
     return f.approved ? "approved" : "delivered";
+  }
+  // ---------- the grading skill of the assignment (GET api/new/rubric `skill`, POST publish; Plan B Task 13, item 20) ----------
+  // what changed since the skill was built, as files a person knows: the course's settings are the one file with a name of their own
+  const skillChange = (c) => (c === "Course settings.json" ? "הגדרות הקורס" : String(c));
+  // one line on the screen: published and up to date, behind (which files), none yet, or why it cannot be read
+  function skillLine(s) {
+    if (!s) return "";
+    if (s.error) return `הסקיל לא נקרא: ${s.error}`;
+    const names = s.names || [], behind = s.behind || {};
+    if (!names.length) return s.canPublish ? "עוד אין סקיל בדיקה למטלה הזו" : "עוד אין סקיל בדיקה למטלה הזו (אפשר לבנות אחרי שיש מחוון שנמסר ומזהה במודל)";
+    const lagging = names.filter((n) => (behind[n] || []).length);
+    if (!lagging.length) return `סקיל הבדיקה ${names.join(", ")} פורסם ומעודכן`;
+    return `הסקיל מאחור: ${[...new Set(lagging.flatMap((n) => behind[n]))].map(skillChange).join(", ")}`;
+  }
+  // after a course-settings save: the skills of the course that do not have the saved settings yet (the save's `skillsBehind`)
+  const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המחוון של המטלה (לבנות שוב).`;
+  // before the approve click: a FIRST publish writes the team's standard grading options into the assignment's details; one that
+  // already has a skill keeps its rules (assignment_skill.build / standard_options)
+  const SKILL_FIRST = "הסקיל של המטלה הזו עוד לא פורסם. הפרסום הראשון כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות (grading_options, ההחלטות של 29.11–1.12): הערות שלמות במקומן, בדיקה ידנית רק כשהספק בניקוד גדול, עמוד ארוך אחד לא נבדק, ועוד.";
+  const SKILL_KEEPS = "למטלה הזו כבר יש סקיל מפורסם: הוא נבנה מחדש עם אותם כללי בדיקה, בלי לשנות אותם.";
+  const publishNote = (s) => (s && s.published ? SKILL_KEEPS : SKILL_FIRST);
+  // why the last approve or publish of this computer did not leave a skill, or "": the approval itself stands (approve's `skill.error`), the
+  // build's own refusal is the publish job's error
+  function skillFailure(r) {
+    const j = r && r.job;
+    if (!j || j.running) return "";
+    if (j.kind === "publish") return j.error || "";
+    if (j.kind === "approve" && !j.error && j.result && j.result.skill && j.result.skill.error) return j.result.skill.error;
+    return "";
   }
   // ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; Plan B Task 12, item 19) ----------
   const SAMPLE_COST = "≈ $0.6–1.1 לעבודה";              // rubric.samples.COST: shown before the click (ruling 12: whoever clicks pays)
@@ -1936,7 +1965,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

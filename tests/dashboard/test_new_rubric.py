@@ -1358,3 +1358,153 @@ def test_the_samples_route_is_listed_as_a_full_string():
     from pathlib import Path
     source = Path(new_rubric.__file__).read_text(encoding="utf-8")
     assert '"/api/new/rubric/samples"' in source and "/api/new/rubric/samples" in new_rubric.WRITES
+
+
+
+# ---------- approve publishes the grading skill; the screen says when it is behind (Task 13, item 20) ----------
+def skill_of(server):
+    return state(server)[1]["skill"]
+
+
+def approve_it(server, **body):
+    st, got = act(server, "approve", **body)
+    assert st == 202, got
+    return finished(server)
+
+
+def details_of(a_dir) -> dict:
+    return json.loads((a_dir / paths.INFO).read_text(encoding="utf-8"))
+
+
+def test_the_tests_never_reach_the_real_skills_folders(tmp_path):
+    from tools import assignment_skill
+    assert tmp_path in new_rubric.SKILLS_DIR.parents and tmp_path in assignment_skill.DRAFTS.parents
+
+
+def test_before_any_approval_nothing_is_published_and_a_first_publish_is_marked(server, a_dir, hw_draft):
+    s = skill_of(server)
+    assert s["names"] == [] and s["published"] is False and s["behind"] == {} and s["canPublish"] is False
+    assert "error" not in s
+
+
+def test_approve_publishes_the_skill(server, root, a_dir, hw_draft):
+    assert "grading_options" not in details_of(a_dir)
+    job = approve_it(server)
+    assert job["error"] == "" and job["result"]["skill"].get("version") == 1, job["result"]
+    name = job["result"]["skill"]["skill"]
+    assert name.startswith("grade-linear-0-") and job["result"]["skill"]["installed"] == "installed"
+    s = skill_of(server)
+    assert s["names"] == [name] and s["published"] is True and s["behind"] == {} and s["canPublish"] is True
+    assert (root / COURSE / "Grading skills" / name / "MANIFEST.json").is_file()              # the package is in the course folder
+    assert (new_rubric.SKILLS_DIR / name / "SKILL.md").is_file()                                # the skill is on this computer, in the temp folder
+    assert "grading_options" in details_of(a_dir)                                              # a FIRST publish writes the standard options (P19)
+
+
+def test_a_changed_rubric_makes_the_skill_behind_and_building_again_catches_it_up(server, a_dir, hw_draft):
+    name = approve_it(server)["result"]["skill"]["skill"]
+    options = details_of(a_dir)["grading_options"]
+    md = a_dir / "פדגוגי" / "Rubric.md"
+    md.write_text(md.read_text(encoding="utf-8") + "\nשורה חדשה\n", encoding="utf-8")
+    s = skill_of(server)
+    assert list(s["behind"]) == [name] and s["behind"][name] == ["פדגוגי/Rubric.md"]
+    st, got = act(server, "publish")
+    assert st == 202 and got["job"]["kind"] == "publish"
+    job = finished(server, "publish")
+    assert job["error"] == "" and job["result"]["version"] == 2 and job["result"]["skill"] == name
+    assert job["result"]["installed"] == "updated"
+    assert skill_of(server)["behind"] == {}
+    assert details_of(a_dir)["grading_options"] == options                                      # an assignment with a skill keeps its rules
+
+
+def test_a_windows_refusal_of_the_last_rename_is_tried_again_and_the_version_goes_on(server, a_dir, hw_draft, monkeypatch):
+    from pathlib import Path
+    name = approve_it(server)["result"]["skill"]["skill"]
+    real, refused = Path.rename, []
+
+    def rename(self, target):
+        if self.name == name + ".tmp" and not refused:       # the indexer holds the new package once
+            refused.append(self)
+            raise PermissionError(5, "Access is denied")
+        return real(self, target)
+    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr(new_rubric, "PUBLISH_PAUSE_S", 0)
+    assert act(server, "publish")[0] == 202
+    job = finished(server, "publish")
+    assert refused and job["error"] == "" and job["result"]["version"] == 2 and job["result"]["skill"] == name
+    assert skill_of(server)["behind"] == {} and skill_of(server)["names"] == [name]
+
+
+def test_a_failed_publish_keeps_the_approval(server, a_dir, hw_draft, monkeypatch):
+    from tools import assignment_skill
+
+    def refuse(*a, **k):
+        raise SystemExit("x")
+    monkeypatch.setattr(assignment_skill, "build", refuse)
+    job = approve_it(server)
+    assert job["error"] == "" and job["result"]["skill"] == {"error": "x"}                      # the approval stands, the error is the result's
+    assert "מאושר" in (notes(a_dir) / paths.RUBRIC_LOG).read_text(encoding="utf-8")
+    now = state(server)[1]
+    assert now["file"]["approved"] is True and now["draft"] is None
+    assert now["skill"]["names"] == [] and now["skill"]["published"] is False and now["skill"]["canPublish"] is True
+    st, got = act(server, "publish")                                                            # "לבנות שוב" says the same, as its own job
+    assert st == 202
+    again = finished(server, "publish")
+    assert again["error"] == "x" and again["result"] is None
+
+
+def test_an_assignment_without_a_moodle_id_cannot_publish(server, a_dir, hw_draft):
+    approve_it(server)
+    info = details_of(a_dir)
+    del info["id"]
+    (a_dir / paths.INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    assert skill_of(server)["canPublish"] is False
+    before = new_jobs.get(new_jobs.key_of(a_dir))
+    st, got = act(server, "publish")
+    assert st == 400 and "מזהה" in got["error"]
+    assert new_jobs.get(new_jobs.key_of(a_dir)) is before                                       # no job started
+
+
+def test_an_assignment_with_no_delivered_rubric_cannot_publish(server, a_dir):
+    assert skill_of(server)["canPublish"] is False
+    st, got = act(server, "publish")
+    assert st == 400 and "מחוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
+
+
+def test_publishing_waits_for_a_job_and_for_another_computer(server, a_dir, hw_draft):
+    approve_it(server)
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = act(server, "publish")
+    assert st == 409 and "נועה (OTHER-PC-9)" in got["error"]
+    (notes(a_dir) / paths.RUBRIC_LOCK).unlink()
+    job = new_jobs.start("build", new_jobs.key_of(a_dir), lambda j: threading.Event().wait(5))
+    assert act(server, "publish")[0] == 409
+    job.stop.set()
+
+
+def test_an_imported_rubric_is_published_though_it_has_no_rubric_json(server, importable, fake_claude):
+    text = _import_md(points=(20, 20, 20, 20, 20))
+    import_it(server, text)
+    finished(server, "import")
+    job = approve_it(server, confirmPoints=0)
+    assert job["error"] == "" and "skill" in job["result"]["skill"] and "error" not in job["result"]["skill"], job["result"]
+    assert not (notes(importable) / paths.RUBRIC_JSON).exists()
+    s = skill_of(server)
+    assert s["published"] is True and s["behind"] == {} and state(server)[1]["imported"] is True
+
+
+def test_the_course_settings_save_lists_the_skills_that_are_behind(server, a_dir, hw_draft):
+    st, got = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {"level": "normal"}}, HDR)
+    assert st == 200 and got["skillsBehind"] == []                                              # no skill yet: nothing behind
+    name = approve_it(server)["result"]["skill"]["skill"]
+    st, got = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {"level": "normal"}}, HDR)
+    assert got["skillsBehind"] == []                                                            # saved the same: no change
+    st, got = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {"level": "strict"}}, HDR)
+    assert st == 200 and got["level"] == "strict"
+    assert got["skillsBehind"] == [{"assignment": HW, "skill": name, "changes": ["Course settings.json"]}]
+    assert list(skill_of(server)["behind"]) == [name]
+
+
+def test_the_publish_route_is_listed_as_a_full_string():
+    from pathlib import Path
+    source = Path(new_rubric.__file__).read_text(encoding="utf-8")
+    assert '"/api/new/rubric/publish"' in source and "/api/new/rubric/publish" in new_rubric.WRITES

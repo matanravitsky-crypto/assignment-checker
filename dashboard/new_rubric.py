@@ -24,7 +24,10 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `samples`: rubric.samples.view without its results (count, numbers, at, by, failed, stopped, finished, touched, older, next, cost,
   error?):
   the last run of sample works on THIS computer (they are kept in its local work folder, never in the shared one).
-Later tasks add `skill` and `calibration`.
+- `skill`: skill_state(): {"names": the published packages of the assignment, "published": there is one, "behind": {name: [what changed
+  since it was built]} (tools.assignment_skill.stale: hashes the few files of the assignment's folder, so it is computed only when a
+  package exists), "canPublish": a Moodle id and a delivered Rubric.md, "error"?: why the packages cannot be read}.
+Later tasks add `calibration`.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
@@ -35,6 +38,12 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
   "approve" (202) that delivers, writes the approval line, deletes the pages and throws the draft away; what only the delivery
   finds (the official key, zero points) is the job's error;
+- POST /api/new/rubric/publish (`can:rubric`): "לבנות שוב": a job of kind "publish" (202 {job}) that builds the assignment's grading skill package
+  from the delivered rubric (tools.assignment_skill.build: into the course's Grading skills folder, assembled into SKILLS_DIR, default
+  ~/.claude/skills) and answers {skill, version, installed}. The approve job calls the same function after the delivery: a failed build
+  keeps the approval and is the result's `skill: {error}`. A FIRST publish writes the standard `grading_options` into the assignment's
+  details; an assignment with a published skill keeps its rules (the factory's own rule). 400 before a job when `canPublish` is false
+  (no Moodle id, nothing delivered) or the build refuses (the text of its SystemExit); 409 as the other jobs;
 - GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
   {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
   while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
@@ -82,6 +91,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import time
 from http import HTTPStatus
 from pathlib import Path
 
@@ -95,6 +105,10 @@ from . import actions, new_jobs
 OK, BAD, NOT_FOUND, CONFLICT = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT
 ACCEPTED = HTTPStatus.ACCEPTED
 RUBRIC, TEX = "/api/new/rubric", "/api/new/tex"
+SKILLS_DIR: Path | None = None     # where a published skill is installed on this computer (None: ~/.claude/skills); the tests point it at a temp folder
+PUBLISH_TRIES, PUBLISH_PAUSE_S = 3, 1.0
+NO_ID = "אי אפשר לפרסם סקיל: למטלה אין מזהה במודל (Moodle id)"
+NOT_DELIVERED = "אי אפשר לפרסם סקיל: עדיין אין מחוון שנמסר (פדגוגי/Rubric.md)"
 NOT_HERE = "הכתובת לא נמצאה"
 TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
 DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
@@ -102,7 +116,7 @@ WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/op
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
           "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
           "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text",
-          "/api/new/rubric/samples")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/samples", "/api/new/rubric/publish")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
@@ -209,6 +223,112 @@ def _samples_view(a_dir: Path) -> dict:
     return {k: v for k, v in got.items() if k != "results"}
 
 
+def can_publish(a_dir: Path) -> str | None:
+    """None when the assignment's grading skill can be built, else the Hebrew line that says why not."""
+    if not (grading.read_details(a_dir) or {}).get("id"):
+        return NO_ID
+    if not (draft.pedagogy_dir(a_dir) / paths.RUBRIC_MD).is_file():
+        return NOT_DELIVERED
+    return None
+
+
+def skill_state(a_dir: Path) -> dict:
+    """The assignment's grading skill (tools/assignment_skill.py): the packages published for it, which of them are behind the
+    assignment's folder now (stale: files whose bytes differ, and the course's settings), and whether one can be built. It reads only;
+    `stale` hashes the few files of the folder, so nothing is hashed for an assignment with no package."""
+    from tools import assignment_skill
+    out = {"names": [], "published": False, "behind": {}, "canPublish": can_publish(a_dir) is None}
+    try:
+        names = assignment_skill.published_for(a_dir)
+        root = assignment_skill.packages_dir_of(a_dir)
+        out["names"], out["published"] = names, bool(names)
+        for name in names:
+            changes = assignment_skill.stale(root / name)
+            if changes:
+                out["behind"][name] = changes
+    except (OSError, ValueError, SystemExit) as e:        # a package that cannot be read says so; the rest of the state still answers
+        out["error"] = str(e) or type(e).__name__
+    return out
+
+
+def skills_behind(course_dir: Path) -> list[dict]:
+    """The grading skills of a course that are behind their assignments or the course's settings: [{assignment, skill, changes}],
+    for the course-settings save (a change of the settings is a change the skills do not have yet)."""
+    from tools import assignment_skill
+    out = []
+    root = Path(course_dir) / paths.GRADING_SKILLS
+    for package in sorted(root.iterdir()) if root.is_dir() else []:
+        try:
+            m = assignment_skill._manifest(package)
+            if m is None:
+                continue
+            changes = assignment_skill.stale(package)
+        except (OSError, ValueError, KeyError, SystemExit):
+            continue
+        if changes:
+            out.append({"assignment": str(m.get("assignment", "")).rsplit("/", 1)[-1], "skill": package.name, "changes": changes})
+    return out
+
+
+def _finish_after_denied(a_dir: Path, denied: PermissionError) -> dict:
+    """Windows (an indexer or OneDrive holding a folder for a moment) can refuse the last step of `build`, the rename of the finished
+    package into place, after the old package was removed. The finished package waits next to it as `<name>.tmp`: the rename is tried
+    again from it (a build from the start would forget the old version number), then the skill is assembled as build does."""
+    from tools import assignment_skill
+    dest = assignment_skill.packages_dir_of(a_dir) / assignment_skill.default_name(a_dir)
+    tmp = dest.with_name(dest.name + ".tmp")
+    if not (tmp / assignment_skill.MANIFEST).is_file():
+        raise ValueError(f"בניית הסקיל נכשלה: {denied}") from denied
+    for attempt in range(PUBLISH_TRIES):
+        try:
+            tmp.rename(dest)
+            break
+        except OSError as e:
+            if attempt + 1 == PUBLISH_TRIES:
+                raise ValueError(f"בניית הסקיל נכשלה, Windows לא נתנה לשנות את התיקייה ({e}): אפשר לנסות שוב") from e
+            time.sleep(PUBLISH_PAUSE_S)
+    manifest = assignment_skill._manifest(dest) or {}
+    return {"skill": manifest.get("skill", dest.name), "version": manifest.get("version"),
+            "installed": assignment_skill.install_one(dest, SKILLS_DIR)}
+
+
+def publish(a_dir: Path, by: str) -> dict:
+    """Builds the assignment's grading skill from its delivered rubric and installs it on this computer (SKILLS_DIR). The refusals of
+    the factory (SystemExit with a text) are ValueErrors here, so the route and the approve job tell them like any other 400."""
+    from tools import assignment_skill
+    moodle_id = (grading.read_details(a_dir) or {}).get("id")
+    if not moodle_id:
+        raise ValueError(NO_ID)
+    try:
+        built = assignment_skill.build(str(moodle_id), by=by, install_to=SKILLS_DIR)
+    except SystemExit as e:
+        raise ValueError(str(e.code) if e.code else "בניית הסקיל נכשלה") from e
+    except PermissionError as e:
+        built = _finish_after_denied(a_dir, e)
+    return {"skill": built["skill"], "version": built["version"], "installed": built["installed"]}
+
+
+def _publish(a_dir: Path) -> tuple[dict, HTTPStatus]:
+    """POST publish: "לבנות שוב". Refused before a job starts when nothing can be built."""
+    why = can_publish(a_dir)
+    if why:
+        return _err(why)
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        job.step("publishing", 0, 0, "בונים את סקיל הבדיקה…")
+        return publish(a_dir, by)
+    job = new_jobs.start("publish", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
 def state(root: Path, a_dir: Path) -> dict:
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     moodle_id = str(moodle_id) if moodle_id else None
@@ -221,6 +341,7 @@ def state(root: Path, a_dir: Path) -> dict:
            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
            "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": [], "samples": _samples_view(a_dir),
            "imported": importing.delivered_import(a_dir)}      # the delivered rubric came from an import: no table to reopen, no round
+    out["skill"] = skill_state(a_dir)
     try:
         out["rounds"] = rounds.read_all(a_dir)
     except ValueError as e:
@@ -455,7 +576,7 @@ def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
 
     def run(job):
         job.step("publishing", 0, 0, "מוסרים את המחוון לתיקיית פדגוגי…")
-        return edit.approve(a_dir, by, confirm_points=confirm, grading_now=here)
+        return edit.approve(a_dir, by, confirm_points=confirm, grading_now=here, publish=lambda d, b: publish(d, b))
     job = new_jobs.start("approve", new_jobs.key_of(a_dir), run, str(moodle_id) if moodle_id else None)
     return {"job": job.view()}, ACCEPTED
 
@@ -604,6 +725,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _import_text(a_dir, body)
             if path == "/api/new/rubric/samples":
                 return _samples(a_dir, body)
+            if path == "/api/new/rubric/publish":
+                return _publish(a_dir)
     except Exception as e:
         told = error_of(e)
         if told is None:
