@@ -10,6 +10,8 @@ moodle/new_folders.open_years opens them), and:
   "Assignment 0 - Sets and Complex Numbers": 24 works, all graded by the real grading.grade_assignment with
           a fake Claude (fake_answer): points, marks and "needs a person" vary; 14 graded by ME and 10 by OTHER,
           4 approved, 2 of them returned to Moodle, 4 wait for a person (an unreadable part).
+          It has two open remarks on its rubric by OTHER (write_remarks: Rubric remarks/): the approve phase's remarks
+          panel lists them, "לכנס את הוועדה" runs a round with fake_role and its patches can be ticked.
           Its works 0011 and 0012 are the same file: the copying check ran, with that one strong pair.
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
@@ -240,6 +242,7 @@ def build(target: Path) -> Path:
                                      ask=lambda req, s=seed, u=(n in UNREADABLE): fake_answer(s, RUBRIC0, u))
     write_approved_rubric(a0, RUBRIC0)    # approved after the works were graded, as in the real order of things
     write_reference_edits(a0, RUBRIC0)
+    write_remarks(a0)
     for n, who in APPROVED.items():
         note = json.loads((a0 / paths.NOTES / f"{n}.json").read_text(encoding="utf-8"))
         row = grading.read_grades(a0)[n]
@@ -380,6 +383,17 @@ def write_approved_rubric(a: Path, rubric: list[dict]) -> None:
     pdf.close()
     (ped / paths.RUBRIC_NOTES / paths.RUBRIC_LOG).write_text(
         f"- סבב 1: נבנה\n- נמסר ({ME}, 2026-11-19)\n- מאושר ({ME}, 2026-11-19)\n", encoding="utf-8")
+
+
+def write_remarks(a: Path) -> None:
+    """Two open remarks on Assignment 0's approved rubric, written by OTHER (rubric/remarks.py: one file per writer, his own):
+    one that came from a grading edit of work 0007 and one from a sample work, made-up text. The rubric screen lists them, and a
+    round (the test server's fake Claude) proposes a patch on the sections they name, which a person ticks."""
+    from rubric import remarks
+    remarks.add(a, OTHER, "ההורדה על חוסר נימוק להכלה גבוהה מדי: ההוכחה נכונה והנימוק חסר רק במעבר האחרון",
+                number="0007", q=RUBRIC0[0]["label"], letter="א", source="review")
+    remarks.add(a, OTHER, "חסרה במחוון דרך פתרון שלישית לשורשים: הצבה ישירה בנוסחת דה-מואבר",
+                q=RUBRIC0[3]["label"], letter="א", source="sample")
 
 
 def write_reference_edits(a: Path, rubric: list[dict]) -> None:

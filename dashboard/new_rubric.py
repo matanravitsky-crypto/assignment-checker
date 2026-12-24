@@ -18,7 +18,10 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `tex`: tex_view(): rubric.tex.ready() ({found, checked, ok, message}) with `install` and `check`, the views of this computer's
   MiKTeX install and check jobs (None when none ran; they are computer-wide, so never the `job` field).
 - `dilemmas`: {"open", "decided"} of Working notes/Dilemmas.json (`error` when it cannot be read).
-Later tasks add `remarks`, `rounds`, `samples`, `skill` and `calibration`.
+- `remarks`: {"open": [remark...], "handled": n} of every writer's file in Working notes/Rubric remarks/ (rubric/remarks.py), or `error`;
+- `rounds`: the remark rounds of the draft (Draft/Rounds/round-N.json: n, at, by, remarks, voices, patches, questions, accepted,
+  withoutPages), oldest first; `roundsError` says when a file cannot be read.
+Later tasks add `samples`, `skill` and `calibration`.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
@@ -38,6 +41,15 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   computer's run holds the assignment, and while a job runs here. A draft stopped at step "building" resumes with the same y
   (the same route; build.run refuses another y). POST .../stop: asks the running job to stop, {"stopped": true | false}; what was
   done is kept and the draft waits at "building";
+- POST /api/new/rubric/remark {text, number?, q?, letter?, source?} (`can:review`, as grading's own edit is): a remark on the rubric,
+  written in the writer's own file (400 for an empty or over-long text or an unknown source; 409 with who and since while another
+  computer builds, or the names of an OneDrive conflict copy); the text loses the names of its work, emails and ID numbers;
+- POST /api/new/rubric/round {ids, confirm: true} (`can:rubric`): a committee round on those open remarks, as a job of kind "round"
+  (202 {job}; rubric/rounds.py `run_round` on its own thread: it opens a draft when the rubric is approved and none is open).
+  Only after the person's yes (the cost is shown first, ruling 12). 400 for ids that are not open remarks, 409 while a job runs here
+  or another computer holds the assignment;
+- POST /api/new/rubric/patches {round, accept: [index...]} (`can:rubric`): applies the ticked patches of a round to the draft
+  (rubric/patches.py, the PDF is built again in the request) and answers {lines, round, rounds}; 409 when a patch no longer fits;
 - POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
   computer's run holds it or a job here runs.
 """
@@ -49,7 +61,7 @@ from pathlib import Path
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, materials, patches, pdf, tex, work
+from rubric import build, deliver, dilemmas, draft, edit, materials, patches, pdf, remarks, rounds, tex, work
 
 from . import actions, new_jobs
 
@@ -61,9 +73,11 @@ TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide
 DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
-          "/api/new/rubric/stop")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
+          "/api/new/rubric/patches")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
+ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -144,6 +158,15 @@ def _dilemmas_view(a_dir: Path) -> dict:
         return {"open": 0, "decided": 0, "error": str(e)}
 
 
+def _remarks_view(a_dir: Path) -> dict:
+    """{"open", "handled"} of the remarks of every writer; a file that cannot be read says so."""
+    try:
+        every, handled = remarks.read(a_dir)
+    except ValueError as e:
+        return {"open": [], "handled": 0, "error": str(e)}
+    return {"open": [r for r in every if r.get("id") not in handled], "handled": len(handled)}
+
+
 def state(root: Path, a_dir: Path) -> dict:
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     moodle_id = str(moodle_id) if moodle_id else None
@@ -152,9 +175,14 @@ def state(root: Path, a_dir: Path) -> dict:
     if approved is not None:
         file["approved"] = approved
     job = new_jobs.get(new_jobs.key_of(a_dir))
-    return {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
-            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
-            "dilemmas": _dilemmas_view(a_dir)}
+    out = {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
+           "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
+           "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": []}
+    try:
+        out["rounds"] = rounds.read_all(a_dir)
+    except ValueError as e:
+        out["roundsError"] = str(e)
+    return out
 
 
 def _named_assignment_exists(root: Path, course, assignment) -> None:
@@ -241,6 +269,61 @@ def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return _dilemmas(a_dir, item=item), OK
 
 
+def _text_or_none(body: dict, key: str):
+    value = body.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{key} הוא טקסט")
+    return value
+
+
+def _remark(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST remark {text, number?, q?, letter?, source?}: the remark as saved, and the open list as it is now."""
+    text = body.get("text")
+    if not isinstance(text, str):
+        return _err("חסר טקסט להערה")
+    got = remarks.add(a_dir, _name(), text, number=_text_or_none(body, "number"), q=_text_or_none(body, "q"),
+                      letter=_text_or_none(body, "letter"), source=_text_or_none(body, "source") or "rubric")
+    return {"remark": got, "remarks": _remarks_view(a_dir)}, OK
+
+
+def _round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST round {ids, confirm: true}: everything that can be refused is refused here, before a job starts; the job then runs
+    `rounds.run_round` (it opens a draft when the rubric is approved and none is open)."""
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        return _err("ids הם רשימה של מזהי הערות פתוחות")
+    if body.get("confirm") is not True:
+        return _err(ROUND_NEEDS_YES)
+    have = {r.get("id") for r in remarks.open_remarks(a_dir)}
+    gone = [i for i in ids if i not in have]
+    if gone:
+        return _err(f"ההערות האלה לא פתוחות (אולי כבר טופלו): {', '.join(gone)}")
+    if draft.read_state(a_dir) is None and not (draft.notes_dir(a_dir) / paths.RUBRIC_JSON).is_file():
+        return _err(rounds.NO_TABLE)
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        return rounds.run_round(a_dir, ids, job, by=by, role=role)
+    job = new_jobs.start("round", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
+def _patches(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST patches {round, accept}: the ticked patches of the round go into the draft (the PDF is built again here)."""
+    n, picked = body.get("round"), body.get("accept")
+    if isinstance(n, bool) or not isinstance(n, int) or not isinstance(picked, list):
+        return _err("round הוא מספר הסבב ו-accept רשימה של מספרי תיקונים")
+    done = rounds.accept(a_dir, n, picked, _name())
+    return {**done, "rounds": rounds.read_all(a_dir)}, OK
+
+
 def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     from . import new_api
     confirm = body.get("confirmPoints")
@@ -323,8 +406,8 @@ def _step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
 
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
     """POST /api/new/tex/check (a real build of a tiny rubric, in the background) and /api/new/tex/install (after {"yes": true}),
-    the build, its stop and the table editor's routes (the top of this file). The rest is not written from here yet: the
-    remarks and the rest come with their tasks."""
+    the build, its stop, the table editor's routes and the remarks, rounds and patches (the top of this file). The rest is not
+    written from here yet: it comes with its task."""
     from . import new_api
     try:
         if path in ("/api/new/tex/check", "/api/new/tex/install"):
@@ -357,6 +440,12 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _stop(a_dir)
             if path == "/api/new/rubric/discard":
                 return _discard(a_dir, body)
+            if path == "/api/new/rubric/remark":
+                return _remark(a_dir, body)
+            if path == "/api/new/rubric/round":
+                return _round(a_dir, body)
+            if path == "/api/new/rubric/patches":
+                return _patches(a_dir, body)
             if path == "/api/new/rubric/dilemmas":
                 return _dilemma_action(a_dir, body)
     except Exception as e:

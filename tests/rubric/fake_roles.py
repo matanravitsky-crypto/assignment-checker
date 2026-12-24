@@ -54,6 +54,8 @@ def role_of(prompt: str, schema: dict, inputs: list[Path], blocks: dict[str, str
         return "merge"
     if schema == schemas.NEW_GRADER:
         return "new-grader"
+    if schema == schemas.ROUND:
+        return "round"
     for name, block in blocks.items():
         if block in prompt:
             if name == "grader":
@@ -70,6 +72,8 @@ class FakeRoles:
     - `merges`: the chair's rubrics, one per merge, in order; then `rubric` (the made-up valid one) every time
     - `findings`, `methods`: the chair's other two fields; `guesses`, `fixes`: the new grader's (guesses default to two on
       section א of the rubric's first question, from the first work it was given)
+    - `round`: the remark round's answer (a dict of schemas.ROUND); by default two `add` patches, one in section א of each of
+      the rubric's first two questions, and no questions
     - `fail[role] = exc`: that role raises it (every time, until removed)
     - `hook(call)`: runs at every call, before the answer (a test stops the job there, say)
     - `calls`: every `Call`, in the order they came
@@ -83,6 +87,7 @@ class FakeRoles:
         self.methods = "# דרכי פתרון\n- קבוצות 11 א: לפי ההגדרה\n"
         self.guesses: list[dict] | None = None
         self.fixes = ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]
+        self.round: dict | None = None
         self.fail: dict[str, Exception] = {}
         self.hook: Callable[[Call], None] | None = None
         self.calls: list[Call] = []
@@ -107,6 +112,13 @@ class FakeRoles:
             with self._lock:
                 r = self.merges.pop(0) if self.merges else self.rubric
             return {"rubric": copy.deepcopy(r), "findings": self.findings, "methods": self.methods}
+        if schema == schemas.ROUND:
+            if self.round is not None:
+                return copy.deepcopy(self.round)
+            qs = self.rubric["questions"]
+            return {"voices": "פותר: מסכים. סטודנט: ברור. מרצה: בסדר. מתרגל: להוסיף שורה. בודק: נתמך בדוח.",
+                    "patches": [{"q": qs[i]["n"], "letter": "א", "action": "add", "desc": f"שורה חדשה {i}", "type": "סימון",
+                                 "regular": "2", "strict": "3"} for i in range(min(2, len(qs)))], "questions": []}
         if schema == schemas.NEW_GRADER:
             first = next((p.name.split("_")[0] for p in inputs if p.suffix == ".jpg"), "0001")
             q = self.rubric["questions"][0]["n"]

@@ -70,6 +70,9 @@ GET = {
     "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
     "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
+    "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -134,6 +137,9 @@ POST = {
     "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
     "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
+    "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",

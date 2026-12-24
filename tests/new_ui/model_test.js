@@ -2502,5 +2502,57 @@ test("the build screens wire the start, the cost, the yes dialog, the follow, th
   assert.ok(api.includes("api/new/rubric/build") && api.includes("confirm: true") && api.includes("api/new/rubric/stop"));
 });
 
+// ---------- remarks and remark rounds (Task 10, item 17) ----------
+test("patchLine: one line per patch, as the skill's apply_patches prints it", () => {
+  assert.strictEqual(NM.patchLine({ q: "קבוצות 11", letter: "א", action: "add", desc: "מחסיר איבר משותף", type: "חישוב", regular: "2", strict: "3" }),
+    "+ קבוצות 11 א: מחסיר איבר משותף (חישוב, 2/3)");
+  assert.strictEqual(NM.patchLine({ q: "קבוצות 11", letter: "א", action: "reword", old_desc: "מחסיר איבר", desc: "מחסיר איבר מהחיתוך" }),
+    "~ קבוצות 11 א: מחסיר איבר → מחסיר איבר מהחיתוך");
+  assert.strictEqual(NM.patchLine({ q: "קבוצות 12", letter: "ב", action: "note", note: "מקבלים גם סימון אחר" }), "* קבוצות 12 ב: מקבלים גם סימון אחר");
+  assert.ok(NM.patchLine({ q: "1", letter: "", action: "points" }).startsWith("? 1:"));        // never mistaken for a real patch
+});
+test("a running round is the approve phase, and no other phase is misread", () => {
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "round" }, draft: { step: "approve" } }), "approve");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "round" }, draft: null, file: { md: "rendered", approved: true } }), "approve");   // opening the draft
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "round" }, draft: { step: "dilemmas" } }), "approve");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "round", error: "x" }, draft: { step: "approve" } }), "approve");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "round" }, draft: null, file: { md: "rendered", approved: true } }), "approved");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "build" } }), "building");        // unchanged
+});
+test("remarkCheck and remarkBody: a text from 1 to 1000 characters, the empty fields left out", () => {
+  assert.ok(NM.remarkCheck(""));
+  assert.ok(NM.remarkCheck("   "));
+  assert.strictEqual(NM.remarkCheck("ההורדה גבוהה"), "");
+  assert.strictEqual(NM.remarkCheck("א".repeat(1000)), "");
+  assert.ok(NM.remarkCheck("א".repeat(1001)).includes("1000"));
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 0" };
+  assert.deepStrictEqual(NM.remarkBody(A, { text: " הערה ", number: "0003", q: "קבוצות 11", letter: "" }, "review"),
+    { course: "2026-2027/A/Linear Algebra", assignment: "Assignment 0", text: "הערה", source: "review", number: "0003", q: "קבוצות 11" });
+  assert.strictEqual(NM.remarkBody(A, { text: "x" }).source, "rubric");
+  assert.strictEqual(NM.remarkWhere({ number: "0003", q: "קבוצות 11", letter: "א" }), "עבודה 0003 · קבוצות 11 · סעיף א");
+  assert.strictEqual(NM.remarkWhere({}), "");
+  assert.strictEqual(NM.remarkSource("review"), "מהבדיקה");
+});
+test("patchesLeft: the patches of a round not yet in the draft; roundAsk shows the cost first", () => {
+  assert.deepStrictEqual(NM.patchesLeft({ patches: [{}, {}, {}], accepted: [1] }), [0, 2]);
+  assert.deepStrictEqual(NM.patchesLeft({ patches: [{}] }), [0]);
+  assert.deepStrictEqual(NM.patchesLeft(null), []);
+  const ask = NM.roundAsk(2);
+  assert.ok(ask.startsWith("≈ 3–12K טוקנים") && ask.includes("לכנס את הוועדה על 2 הערות?"), ask);
+  assert.ok(NM.roundAsk(1).includes("על 1 הערה?"));
+  assert.strictEqual(NM.ROUND_COST, "≈ 3–12K טוקנים");
+});
+test("the screens wire the remarks, the round with its yes dialog, the ticked patches and the work's checkbox", () => {
+  for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(NEW_APP.includes(f), f);
+  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למחוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(NEW_APP.includes(t), t);
+  const round = NEW_APP.slice(NEW_APP.indexOf("const rmRound = "), NEW_APP.indexOf("const rmApply = "));
+  assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
+  const save = NEW_APP.slice(NEW_APP.indexOf("function saveNote()"), NEW_APP.indexOf("function deleteNote()"));
+  assert.ok(save.includes('"review"') && save.includes("number: s.id") && save.includes("sendEditRemark(remark)") && save.includes("if (ok && remark)"), save);   // after the saved edit
+  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(api.includes("api/new/rubric/remark") && api.includes("api/new/rubric/round") && api.includes("api/new/rubric/patches") && api.includes("confirm: true"));
+  assert.ok(!/RUBRIC\s*\+/.test(api));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

@@ -164,6 +164,13 @@
     decideDilemma: (A, id, text, scope) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "decide", id, text, scope }),
     addDilemma: (A, q, text) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "add", q, text }),
     removeDilemma: (A, id) => post("api/new/rubric/dilemmas", { course: A.courseFolder, assignment: A.folder, action: "remove", id }),
+    // remarks on the rubric (rubric/remarks.py; POST remark is `can:review`): body = NM.remarkBody (text, number?, q?, letter?, source) → {remark, remarks}
+    // (400 an empty or long text, 409 while another computer builds); a round (202 {job}, followed through `rubric`) only after the
+    // person's yes, since it spends their Claude subscription; the ticked patches of a round go into the draft ({lines, round, rounds}, 409 when one
+    // no longer fits the table)
+    addRemark: (body) => post("api/new/rubric/remark", body),
+    rubricRound: (A, ids) => post("api/new/rubric/round", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
+    acceptPatches: (A, round, accept) => post("api/new/rubric/patches", { course: A.courseFolder, assignment: A.folder, round, accept }),
     // MiKTeX on this computer (dashboard/new_rubric.py): its state with the install and check jobs; the check starts a real build of a tiny
     // rubric (202); the install only after a person's yes (the server answers 400 without {yes: true}) and takes minutes (202)
     tex: () => call("api/new/tex"),

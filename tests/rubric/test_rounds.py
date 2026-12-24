@@ -1,0 +1,278 @@
+"""rubric/rounds.py: a remark round and the patches a person ticks (item 17). The roles are the fake of fake_roles.py: it never
+runs Claude Code. Every name, ID number and email here is made up."""
+import csv
+import hashlib
+import json
+
+import pytest
+from grading.claude_jobs import Job
+
+from moodle import paths
+from rubric import build, deliver, draft, remarks, rounds, schemas, skill
+
+ID_NUMBER = "123456782"
+EMAIL = "dana.levi@example.com"
+JOB = lambda: Job("round", "k")
+
+
+def _errors(a, n=0):
+    return draft.read_rubric(a)["questions"][n]["sections"][0]["errors"]
+
+
+def _top(a) -> dict:
+    """The files directly in פדגוגי (what grading reads), name -> bytes: not Working notes."""
+    return {p.name: p.read_bytes() for p in draft.pedagogy_dir(a).iterdir() if p.is_file()}
+
+
+def _seen(fake_roles) -> dict:
+    """What the round's role was given: file name -> text of each input, read while the call is running (the folder is removed
+    after it)."""
+    got: dict = {}
+
+    def hook(call):
+        if call.role != "round":
+            return
+        for p in call.inputs:
+            got[p.name] = sorted(x.name for x in p.rglob("*") if x.is_file()) if p.is_dir() else p.read_text(encoding="utf-8")
+    fake_roles.hook = hook
+    return got
+
+
+def _agents(a) -> None:
+    folder = draft.draft_dir(a) / "Agents"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "solver.md").write_text(
+        "# solver\n\n- קבוצות 11 א: הפותר מחסיר איבר משותף בחיתוך\n- קבוצות 12 א: הפותר שוכח את הקבוצה הריקה\n"
+        "- קבוצות 11 ב: משהו על סעיף אחר\n", encoding="utf-8")
+    (folder / "grader-1.md").write_text("# grader-1\n\nקבוצות 12 א: 0004 כתב איחוד במקום חיתוך\n\nקבוצות 11 א: 0002 שכח סוגריים\n",
+                                        encoding="utf-8")
+
+
+def _write_key(a, rows: dict) -> None:
+    with (a / paths.KEY).open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["number", "anon_file", "participant_id", "original_folder", "original_file"])
+        w.writeheader()
+        for i, (n, name) in enumerate(rows.items()):
+            w.writerow({"number": n, "anon_file": f"{n}.pdf", "participant_id": 7000 + i,
+                        "original_folder": f"{name}_{7000 + i}_assignsubmission_file", "original_file": "hw.pdf"})
+
+
+def test_the_round_schema_has_the_three_parts():
+    assert set(schemas.ROUND["properties"]) == {"voices", "patches", "questions"}
+    assert set(schemas.ROUND["properties"]["patches"]["items"]["properties"]["action"]["enum"]) == {"add", "reword", "note"}
+
+
+# ---------- what is sent ----------
+def test_a_round_sends_only_the_named_sections_and_their_paragraphs(assignment, built_draft, fake_roles):
+    _agents(assignment)
+    mine = remarks.add(assignment, "דנה", "ההורדה על איבר משותף גבוהה מדי", q="קבוצות 11", letter="א")
+    remarks.add(assignment, "דנה", "הערה על שאלה אחרת שלא נבחרה", q="קבוצות 12", letter="א")
+    seen = _seen(fake_roles)
+    done = rounds.run_round(assignment, [mine["id"]], JOB(), by="נועה", role=fake_roles)
+    call = next(c for c in fake_roles.calls if c.role == "round")
+    assert sorted(seen) == ["agents.md", "remarks.md", "rubric-part.json"]       # no Rubric.md, no inputs, no submissions
+    part = json.loads(seen["rubric-part.json"])
+    assert [q["n"] for q in part["questions"]] == ["קבוצות 11"] and [s["letter"] for s in part["questions"][0]["sections"]] == ["א"]
+    assert "קבוצות 12" not in seen["rubric-part.json"]
+    agents = seen["agents.md"]
+    assert "הפותר מחסיר איבר משותף" in agents and "0002 שכח סוגריים" in agents          # the paragraphs of 11 א, from two files
+    assert "הפותר שוכח את הקבוצה הריקה" not in agents and "0004 כתב איחוד" not in agents and "סעיף אחר" not in agents
+    assert mine["text"] in seen["remarks.md"] and "שלא נבחרה" not in seen["remarks.md"]
+    # the prompt: the skill's own Step 6, then the five voices; sonnet; Read only; the answer is the schema's
+    assert call.model == build.SONNET and call.tools == "Read"
+    assert skill.section(skill.SKILL / "SKILL.md", "## Step 6") in call.prompt
+    assert all(v in call.prompt for v in ("solver", "student", "lecturer", "ta", "grader")) and "Do not write any file" in call.prompt
+    assert "without pages" not in call.prompt                                        # no work was named: nothing to say
+    assert done["n"] == 1 and done["remarks"] == [mine["id"]] and len(done["patches"]) == 2
+    # what was done is saved in the draft, and only the named remark is handled
+    saved = json.loads((draft.draft_dir(assignment) / "Rounds" / "round-1.json").read_text(encoding="utf-8"))
+    assert saved["patches"] == done["patches"] and saved["accepted"] == [] and saved["by"] == "נועה"
+    assert [r["text"] for r in remarks.open_remarks(assignment)] == ["הערה על שאלה אחרת שלא נבחרה"]
+
+
+def test_a_remark_that_names_no_section_sends_the_whole_rubric_and_all_paragraphs(assignment, built_draft, fake_roles, rubric_json):
+    _agents(assignment)
+    general = remarks.add(assignment, "דנה", "הכלל על סימון חוזר בכל השאלות")
+    seen = _seen(fake_roles)
+    rounds.run_round(assignment, [general["id"]], JOB(), by="נועה", role=fake_roles)
+    assert json.loads(seen["rubric-part.json"]) == rubric_json
+    assert "הפותר שוכח את הקבוצה הריקה" in seen["agents.md"] and "סעיף אחר" in seen["agents.md"]
+
+
+def test_relevant_relates_a_remark_to_a_question_only_through_the_labels_of_the_check(rubric_json):
+    """The remark names the label the grading uses ("דף קבוצות 11"); the rubric's question is "11" (deliver.label_matches)."""
+    r = json.loads(json.dumps(rubric_json))
+    r["questions"][0]["n"], r["questions"][1]["n"] = "11", "12"
+    r["questions"][1]["sections"].append({**r["questions"][1]["sections"][0], "letter": "ב", "title": "הפרשי קבוצות"})
+    got = rounds.relevant(r, [{"id": "a-1", "q": "דף קבוצות 12", "letter": "ב", "text": "x"}])
+    assert [q["n"] for q in got["questions"]] == ["12"] and [s["letter"] for s in got["questions"][0]["sections"]] == ["ב"]
+    assert rounds.named(r, [{"id": "a-1", "q": "דף קבוצות 12", "letter": "ב"}]) == [("12", "ב")]
+    both = rounds.relevant(r, [{"id": "a-1", "q": "11", "letter": "א"}, {"id": "a-2", "q": "דף קבוצות 12"}])
+    assert [q["n"] for q in both["questions"]] == ["11", "12"] and len(both["questions"][1]["sections"]) == 2   # no letter: all of 12
+    assert rounds.relevant(r, [{"id": "a-3", "q": "דף שלא קיים 9"}]) == r                  # a question the rubric lacks: all of it
+    assert rounds.relevant(r, [{"id": "a-4", "text": "x"}]) == r and rounds.named(r, [{"id": "a-4"}]) == []
+    assert r["questions"][1]["sections"][1]["letter"] == "ב" and len(r["questions"]) == 2         # r itself is not changed
+
+
+def test_the_agents_paragraphs_are_capped_and_a_missing_folder_gives_nothing(tmp_path):
+    folder = tmp_path / "Agents"
+    folder.mkdir()
+    (folder / "grader-1.md").write_text("# grader-1\n" + "".join(f"- קבוצות 11 א: טעות {i}\n" for i in range(500)), encoding="utf-8")
+    got = rounds.agent_paragraphs(folder, [("קבוצות 11", "א")], cap=50)
+    assert got.startswith("## grader-1\n- קבוצות 11 א: טעות 0\n") and 40 <= len(got.splitlines()) <= 50
+    assert rounds.agent_paragraphs(folder, [("קבוצות 99", "א")]) == "" and rounds.agent_paragraphs(tmp_path / "none", []) == ""
+    assert len(rounds.agent_paragraphs(folder, []).splitlines()) <= 200                  # no sections named: every paragraph, still capped
+
+
+def test_the_pages_of_the_named_works_are_sent_when_they_are_still_here(assignment, built_draft, fake_roles, work_root):
+    pages = work_root / "99000001" / "inputs" / "submissions" / "pages"
+    pages.mkdir(parents=True)
+    for n in ("0002", "0005"):
+        for i in (1, 2):
+            (pages / f"{n}_p0{i}.jpg").write_bytes(b"\xff\xd8x")
+    with_pages = remarks.add(assignment, "דנה", "בעבודה הזו הסימון נראה אחרת", number="0002", q="קבוצות 11", letter="א")
+    seen = _seen(fake_roles)
+    rounds.run_round(assignment, [with_pages["id"]], JOB(), by="נועה", role=fake_roles)
+    assert seen["pages"] == ["0002_p01.jpg", "0002_p02.jpg"]                         # only the named work's pages
+    assert "without pages" not in next(c for c in fake_roles.calls if c.role == "round").prompt
+    # the pages are gone: the round still runs, and the prompt says so
+    for p in pages.iterdir():
+        p.unlink()
+    without = remarks.add(assignment, "דנה", "ועוד אחת על עבודה אחרת", number="0007", q="קבוצות 11", letter="א")
+    seen.clear()
+    rounds.run_round(assignment, [without["id"]], JOB(), by="נועה", role=fake_roles)
+    assert "pages" not in seen and "0007" in [c for c in fake_roles.calls if c.role == "round"][-1].prompt
+    assert "runs without pages" in [c for c in fake_roles.calls if c.role == "round"][-1].prompt
+
+
+# ---------- what a person ticks ----------
+def test_only_ticked_patches_are_applied(assignment, built_draft, fake_roles, fake_render):
+    r = remarks.add(assignment, "דנה", "חסרות שתי שורות", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)          # two patches: 11 א and 12 א
+    before = [len(_errors(assignment, 0)), len(_errors(assignment, 1))]
+    fake_render.calls.clear()
+    done = rounds.accept(assignment, 1, [0], "נועה")
+    assert [len(_errors(assignment, 0)), len(_errors(assignment, 1))] == [before[0] + 1, before[1]]     # one row added, the other not
+    assert _errors(assignment, 0)[-1]["desc"] == "שורה חדשה 0" and not any(e["desc"] == "שורה חדשה 1" for e in _errors(assignment, 1))
+    assert done["lines"][0].startswith("+") and done["round"]["accepted"] == [0]
+    assert len(fake_render.calls) == 1 and draft.read_state(assignment)["rendered_from"] == draft.rubric_sha(assignment)
+    log = (draft.draft_dir(assignment) / paths.RUBRIC_LOG).read_text(encoding="utf-8").splitlines()
+    assert log[-1].startswith("- הערות סבב 1") and "נועה" in log[-1] and "1 תיקונים" in log[-1]
+    # the same one again is refused; the other can still be ticked later
+    with pytest.raises(ValueError, match="הבחירה"):
+        rounds.accept(assignment, 1, [0], "נועה")
+    rounds.accept(assignment, 1, [1], "נועה")
+    assert _errors(assignment, 1)[-1]["desc"] == "שורה חדשה 1"
+    assert json.loads((draft.draft_dir(assignment) / "Rounds" / "round-1.json").read_text(encoding="utf-8"))["accepted"] == [0, 1]
+
+
+@pytest.mark.parametrize("pick", [[], [5], [-1], ["0"], [True], "0"])
+def test_a_wrong_pick_changes_nothing(assignment, built_draft, fake_roles, tree_hash, pick):
+    r = remarks.add(assignment, "דנה", "תיקון", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    before = tree_hash(draft.draft_dir(assignment))
+    with pytest.raises(ValueError):
+        rounds.accept(assignment, 1, pick, "נועה")
+    with pytest.raises(ValueError, match="אין סבב"):
+        rounds.accept(assignment, 9, [0], "נועה")
+    assert tree_hash(draft.draft_dir(assignment)) == before
+
+
+def test_a_patch_that_no_longer_fits_the_table_changes_nothing(assignment, built_draft, fake_roles, tree_hash):
+    fake_roles.round = {"voices": "v", "questions": [], "patches": [
+        {"q": "קבוצות 11", "letter": "ז", "action": "add", "desc": "שורה בסעיף שאין", "type": "סימון", "regular": "2", "strict": "3"}]}
+    r = remarks.add(assignment, "דנה", "תיקון", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    before = tree_hash(draft.draft_dir(assignment))
+    from rubric import patches
+    with pytest.raises(patches.PatchFailed, match="אין סעיף"):
+        rounds.accept(assignment, 1, [0], "נועה")
+    assert tree_hash(draft.draft_dir(assignment)) == before                          # and the patch is still not "accepted"
+
+
+def test_a_points_question_is_never_applied(assignment, built_draft, fake_roles, rubric_json):
+    ask = "להעלות את סעיף א של קבוצות 11 מ-50 ל-60?"
+    fake_roles.round = {"voices": "המרצה: הניקוד נמוך", "questions": [ask], "patches": [
+        {"q": "קבוצות 11", "letter": "א", "action": "add", "desc": "שורה אמיתית", "type": "סימון", "regular": "2", "strict": "3"},
+        {"q": "קבוצות 11", "letter": "א", "action": "points", "points": 60}]}              # a points change dressed as a patch
+    r = remarks.add(assignment, "דנה", "הניקוד של סעיף א נמוך", q="קבוצות 11", letter="א")
+    done = rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert [p["action"] for p in done["patches"]] == ["add"]                          # the points one is not a patch
+    assert done["questions"][0] == ask and "points" in done["questions"][1] and len(done["questions"]) == 2
+    rounds.accept(assignment, 1, list(range(len(done["patches"]))), "נועה")
+    after = draft.read_rubric(assignment)
+    assert [q["points"] for q in after["questions"]] == [50, 50] and after["questions"][0]["sections"][0]["points"] == 50
+    assert [s["points"] for s in after["questions"][0]["sections"]] == [50]
+    assert _errors(assignment)[-1]["desc"] == "שורה אמיתית"
+    assert json.loads((draft.draft_dir(assignment) / "Rounds" / "round-1.json").read_text(encoding="utf-8"))["questions"] == done["questions"]
+
+
+# ---------- after the approval, and what is kept private ----------
+def test_a_round_after_approval_opens_a_draft_and_grading_waits(assignment, built_draft, fake_roles, fake_render):
+    deliver.deliver(assignment, deliver.from_draft(built_draft), by="מתן")
+    draft.discard(assignment)
+    assert draft.read_state(assignment) is None and (draft.notes_dir(assignment) / paths.RUBRIC_JSON).is_file()
+    top = _top(assignment)
+    r = remarks.add(assignment, "דנה", "אחרי האישור: חסרה שורה", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    state = draft.read_state(assignment)
+    assert state["kind"] == "reopened" and (draft.draft_dir(assignment) / "Rounds" / "round-1.json").is_file()
+    assert _top(assignment) == top                                                      # grading still reads the approved rubric
+    rounds.accept(assignment, 1, [0], "נועה")
+    assert _errors(assignment)[-1]["desc"] == "שורה חדשה 0"                           # the draft changed...
+    assert _top(assignment) == top                                                      # ...and the top of פדגוגי did not, until approve
+    assert not any(e["desc"] == "שורה חדשה 0" for q in json.loads((draft.notes_dir(assignment) / paths.RUBRIC_JSON).read_text(encoding="utf-8"))["questions"]
+                   for s in q["sections"] for e in s["errors"])
+
+
+def test_a_round_without_a_rubric_or_on_a_stopped_build_is_refused_and_keeps_the_remark_open(assignment, fake_roles):
+    r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11")
+    with pytest.raises(ValueError, match="אין מחוון"):
+        rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    draft.write_state(assignment, kind="built", step="building", y=5, by="מתן")
+    with pytest.raises(ValueError, match="לא הסתיימה"):
+        rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    with pytest.raises(ValueError, match="אין הערות פתוחות"):
+        rounds.run_round(assignment, ["no-such-1"], JOB(), by="נועה", role=fake_roles)
+    assert fake_roles.calls == [] and [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]]
+
+
+def test_a_failed_role_leaves_the_remarks_open_and_the_lock_released(assignment, built_draft, fake_roles):
+    from grading.claude_jobs import RoleFailed
+    fake_roles.fail["round"] = RoleFailed("המכסה נגמרה", limit=True)
+    r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11", letter="א")
+    with pytest.raises(RoleFailed):
+        rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]] and rounds.read_all(assignment) == []
+    assert not (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).exists()
+
+
+def test_the_role_runs_in_the_jobs_own_thread_and_only_the_job_writes(assignment, built_draft, fake_roles):
+    import threading
+    threads = {}
+    fake_roles.hook = lambda call: threads.setdefault("role", threading.get_ident())
+    r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert threads["role"] == threading.get_ident()                                     # the call returns text; the caller writes
+
+
+def test_a_name_from_the_voices_or_a_patch_never_reaches_the_round_file(assignment, built_draft, fake_roles):
+    _write_key(assignment, {"0002": "Dana Levi", "0003": "Noa Bar"})
+    leak = f"Dana Levi (ת\"ז {ID_NUMBER}, {EMAIL})"
+    fake_roles.round = {"voices": f"מתרגל: {leak} כתבה כך. LEVI DANA שוב", "questions": [f"לשאול את {EMAIL}", "מה עם Noa  Bar?"],
+                        "patches": [{"q": "קבוצות 11", "letter": "א", "action": "note", "note": f"כמו אצל {leak}"},
+                                    {"q": "קבוצות 11", "letter": "א", "action": "add", "desc": f"שורה של {EMAIL}", "type": "סימון",
+                                     "regular": "2", "strict": "3"}]}
+    typed = remarks.add(assignment, "דנה", f"בעבודה של Dana Levi ו-{EMAIL} ההורדה גבוהה", number="0002", q="קבוצות 11", letter="א")
+    sent = _seen(fake_roles)
+    other = remarks.add(assignment, "דנה", "ועוד על Noa Bar", number="0003", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [typed["id"], other["id"]], JOB(), by="נועה", role=fake_roles)
+    files = [p for p in [*draft.draft_dir(assignment).rglob("*.json"), *remarks.folder(assignment).rglob("*.json")] if p.is_file()]
+    assert any(p.name == "round-1.json" for p in files)
+    for p in files:
+        text = p.read_text(encoding="utf-8")
+        for secret in ("Dana", "Levi", "Noa", "Bar", ID_NUMBER, EMAIL):
+            assert secret not in text, f"{secret} in {p.name}"
+    for secret in ("Dana", "Levi", "Noa Bar", ID_NUMBER, EMAIL):
+        assert secret not in sent["remarks.md"], secret                                # and not in what the role was given either
+    assert "ההורדה גבוהה" in sent["remarks.md"]

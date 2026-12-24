@@ -1600,11 +1600,44 @@
     const job = r.job, d = r.draft && !r.draft.error && !r.draft.orphan ? r.draft : null, f = r.file || {};
     if (job && job.running && job.kind === "build") return "building";
     if (job && job.running && job.kind === "approve") return "publishing";
+    if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
     if (r.lock && !(job && job.running)) return "elsewhere";
     if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
     if (!f.md && !f.pdf) return "start";
     return f.approved ? "approved" : "delivered";
   }
+  // ---------- remarks and remark rounds (rubric/remarks.py, rubric/rounds.py) ----------
+  const REMARK_MAX = 1000;                               // characters of a remark (remarks.MAX_TEXT)
+  const ROUND_COST = "≈ 3–12K טוקנים";                    // SKILL.md Step 6: each round; shown before the click (ruling 12: whoever clicks pays)
+  const REMARK_SOURCES = { review: "מהבדיקה", sample: "מעבודה לדוגמה", rubric: "מהמסך" };
+  const remarkSource = (s) => REMARK_SOURCES[s] || "";
+  // what a typed remark may be: a line saying why not, or "" when it can be sent
+  function remarkCheck(text) {
+    const t = String(text == null ? "" : text).trim();
+    if (!t) return "כותבים מה לשנות במחוון";
+    return t.length > REMARK_MAX ? `ההערה ארוכה מדי: ${t.length} תווים, עד ${REMARK_MAX}` : "";
+  }
+  // where a remark is about, in a few words: "עבודה 0003 · דף קבוצות 11 · סעיף א"
+  const remarkWhere = (r) => [r && r.number ? `עבודה ${r.number}` : "", r && r.q ? r.q : "", r && r.letter ? `סעיף ${r.letter}` : ""].filter(Boolean).join(" · ");
+  // the body of POST api/new/rubric/remark from a typed remark ({text, q, letter}); empty fields are left out
+  function remarkBody(A, d, source) {
+    const out = { course: A.courseFolder, assignment: A.folder, text: String(d.text || "").trim(), source: source || "rubric" };
+    for (const k of ["number", "q", "letter"]) if (d[k] != null && String(d[k]).trim() !== "") out[k] = String(d[k]).trim();
+    return out;
+  }
+  // one patch of a round as a line, as the skill's apply_patches prints it: "+ added row", "~ reworded row", "* note"
+  function patchLine(p) {
+    p = p || {};
+    const where = [p.q, p.letter].filter((x) => x != null && String(x).trim() !== "").join(" ");
+    if (p.action === "add") return `+ ${where}: ${p.desc} (${p.type}, ${p.regular}/${p.strict})`;
+    if (p.action === "reword") return `~ ${where}: ${p.old_desc} → ${p.desc}`;
+    if (p.action === "note") return `* ${where}: ${p.note}`;
+    return `? ${where}: ${p.action || ""}`;
+  }
+  // the patches of a round a person may still tick (the indexes the server takes), and the ones already in the draft
+  const patchesLeft = (round) => ((round && round.patches) || []).map((_, i) => i).filter((i) => !((round.accepted || []).includes(i)));
+  // the yes before a round: the cost first, then the question
+  const roundAsk = (n) => `${ROUND_COST} מהמנוי של Claude שלך, בדרך כלל כמה דקות. אפשר לצאת מהעמוד.\n\nלכנס את הוועדה על ${n} ${n === 1 ? "הערה" : "הערות"}?`;
   // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
   const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : n < 50 ? n : 30; };
   // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
@@ -1632,7 +1665,7 @@
   // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
   const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
     merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
-    draft: "שומרים את הטיוטה" };
+    draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים" };
   function jobLine(job) {
     const j = job || {}, text = JOB_PHASES[j.phase];
     if (!text) return j.message || "";
@@ -1805,7 +1838,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

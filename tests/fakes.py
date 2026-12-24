@@ -100,6 +100,16 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
     `rubric`) gets a valid rubric for the labels its own prompt names, the new grader (`guesses`) two guesses on the first work
     it was given, any other role a short report (`text`). Tests only; it imports nothing above `moodle`."""
     props = set((schema or {}).get("properties") or {})
+    if "voices" in props:                                  # a remark round (schemas.ROUND): one patch on the first section it was given
+        import json
+        part = next((Path(p) for p in inputs if Path(p).name == "rubric-part.json"), None)
+        q = json.loads(part.read_text(encoding="utf-8"))["questions"][0] if part else {}
+        letter = ((q.get("sections") or [{}])[0]).get("letter", "א")
+        return {"voices": "פותר: מסכים. סטודנט: ברור. מרצה: בסדר. מתרגל: להוסיף שורה. בודק: נתמך בדוח.",
+                "patches": [{"q": q.get("n", ""), "letter": letter, "action": "add", "desc": "שורה חדשה מהוועדה", "type": "סימון",
+                             "regular": "2", "strict": "3"},
+                            {"q": q.get("n", ""), "letter": letter, "action": "note", "note": "הערה חדשה מהוועדה"}],
+                "questions": ["האם להעלות את הניקוד של הסעיף? (הניקוד משתנה רק בעורך הטבלה)"]}
     if "rubric" in props:
         return {"rubric": _made_up_rubric(_labels_of(prompt)), "findings": "# ממצאים\n- חיתוך בלי נימוק, 3 מתוך 5\n",
                 "methods": "# דרכי פתרון\n- לפי ההגדרה\n"}

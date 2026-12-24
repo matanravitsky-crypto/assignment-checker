@@ -46,3 +46,13 @@ MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR})
 
 NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, "q": _STR, "letter": _STR, "text": _STR})),
                       "fixes": _list(_STR)})
+
+# a patch of a remark round: the shapes of scripts/apply_patches.py (rubric/patches.py ACTIONS); the fields of one action are the
+# ones it needs, so only q, letter and action are required here and `patches.apply_to_draft` checks the rest
+_PATCH = _object({"q": _STR, "letter": _STR, "action": {"type": "string", "enum": ["add", "reword", "note"]}, "desc": _STR,
+                  "type": {"type": "string", "enum": ERROR_TYPES}, "regular": _STR, "strict": _STR, "old_desc": _STR,
+                  "note": _STR}, ["q", "letter", "action"])
+
+# what a remark round returns (SKILL.md Step 6): the five voices as text, the patches a person ticks, and the questions that are
+# not patches (a change of points is never a patch: points change only in the table editor)
+ROUND = _object({"voices": _STR, "patches": _list(_PATCH), "questions": _list(_STR)})

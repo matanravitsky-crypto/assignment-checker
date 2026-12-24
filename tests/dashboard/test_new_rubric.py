@@ -934,3 +934,170 @@ def test_the_build_routes_are_listed_as_full_strings():
     from pathlib import Path
     source = Path(new_rubric.__file__).read_text(encoding="utf-8")
     assert '"/api/new/rubric/build"' in source and '"/api/new/rubric/stop"' in source
+
+
+# ---------- remarks and remark rounds (Task 10, item 17) ----------
+SECRET_NAME, SECRET_ID, SECRET_EMAIL = "Dana Levi", "123456782", "dana.levi@example.com"
+
+
+def remark_it(server, **body):
+    return act(server, "remark", **{"text": "ההורדה על סימון גבוהה מדי", "q": LABELS5[0], "letter": "א", **body})
+
+
+def round_it(server, ids, **body):
+    return act(server, "round", **{"ids": ids, "confirm": True, **body})
+
+
+def key_with_name(a_dir, number="0001"):
+    from tests.dashboard.helpers import write_key
+    write_key(a_dir, [{"number": number, "anon_file": f"{number}.pdf", "participant_id": "7001",
+                       "original_folder": f"{SECRET_NAME}_7001_assignsubmission_file", "original_file": "hw.pdf"}])
+
+
+def test_the_state_lists_the_open_remarks_and_no_rounds_before_any(server, a_dir):
+    got = state(server)[1]
+    assert got["remarks"] == {"open": [], "handled": 0} and got["rounds"] == []
+
+
+def test_a_remark_is_added_in_my_own_file_and_the_state_lists_it(server, a_dir):
+    st, got = remark_it(server, source="sample")
+    assert st == 200 and got["remark"]["by"] == "מתן" and got["remark"]["q"] == LABELS5[0] and got["remark"]["source"] == "sample"
+    assert [r["id"] for r in got["remarks"]["open"]] == [got["remark"]["id"]]
+    assert [p.name for p in (notes(a_dir) / "Rubric remarks").glob("*.json")] == ["מתן.json"]
+    assert state(server)[1]["remarks"]["open"][0]["text"] == "ההורדה על סימון גבוהה מדי"
+    assert remark_it(server, text="עוד אחת")[1]["remark"]["id"] != got["remark"]["id"]
+
+
+def test_a_remark_on_a_work_loses_the_name_the_id_number_and_the_email(server, a_dir):
+    key_with_name(a_dir)
+    st, got = remark_it(server, number="0001", source="review", text=f"אצל {SECRET_NAME} ({SECRET_EMAIL}, {SECRET_ID}) ההורדה גבוהה")
+    assert st == 200 and "ההורדה גבוהה" in got["remark"]["text"]
+    stored = "".join(p.read_text(encoding="utf-8") for p in (notes(a_dir) / "Rubric remarks").glob("*.json"))
+    for secret in ("Dana", "Levi", SECRET_ID, SECRET_EMAIL):
+        assert secret not in stored and secret not in json.dumps(state(server)[1]["remarks"], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("body", [{"text": ""}, {"text": "א" * 1001}, {"text": 5}, {"source": "other"}, {"number": "12ab"},
+                                  {"q": 7}, {"number": 1}])
+def test_a_wrong_remark_is_a_400_and_writes_nothing(server, a_dir, body):
+    st, got = remark_it(server, **body)
+    assert st == 400 and got["error"] and not (notes(a_dir) / "Rubric remarks").exists()
+
+
+def test_a_remark_while_another_computer_builds_is_a_409_with_who_and_since_and_on_a_conflict_copy_with_its_name(server, a_dir):
+    notes(a_dir).mkdir(parents=True, exist_ok=True)
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = remark_it(server)
+    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and got["since"] and not (notes(a_dir) / "Rubric remarks").exists()
+    (notes(a_dir) / paths.RUBRIC_LOCK).unlink()
+    assert remark_it(server)[0] == 200
+    mine = notes(a_dir) / "Rubric remarks" / "מתן.json"
+    (notes(a_dir) / "Rubric remarks" / "מתן-DESKTOP1.json").write_text(mine.read_text(encoding="utf-8"), encoding="utf-8")
+    before = mine.read_bytes()
+    st, got = remark_it(server, text="אחרי העתק מתנגש")
+    assert st == 409 and got["names"] == ["מתן-DESKTOP1.json"] and mine.read_bytes() == before
+
+
+@pytest.fixture
+def fake_round(monkeypatch):
+    """The same fake Claude of a build (new_rubric.role), recording the threads, with `hold` to look at a round in the middle."""
+    from tests import fakes
+
+    class Fake:
+        threads: set = set()
+        calls: list = []
+        hold = threading.Event()
+
+        def __call__(self, prompt, inputs, schema, **kw):
+            self.threads.add(threading.get_ident())
+            self.calls.append(sorted(schema.get("properties", {})))
+            self.hold.wait(20)
+            return fakes.fake_role(prompt, inputs, schema, **kw)
+    fake = Fake()
+    fake.threads, fake.calls, fake.hold = set(), [], threading.Event()
+    fake.hold.set()
+    monkeypatch.setattr(new_rubric, "role", fake)
+    return fake
+
+
+def test_a_round_is_a_job_that_needs_a_yes_and_a_ticked_patch_goes_into_the_draft(server, a_dir, hw_draft, patch_script, fake_round):
+    rid = remark_it(server)[1]["remark"]["id"]
+    st, got = act(server, "round", ids=[rid])
+    assert st == 400 and "confirm" in got["error"] and fake_round.calls == []            # the yes comes first
+    st, got = round_it(server, [rid])
+    assert st == 202 and got["job"]["kind"] == "round"
+    job = finished(server, "round")
+    assert job["error"] == "" and job["result"]["n"] == 1
+    assert threading.get_ident() not in fake_round.threads and fake_round.calls == [["patches", "questions", "voices"]]
+    now = state(server)[1]
+    assert now["remarks"]["open"] == [] and now["remarks"]["handled"] == 1 and now["lock"] is None
+    [rnd] = now["rounds"]
+    assert rnd["n"] == 1 and rnd["remarks"] == [rid] and rnd["voices"] and len(rnd["patches"]) == 2 and rnd["accepted"] == []
+    assert rnd["questions"] and rnd["by"] == "מתן"
+    # tick the second patch (a note) only
+    before = draft.read_rubric(a_dir)["questions"][0]["sections"][0]
+    st, got = act(server, "patches", **{"round": 1, "accept": [1]})
+    assert st == 200 and got["lines"][0].startswith("*") and got["rounds"][0]["accepted"] == [1]
+    after = draft.read_rubric(a_dir)["questions"][0]["sections"][0]
+    assert after["note"].endswith("הערה חדשה מהוועדה") and after["errors"] == before["errors"] and after["points"] == before["points"]
+    assert state(server)[1]["draft"]["rendered"] is True
+    assert act(server, "patches", **{"round": 1, "accept": [1]})[0] == 400                 # already in
+
+
+def test_a_round_request_is_checked_before_a_job_starts(server, a_dir, hw_draft, fake_round):
+    rid = remark_it(server)[1]["remark"]["id"]
+    for body, why in (({"ids": []}, "ids"), ({"ids": "x"}, "ids"), ({"ids": [5]}, "ids"), ({"ids": ["nobody-9"]}, "לא פתוחות")):
+        st, got = round_it(server, **{"ids": [rid], **body})
+        assert st == 400 and why in got["error"], (body, got)
+    assert new_jobs.get(new_jobs.key_of(a_dir)) is None and fake_round.calls == []
+    for body in ({"round": "1", "accept": [0]}, {"round": 1, "accept": "0"}, {"round": 1}, {"accept": [0]}, {"round": 1, "accept": []},
+                 {"round": 4, "accept": [0]}):
+        assert act(server, "patches", **body)[0] == 400
+
+
+def test_a_round_with_no_rubric_at_all_is_a_400_before_a_job_starts(server, a_dir, fake_round):
+    rid = remark_it(server)[1]["remarks"]["open"][0]["id"]
+    st, got = round_it(server, [rid])
+    assert st == 400 and "אין מחוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
+
+
+def test_a_second_round_while_one_runs_is_refused_and_so_is_a_remark_by_this_computers_other_thread(server, a_dir, hw_draft, fake_round):
+    rid = remark_it(server)[1]["remark"]["id"]
+    fake_round.hold.clear()
+    assert round_it(server, [rid])[0] == 202
+    other = remark_it(server, text="עוד אחת")                                              # the job holds the draft: a write waits
+    assert other[0] == 409 and other[1]["who"]
+    st, got = round_it(server, [rid])
+    assert st == 409 and got["error"] == new_jobs.RUNNING
+    assert state(server)[1]["job"]["kind"] == "round" and state(server)[1]["job"]["running"] is True
+    fake_round.hold.set()
+    assert finished(server, "round")["error"] == ""
+    assert remark_it(server, text="אחרי הסבב")[0] == 200
+
+
+def test_a_round_while_another_computer_holds_the_run_is_a_409_with_who_and_since(server, a_dir, hw_draft, fake_round):
+    rid = remark_it(server)[1]["remark"]["id"]
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = round_it(server, [rid])
+    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and fake_round.calls == [] and new_jobs.get(new_jobs.key_of(a_dir)) is None
+
+
+def test_a_failed_round_is_the_jobs_error_and_the_remark_stays_open(server, a_dir, hw_draft, monkeypatch):
+    from grading.claude_jobs import RoleFailed
+
+    def broke(*a, **k):
+        raise RoleFailed("נגמרה המכסה של Claude", limit=True)
+    monkeypatch.setattr(new_rubric, "role", broke)
+    rid = remark_it(server)[1]["remark"]["id"]
+    assert round_it(server, [rid])[0] == 202
+    job = finished(server, "round")
+    assert job["limit"] is True and "המכסה" in job["error"]
+    got = state(server)[1]
+    assert [r["id"] for r in got["remarks"]["open"]] == [rid] and got["rounds"] == [] and got["lock"] is None
+
+
+def test_the_remark_round_and_patches_routes_are_listed_as_full_strings():
+    from pathlib import Path
+    source = Path(new_rubric.__file__).read_text(encoding="utf-8")
+    for route in ('"/api/new/rubric/remark"', '"/api/new/rubric/round"', '"/api/new/rubric/patches"'):
+        assert route in source

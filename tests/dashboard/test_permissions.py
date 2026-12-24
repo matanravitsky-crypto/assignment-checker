@@ -841,6 +841,7 @@ def _one_page_pdf_b64():
 
 
 ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b64(), "sheet": 1, "topic": "Sets"}
+SEEDED_REMARK = "בודקת-1"       # the id of the first remark `rubric_draft` writes (file name "בודקת", the first remark in it)
 # (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
 NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
               ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
@@ -853,7 +854,10 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/discard", {"yes": True}),
               ("GET", "/api/new/rubric/dilemmas", None),
               ("POST", "/api/new/rubric/dilemmas", {"action": "add", "q": "דף קבוצות 11", "text": "שאלה של בודק"}),
-              ("POST", "/api/new/rubric/build", {"y": 5, "confirm": True}), ("POST", "/api/new/rubric/stop", {})]
+              ("POST", "/api/new/rubric/build", {"y": 5, "confirm": True}), ("POST", "/api/new/rubric/stop", {}),
+              ("POST", "/api/new/rubric/remark", {"text": "ההורדה גבוהה מדי", "q": "דף קבוצות 11"}),
+              ("POST", "/api/new/rubric/round", {"ids": [SEEDED_REMARK], "confirm": True}),
+              ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]})]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -875,7 +879,10 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("GET",  nq("/api/new/rubric/dilemmas", assignment=HW), YES, NO, NO, YES),   # can:rubric
                 ("POST", "/api/new/rubric/dilemmas",            YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/build",               YES, NO, NO, YES),     # can:rubric (the build itself is a fake: see `started`)
-                ("POST", "/api/new/rubric/stop",                YES, NO, NO, YES)]
+                ("POST", "/api/new/rubric/stop",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/remark",              YES, YES, NO, YES),    # can:review: a person who edits a grade may mark the edit
+                ("POST", "/api/new/rubric/round",               YES, NO, NO, YES),     # can:rubric (the round itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/patches",            YES, NO, NO, YES)]
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 
@@ -904,6 +911,10 @@ def started(monkeypatch):
     monkeypatch.setattr(build, "materials", lambda a_dir: {"ready": {"submissions": 9}})
     monkeypatch.setattr(build, "missing", lambda m: [])
     monkeypatch.setattr(build, "run", lambda *a, **k: {"report": []})
+    # a round and the ticking of its patches of this computer: the engine is tested in tests/rubric
+    from rubric import rounds
+    monkeypatch.setattr(rounds, "run_round", lambda *a, **k: {"n": 1})
+    monkeypatch.setattr(rounds, "accept", lambda *a, **k: {"lines": [], "round": {}})
     return got
 
 
@@ -923,6 +934,8 @@ def rubric_draft(managed, monkeypatch):
     sha = draft.save_rubric(a_dir, r)
     render(r, draft.draft_dir(a_dir))
     draft.write_state(a_dir, kind="built", step="approve", by="מתן", rendered_from=sha)
+    from rubric import remarks
+    assert remarks.add(a_dir, "בודקת", "ההורדה גבוהה", q="דף קבוצות 11", letter="א")["id"] == SEEDED_REMARK
     yield
     new_jobs._jobs.clear()               # the approve job of the matrix must not show up as a job of that assignment in another test
     new_jobs._ids.clear()
@@ -1013,3 +1026,26 @@ def test_another_course_and_path_spellings_are_refused(managed, server):
     # the one the person may read answers, and the editor of another course gets nothing of it
     assert get(server, nq("/api/new/rubric", assignment=HW), MANAGER)[0] == 200
     assert get(server, nq("/api/new/rubric", assignment=HW), OTHER)[0] == 403
+
+
+def test_a_reviewer_may_add_a_remark_and_a_viewer_may_not(managed, server):
+    """POST /api/new/rubric/remark is `can:review` (the same right as editing a grade, which is where a remark is marked):
+    the editor of the course (grade + review) and the manager may; the viewer, a grader who may not review, and an editor of
+    another course may not, and what they send writes nothing. Starting a round and ticking its patches are `can:rubric`."""
+    access.add(managed, ADMIN, GRADER, "בודק", "editor", courses=[LA], can=["grade"])        # grades, but does not review
+    remarks_folder = managed / COURSE / HW / "Pedagogy" if (managed / COURSE / HW / "Pedagogy").is_dir() else managed / COURSE / HW / "פדגוגי"
+    remarks_folder = remarks_folder / paths.RUBRIC_NOTES / "Rubric remarks"
+    body = {"course": COURSE, "assignment": HW, "text": "ההורדה על סימון גבוהה מדי", "q": "דף קבוצות 11", "letter": "א"}
+    for who in (VIEWER, GRADER, OTHER):
+        status, got = post(server, "/api/new/rubric/remark", body, who)
+        assert status in (401, 403) and "הרשאה" in got["error"], (who, status, got)
+        assert not remarks_folder.exists()
+    status, got = post(server, "/api/new/rubric/remark", body, EDITOR)
+    assert status == 200 and got["remark"]["text"] == body["text"] and got["remarks"]["open"] == [got["remark"]]
+    assert [p.name for p in remarks_folder.glob("*.json")] == ["מתן.json"]
+    assert post(server, "/api/new/rubric/remark", {**body, "text": "ועוד אחת"}, MANAGER)[0] == 200
+    # the remark is seen by whoever may read the rubric state, and the editor still cannot start a round or tick a patch
+    assert len(get(server, q("/api/new/rubric"), VIEWER)[1]["remarks"]["open"]) == 2
+    ids = [r["id"] for r in get(server, q("/api/new/rubric"), EDITOR)[1]["remarks"]["open"]]
+    assert post(server, "/api/new/rubric/round", {"course": COURSE, "assignment": HW, "ids": ids, "confirm": True}, EDITOR)[0] == 403
+    assert post(server, "/api/new/rubric/patches", {"course": COURSE, "assignment": HW, "round": 1, "accept": [0]}, EDITOR)[0] == 403

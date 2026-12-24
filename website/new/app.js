@@ -246,10 +246,10 @@
       "זו בדיקה על העתק: שום ציון לא נשמר ושום דבר לא עולה למודל.",
       "אפשר לדלג ולעבור ישר לאישור."]],
     rubricApprove: ["אישור המחוון", [
-      "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה.",
-      "בטבלה אפשר לערוך מה בודקים בכל סעיף (השלבים והניקוד שלהם) ואת ההורדות. \"שמירה\" שומרת ובונה את ה-PDF מחדש; אישור אפשרי רק כש-ה-PDF נבנה מהטבלה כמו שהיא.",
-      "המחוון הקודם נשמר כגרסה. שינוי של ניקוד אחרי שנבדקו עבודות דורש אישור מפורש עם מספר העבודות.",
-      "מחוון שנמסר וטרם אושר נשאר \"ממתין לאישור\", ומסירה חדשה מבטלת אישור קודם."]],
+      "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה. אפשרי רק כש-ה-PDF נבנה מהטבלה כמו שהיא.",
+      "בטבלה אפשר לערוך את השלבים והניקוד שלהם ואת ההורדות; \"שמירה\" בונה את ה-PDF מחדש. שינוי ניקוד אחרי שנבדקו עבודות דורש אישור עם מספר העבודות, ומסירה חדשה מבטלת אישור קודם.",
+      "<b>הערות על המחוון</b> מגיעות מהבדיקה (עריכת ציון שמסומנת \"זו הערה למחוון\"), מעבודות לדוגמה או מהתיבה מתחת לטבלה. \"לכנס את הוועדה\" שולח את ההערות שסימנתם לוועדה של Claude (כ-3–12K טוקנים מהמנוי שלכם, אחרי אישור).",
+      "התיקונים של הוועדה לא נכנסים לבד: מסמנים ולוחצים \"החלת התיקונים שסומנו\". שינוי ניקוד אף פעם לא נכנס כתיקון: הוא מופיע כשאלה, והניקוד משתנה רק בטבלה."]],
     rubricApproved: ["מחוון מאושר", [
       "המחוון נמסר ואושר: הבדיקה הולכת לפיו (Rubric.md), והצוות קורא אותו ב-Rubric.pdf.",
       "הערה על המחוון, גם אחרי האישור, פותחת סבב חדש מהמחוון הנוכחי ולא בונה מאפס.",
@@ -305,6 +305,7 @@
     stats: null, statsSig: "", statsErr: null,  // the statistics database (GET api/stats): the list of entries, once read
     rb: { aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },  // the rubric engine's state of the assignment (GET api/new/rubric): re-read every few seconds while a job runs
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
+    rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },  // remarks on the rubric: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -727,6 +728,7 @@
   const rbForget = () => { S.dl.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
   async function rbLoad(A) {
     clearTimeout(S.rb.timer);
+    if (S.rm.aid !== A.id) S.rm = { aid: A.id, text: "", q: "", letter: "", off: {}, ticks: {} };
     S.rb = { ...S.rb, aid: A.id, data: null, error: "", loading: true };
     await rbRead(A);
   }
@@ -742,9 +744,9 @@
       if (S.rb.aid === A.id) {
         S.rb.loading = false;
         const ph = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
-        if (route() === "rubric" && ph === "approve" && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
+        if (route() === "rubric" && ph === "approve" && S.rb.data.draft && (!S.rb.tb || S.rb.tb.aid !== A.id)) tbLoad(A);
         if (route() === "rubric" && ph === "dilemmas" && S.dl.aid !== A.id) dlLoad(A);
-        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && NM.texBusy(S.rb.data.tex))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
+        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
       }
     }
   }
@@ -758,8 +760,8 @@
     samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => `${rbDraftHTML(r, "אפשר לבדוק כמה עבודות לפי הטיוטה לפני האישור. המסך שלהן יבוא בהמשך.")}${rbStepFoot([["approve", "המשך לאישור", true]])}` },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, "מוסרים את המחוון לתיקיית פדגוגי…") },
-    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbReopenHTML(r, true)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbReopenHTML(r, false)}` },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -1031,6 +1033,7 @@
         ${(q.sections || []).map((sec, j) => tbSectionHTML(q, i, sec, j)).join("")}</div>`).join("");
   }
   function rbApproveHTML(r) {
+    if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמחוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
     const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
     const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
     if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
@@ -1048,7 +1051,7 @@
         <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span>
         <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>שמירה</button>
         ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>בניית ה-PDF מחדש</button>`}</div>
-      ${table}${rbApproveFoot(r, T)}`;
+      ${table}${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
   }
   function rbApproveFoot(r, T) {
     const gates = NM.approveGates({ ...r, table: T && T.data });
@@ -1058,6 +1061,83 @@
       ${rbJobError(r)}
       <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
         <button class="btn" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
+  }
+  // ---------- remarks on the rubric and the remark round (rubric/remarks.py, rubric/rounds.py; POST api/new/rubric/remark, round, patches) ----------
+  const rmOpen = (r) => ((r.remarks || {}).open || []);
+  const rmPicked = (r) => rmOpen(r).filter((x) => !S.rm.off[x.id]).map((x) => x.id);
+  const rmTicks = (n) => (S.rm.ticks[n] = S.rm.ticks[n] || {});
+  const rmRoundJob = (r) => (r.job && r.job.kind === "round" ? r.job : null);
+  function rmRoundHTML(rd, busy) {
+    const left = NM.patchesLeft(rd), ticks = rmTicks(rd.n), chosen = left.filter((i) => ticks[i]).length;
+    const patches = (rd.patches || []).map((p, i) => {
+      const done = (rd.accepted || []).includes(i);
+      return `<label class="rm-patch ${done ? "done" : ""}"><input type="checkbox" data-rm-tick="${esc(rd.n)}:${i}" ${done || ticks[i] ? "checked" : ""} ${done || busy ? "disabled" : ""}>
+        <span dir="auto">${esc(NM.patchLine(p))}</span>${done ? `<span class="tag ok">נכנס לטיוטה</span>` : ""}</label>`;
+    }).join("");
+    const asks = (rd.questions || []).map((q) => `<li dir="auto">${esc(q)}</li>`).join("");
+    return `<div class="dl-card rm-round" data-rm-round="${esc(rd.n)}">
+      <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${esc((rd.remarks || []).length)} הערות</span></div>
+      ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: הם כבר לא במחשב הזה.</p>` : ""}
+      <details><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${esc(rd.voices || "")}</p></details>
+      ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
+        <div class="rb-acts"><button class="btn small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}</button>
+          <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש.</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
+      ${asks ? `<h5 style="margin:10px 0 4px">שאלות לאדם (לא תיקונים: הניקוד משתנה רק בעורך הטבלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
+  }
+  function rbRemarksHTML(r) {
+    const R = r.remarks || {}, open = rmOpen(r), job = rmRoundJob(r), running = !!(job && job.running), busy = !!S.rb.busy || running;
+    const picked = rmPicked(r), why = NM.remarkCheck(S.rm.text);
+    const jobError = job && !job.running && job.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(job.limit ? "המכסה של Claude נגמרה. " : "")}${esc(job.error)}</div></div>` : "";
+    const list = open.map((x) => `<li class="rm-item"><label><input type="checkbox" data-rm-pick="${esc(x.id)}" ${S.rm.off[x.id] ? "" : "checked"} ${busy ? "disabled" : ""}>
+        <span dir="auto">${esc(x.text)}</span></label>
+        <small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></li>`).join("");
+    const rounds = (r.rounds || []).slice().reverse().filter((rd, i) => i < 3 || NM.patchesLeft(rd).length).map((rd) => rmRoundHTML(rd, busy)).join("");
+    return `<div class="rm-box" role="group" aria-label="הערות על המחוון">
+      <h4 style="margin:16px 0 6px">הערות על המחוון</h4>
+      ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>` : ""}${r.roundsError ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.roundsError)}</div></div>` : ""}
+      ${running ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(job) || "הוועדה בסבב הערות…")}</div></div>` : ""}${jobError}
+      ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למחוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
+      <div class="rm-add">
+        <label class="tb-note">הערה חדשה על המחוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במחוון, ולמה">${esc(S.rm.text)}</textarea></label>
+        <div class="row-start" style="gap:8px"><input class="tb-in" data-rm="q" value="${esc(S.rm.q)}" placeholder="שאלה (למשל קבוצות 11)" aria-label="שאלה" style="max-width:200px">
+          <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
+          <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
+      <div class="rb-acts"><button class="btn" data-act="rm-round" ${busy || !picked.length ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
+        <span class="hint">${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.</span></div>
+      ${rounds}</div>`;
+  }
+  async function rmAdd() {
+    const A = cur();
+    if (!A || S.rb.busy) return;
+    const why = NM.remarkCheck(S.rm.text);
+    if (why) { toast(why, ICON.warn); return; }
+    const body = NM.remarkBody(A, S.rm, "rubric");
+    await rbDo("remark", async () => { await NA.addRemark(body); S.rm.text = ""; toast("ההערה נוספה."); });
+  }
+  const rmRound = () => {
+    const ids = rmPicked(S.rb.data || {});
+    if (!ids.length || !confirm(NM.roundAsk(ids.length))) return;
+    rbDo("round", async (A) => { await NA.rubricRound(A, ids); toast("הסבב התחיל. אפשר לצאת מהעמוד."); });
+  };
+  const rmApply = (n) => {
+    const idx = NM.patchesLeft(((S.rb.data || {}).rounds || []).find((x) => x.n === n)).filter((i) => rmTicks(n)[i]);
+    if (!idx.length) return;
+    if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שמחילים תיקונים.", ICON.warn); return; }
+    rbDo("patches", async (A) => {
+      const got = await NA.acceptPatches(A, n, idx);
+      idx.forEach((i) => delete rmTicks(n)[i]);
+      S.rb.tb = null;                                           // the table changed: read it again
+      const lastBad = (got.lines || []).find((l) => String(l).startsWith("ה-PDF לא נבנה"));
+      toast(lastBad ? `התיקונים נכנסו לטיוטה. ${lastBad}` : `${idx.length === 1 ? "תיקון אחד נכנס" : `${idx.length} תיקונים נכנסו`} לטיוטה וה-PDF נבנה מחדש.`, lastBad ? ICON.warn : undefined);
+    });
+  };
+  // the remark of an edited grade ("זו הערה למחוון"): sent after the edit was saved; if it fails the text waits in the rubric screen's box
+  async function sendEditRemark(body) {
+    try { await NA.addRemark(body); toast("ההערה על המחוון נשלחה לצוות."); }
+    catch (e) {
+      S.rm.text = body.text; S.rm.q = body.q || "";
+      toast(`הציון נשמר, אבל ההערה על המחוון לא נשלחה: ${NA.describeError(e)}. הטקסט מחכה במסך המחוון.`, ICON.warn);
+    }
   }
   // an action of this screen that asks the server and then reads the state again
   async function rbDo(label, fn, after) {
@@ -2566,6 +2646,9 @@
         : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
         : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.</p>`}
       ${after ? `<p class="ne-after">${after}</p>` : ""}
+      <label class="ne-rm"><input type="checkbox" id="ne-rm" ${e.rm && e.rm.on ? "checked" : ""} ${busy ? "disabled" : ""}> זו הערה למחוון</label>
+      ${e.rm && e.rm.on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="מה במחוון צריך להשתנות, ולמה" aria-label="הערה למחוון" ${busy ? "disabled" : ""}>${esc(e.rm.text)}</textarea>
+        <p class="hint" style="margin:2px 0 8px">אחרי השמירה היא נשלחת לצוות כהערה על המחוון, עם מספר העבודה והשאלה. ועדה בוחנת אותה במסך המחוון.</p>` : ""}
       <div class="row"><button class="btn primary small" data-act="note-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : "שמור"}</button>
         <button class="btn ghost small" data-act="note-cancel" ${busy ? "disabled" : ""}>ביטול</button>
         ${e.add ? "" : `<button class="btn ghost small del" data-act="note-del" ${busy ? "disabled" : ""}>${ICON.trash}מחק הערה</button>`}</div>
@@ -2993,8 +3076,14 @@
     const d = draftOf(A, s, e);
     if (!NM.isChanged(s, d)) { W.edit = null; W.sel = null; releaseBase(); render(); toast("לא השתנה כלום, ולכן אין מה לשמור."); return; }
     const m = e.add ? null : s.marks[e.i];
+    let remark = null;                                   // "זו הערה למחוון": the reason goes to the team once the edit is saved
+    if (e.rm && e.rm.on) {
+      const why = NM.remarkCheck(e.rm.text);
+      if (why) { toast(why, ICON.warn); $("#ne-rm-text")?.focus(); return; }
+      remark = NM.remarkBody(A, { text: e.rm.text, number: s.id, q: (A.rubric || [])[questionOfEdit(A, s, e)]?.label }, "review");
+    }
     saveWork(d, e.add ? "ההערה שלך נוספה לעבודה." : (Number(m.deduct) || 0) !== e.deduct
-      ? `ההורדה שונתה מ-${num(Number(m.deduct) || 0)} ל-${num(e.deduct)}.` : "ההערה עודכנה.");
+      ? `ההורדה שונתה מ-${num(Number(m.deduct) || 0)} ל-${num(e.deduct)}.` : "ההערה עודכנה.").then((ok) => { if (ok && remark) sendEditRemark(remark); });
   }
   function deleteNote() {
     const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
@@ -4295,6 +4384,9 @@
       case "dl-mine-on": S.dl.mine = { q: "", text: "" }; render(); return;
       case "dl-mine-off": S.dl.mine = null; render(); return;
       case "dl-add": dlAdd(); return;
+      case "rm-add": rmAdd(); return;
+      case "rm-round": rmRound(); return;
+      case "rm-apply": rmApply(Number(btn.dataset.n)); return;
       case "rb-y": { S.rb.y = String(btn.dataset.y); render(); return; }
       case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
       case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null); return;
@@ -4431,6 +4523,9 @@
     }
     if (t.dataset && t.dataset.dlPick != null) { dlCard(t.dataset.dlPick).pick = t.value; const ta = document.querySelector(`[data-dl-other="${CSS.escape(t.dataset.dlPick)}"]`); if (ta) { ta.hidden = t.value !== "other"; if (t.value === "other") ta.focus(); } return; }
     if (t.dataset && t.dataset.dlCourse != null) { dlCard(t.dataset.dlCourse).course = t.checked; return; }
+    if (t.dataset && t.dataset.rmPick != null) { S.rm.off[t.dataset.rmPick] = !t.checked; render(); return; }
+    if (t.dataset && t.dataset.rmTick != null) { const [n, i] = t.dataset.rmTick.split(":"); rmTicks(Number(n))[Number(i)] = t.checked; render(); return; }
+    if (t.id === "ne-rm" && S.work && S.work.edit) { S.work.edit.rm = { on: t.checked, text: (S.work.edit.rm || {}).text || "" }; render(); if (t.checked) $("#ne-rm-text")?.focus(); return; }
     if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit) {  // a number or a regular deduction left, or a select picked: the totals follow
       if (t.dataset.tbNum) tbSet(t.dataset.tb, Math.max(0, Math.floor(Number(t.value) || 0)));
       else if (t.dataset.tbRegular != null) {
@@ -4474,6 +4569,13 @@
     if (t.id === "moodle-id") { const A = cur(); if (A) S.pull.draft[A.id] = t.value; }
     if (t.id === "rv-q") { const A = cur(); if (A) { const V = rvOf(A); V.q = t.value; V.show = 30; render(); } }
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
+    if (t.id === "ne-rm-text" && S.work && S.work.edit && S.work.edit.rm) { S.work.edit.rm.text = t.value; return; }
+    if (t.dataset && t.dataset.rm != null) {                    // the new remark's box: kept as typed; the button follows with no new drawing
+      S.rm[t.dataset.rm] = t.value;
+      const go = document.querySelector('[data-act="rm-add"]'), why = NM.remarkCheck(S.rm.text);
+      if (go) { go.disabled = !!why || !!S.rb.busy; go.title = why; }
+      return;
+    }
     if (t.dataset && t.dataset.dlOther != null) { dlCard(t.dataset.dlOther).other = t.value; return; }
     if (t.dataset && t.dataset.dlMine && S.dl.mine) { S.dl.mine[t.dataset.dlMine] = t.value; return; }
     if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit && !t.dataset.tbNum && t.dataset.tbRegular == null) { tbSet(t.dataset.tb, t.value); const d = $("#tb-dirty"); if (d) d.hidden = !tbDirty(); }
