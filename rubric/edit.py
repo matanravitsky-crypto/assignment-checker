@@ -98,6 +98,19 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
     return blocking, warnings
 
 
+def question_matches(a_dir: Path, r: dict) -> list[list[dict]]:
+    """לכל שאלה של `r["questions"]` (לפי המקום), התוויות של הבדיקה שהיא קובעת: `[{"label", "letter"}]`, כש-`letter` היא אות
+    הסעיף כשהמיפוי ברמת הסעיף ("9א") ו-"" ברמת השאלה (`deliver.question_labels`, המיפוי היחיד). המסך משווה לפיו."""
+    labels = list(question_points(a_dir))
+    out = []
+    for q in r.get("questions") or []:
+        n = str(q.get("n", "")).strip() if isinstance(q, dict) else ""
+        letters = {x for s in (q.get("sections") or [] if isinstance(q, dict) else []) if isinstance(s, dict) for x in deliver._letters(s)}
+        out.append([{"label": lb, "letter": lb[len(n):] if lb.startswith(n) and lb[len(n):] in letters else ""}
+                    for lb in (deliver.question_labels(q, labels) if isinstance(q, dict) else {})])
+    return out
+
+
 def rendered(a_dir: Path, state: dict | None = None) -> bool:
     """ה-PDF וה-Rubric.md של הטיוטה נבנו מהטבלה כמו שהיא עכשיו (או שהטיוטה מיובאת)."""
     state = draft.read_state(a_dir) if state is None else state

@@ -854,7 +854,7 @@
     const T = S.rb.tb;
     if (!T || !T.edit) return;
     T.edit = NM.withPoints(T.edit);
-    const rows = NM.tableTotals(T.edit, T.data && T.data.points);
+    const rows = NM.tableTotals(T.edit, T.data && T.data.points, T.data && T.data.matches);
     T.edit.questions.forEach((q, i) => {
       const row = rows[i], tot = $(`#tb-q-${i}`);
       if (tot) { tot.textContent = `${row.total} נק׳${row.expected != null && !row.ok ? ` (היום ${row.expected})` : ""}`; tot.classList.toggle("warn-text", !row.ok); }
@@ -883,7 +883,7 @@
         <label class="tb-note">הערה לסעיף<textarea class="tb-in" data-tb="${at}.note" rows="2">${esc(sec.note || "")}</textarea></label></div>`;
   }
   function tbTableHTML(T) {
-    const rows = NM.tableTotals(T.edit, T.data.points);
+    const rows = NM.tableTotals(T.edit, T.data.points, T.data.matches);
     return T.edit.questions.map((q, i) => `<div class="tb-q"><div class="tb-q-head"><h4>${esc(rows[i].label)}</h4>
         <span id="tb-q-${i}" class="num ${rows[i].ok ? "" : "warn-text"}">${esc(rows[i].total)} נק׳${rows[i].expected != null && !rows[i].ok ? ` (היום ${esc(rows[i].expected)})` : ""}</span></div>
         ${(q.sections || []).map((sec, j) => tbSectionHTML(q, i, sec, j)).join("")}</div>`).join("");
@@ -896,7 +896,7 @@
     const notes = T.msg ? `${T.msg.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(T.msg.error)}</div></div>` : ""}
         ${(T.msg.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${T.msg.warnings.map(esc).join("<br>")}</div></div>` : ""}` : "";
     const standing = (T.data.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${T.data.problems.map(esc).join("\n")}</div></div>` : "";
-    const diff = NM.tableTotals(T.edit, T.data.points).filter((x) => !x.ok);
+    const diff = NM.tableTotals(T.edit, T.data.points, T.data.matches).flatMap((x) => x.parts || [x]).filter((x) => !x.ok);
     const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
     const pdf = T.data.pdf ? `<a class="link" href="${esc(NA.fileUrl(T.data.pdf) + "&v=" + (T.data.pdfAt || ""))}" target="_blank" rel="noopener">פתיחת ה-PDF של הטיוטה</a>` : "";
     const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;

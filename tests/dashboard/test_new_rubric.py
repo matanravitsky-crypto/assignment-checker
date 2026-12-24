@@ -374,6 +374,7 @@ def test_the_table_of_a_draft_with_its_points_and_pdf(server, a_dir, hw_draft):
     st, got = call(server, "GET", table_url(), headers=HDR)
     assert st == 200 and got["rubric"] == hw_draft and got["problems"] == [] and got["warnings"] == []
     assert got["points"] == {l: 20 for l in LABELS5} and got["rendered"] is True
+    assert got["matches"] == [[{"label": l, "letter": ""}] for l in LABELS5]                  # question-level labels: no letter
     assert got["pdf"].endswith("/Draft/Rubric.pdf") and call(server, "GET", f"/api/file?path={quote(got['pdf'])}", headers=HDR)[0] == 200
 
 

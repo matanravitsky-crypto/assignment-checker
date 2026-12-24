@@ -174,16 +174,41 @@ def _question_points(q: dict) -> float:
     return _num(q.get("points"))
 
 
+def _letters(section: dict) -> list[str]:
+    return [x.strip() for x in str(section.get("letter") or "").split(",") if x.strip()]
+
+
+def question_labels(q: dict, labels: list[str]) -> dict[str, float]:
+    """אילו תוויות של הבדיקה שייכות לשאלה `q` של rubric.json, ומה הניקוד של כל אחת (המיפוי היחיד, ברמת הסעיף או השאלה):
+    (א) ברמת הסעיף: תווית ששווה ל-`n` ואות הסעיף בלי רווח ("9" + "א" = "9א", כמו ש-`report.model.group_units` מתאימה),
+        וניקודה הוא ניקוד הסעיף כפול `count` (ברירת מחדל 1; בסעיף שאותיותיו כמה, "א, ב", הניקוד לכל אות הוא `count` חלקי
+        מספר האותיות: סעיף שנספר פעמיים באות אחת לכל אחת ניקודו כניקוד הסעיף). שאלה משתמשת בכך כשסעיף שלה מתאים לתווית.
+    (ב) ברמת השאלה, אחרת: תווית שסוף שמה הוא `n` אחרי רווח או בתחילתה (הכלל של `pedagogy_points`), וניקודה סכום הסעיפים
+        (או `points` של שאלה בלי סעיפים, אמריקאית)."""
+    n = str(q.get("n", "")).strip()
+    if not n:
+        return {}
+    sections = [s for s in q.get("sections") or [] if isinstance(s, dict)]
+    by_label: dict[str, float] = {}
+    for sec in sections:
+        letters = _letters(sec)
+        each = _num(sec.get("points")) * (int(_num(sec.get("count"))) or 1) / (len(letters) if len(letters) > 1 else 1)
+        for letter in letters:
+            if f"{n}{letter}" in labels and f"{n}{letter}" not in by_label:
+                by_label[f"{n}{letter}"] = _clean(each)
+    if by_label:
+        return by_label
+    return {label: _clean(_question_points(q)) for label in labels if re.search(r"(^|\s)" + re.escape(n) + "$", label)}
+
+
 def rubric_points(r: dict, labels: list[str]) -> dict[str, float]:
-    """הניקוד לשאלה לפי rubric.json: שאלה `n` שייכת לשאלה שסוף שמה הוא `n` (הכלל של `pedagogy_points`), והניקוד שלה הוא
-    סכום הסעיפים (ניקוד הסעיף כפול `count`, ברירת מחדל 1). שאלה בלי סעיפים (אמריקאית) מקבלת את `points` שלה."""
+    """הניקוד לכל תווית של הבדיקה לפי rubric.json, לפי `question_labels` (ברמת הסעיף או השאלה). תווית שכמה שאלות מתאימות
+    לה מקבלת את הראשונה."""
     entries = [q for key in ("questions", "american") for q in (r.get(key) or []) if isinstance(q, dict)]
     out: dict[str, float] = {}
     for q in entries:
-        n = str(q.get("n", "")).strip()
-        for label in labels if n else []:
-            if label not in out and re.search(r"(^|\s)" + re.escape(n) + "$", label):
-                out[label] = _clean(_question_points(q))
+        for label, points in question_labels(q, labels).items():
+            out.setdefault(label, points)
     return out
 
 

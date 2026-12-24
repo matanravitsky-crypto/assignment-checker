@@ -2328,6 +2328,19 @@ test("tableTotals: a question's total (sections × count) against what grading u
   assert.deepStrictEqual(NM.tableTotals(tbl(), {})[0], { label: "קבוצות 11", total: 50, expected: null, ok: true });
   assert.deepStrictEqual(NM.tableTotals(null, {}), []);
 });
+test("tableTotals: section-level labels are compared one by one, with the labels the server says a question sets", () => {
+  const sec = (letter, points) => ({ letter, points, steps: [{ desc: "a", points }] });
+  const r = { questions: [{ n: "9", sections: [sec("א", 6), sec("ב", 8), sec("ג", 6)] }, { n: "10", sections: [{ ...sec("א, ב", 5), count: 2 }] }] };
+  const matches = [[{ label: "9א", letter: "א" }, { label: "9ב", letter: "ב" }, { label: "9ג", letter: "ג" }],
+                   [{ label: "10א", letter: "א" }, { label: "10ב", letter: "ב" }]];
+  const rows = NM.tableTotals(r, { "9א": 6, "9ב": 7, "9ג": 7, "10א": 5, "10ב": 5 }, matches);
+  assert.deepStrictEqual(rows[0].parts.map((x) => [x.label, x.total, x.expected, x.ok]), [["9א", 6, 6, true], ["9ב", 8, 7, false], ["9ג", 6, 7, false]]);
+  assert.deepStrictEqual([rows[0].label, rows[0].total, rows[0].expected, rows[0].ok], ["9", 20, 20, false]);   // the total alone would hide it
+  assert.deepStrictEqual(rows[1].parts.map((x) => [x.label, x.total, x.ok]), [["10א", 5, true], ["10ב", 5, true]]);   // two letters share the section's points × count
+  assert.strictEqual(rows[1].ok, true);
+  assert.deepStrictEqual(NM.tableTotals(r, { "9א": 6 }, matches)[0].expected, null);                     // a label with no points now: nothing to compare
+  assert.deepStrictEqual(NM.tableTotals(tbl(), { "קבוצות 11": 50 }, [[{ label: "קבוצות 11", letter: "" }], []])[0], { label: "קבוצות 11", total: 50, expected: 50, ok: true });   // question-level: as before
+});
 test("withPoints follows the steps: section = sum of steps, question = sum of sections × count (a copy)", () => {
   const r = tbl();
   r.questions[0].sections[0].steps[0].points = 25;

@@ -1663,13 +1663,28 @@
   // per question of the table: its total (sections × count) against what grading uses now (`points`, by assignment label, as
   // GET api/new/rubric/table gives it). A question is matched to the label that ends with its `n` (the server's rule). A
   // difference (ok false) is shown as a warning, never a block: the new total takes effect at approve, after a yes
-  function tableTotals(r, points) {
+  function tableTotals(r, points, matches) {
     const keys = Object.keys(points || {});
-    return ((r && r.questions) || []).map((q) => {
+    return ((r && r.questions) || []).map((q, i) => {
       const n = String(q.n == null ? "" : q.n).trim();
-      const label = n ? keys.find((k) => k === n || k.endsWith(" " + n)) : undefined;
       const total = (q.sections || []).length
         ? q.sections.reduce((p, sec) => p + num(sec.points) * (Math.floor(num(sec.count)) || 1), 0) : num(q.points);
+      // section-level labels ("9א"): the server says which labels a question sets (matches, the one mapping, deliver.question_labels);
+      // each is compared on its own, with the points of its section (× count, shared by the letters of a section)
+      const mine = ((matches && matches[i]) || []).filter((m) => m.letter);
+      if (mine.length) {
+        const parts = mine.map((m) => {
+          const t = (q.sections || []).reduce((p, sec) => {
+            const letters = String(sec.letter == null ? "" : sec.letter).split(",").map((x) => x.trim()).filter(Boolean);
+            return letters.includes(m.letter) ? p + num(sec.points) * (Math.floor(num(sec.count)) || 1) / (letters.length > 1 ? letters.length : 1) : p;
+          }, 0);
+          const e = num((points || {})[m.label]) || null;
+          return { label: m.label, total: t, expected: e, ok: e == null || e === t };
+        });
+        const known = parts.every((x) => x.expected != null);
+        return { label: n, total, expected: known ? parts.reduce((p, x) => p + x.expected, 0) : null, ok: parts.every((x) => x.ok), parts };
+      }
+      const label = n ? keys.find((k) => k === n || k.endsWith(" " + n)) : undefined;
       const expected = label !== undefined && num(points[label]) ? num(points[label]) : null;
       return { label: label !== undefined ? label : n, total, expected, ok: expected == null || expected === total };
     });
