@@ -3506,9 +3506,10 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
 
 def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask | None = None,
                   model: str | None = None) -> tuple[dict, bytes]:
-    """בודק עבודה אחת בדיוק כמו ש-grade_assignment בודק אותה, ולא כותב שום דבר לשום מקום: לא שורת ציון, לא Grading notes,
-    לא PDF מסומן, לא סימון "לקחתי", לא יומן ולא סטטיסטיקה. בשביל 5 עבודות לדוגמה שנבדקות לפי טיוטת מחוון (rubric/samples.py,
-    item 19), שמביאה `ctx` משלה (load_context עם pedagogy_dir של הטיוטה).
+    """בודק עבודה אחת בדיוק כמו ש-grade_assignment בודק אותה, ולא כותב שום דבר לתיקיית המטלה: לא שורת ציון, לא Grading notes,
+    לא PDF מסומן, לא סימון "לקחתי", לא יומן ולא סטטיסטיקה. מה שכן נכתב: בדיקה דרך Claude Code מוסיפה, כמו כל ריצה של Claude,
+    שורת שימוש (טוקנים ועלות בלבד) ל-`Grading usage.jsonl` שבראש תיקיית הנתונים (claude_cli.log_usage). בשביל 5 עבודות
+    לדוגמה שנבדקות לפי טיוטת מחוון (rubric/samples.py, item 19), שמביאה `ctx` משלה (load_context עם pedagogy_dir של הטיוטה).
 
     מחזיר (ההערות כמו ש-graded_notes נותנת אותן ועוד "grade" ו-"feedback", ה-PDF המסומן). הצעדים הם של work שבתוך
     grade_assignment, אחד לאחד (grade_assignment עצמה לא משתנה: קוד משותף רק גדל): הקובץ עם שומר הדיו, דף אחד ארוך,

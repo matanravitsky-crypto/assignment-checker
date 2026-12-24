@@ -1,7 +1,8 @@
 """5 עבודות לדוגמה, נבדקות לפי **הטיוטה** לפני שמאשרים אותה (item 19, Plan B Task 12).
 
 `run_samples` בודקת כמה עבודות שלא שימשו לבנייה בדיוק כמו שהבדיקה תבדוק אותן אחרי המסירה של הטיוטה, ולא כותבת כלום
-לתיקייה המשותפת:
+לתיקיית המטלה (ריצה דרך Claude Code מוסיפה, כמו כל ריצה של Claude, שורת שימוש של טוקנים ועלות בלבד ל-`Grading usage.jsonl`
+שבראש תיקיית הנתונים):
 - **ההקשר הוא של אחרי המסירה.** קובצי הטקסט שבראש `פדגוגי/` כמו שיהיו אחרי המסירה (`deliver._staging`, אותה תיקייה
   זמנית שהמסירה בודקת בה: מה שיש שם עכשיו, ומעליו Rubric.md, Solutions.md, Solution methods.md והערות לבדיקה של
   הטיוטה; findings.md, יומן השינויים ודוחות הסוכנים לא), והניקוד של כל שאלה כמו שהמסירה תכתוב אותו בפרטי המטלה
@@ -11,9 +12,12 @@
   `<מספר>.json` לכל עבודה (מספרים בלבד: הציון, הניקוד, ההערות והסימונים, אחרי `privacy.scrub` עם השמות של העבודה), ה-PDF
   המסומן `<מספר>.pdf` (נשאר כאן, האתר לא מגיש אותו), ו-`run.json` (מתי, מי, אילו עבודות, ממה בטיוטה). ריצה חדשה מחליפה
   את הקודמת.
-- **שמירה:** לפני הריצה ואחריה נלקח "טביעה" של קבצי הבדיקה של המטלה (`Grades*.csv`, `Grading notes/`,
-  `2 - Graded with comments/`, `Who grades what/`: שם, גודל וזמן). כשהיא השתנתה, התוצאות נמחקות ו-`SamplesTouched`
-  (גם בדיקה אמיתית שרצה באותו זמן, במחשב הזה או דרך OneDrive, משנה אותה: אז מריצים שוב).
+- **שמירה (Ruling T12-touched):** לפני הריצה ואחריה נלקחת "טביעה" של מה שכתיבה של בדיקה **לעבודות שנבדקות** הייתה משנה,
+  ורק של זה: ה-`Grading notes/<n>.json` וה-`2 - Graded with comments/<n>.pdf` שלהן (שם, גודל, זמן), השורות שלהן בכל קובצי
+  הציונים (דרך `moodle.grades`, כך ש-`Grades for Moodle.csv` ושורות של עבודות אחרות לא נחשבות) ומי לקח אותן בקובצי
+  `Who grades what/`. עבודה של הצוות על עבודות אחרות באותו זמן היא הדבר הרגיל ולא משנה כלום. כשהטביעה השתנתה התוצאות
+  **נשמרות** ומסומנות `touched` (ב-`run.json` וב-`view`), והריצה מסתיימת ב-`SamplesTouched`: המסך אומר שמשהו שינה את קבצי
+  הבדיקה של העבודות האלה בזמן הריצה.
 
 הריצה היא עבודת רקע משלה (`new_jobs`, סוג "samples"), בחוט שלה; היא לא כותבת לטיוטה ולא לוקחת את הנעילה שלה (רק קוראת),
 ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). `job.stop` עוצר אחרי העבודה שרצה; המכסה של Claude עוצרת עם
@@ -28,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from grading import grade
-from moodle import atomic, paths
+from moodle import atomic, claims, grades, paths
 
 from . import deliver, draft, privacy, work
 
@@ -38,8 +42,8 @@ FOLDER = "samples"                          # בתוך תיקיית העבודה
 RUN = "run.json"
 NO_DRAFT = "אין טיוטה של מחוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
 NONE_LEFT = "אין עבודות לבדוק: כל העבודות שנמשכו שימשו לבנייה"
-TOUCHED = ("קבצי הבדיקה של המטלה השתנו בזמן שהעבודות לדוגמה נבדקו (אולי בדיקה אמיתית רצה באותו זמן, כאן או במחשב אחר), "
-           "ולכן התוצאות לא נשמרו. מריצים שוב כשאין בדיקה")
+TOUCHED = ("בזמן שהעבודות לדוגמה נבדקו השתנו קבצי הבדיקה של אחת מהן (ציון, הערות, קובץ מסומן או \"לקחתי\"; אולי בדיקה "
+           "אמיתית שלה, כאן או במחשב אחר). התוצאות נשמרו, אבל כדאי לבדוק מה השתנה")
 _KEEP = ("grade", "points", "comments", "marks", "unsure", "mistakes", "review", "review_kind", "feedback", "submitted",
          "course_grade", "not_graded", "technical_note", "model", "graded_at")    # בלי firsts: מה שנקרא בראש התשובה
 
@@ -86,20 +90,43 @@ def pick(a_dir: Path, n: int = N) -> list[str]:
     return sorted(random.Random(int(moodle_id)).sample(left, k=min(max(n, 0), len(left))))
 
 
-def _grading_files(a_dir: Path) -> dict[str, tuple[int, int]]:
-    """Name -> (size, mtime) of every grading file of the assignment: what a write would change (no file is read)."""
-    out: dict[str, tuple[int, int]] = {}
-    found = list(a_dir.glob("Grades*.csv"))
-    for sub in (paths.NOTES, paths.MARKED, paths.CLAIMS):
+def _of_numbers(name: str, numbers: set[str]) -> bool:
+    """A file of one of `numbers`: `<n>.json`, `<n>.pdf` or a `<n>-…` variant."""
+    return any(name.startswith(f"{n}.") or name.startswith(f"{n}-") for n in numbers)
+
+
+def _grading_state(a_dir: Path, numbers: list[str]) -> dict:
+    """What a grading write for `numbers` would change, and nothing else (Ruling T12-touched): their notes and marked files
+    (name -> size, mtime), their rows in every grades file (read by `moodle.grades`: `Grades for Moodle.csv` and other works'
+    rows are not in it) and the claim files' entries for them. Other works graded, approved or taken meanwhile change nothing."""
+    want = set(numbers)
+    files: dict[str, tuple[int, int]] = {}
+    for sub in (paths.NOTES, paths.MARKED):
         base = a_dir / sub
-        found += [p for p in base.rglob("*") if p.is_file()] if base.is_dir() else []
-    for p in found:
+        for p in (base.iterdir() if base.is_dir() else []):
+            if p.is_file() and _of_numbers(p.name, want):
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                files[f"{sub}/{p.name}"] = (st.st_size, st.st_mtime_ns)
+    rows = {}
+    for path in grades.files(a_dir):
+        got = grades.read_file(path)
+        mine = {n: got[n] for n in sorted(want & got.keys())}
+        if mine:                                                    # a new file of another grader with no sampled row: nothing
+            rows[path.name] = mine
+    held = {}
+    base = claims.folder(a_dir)
+    for path in (sorted(base.glob("*.json")) if base.is_dir() else []):
         try:
-            st = p.stat()
-        except OSError:
+            taken = json.loads(path.read_text(encoding="utf-8")).get("numbers") or {}
+        except (OSError, ValueError, AttributeError):   # half-synced: skipped, as claims.read_all does
             continue
-        out[p.relative_to(a_dir).as_posix()] = (st.st_size, st.st_mtime_ns)
-    return out
+        mine = {n: str(at) for n, at in taken.items() if grade.number_key(str(n)) in want}
+        if mine:
+            held[path.name] = mine
+    return {"files": files, "rows": rows, "claims": held}
 
 
 def _draft_sha(a_dir: Path) -> str:
@@ -153,7 +180,8 @@ def _result(n: str, note: dict, ctx, names: list[str]) -> dict:
 def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, ask=None, model: str | None = None) -> dict:
     """Grades `numbers` (default `pick`) by the draft, one after the other, on the job's own thread. `ask`/`model`: as in
     `grade.grade_offline` (None = the real Claude of this computer, with the zoom pass). Returns {numbers, graded, failed,
-    stopped}. ValueError (no draft, a number with no work, nothing left), `draft.Busy`, `SamplesTouched`, `grade.ClaudeLimit`."""
+    stopped}. ValueError (no draft, a number with no work, nothing left), `draft.Busy`, `SamplesTouched` (results kept, marked
+    `touched`), `grade.ClaudeLimit`."""
     a_dir = Path(a_dir)
     moodle_id = _moodle_id(a_dir)
     if draft.read_state(a_dir) is None:
@@ -173,14 +201,15 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
         raise ValueError(NONE_LEFT)
     total = len(numbers)
     job.step("prepare", 0, total, "מכינים את הטיוטה לבדיקה…")
+    sha = _draft_sha(a_dir)                                        # before it is read: a save in between makes the results "older"
     ctx = _context(a_dir)
     grade.require_rubric(ctx)
     every = grade.student_names(a_dir)                             # only to scrub what is written here
     out = folder(moodle_id)
-    before = _grading_files(a_dir)
+    before = _grading_state(a_dir, numbers)
     _clear(out)
     out.mkdir(parents=True, exist_ok=True)
-    run = {"at": datetime.now().isoformat(timespec="seconds"), "by": by, "numbers": numbers, "draft": _draft_sha(a_dir),
+    run = {"at": datetime.now().isoformat(timespec="seconds"), "by": by, "numbers": numbers, "draft": sha,
            "model": model or grade.default_model(), "done": [], "failed": {}, "stopped": False, "finished": False}
     _write_run(out, run)
     failure: Exception | None = None
@@ -208,15 +237,18 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
             _write_run(out, run)
     except Exception as e:  # noqa: BLE001 - told below, after the check of the folder
         failure = e
-    if _grading_files(a_dir) != before:
-        _clear(out)
-        _write_run(out, {**run, "done": [], "error": TOUCHED})
+    touched = _grading_state(a_dir, numbers) != before
+    if failure is not None:
+        run["error"] = str(failure) or type(failure).__name__
+    else:
+        run["finished"] = True
+    if touched:
+        run["touched"] = True                                      # the results stay; the screen says what happened
+    _write_run(out, run)
+    if touched:
         raise SamplesTouched(TOUCHED) from failure
     if failure is not None:
-        _write_run(out, {**run, "error": str(failure) or type(failure).__name__})
         raise failure
-    run["finished"] = True
-    _write_run(out, run)
     job.step("done", len(run["done"]), total, f"נבדקו {len(run['done'])} מתוך {total} עבודות לדוגמה")
     return {"numbers": numbers, "graded": run["done"], "failed": run["failed"], "stopped": run["stopped"]}
 
@@ -231,10 +263,10 @@ def _run_of(a_dir: Path) -> dict | None:
 
 def results(a_dir: Path) -> list[dict]:
     """The results of the last run, in its order: [{number, grade, points, comments, marks, unsure, review, feedback,
-    questions: [{label, points}], max_grade, ...}]; [] when none ran or the last run was not kept."""
+    questions: [{label, points}], max_grade, ...}]; [] when none ran."""
     a_dir = Path(a_dir)
     run = _run_of(a_dir)
-    if not run or run.get("error") == TOUCHED:
+    if not run:
         return []
     out = folder(_moodle_id(a_dir))
     got = [_read_json(out / f"{n}.json") for n in run.get("done") or [] if isinstance(n, str)]
@@ -242,7 +274,8 @@ def results(a_dir: Path) -> list[dict]:
 
 
 def view(a_dir: Path) -> dict:
-    """What the screen shows: {count, numbers, at, by, failed, stopped, finished, older (the draft changed since), error?,
+    """What the screen shows: {count, numbers, at, by, failed, stopped, finished (False with no error and no stop and no job
+    running = the run was cut: a crash, a closed laptop), touched (Ruling T12-touched), older (the draft changed since), error?,
     next (the works a new run would grade), cost, results}."""
     a_dir = Path(a_dir)
     run = _run_of(a_dir) or {}
@@ -253,6 +286,7 @@ def view(a_dir: Path) -> dict:
         upcoming = []
     out = {"count": len(rows), "numbers": run.get("numbers") or [], "at": run.get("at"), "by": run.get("by"),
            "failed": run.get("failed") or {}, "stopped": bool(run.get("stopped")), "finished": bool(run.get("finished")),
+           "touched": bool(run.get("touched")),
            "older": bool(run) and run.get("draft") != _draft_sha(a_dir), "next": upcoming, "cost": COST, "results": rows}
     if run.get("error"):
         out["error"] = run["error"]

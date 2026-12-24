@@ -2698,6 +2698,22 @@ test("sampleMarks: a sample's marks as the work view draws them, numbered by pag
   assert.deepStrictEqual(marks.map((x) => [x.n, x.page, x.m.text]), [[1, 1, "a1"], [2, 1, "a2"], [3, 2, "b"]]);
   assert.deepStrictEqual(NM.sampleMarks(null), []);
 });
+test("sampleRunState: an interrupted run (not finished, no error, not stopped, no job here) says so", () => {
+  const S = (sv, job) => NM.sampleRunState(sv, job);
+  assert.strictEqual(S(null, null), "none");
+  assert.strictEqual(S({ count: 0 }, { kind: "samples", running: false, error: "no draft" }), "error");    // refused before any run file
+  assert.strictEqual(S({ count: 0, error: "no Moodle id" }, null), "error");
+  assert.strictEqual(S({ at: "t", finished: true }, null), "done");
+  assert.strictEqual(S({ at: "t", finished: false }, { kind: "samples", running: true }), "running");
+  assert.strictEqual(S({ at: "t", finished: false }, null), "interrupted");                     // a crash or a closed laptop
+  assert.strictEqual(S({ at: "t", finished: false }, { kind: "round", running: false }), "interrupted");
+  assert.strictEqual(S({ at: "t", finished: false, error: "x" }, null), "error");
+  assert.strictEqual(S({ at: "t", finished: false }, { kind: "samples", running: false, error: "quota" }), "error");
+  assert.strictEqual(S({ at: "t", finished: false, stopped: true }, null), "stopped");
+  assert.strictEqual(S({ at: "t", finished: true, touched: true }, { kind: "samples", running: false, error: "touched" }), "touched");
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  assert.ok(/NM\.sampleRunState\(/.test(app) && app.includes("הריצה נקטעה"), "the screen says an interrupted run was cut");
+});
 test("app.js: the samples phase shows the works, opens one read only, and a remark from it is of source sample", () => {
   const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
   assert.ok(/samples: \{ title: "5 עבודות לדוגמה", lg: "rubricSamples", body: \(r\) => rbSamplesHTML\(r\) \}/.test(app));

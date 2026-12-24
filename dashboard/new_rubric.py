@@ -21,7 +21,8 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `remarks`: {"open": [remark...], "handled": n} of every writer's file in Working notes/Rubric remarks/ (rubric/remarks.py), or `error`;
 - `rounds`: the remark rounds of the draft (Draft/Rounds/round-N.json: n, at, by, remarks, voices, patches, questions, accepted,
   withoutPages), oldest first; `roundsError` says when a file cannot be read.
-- `samples`: rubric.samples.view without its results (count, numbers, at, by, failed, stopped, finished, older, next, cost, error?):
+- `samples`: rubric.samples.view without its results (count, numbers, at, by, failed, stopped, finished, touched, older, next, cost,
+  error?):
   the last run of sample works on THIS computer (they are kept in its local work folder, never in the shared one).
 Later tasks add `skill` and `calibration`.
 
@@ -69,7 +70,9 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 Five sample works graded by the draft (rubric/samples.py, item 19), both `can:rubric`:
 - POST /api/new/rubric/samples {confirm: true, numbers? (at most samples.N)}: a job of kind "samples" (202 {job}; rubric.samples.run_samples on its own
   thread) that grades the works (default: samples.pick, works the build did not read) exactly as grading would after the draft is
-  delivered, and writes nothing to the shared folder. Only after the person's yes (the cost per work is shown first, ruling 12).
+  delivered, and writes nothing to the assignment's folder (a real Claude Code run adds its usage line, tokens and cost only, to
+  the data folder's Grading usage.jsonl, as every Claude run does). Only after the person's yes (the cost per work is shown first,
+  ruling 12).
   400 without a draft, for numbers that are not works of the assignment, when no work is left, or no `confirm: true`; 409 while a job
   runs here or another computer holds the assignment;
 - GET /api/new/rubric/samples: rubric.samples.view with the results (by work number only: grade, points, comments, marks, unsure,

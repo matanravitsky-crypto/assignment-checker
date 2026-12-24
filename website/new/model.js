@@ -1612,13 +1612,25 @@
   // ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; Plan B Task 12, item 19) ----------
   const SAMPLE_COST = "≈ $0.6–1.1 לעבודה";              // rubric.samples.COST: shown before the click (ruling 12: whoever clicks pays)
   // the yes before a run: the cost first, then how many works and that nothing is saved
-  const samplesAsk = (n) => `${SAMPLE_COST} מהמנוי של Claude שלך, בערך דקה עד שתיים לעבודה. שום דבר לא נשמר בתיקייה המשותפת ושום ציון לא נכתב.\n\nלבדוק ${Number(n) === 1 ? "עבודה אחת" : `${n} עבודות`} לפי הטיוטה?`;
+  const samplesAsk = (n) => `${SAMPLE_COST} מהמנוי של Claude שלך, בערך דקה עד שתיים לעבודה. שום דבר לא נשמר בתיקיית המטלה ושום ציון לא נכתב.\n\nלבדוק ${Number(n) === 1 ? "עבודה אחת" : `${n} עבודות`} לפי הטיוטה?`;
   // a sample whose grading would ask a person: a part that cannot be read (unsure), a reason to look, or not graded at all
   const sampleFlagged = (r) => !!(r && (String(r.review || "").trim() || (Array.isArray(r.unsure) && r.unsure.some(Boolean)) || String(r.not_graded || "").trim()));
   // the works of a sample run (results of GET samples), by number only: [{number, grade, flagged, notes}]
   function sampleRows(results) {
     return (Array.isArray(results) ? results : []).filter((r) => r && r.number)
       .map((r) => ({ number: String(r.number), grade: r.grade, flagged: sampleFlagged(r), notes: Array.isArray(r.marks) ? r.marks.length : 0 }));
+  }
+  // what the last sample run of this computer came to (GET samples' view without results = state.samples, and state.job):
+  // "none" | "running" | "touched" (Ruling T12-touched: kept, but those works' grading files changed meanwhile) | "error" |
+  // "stopped" | "interrupted" (not finished, no error, no stop and no job here: a crash, a closed laptop) | "done"
+  function sampleRunState(sv, job) {
+    const s = sv || {}, j = job || {};
+    if (j.running && j.kind === "samples") return "running";
+    if (s.touched) return "touched";
+    if (s.error || (j.kind === "samples" && j.error)) return "error";
+    if (!s.at) return "none";
+    if (s.stopped) return "stopped";
+    return s.finished ? "done" : "interrupted";
   }
   // a sample's marks as the work view draws them: [{key, i, m, page, n}], by page and then from the top, numbered from 1
   function sampleMarks(result) {
@@ -1924,7 +1936,7 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

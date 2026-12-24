@@ -10,7 +10,7 @@ import pytest
 
 from grading import grade
 from grading.claude_jobs import Job
-from moodle import claude_code, grades, paths
+from moodle import claims, claude_code, grades, paths
 from rubric import draft, samples, work
 from tests.fakes import FakeGrader
 
@@ -99,7 +99,9 @@ def test_sample_results_stay_on_this_computer(assignment, built_draft, fake_ask,
     assert samples.folder(ID) == work.folder(ID) / "samples"
 
 
-def test_a_sample_run_that_touched_the_folder_fails(assignment, built_draft, fake_ask, monkeypatch):
+def test_a_sample_run_that_touched_its_works_keeps_the_results_and_says_so(assignment, built_draft, fake_ask, monkeypatch):
+    """Ruling T12-touched: a grading write for a SAMPLED number during the run (a bug in grade_offline, or a real grading of that
+    work meanwhile) raises SamplesTouched, and the results are kept and marked `touched`."""
     real = grade.grade_offline
 
     def writes(a_dir, n, ctx, **kw):                                     # a bug that wrote a grade row while grading a sample
@@ -109,9 +111,64 @@ def test_a_sample_run_that_touched_the_folder_fails(assignment, built_draft, fak
         return got
     monkeypatch.setattr(grade, "grade_offline", writes)
     with pytest.raises(samples.SamplesTouched):
-        run(assignment, fake_ask)
-    assert samples.results(assignment) == []                             # nothing of that run is shown
-    assert "error" in samples.view(assignment) and samples.view(assignment)["count"] == 0
+        got, _ = run(assignment, fake_ask)
+    v = samples.view(assignment)
+    assert v["touched"] is True and v["count"] == samples.N and "error" not in v       # kept, and the screen is told
+    assert [r["number"] for r in samples.results(assignment)] == v["numbers"]
+
+
+def test_a_claim_of_a_sampled_work_during_the_run_touches_it(assignment, built_draft, fake_ask, monkeypatch):
+    real = grade.grade_offline
+
+    def takes(a_dir, n, ctx, **kw):
+        got = real(a_dir, n, ctx, **kw)
+        claims.take(a_dir, ["0002"], who="בודקת")                        # someone took a sampled work meanwhile
+        return got
+    monkeypatch.setattr(grade, "grade_offline", takes)
+    with pytest.raises(samples.SamplesTouched):
+        run(assignment, fake_ask, numbers=["0001", "0002"])
+    assert samples.view(assignment)["touched"] is True and samples.view(assignment)["count"] == 2
+
+
+def test_the_teams_work_on_other_works_meanwhile_does_not_touch_the_samples(assignment, built_draft, fake_ask, monkeypatch):
+    """Ruling T12-touched: other works graded, approved and taken during the run, and Grades for Moodle.csv rebuilt, are normal
+    team work: no SamplesTouched, the results stand."""
+    real = grade.grade_offline
+    calls = []
+
+    def team(a_dir, n, ctx, **kw):
+        got = real(a_dir, n, ctx, **kw)
+        calls.append(n)
+        other = "0005"
+        grades.update_own(a_dir, other, {"grade": str(80 + len(calls)), "feedback": "x", "graded_by": "בודקת",
+                                         "graded_at": f"2026-12-25T10:0{len(calls)}:00"}, who="בודקת")
+        (a_dir / "Grades for Moodle.csv").write_text(f"number,grade\n{other},{80 + len(calls)}\n", encoding="utf-8")
+        (a_dir / paths.NOTES).mkdir(exist_ok=True)
+        (a_dir / paths.NOTES / f"{other}.json").write_text(json.dumps({"call": len(calls)}), encoding="utf-8")
+        (a_dir / paths.MARKED).mkdir(exist_ok=True)
+        (a_dir / paths.MARKED / f"{other}.pdf").write_bytes(b"%PDF-1.4 " + bytes(len(calls)))
+        claims.take(a_dir, ["0006"], who="בודקת")
+        return got
+    monkeypatch.setattr(grade, "grade_offline", team)
+    got, job = run(assignment, fake_ask, numbers=["0001", "0002"])
+    v = samples.view(assignment)
+    assert calls == ["0001", "0002"] and job.phase == "done" and v["touched"] is False and "error" not in v
+    assert [r["number"] for r in samples.results(assignment)] == ["0001", "0002"]
+
+
+def test_a_draft_saved_while_the_samples_read_it_makes_them_older(assignment, built_draft, fake_ask, rubric_json, monkeypatch):
+    """m3: the draft is hashed BEFORE the context reads it, so a save in between marks the results as of an older draft."""
+    real = samples._context
+
+    def read_then_saved(a_dir):
+        ctx = real(a_dir)
+        r = copy.deepcopy(rubric_json)
+        r["questions"][0]["sections"][0]["errors"][0]["desc"] = "מחסיר איבר"
+        draft.save_rubric(a_dir, r)                                      # someone saved the table right after it was read
+        return ctx
+    monkeypatch.setattr(samples, "_context", read_then_saved)
+    run(assignment, fake_ask, numbers=["0001"])
+    assert samples.view(assignment)["older"] is True
 
 
 def test_a_samples_file_has_no_name_of_a_student(assignment, built_draft, work_root):
