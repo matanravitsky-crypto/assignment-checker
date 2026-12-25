@@ -80,3 +80,11 @@ def test_every_phase_of_the_rubric_screen_has_a_panel_and_a_text():
     assert phases == ["start", "importing", "building", "interrupted", "elsewhere", "dilemmas", "samples", "approve", "publishing",
                       "delivered", "approved"]
     assert set(re.findall(r'lg: "(\w+)"', table)) <= defined
+
+
+def test_the_rubric_page_is_drawn_after_every_action():
+    """A finished action turns its busy mark off, and the server's answer may be the same as before (saving the table):
+    `rbRead` skips a drawing that shows nothing new, so there it must be told to draw. Otherwise every button stays off."""
+    src = (ROOT / "website" / "new" / "app.js").read_text(encoding="utf-8")
+    after = re.findall(r"S\.rb\.(?:busy = \"\"|texBusy = false);\s*clearTimeout\(S\.rb\.timer\);\s*await rbRead\(([^)]*)\)", src)
+    assert after == ["A, true"] * 2

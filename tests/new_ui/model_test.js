@@ -2991,7 +2991,7 @@ test("calibration: not before the works are there, a yes with the cost first, im
   assert.strictEqual(NM.calibrationState(ready, { running: true, kind: "calibrate" }), "running");
   assert.strictEqual(NM.calibrationState(ready, { running: true, kind: "round" }), "ready");            // another kind of job is not a calibration
   assert.strictEqual(NM.calibrationState(ready, { running: false, kind: "calibrate" }), "ready");
-  assert.strictEqual(NM.calibrationLine(wait, null), "כיול מ-38 עבודות שנבדקו: עוד 12 עבודות");
+  assert.strictEqual(NM.calibrationLine(wait, null), "כיול המחוון נפתח אחרי 50 עבודות שנבדקו לפיו. עד עכשיו נבדקו 38");
   assert.strictEqual(NM.calibrationLine(ready, null), "כיול מ-61 עבודות שנבדקו");
   assert.ok(NM.calibrationLine({ ...ready, imported: true }, null).includes("אי אפשר לכייל"));
   assert.strictEqual(NM.calibrationLine({ ...wait, error: "קובץ לא נקרא" }, null), "קובץ לא נקרא");

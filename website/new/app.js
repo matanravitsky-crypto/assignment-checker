@@ -499,7 +499,7 @@
     };
     const go = { pull: [ICON.pull, "לעמוד המשיכה"], rubric: [ICON.rubric, "לעמוד המחוון"], grade: [ICON.grade, "לעמוד הבדיקה"], review: [ICON.eye, "לסקירה ולהעלאה"] };
     const head = A.empty ? `${esc(c.name)}, ${esc(periodText())}. ההגשה עוד לא נמשכה: אין לה עדיין מזהה מודל.`
-      : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${rubric.length ? `${rubric.length} סעיפים, ${total} נקודות.` : "עוד אין מחוון."}`;
+      : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${rubric.length ? `${rubric.length} שאלות, ${total} נקודות.` : "עוד אין מחוון."}`;
     return `<div class="page-head"><div><h1>${esc(A.title)}</h1><p>${head}</p></div>
         <span style="margin-inline-start:auto">${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
       <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, name, href], i) => `
@@ -731,7 +731,7 @@
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
     const only = NM.pointsOnly(A);
     const kind = A.noRubric || only || (!rubric.length && !k) ? "todo" : "done";
-    const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
+    const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${rubric.length} שאלות, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
     const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
     return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
       ${rbReadyHTML(A)}${rbHTML(A)}
@@ -753,8 +753,9 @@
     await rbRead(A);
   }
   // reads the state; while a job runs here, or another computer holds the lock, it asks again in a few seconds
-  async function rbRead(A) {
-    const before = S.rb.data && !S.rb.loading ? JSON.stringify([S.rb.data, S.rb.error]) : "";
+  // `draw`: draw the page also when the server's answer is the same as before (the page itself changed: the buttons were off while it worked)
+  async function rbRead(A, draw) {
+    const before = !draw && S.rb.data && !S.rb.loading ? JSON.stringify([S.rb.data, S.rb.error]) : "";
     try {
       const r = await NA.rubric(A);
       if (S.rb.aid !== A.id) return;
@@ -788,7 +789,7 @@
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbNextHTML()}${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase, r) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase, r).map((st, i) => {
       const inner = `<span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}${st.note ? ` <small>· ${esc(st.note)}</small>` : ""}</span>`;
@@ -997,7 +998,7 @@
     } finally {
       S.rb.texBusy = false;
       clearTimeout(S.rb.timer);
-      await rbRead(A);
+      await rbRead(A, true);
     }
   }
 
@@ -1016,6 +1017,7 @@
       ${approved && !s.published ? `<p class="hint">${esc(NM.publishNote(s))}</p>` : ""}</div>`;
   }
   // calibration from the works the current rubric graded (rubric/calibration.py): the line, its cost, and "לכיול ←" after a yes
+  const rbNextHTML = () => (!cur() || NM.countsOf(cur()).graded ? "" : `<p style="margin:0 0 12px"><a class="btn primary" href="#grade">${ICON.grade}לשלב הבא: הבדיקה ←</a></p>`);   // nothing graded yet: this is what comes now
   function rbCalibrationHTML(r) {
     const c = r.calibration, st = NM.calibrationState(c, r.job);
     if (st === "none") return "";
@@ -1028,7 +1030,7 @@
     const button = st === "imported" || st === "running" ? ""
       : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
     return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
-      <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
+      <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : st === "waiting" ? ICON.clock : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
       ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}
       ${NM.calibrationUncounted(c) ? `<p class="hint" id="rb-calibration-uncounted">${esc(NM.calibrationUncounted(c))}</p>` : ""}</div>`;
   }
@@ -1516,7 +1518,7 @@
     S.rb.busy = label; render();
     try { await fn(A); if (after) await after(A); }
     catch (e) { toast(NA.describeError(e), ICON.warn); }
-    finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A); }
+    finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A, true); }
   }
   const tbSave = () => rbDo("save", async (A) => {
     const T = S.rb.tb;
@@ -1548,7 +1550,7 @@
     S.rb.tb = null;
     toast("האישור התחיל: מוסרים את המחוון.");
     return sent;
-  });
+  }).then(rbTop);
   const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמחוון המאושר."); });
   const rbDiscard = () => {
     if (!confirm(NM.discardAsk(S.rb.data))) return;      // with how many remarks its rounds handled come back open (Ruling F3)
@@ -1669,7 +1671,7 @@
     const bot = r.md === "rendered" ? "הבדיקה הולכת לפי אותו מחוון (Rubric.md מיוצר מאותו מקור)."
       : r.md === "council" ? "שימו לב: Rubric.md של הבדיקה ישן ולא מאותו מקור." : "אין Rubric.md לבדיקה.";
     return panel("המחוון (PDF)", `<div class="panel-body">
-        <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? `, ${esc(r.rounds)} סבבי ועדה` : ""}. ${bot}</p>
+        <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? (Number(r.rounds) === 1 ? ", אחרי סבב ועדה אחד" : `, אחרי ${esc(r.rounds)} סבבי ועדה`) : ""}. ${bot}</p>
         <a class="btn secondary small" href="${esc(url)}" target="_blank" rel="noopener">${ICON.link}פתח את ה-PDF</a></div>`,
       { end: `<span class="tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span>` });
   }
@@ -1938,8 +1940,8 @@
     const key = A.officialKey, cs = settingsOf(A), saved = savedGrade(), body = NM.gradeBody(A, [], saved);
     const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
     const rubricText = A.noRubric ? `אין: ${esc(A.noRubric)}`
-      : NM.pointsOnly(A) ? `${rubric.length} סעיפים, ${total} נקודות · ${esc(NM.POINTS_ONLY)}`
-      : rubric.length ? `${rubric.length} סעיפים, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
+      : NM.pointsOnly(A) ? `${rubric.length} שאלות, ${total} נקודות · ${esc(NM.POINTS_ONLY)}`
+      : rubric.length ? `${rubric.length} שאלות, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
     const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
       key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
     const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}`

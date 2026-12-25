@@ -1777,7 +1777,7 @@
     if (st === "error") return c.error;
     if (st === "open") return `יש ${c.open} דילמות כיול פתוחות מסבב קודם: פותחים את המחוון לעריכה ומכריעים בהן (או מוחקים אותן) לפני כיול נוסף`;
     const n = Number(c.graded) || 0;
-    if (st === "waiting") return `כיול מ-${n} עבודות שנבדקו: עוד ${c.needed} עבודות`;
+    if (st === "waiting") return `כיול המחוון נפתח אחרי ${n + (Number(c.needed) || 0)} עבודות שנבדקו לפיו. עד עכשיו נבדקו ${n}`;
     return `כיול מ-${n} עבודות שנבדקו`;
   }
   // Ruling F-minors (b): graded works with no fingerprint that do not count (graded before the site delivered the rubric), in one line
