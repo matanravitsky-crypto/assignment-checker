@@ -1063,6 +1063,25 @@
     }
   }
   const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.tb.edit) !== S.rb.tb.base) || impDirty();
+  // what is typed on the rubric page and not saved: the table (or the text of an imported rubric), an answer to a dilemma, a remark on a
+  // sample work. Another page or assignment would drop it (rbForget), so openFirst refuses to leave, and dirtyDrafts counts it
+  function rbUnsaved() {
+    if (tbDirty()) return "קודם שומרים או מבטלים את השינויים בטבלת המחוון.";
+    if (!(S.rb.data && S.rb.data.draft)) return "";                       // the draft is gone, and what was typed about it with it
+    const items = (S.dl.data && S.dl.data.items) || [], card = (d) => (S.dl.cards || {})[d.id], mine = S.dl.mine;
+    if (items.some((d) => card(d) && card(d).pick === "other" && card(d).other.trim() && card(d).other !== ((d.decision || {}).text || ""))
+      || (mine && (mine.q.trim() || mine.text.trim()))) return "בשלב הדילמות יש תשובה שעוד לא נשלחה: קודם שולחים או מוחקים אותה.";
+    const left = Object.keys(S.sm.text || {}).find((k) => String(S.sm.text[k] || "").trim());
+    return left ? `בעבודה לדוגמה ${left.split("|")[0]} יש הערה שעוד לא נוספה: קודם מוסיפים או מוחקים אותה.` : "";
+  }
+  function tbRevert() {
+    const T = S.rb.tb;
+    if (!T || S.rb.busy) return;
+    if (T.edit) T.edit = JSON.parse(T.base);
+    if (S.rb.imp) S.rb.imp.md = null;
+    T.msg = null;
+    render();
+  }
   const tbPath = (s) => s.split(".").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
   const tbGet = (obj, path) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
   function tbSet(path, value) {
@@ -1192,7 +1211,7 @@
     const pdf = D.pdf ? `<a class="link" href="${esc(NA.fileUrl(D.pdf) + "&v=" + (D.pdfAt || ""))}" target="_blank" rel="noopener">ה-PDF של המחוון</a>`
       : `<span class="hint">המחוון לא היה PDF: אחרי האישור אין PDF לאנשים (ה-PDF הקודם, אם יש, עובר לארכיון)</span>`;
     return `${head}${problems}${warns}${diffLine}
-      <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span></div>
+      <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span></div>
       <h4 style="margin:12px 0 6px">הניקוד במחוון מול פרטי המטלה</h4>
       <table class="tb-q" style="width:100%"><thead><tr><th>שאלה</th><th>במחוון</th><th>היום</th><th></th></tr></thead><tbody>${tr}</tbody></table>
       ${unsure}
@@ -1218,7 +1237,7 @@
     const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;
     return `${head}${notes}${standing}${diffLine}
       <div class="tb-bar"><span class="${d.rendered ? "hint" : "warn-text"}">${d.rendered ? ICON.check + "ה-PDF נבנה מהטבלה כמו שהיא" : ICON.warn + "ה-PDF לא נבנה מהטבלה כמו שהיא"}</span>${pdf}
-        <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span>
+        <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span>
         <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button>
         ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>${S.rb.busy === "render" ? `${ICON.spin}בונים את ה-PDF…` : "בניית ה-PDF מחדש"}</button>`}</div>
       ${table}${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
@@ -1378,7 +1397,7 @@
       }).join("");
     const stray = pg && !pg.error ? marks.filter((x) => !(x.page >= 1 && x.page <= pg.n)) : [];
     const qCards = qs.map((q, i) => {
-      const t = M.text[i] || "", why = NM.remarkCheck(t), lost = pts[i] != null && Number(pts[i]) < Number(q.points);
+      const t = M.text[smKey(i)] || "", why = NM.remarkCheck(t), lost = pts[i] != null && Number(pts[i]) < Number(q.points);
       const comment = (res.comments || [])[i], unsure = (res.unsure || [])[i];
       return `<div class="note" style="border-inline-start-color:${lost ? "var(--red)" : "var(--ok)"}">
         <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span><span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
@@ -1408,13 +1427,14 @@
     S.rb.stopAsked = !!got.stopped;
     toast(got.stopped ? "העצירה התבקשה: הבדיקה נעצרת אחרי העבודה שנבדקת עכשיו." : "שום בדיקה לא רצה כאן.", got.stopped ? undefined : ICON.warn);
   });
+  const smKey = (i) => `${S.sm.open}|${i}`;                             // a remark typed belongs to its work and its question
   function smRemark(i) {
     const A = cur(), res = ((S.sm.data || {}).results || []).find((x) => x.number === S.sm.open), q = res && (res.questions || [])[i];
     if (!A || !res || !q || S.rb.busy) return;
-    const text = S.sm.text[i] || "", why = NM.remarkCheck(text);
+    const key = smKey(i), text = S.sm.text[key] || "", why = NM.remarkCheck(text);
     if (why) { toast(why, ICON.warn); return; }
     const body = NM.remarkBody(A, { text, number: res.number, q: q.label }, "sample");
-    rbDo("remark", async () => { await NA.addRemark(body); S.sm.text[i] = ""; toast("ההערה נוספה להערות על המחוון, והיא מחכה בשלב האישור."); });
+    rbDo("remark", async () => { await NA.addRemark(body); S.sm.text[key] = ""; toast("ההערה נוספה להערות על המחוון, והיא מחכה בשלב האישור."); });
   }
   async function rmAdd() {
     const A = cur();
@@ -3411,7 +3431,8 @@
   const OPEN_FIRST = "קודם שומרים או מבטלים את ההערה הפתוחה.";
   // what holds the page on this work: a note open or being placed, or feedback not saved ("" = nothing). The course
   // settings form not saved holds every page but its own two tabs (`to`: the route asked for; none: any move)
-  const openFirst = (to) => {
+  const openFirst = (to, picked) => {
+    if (picked || to !== "rubric") { const why = rbUnsaved(); if (why) return why; }
     if (csDirtyAny() && !CS_ROUTES.includes(to)) return csOpenRule(csOf()) ? LEARN_FIRST : CS_FIRST;
     const W = S.work;
     if (!W) return "";
@@ -4512,7 +4533,8 @@
     $("#shell").hidden = !!gate;
     $("#logic-all").setAttribute("aria-pressed", S.logicAll);
     const ae = document.activeElement;
-    const keep = ae && ae.id ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
+    const cell = ae && ae.dataset && ae.dataset.tb;              // a field of the rubric table has a path, not an id
+    const keep = ae && (ae.id || cell) ? { id: ae.id, cell, s: ae.selectionStart, e: ae.selectionEnd } : null;
     if (gate) {
       menu(false);
       $("#modal").hidden = true;
@@ -4533,7 +4555,8 @@
       renderSync();
       $("#folder-badge").hidden = !(S.state && S.state.root);
     }
-    if (keep) { const el = document.getElementById(keep.id); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
+    if (keep && keep.cell) { const show = document.querySelector(`[data-tb-show="${CSS.escape(keep.cell)}"]`); if (show) tbOpen(show); }
+    if (keep) { const el = keep.cell ? document.querySelector(`[data-tb="${CSS.escape(keep.cell)}"]`) : document.getElementById(keep.id); if (el && (keep.cell || el !== document.activeElement)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
   }
 
   // ---------- המערכת: טעינה, ועדכון לבד כשהתיקייה משתנה ----------
@@ -4599,10 +4622,11 @@
   };
   // something typed and not saved, that reloading the page would lose (website/app.js dirtyDrafts): a name being typed,
   // a note being edited or placed, a save under way, feedback not saved, the course settings form not saved, the
-  // official key changed and not saved, a first grade being given
+  // official key changed and not saved, a first grade being given, the rubric page (rbUnsaved), the assignment's details
   const keyDirtyAny = () => Object.entries(S.key).some(([aid, d]) => d.changed && NM.keyDirty(asg(aid), d)) || !!S.keyBusy;
   const firstDirtyAny = () => Object.keys(S.first).some((k) => S.first[k].changed);
   const dirtyDrafts = () => !!(S.naming || S.nameBusy || (S.me && !S.me.set && S.nameDraft.trim()) || csDirtyAny() || keyDirtyAny() || refDirty() || firstDirtyAny()
+    || rbUnsaved() || (S.rm.text || "").trim() || detDirty()
     || (S.work && (S.work.edit || S.work.placing || S.work.busy)) || Object.keys(S.fb).length || Object.keys(S.hd).length || Object.keys(S.retry).length
     || S.up.batch || S.up.busy || (S.up.script && S.up.job && S.up.job.running) || S.pull.script || S.pull.run || S.pull.busy || S.grade.busy);
   // one api/changes call at a time (website/app.js changesBusy): the interval, the page coming back into view and a save
@@ -4876,6 +4900,7 @@
       case "rb-stop": rbStop(); return;
       case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;
+      case "tb-revert": tbRevert(); return;
       case "rb-import": rbImport(btn.dataset.restart === "1"); return;
       case "imp-save": impSave(); return;
       case "tb-render": tbRender(); return;
@@ -4975,7 +5000,7 @@
     // the course settings are per course: another assignment of the same course keeps the form, another course waits for it
     const to = t.id === "assignment-select" ? route() : undefined;
     const PICKERS = ["year-select", "semester-select", "course-select", "assignment-select"];
-    if (PICKERS.includes(t.id) && openFirst(to)) { toast(openFirst(to), ICON.warn); renderPickers(); return; }
+    if (PICKERS.includes(t.id) && openFirst(to, true)) { toast(openFirst(to, true), ICON.warn); renderPickers(); return; }
     if (t.dataset && t.dataset.cs) {  // the radios and switches of the course settings
       const E = csOf();
       if (!E || !E.draft || E.busy) return;
@@ -5080,7 +5105,7 @@
     if (t.id === "ne-text" && S.work && S.work.edit) S.work.edit.text = t.value;
     if (t.id === "ne-rm-text" && S.work && S.work.edit && S.work.edit.rm) { S.work.edit.rm.text = t.value; return; }
     if (t.dataset && t.dataset.smQ != null) {                   // "מה לא נכון כאן?" under a question of a sample work: kept as typed, the button follows
-      S.sm.text[t.dataset.smQ] = t.value;
+      S.sm.text[smKey(t.dataset.smQ)] = t.value;
       const go = document.querySelector(`[data-act="sm-remark"][data-i="${t.dataset.smQ}"]`), why = NM.remarkCheck(t.value) || NM.actDenied(person(), "sm-remark");
       if (go) { go.disabled = !!why || !!S.rb.busy; go.title = why; }
       return;

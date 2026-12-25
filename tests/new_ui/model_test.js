@@ -3023,3 +3023,7 @@ test("the approved phase wires the calibration panel, its disabled state and the
   assert.ok(/rubricCalibrate: \(A\) => post\("api\/new\/rubric\/calibrate", \{[^}]*confirm: true \}\)/.test(api), "the call always carries the yes");
   assert.ok(NEW_APP.includes("כיול מ-N") === false && NEW_APP.includes("rubricApproved") && NEW_APP.includes("<b>כיול</b>"), "the screen's מה קורה כאן mentions it");
 });
+test("the rubric page: what is typed and not saved is not lost by leaving, reloading or a redraw", () => {
+  for (const f of ["function rbUnsaved()", "|| rbUnsaved() ||", "|| detDirty()", "S.sm.text[smKey(t.dataset.smQ)] = t.value", 'if (picked || to !== "rubric") { const why = rbUnsaved(); if (why) return why; }', "openFirst(to, true)", 'case "tb-revert": tbRevert(); return;', 'data-act="tb-revert"']) assert.ok(NEW_APP.includes(f), f);
+  assert.ok(NEW_APP.includes("const cell = ae && ae.dataset && ae.dataset.tb;") && NEW_APP.includes("if (show) tbOpen(show);"));   // an open cell of the table stays open
+});

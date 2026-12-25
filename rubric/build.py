@@ -727,7 +727,7 @@ def _bare(line: str) -> str:
     return line.lstrip("-*• ").strip()
 
 
-def _clip(text: str, n: int = 140) -> str:
+def _clip(text: str, n: int = 320) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
