@@ -52,15 +52,20 @@ def _sentence(text: str) -> str:
     return text if text[-1] in ".!?:;" else text + "."
 
 
+def _sections(r: dict, p: dict) -> list[dict]:
+    """הסעיפים של `r` שהתיקון `p` מדבר עליהם (אחד, או אף אחד: אז הסקריפט אומר מה חסר)."""
+    q, letter = (str(p.get(k, "")).strip() for k in ("q", "letter"))
+    return [s for question in r.get("questions") or [] if str(question.get("n", "")).strip() == q
+            for s in question.get("sections") or [] if str(s.get("letter", "")).strip() == letter]
+
+
 def row(r: dict, p: dict) -> dict:
     """שורת ההורדה של המחוון `r` שהתיקון `p` (action "points") מדבר עליה: אותה שאלה, אותו סעיף ואותו ניסוח בדיוק. `PatchFailed` כשאין."""
     q, letter, desc = (str(p.get(k, "")).strip() for k in ("q", "letter", "desc"))
-    for question in r.get("questions") or []:
-        for s in (question.get("sections") or []) if str(question.get("n", "")).strip() == q else []:
-            if str(s.get("letter", "")).strip() == letter:
-                for e in s.get("errors") or []:
-                    if str(e.get("desc", "")).strip() == desc:
-                        return e
+    for s in _sections(r, p):
+        for e in s.get("errors") or []:
+            if str(e.get("desc", "")).strip() == desc:
+                return e
     raise PatchFailed(f"{q} {letter}: לא נמצאה שורת הורדה עם הניסוח המדויק '{desc[:50]}'")
 
 
@@ -76,11 +81,13 @@ def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:
     try:
         src, patches = scratch / paths.RUBRIC_JSON, scratch / "patches.json"
         src.write_bytes(rubric_bytes)
-        moved = [p for p in items if p["action"] == "points"]
         lines = []
-        if moved:
+        if any(p["action"] in ("points", "note") for p in items):
             r = json.loads(rubric_bytes.decode("utf-8-sig"))
-            lines = [_repoint(r, p) for p in moved]
+            lines = [_repoint(r, p) for p in items if p["action"] == "points"]
+            for s in [s for p in items if p["action"] == "note" for s in _sections(r, p)]:
+                if str(s.get("note") or "").strip():
+                    s["note"] = _sentence(s["note"])          # the new note comes right after this one
             src.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
         patches.write_text(json.dumps([p for p in items if p["action"] != "points"], ensure_ascii=False), encoding="utf-8")
         done = skill.run_script(SCRIPT, str(src), str(patches), timeout=120)

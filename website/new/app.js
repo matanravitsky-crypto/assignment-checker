@@ -319,6 +319,7 @@
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
     sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },  // the sample works of the draft (GET api/new/rubric/samples): the work open read only, the remark typed under each question, a run seen running
     rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },  // remarks on the rubric: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
+    folds: {},  // any other folded part, by its data-fold: did the person open it
     rbReport: {},  // assignment id -> did the person open or fold the build's summary (else the page decides)
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
@@ -1053,7 +1054,8 @@
       ${asIs ? `<button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
     <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למחוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמחוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
   async function tbLoad(A) {
-    S.rb.tb = { aid: A.id, data: null, edit: null, base: "", error: "", msg: null, loading: true };
+    const old = S.rb.tb && S.rb.tb.aid === A.id ? S.rb.tb : {};      // the table on the screen stays (and cannot be typed in) until the new one is here
+    S.rb.tb = { aid: A.id, data: old.data || null, edit: old.edit || null, base: old.base || "", error: "", msg: null, loading: true };
     const T = S.rb.tb;
     try {
       const d = await NA.rubricTable(A);
@@ -1229,7 +1231,7 @@
     if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמחוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
     const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
     const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, false)}`;
-    if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
+    if (!T || (T.loading && !T.data)) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
     if (T.error) return `${head}<div class="banner warn" role="alert">${ICON.warn}<div>${esc(T.error)}</div></div>${rbApproveFoot(r, T)}`;
     if (T.data && T.data.kind === "imported") return rbImportedHTML(r, T, head);
     const warns = NM.tableWarnings(T.data, T.msg);          // the save's warnings and the server's coverage lines (Ruling L1c), each once
@@ -1247,7 +1249,7 @@
         <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span>
         <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button>
         ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>${S.rb.busy === "render" ? `${ICON.spin}בונים את ה-PDF…` : "בניית ה-PDF מחדש"}</button>`}</div>
-      ${table}${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
+      <div ${T.loading ? "inert" : ""}>${table}</div>${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
   }
   function rbApproveFoot(r, T) {
     const gates = NM.approveGates({ ...r, table: T && T.data });
@@ -1276,10 +1278,10 @@
     return `<div class="dl-card rm-round" data-rm-round="${esc(rd.n)}">
       <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${esc((rd.remarks || []).length)} הערות</span></div>
       ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: אי אפשר לקרוא אותם במחשב הזה.</p>` : ""}
-      <details><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(rd.voices || "")}</p></details>
+      <details data-fold="round-${esc(rd.n)}" ${S.folds[`round-${rd.n}`] ? "open" : ""}><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(rd.voices || "")}</p></details>
       ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
-        <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}</button>
-          <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש.</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
+        <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>${S.rb.busy === "patches" ? `${ICON.spin}מחילים ובונים את ה-PDF…` : `החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}`}</button>
+          <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש (כ-10 שניות).</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
       ${asks ? `<h5 style="margin:10px 0 4px">שאלות אליכם (לא תיקונים: הניקוד של סעיף משתנה רק בטבלה שלמעלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
   }
   function rbRemarksHTML(r) {
@@ -1461,13 +1463,14 @@
     const idx = NM.patchesLeft(((S.rb.data || {}).rounds || []).find((x) => x.n === n)).filter((i) => rmTicks(n)[i]);
     if (!idx.length) return;
     if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שמחילים תיקונים.", ICON.warn); return; }
+    const card = () => document.querySelector(`[data-rm-round="${n}"]`), was = card() && card().getBoundingClientRect().top;
     rbDo("patches", async (A) => {
       const got = await NA.acceptPatches(A, n, idx);
       idx.forEach((i) => delete rmTicks(n)[i]);
-      S.rb.tb = null;                                           // the table changed: read it again
+      await tbLoad(A);                                          // the table changed: read it again
       const lastBad = (got.lines || []).find((l) => String(l).startsWith("ה-PDF לא נבנה"));
       toast(lastBad ? `התיקונים נכנסו לטיוטה. ${lastBad}` : `${idx.length === 1 ? "תיקון אחד נכנס" : `${idx.length} תיקונים נכנסו`} לטיוטה וה-PDF נבנה מחדש.`, lastBad ? ICON.warn : undefined);
-    });
+    }).then(() => { if (card() && was != null) window.scrollBy(0, card().getBoundingClientRect().top - was); });   // the rows added above push the round down: the person stays at it
   };
   // Remarks waiting to be sent ("זו הערה למחוון" of an edited grade, or a box that failed): kept in this browser (localStorage), whole, with the
   // course, the assignment, the work's number, the question and the source "review", so a refusal (a conflict copy, a computer that
@@ -4708,6 +4711,8 @@
       render(); return;
     }
     const rep = t.closest("details.rb-report > summary");
+    const fold = t.closest("details[data-fold] > summary");
+    if (fold) { const d = fold.parentElement; S.folds[d.dataset.fold] = !d.open; return; }   // the same: a redraw keeps it as the person left it
     if (rep) { S.rbReport[(cur() || {}).id] = !rep.parentElement.open; return; }  // the browser folds it; the next drawing keeps it so
     const lg = t.closest("[data-logic]");
     if (lg) { e.preventDefault(); const k = lg.dataset.logic; S.logicOpen[k] = !lgOpen(k); if (S.logicAll && !S.logicOpen[k]) { S.logicAll = false; Object.keys(LG).forEach((x) => (S.logicOpen[x] = x !== k)); } render(); return; }

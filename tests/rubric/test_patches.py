@@ -35,6 +35,15 @@ def test_patches_are_applied_the_draft_is_rendered_again_and_the_changelog_says_
     assert "מחסיר איבר מהחיתוך" in (draft.draft_dir(assignment) / paths.RUBRIC_MD).read_text(encoding="utf-8")
 
 
+def test_a_note_comes_after_the_one_that_is_there_as_a_sentence_of_its_own(assignment, built_draft):
+    r = draft.read_rubric(assignment)
+    r["questions"][0]["sections"][0]["note"] = "הערה בלי נקודה"
+    draft.save_rubric(assignment, r)
+    n = r["questions"][0]["n"]
+    patches.apply_to_draft(assignment, [{"q": n, "letter": "א", "action": "note", "note": "ועוד אחת"}], by="דנה")
+    assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"] == "הערה בלי נקודה. ועוד אחת."
+
+
 def test_without_a_line_the_changelog_gets_a_general_one(assignment, built_draft):
     patches.apply_to_draft(assignment, [ADD], by="מתן")
     last = (draft.draft_dir(assignment) / paths.RUBRIC_LOG).read_text(encoding="utf-8").splitlines()[-1]
