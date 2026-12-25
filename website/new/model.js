@@ -1623,6 +1623,19 @@
     if (!lagging.length) return `סקיל הבדיקה ${names.join(", ")} פורסם ומעודכן`;
     return `הסקיל מאחור: ${[...new Set(lagging.flatMap((n) => behind[n]))].map(skillChange).join(", ")}`;
   }
+  // ---------- learned-rule proposals (rubric/learned.py, item 23): course-wide decisions and edits repeated on one question ----------
+  // the source of one proposal in a line: where it came from, never a work's number (the server sends counts, labels and assignment names)
+  const proposalLine = (p) => (p.kind === "edits"
+    ? `בשאלה ${p.label} (${p.from}) הניקוד ${p.direction === "up" ? "הועלה" : "הורד"} בבדיקה ב-${p.count} עבודות`
+    : `הוכרע לכל הקורס במטלה ${p.from}`);
+  // may this person accept or dismiss a course's proposals: with no permissions list (me null) everyone; the admin; a course manager OF THIS
+  // course (me.manages with no list of courses = all of them). The server is the gate (permissions.COURSE_MANAGE); this only hides the buttons
+  const learnedMay = (me, courseFolder) => {
+    if (!me || me.role === "admin") return true;
+    const name = String(courseFolder || "").split("/").pop();
+    return me.manages === true && (me.courses == null || (Array.isArray(me.courses) && me.courses.includes(name)));
+  };
+  const WAITING_FOR_MANAGER = "מחכה למנהל הקורס";
   // after a course-settings save: the skills of the course that do not have the saved settings yet (the save's `skillsBehind`)
   const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המחוון של המטלה (לבנות שוב).`;
   // before the approve click: a FIRST publish writes the team's standard grading options into the assignment's details; one that
@@ -2031,7 +2044,7 @@
   const staleKeep = (state, aid) => (state && state.aid === aid ? state.data || null : null);
   const STALE_UNKNOWN = "גם עבודות שלא נרשם איזה מחוון בדק אותן";
 
-  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

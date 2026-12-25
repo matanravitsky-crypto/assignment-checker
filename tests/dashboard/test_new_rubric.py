@@ -1911,3 +1911,68 @@ def test_a_calibration_waits_while_the_last_ones_dilemmas_are_open_and_the_state
         assert act(server, "dilemmas", action="decide", id=i["id"], text="לא" if i["patch"] else "x", scope="section" if i["section"] else "assignment")[0] == 200
     assert state(server)[1]["calibration"]["open"] == 0
     assert _calibrate(server, confirm=True)[0] == 202
+
+
+# ---------- learned-rule proposals (rubric/learned.py, item 23): the course's routes ----------
+LEARNED = "/api/new/rubric/learned"
+
+
+def _learned_events(a_dir, count=3, reason="לא טעות"):
+    from activity_log import record
+    for i in range(1, count + 1):
+        record(a_dir, "grade_edit", "בודק (PC)", number=f"{i:04d}", **{"from": 70, "to": 65}, points_from="20;20", points_to="15;20",
+               reason=reason, kind="graded")
+
+
+def _course_files(root):
+    return sorted(p.relative_to(root).as_posix() for p in (root / COURSE).rglob("*")
+                  if p.is_file() and (paths.COURSE_SETTINGS in p.parts or paths.LEARNED_PROPOSALS in p.parts))
+
+
+def test_the_proposals_of_a_course_and_nothing_written_by_asking(server, root, a_dir):
+    _learned_events(a_dir, reason="הסימון [v]B לא טעות")
+    before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+    st, got = call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)
+    assert st == 200 and list(got) == ["proposals"] and len(got["proposals"]) == 1, got
+    p = got["proposals"][0]
+    assert (p["kind"], p["count"], p["direction"], p["from"], p["label"]) == ("edits", 3, "down", HW, "דף קבוצות 11")
+    assert p["reasons"] == ["הסימון [v]B לא טעות"] and "0001" not in json.dumps(got, ensure_ascii=False)
+    assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*")) == before
+
+
+def test_accept_saves_the_rule_and_answers_with_the_settings_and_the_skills_behind(server, root, a_dir, monkeypatch):
+    _learned_events(a_dir)
+    pid = call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"][0]["id"]
+    behind = [{"assignment": HW, "skill": "grade-linear-0", "changes": ["settings"]}]
+    monkeypatch.setattr(new_rubric, "skills_behind", lambda course_dir: behind)
+    st, got = call(server, "POST", LEARNED, {"course": COURSE, "id": pid, "action": "accept", "text": "מורידים פחות על סימון"}, headers=HDR)
+    assert st == 200 and got["proposals"] == [] and got["skillsBehind"] == behind, got
+    assert [x["text"] for x in got["settings"]["learned"]] == ["מורידים פחות על סימון"] and got["settings"]["learned"][0]["by"] == "מתן"
+    assert call(server, "GET", f"/api/new/course-settings?course={quote(COURSE)}", headers=HDR)[1]["learned"][0]["text"] == "מורידים פחות על סימון"
+    assert call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"] == []
+    assert _course_files(root) == [f"{COURSE}/{paths.COURSE_SETTINGS}/מתן.json", f"{COURSE}/{paths.LEARNED_PROPOSALS}/מתן.json"]
+
+
+def test_dismiss_leaves_the_settings_alone(server, root, a_dir):
+    _learned_events(a_dir)
+    pid = call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"][0]["id"]
+    st, got = call(server, "POST", LEARNED, {"course": COURSE, "id": pid, "action": "dismiss"}, headers=HDR)
+    assert st == 200 and got == {"proposals": []}
+    assert _course_files(root) == [f"{COURSE}/{paths.LEARNED_PROPOSALS}/מתן.json"]
+
+
+@pytest.mark.parametrize("body", [{"action": "accept", "text": "כלל"}, {"id": "x", "action": "nothing"}, {"id": "x", "action": "accept", "text": " "},
+                                  {"id": "x", "action": "accept"}, {"id": "x", "action": "accept", "text": 5}, {"id": "gone", "action": "accept", "text": "כלל"}])
+def test_a_bad_learned_request_is_a_400_in_hebrew_and_writes_nothing(server, root, a_dir, body):
+    _learned_events(a_dir)
+    st, got = call(server, "POST", LEARNED, {"course": COURSE, **body}, headers=HDR)
+    assert st == 400 and got["error"] and any("א" <= c <= "ת" for c in got["error"]), got
+    assert _course_files(root) == []
+
+
+def test_a_course_the_site_does_not_show_is_404_and_an_assignment_key_is_400(server, root):
+    assert call(server, "GET", f"{LEARNED}?course={quote('2026-2027/A/No Such Course')}", headers=HDR)[0] == 404
+    assert call(server, "POST", LEARNED, {"course": "2026-2027/A/No Such Course", "id": "x", "action": "dismiss"}, headers=HDR)[0] == 404
+    assert call(server, "GET", f"{LEARNED}?course={quote(COURSE)}&assignment={quote(HW)}", headers=HDR)[0] == 400
+    assert call(server, "POST", LEARNED, {"course": COURSE, "assignment": HW, "id": "x", "action": "dismiss"}, headers=HDR)[0] == 400
+    assert _course_files(root) == []

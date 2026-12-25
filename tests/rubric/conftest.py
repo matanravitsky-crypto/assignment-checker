@@ -38,6 +38,13 @@ def assignment(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def course_dir(assignment) -> Path:
+    """The course folder of `assignment` (`2026-2027/A/Linear Algebra`): where the course settings and the learned-rule
+    proposals live, and where a second assignment of the course can be made (`Assignment 1`)."""
+    return assignment.parent
+
+
+@pytest.fixture
 def work_root() -> Path:
     """The local work folder of this test (tests/conftest.py points RUBRIC_WORK at a temp folder for every test)."""
     root = Path(os.environ["RUBRIC_WORK"])

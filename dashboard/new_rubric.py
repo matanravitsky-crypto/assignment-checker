@@ -55,6 +55,13 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
   {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
   while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
+- GET/POST /api/new/rubric/learned (a COURSE's, like the course settings: `course` and never `assignment`, which is refused with 400): GET
+  (`can:rubric`) {proposals} (rubric/learned.py: course-wide dilemma decisions and grade edits repeated on one question; it only reads,
+  one pass over each assignment's Dilemmas.json and `grade_edit` log); POST {course, id, action: "accept", text} | {course, id,
+  action: "dismiss"} (`permissions.COURSE_MANAGE`: the admin, or a manager of this course) answers {proposals} and, for an accept,
+  also {settings: the new course settings, skillsBehind: as the course-settings save} since a rule changes how the course is graded.
+  400 in Hebrew for an empty or too long text, a full list, an id that is not waiting or an unknown action; 404 for a course the site
+  does not show;
 - POST /api/new/rubric/build {y, confirm: true}: a build from y works on this computer, as a job of kind "build" (202 {job}; the
   job calls rubric.build.run on its own thread). 400 when y is not a whole number from 5 to the works pulled or confirm is not
   true (before anything starts); 409 with the Hebrew list of what is missing (`missing`), with who and since while another
@@ -106,7 +113,7 @@ from pathlib import Path
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, calibration, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, stale, tex, work
+from rubric import build, calibration, deliver, dilemmas, draft, edit, importing, learned, materials, patches, pdf, remarks, rounds, samples, stale, tex, work
 
 from . import actions, new_jobs, usage
 
@@ -128,6 +135,7 @@ WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/op
           "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
           "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text",
           "/api/new/rubric/samples", "/api/new/rubric/publish", "/api/new/rubric/calibrate")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+LEARNED_ACTIONS = ("accept", "dismiss")
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
@@ -457,6 +465,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             return _table(root, new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/dilemmas":
             return _dilemmas(new_api._assignment(root, first("course"), first("assignment"))), OK
+        if path == "/api/new/rubric/learned":
+            return _learned_get(root, query), OK
         if path == "/api/new/rubric/samples":
             return samples.view(new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/stale":
@@ -493,6 +503,35 @@ def _tex_job(kind: str, key: str, other: str, fn) -> tuple[dict, HTTPStatus]:
 
 def _name() -> str:
     return actions.me()["name"]
+
+
+def _learned_course(root: Path, course, has_assignment: bool) -> Path:
+    """The course folder of a learned-rule request: like the course settings, a course's and never an assignment's (an `assignment` key
+    in the request, even an empty one, is refused: the gate would take the course of course + "/" + assignment after "..")."""
+    from . import new_api
+    if has_assignment:
+        raise ValueError(new_api.NO_ASSIGNMENT_HERE)
+    return new_api._course_dir(root, course)
+
+
+def _learned_get(root: Path, query: dict) -> dict:
+    course_dir = _learned_course(root, (query.get("course") or [""])[0], "assignment" in query)
+    return {"proposals": learned.proposals(course_dir)}
+
+
+def _learned_post(root: Path, body: dict) -> dict:
+    course_dir = _learned_course(root, body.get("course"), "assignment" in body)
+    action, id = body.get("action"), body.get("id")
+    if action not in LEARNED_ACTIONS or not isinstance(id, str) or not id:
+        raise ValueError("צריך הצעה ופעולה: לקבל או לדחות")
+    if action == "dismiss":
+        learned.dismiss(course_dir, id, _name())
+        return {"proposals": learned.proposals(course_dir)}
+    text = body.get("text")
+    if not isinstance(text, str):
+        raise ValueError(learned.NO_TEXT)
+    saved = learned.accept(course_dir, id, text, _name())
+    return {"proposals": learned.proposals(course_dir), "settings": saved, "skillsBehind": skills_behind(course_dir)}
 
 
 def _file_link(root: Path, file: Path) -> tuple[str | None, int | None]:
@@ -831,6 +870,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             if body.get("yes") is not True:
                 return _err(NEEDS_YES)
             return _tex_job("tex-install", TEX_INSTALL_KEY, TEX_CHECK_KEY, lambda job: tex.install(job))
+        if path == "/api/new/rubric/learned":
+            return _learned_post(root, body), OK
         if path.startswith("/api/new/rubric/") and path in WRITES:
             a_dir = new_api._assignment(root, body.get("course"), body.get("assignment"))
             if path == "/api/new/rubric/table":

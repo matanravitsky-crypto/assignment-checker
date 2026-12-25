@@ -19,12 +19,15 @@ moodle/new_folders.open_years opens them), and:
           Its rubric was delivered after the works were graded: the unapproved works show "N עבודות לא מאושרות נבדקו במחוון
           קודם" on the grade page and in the approved phase, 10 of them (OTHER's) only counted by holder, and 0013 has no
           fingerprint at all ("unknown", behind a checkbox).
+          Item 23 (write_learned_edits): 3 of its approved works (0001, 0002, 0016) have a later `grade_edit` that lowered the same
+          question (the last one) by 5 points, with a reason or two: course settings shows "הצעות לכללים" with one proposal from them.
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
           OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
           its three questions, Rubric.md and a placeholder Rubric.pdf rendered from it, step "approve"): the rubric
           screen shows the table editor and the approval; nothing is delivered. Its draft waits at the step "dilemmas" with 3 open
-          new-grader dilemmas and 1 decided (write_dilemmas): "דלג לאישור" goes on to the table editor. It has everything a build
+          new-grader dilemmas and 2 decided (write_dilemmas; one for the assignment, one for the whole course, which is the other proposal of
+          course settings): "דלג לאישור" goes on to the table editor. It has everything a build
           needs (exercise sheet, official solution, confirmed points, 18 works): throw the draft away and "בניית מחוון מעבודות"
           builds one with `fake_role` (the test server's Claude) in a few seconds.
           With `work_root` (the rubric engine's local work folder, RUBRIC_WORK of the test server), 2 of its works were graded
@@ -264,6 +267,7 @@ def build(target: Path, work_root: Path | None = None) -> Path:
         points = [float(p) for p in row["points"].split(";")]
         with _as(who):
             grading.save_review(a0, n, points, note.get("comments") or [], row.get("feedback") or "", by=f"{who} (PC)")
+    write_learned_edits(a0)
     # item 21: the works were graded before the rubric was delivered and the skill was behind, so every note carries an older
     # rubric_fp and the unapproved works show as "graded by an older rubric". One work (0013, mine) is from before notes carried one
     note_path = grading.notes_path(a0, UNKNOWN_FP)
@@ -384,7 +388,31 @@ def write_dilemmas(a: Path) -> None:
         {"source": "new-grader", "q": q[2], "section": None, "seen": 3, "text": "תשובה סופית נכונה בלי פירוט: כמה נקודות מגיעות?",
          "options": ["הכול", "חצי"]}])
     dilemmas.decide(a, got[3]["id"], "חצי מהנקודות", "assignment", ME)
+    # item 23: a decision for the whole course: it waits as a proposal for the course's rules (rubric/learned.py), for a manager to accept
+    course = dilemmas.add(a, [{"source": "new-grader", "q": q[0], "section": {"q": q[0], "letter": "ב"}, "seen": 5,
+                               "text": "וקטור שסומן בחץ או בקו מעל האות ולא בסימון הרגיל: האם להוריד נקודה?", "options": ["להוריד נקודה", "לא להוריד"]}])
+    dilemmas.decide(a, course[0]["id"], "לא מורידים על סימון של וקטור, בחץ או בקו מעל האות", "course", ME)
     draft.write_state(a, step="dilemmas")
+
+
+LEARNED_EDITS = {"0001": ME, "0002": ME, "0016": OTHER}          # approved works of Assignment 0 whose last question was lowered by an edit
+
+
+def write_learned_edits(a: Path) -> None:
+    """Item 23: three `grade_edit` events of Assignment 0, each lowering the last question of an approved work by 5 points (the work's
+    points before were 5 more), so the repeated-edit proposal of rubric/learned.py appears in the course settings. Each event is the
+    work's latest and says what the grades file says now (`to` and `points_to` are the work's own grade and points), so the ledger
+    and the files agree: the integrity check finds nothing. Made-up reasons, numbers only."""
+    from activity_log import record
+    reasons = {"0001": "הנימוק חסר רק במעבר האחרון, וההוכחה נכונה", "0002": "", "0016": "אותה טעות בסימון, לא הורדתי עליה בשאלות אחרות"}
+    rows = grading.read_grades(a)
+    for n, who in LEARNED_EDITS.items():
+        row = rows[n]
+        pts = [float(x) for x in row["points"].split(";")]
+        before = pts[:-1] + [pts[-1] + 5]
+        fmt = lambda xs: ";".join(str(int(x)) if x == int(x) else str(x) for x in xs)
+        record(a, "grade_edit", f"{who} (PC)", number=n, **{"from": str(int(float(row["grade"])) + 5), "to": str(int(float(row["grade"])))},
+               points_from=fmt(before), points_to=fmt(pts), reason=reasons[n], kind="graded")
 
 
 SAMPLES = 2                                                     # Assignment 1's sample works graded by its draft (write_samples)

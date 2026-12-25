@@ -6,6 +6,7 @@
     SIGNED          כל מי שברשימת ההרשאות
     STAFF           מי שעובד: אדמין, מנהל קורס או בודק תרגילים
     MANAGE          מי שנותן הרשאות: אדמין, או מנהל קורס (בקורסים שלו בלבד; moodle/access.py אוכף)
+    COURSE_MANAGE   מנהל של הקורס שהבקשה נוגעת בו (`course` בבקשה): אדמין, או מנהל קורס שהקורס הזה בקורסים שלו. בלי קורס ידוע: אף אחד
     "sees:<דבר>"    מה שצופה רואה רק אם סומן לו (moodle/access.py, VIEWER_SEES); עורך ומנהל תמיד
     "can:<פעולה>"   פעולה של עורך, אם סומנה לו (EDITOR_CAN); מנהל תמיד
     ADMIN           מנהל בלבד
@@ -25,6 +26,7 @@ import posixpath
 from moodle import access, paths
 
 OPEN, SIGNED, STAFF, MANAGE, ADMIN = "open", "signed", "staff", "manage", "admin"
+COURSE_MANAGE = "manage:course"   # קבלת כלל שנלמד להגדרות הקורס (dashboard/new_rubric.py, rubric/learned.py): של מנהל הקורס הזה
 HEADER = "X-Session"   # המפתח של הכניסה, בכל בקשה של האתר
 QUERY = "s"            # ובכתובת, לתמונות ולקבצים שהדפדפן מבקש בעצמו (GET בלבד)
 
@@ -79,6 +81,7 @@ GET = {
     "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
     "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
+    "/api/new/rubric/learned": "can:rubric",    # הצעות לכללי הקורס (GET, בלי מטלה): מי שבונה מחוון רואה; לקבל או לדחות (POST) רק מנהל הקורס (COURSE_MANAGE)
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -152,6 +155,7 @@ POST = {
     "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
     "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
+    "/api/new/rubric/learned": COURSE_MANAGE,   # קבלת הצעה לכלל של הקורס או "לא עכשיו" (POST; GET עונה 404 כאן): מנהל הקורס הזה בלבד, כי כלל חדש משנה איך כל הקורס נבדק
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -188,6 +192,8 @@ def allowed(person: dict | None, what: str, course: str | None = None) -> bool:
         return person.get("role") in STAFF_ROLES and (course is None or access.sees_course(person, course))
     if what == MANAGE:
         return access.manages(person)
+    if what == COURSE_MANAGE:   # the request's course (a folder name the gate resolved): the admin or a manager OF IT; with no known course, nobody
+        return course is not None and course != NO_COURSE and access.manages(person, course)
     return access.allows(person, what, course)
 
 

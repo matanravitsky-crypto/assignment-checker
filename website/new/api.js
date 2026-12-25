@@ -202,6 +202,9 @@
     uploadMaterial: (body) => post("api/new/material", body),  // {course, assignment, kind: "sheet"|"solution", fileName, data (base64), sheet?, topic?, pages?}
     courseSettings: (courseFolder) => call(withQ("api/new/course-settings", { course: courseFolder })),
     saveCourseSettings: (courseFolder, settings) => post("api/new/course-settings", { course: courseFolder, settings }),
+    // the course's learned-rule proposals (rubric/learned.py): {proposals}; accept (text) or dismiss, a course manager's: {proposals, settings?, skillsBehind?}
+    learned: (courseFolder) => call(withQ("api/new/rubric/learned", { course: courseFolder })),
+    learnedAct: (courseFolder, id, action, text) => post("api/new/rubric/learned", { course: courseFolder, id, action, ...(action === "accept" ? { text } : {}) }),
     // "Claude, מה הבנת?": this computer's Claude reads the free text (saved or not) and says what each line is
     // (dashboard/new_understand.py, {items}); nothing is saved by asking. 422: Claude is not ready, with its Hebrew message
     understand: (courseFolder, text) => post("api/new/course-settings/understand", { course: courseFolder, text }),

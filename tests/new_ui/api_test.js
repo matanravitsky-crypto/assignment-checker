@@ -441,6 +441,18 @@ testAsync("calibrate: POST api/new/rubric/calibrate always carries the person's 
   assert.strictEqual(p.opts.method, "POST");
   assert.deepStrictEqual(JSON.parse(p.opts.body), { course: A.courseFolder, assignment: A.folder, confirm: true });
 });
+testAsync("learned: GET api/new/rubric/learned by the course alone; accept carries the wording, dismiss only the id", async () => {
+  const f = "2026-2027/A/Linear Algebra";
+  const [g, a, d] = await asked(async () => {
+    await NA.learned(f); await NA.learnedAct(f, "dilemma:Assignment 1:d5", "accept", "לא מורידים על סימון"); await NA.learnedAct(f, "dilemma:Assignment 1:d5", "dismiss", "ignored");
+  });
+  assert.strictEqual(g.url, "/api/new/rubric/learned?course=2026-2027%2FA%2FLinear%20Algebra");
+  assert.strictEqual(g.opts.method === undefined || g.opts.method === "GET", true);
+  assert.strictEqual(a.url, "/api/new/rubric/learned");
+  assert.deepStrictEqual(JSON.parse(a.opts.body), { course: f, id: "dilemma:Assignment 1:d5", action: "accept", text: "לא מורידים על סימון" });
+  assert.deepStrictEqual(JSON.parse(d.opts.body), { course: f, id: "dilemma:Assignment 1:d5", action: "dismiss" });
+  assert.ok(!("assignment" in JSON.parse(a.opts.body)), "a course's route never names an assignment");
+});
 testAsync("publish: POST api/new/rubric/publish with the course and the assignment and nothing else", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
   const [p] = await asked(async () => { await NA.publish(A); });

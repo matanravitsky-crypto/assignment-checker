@@ -155,6 +155,10 @@
       `כל כלל נשלח לבודק כמו שנכתב, תחת "כללים שהצוות קבע לקורס", בכל בדיקה שמתחילה בקורס אחרי השמירה.`,
       `<b>"הוספת הגדרה"</b> מוסיפה כלל לטופס, עם השם שלך והשעה. הוא בתוקף רק אחרי "שמור", וכך גם עריכה ומחיקה.`,
       "עד 200 כללים, כל אחד עד 500 תווים."]],
+    csProposals: ["הצעות לכללים", [
+      `כשהצוות מכריע בדילמה "לכל הקורס", או מתקן שוב ושוב את הניקוד של אותה שאלה באותו כיוון (3 עבודות או יותר באותה מטלה), זה מופיע כאן כהצעה לכלל. ההצעה היא רק הצעה: שום דבר לא משתנה בבדיקה עד שמנהל הקורס מאשר.`,
+      `<b>"להוסיף לכללים"</b> (מנהל הקורס) מוסיפה את הנוסח שבתיבה, שאפשר לערוך, ל"כללים לקורס", והוא בתוקף מהבדיקה הבאה. <b>"לא עכשיו"</b> מסירה את ההצעה לכולם. מי שאינו מנהל הקורס רואה "מחכה למנהל הקורס".`,
+      `ההצעות כוללות שמות מטלות, שאלות, ספירות וסיבות בלי שמות ומספרים של סטודנטים. הכלל שנוסף משנה את הגדרות הקורס, ולכן סקילים שכבר פורסמו צריכים בנייה מחדש.`]],
     csFree: ["במילים שלי", [
       `הטקסט נשלח לבודק בדיוק כמו שנכתב, כולו, תחת "מה שהצוות כתב על הקורס במילים שלו", בכל הגשה של הקורס, בכל בדיקה שמתחילה אחרי השמירה. אין כאן תרגום לכללים.`,
       `<b>"הטקסט, שורה אחרי שורה"</b> רק עוזר לקרוא: הוא מפרק את הטקסט לשורות כדי שיהיה קל לבדוק כל אחת. הבודק מקבל את הטקסט כולו, ושורה שאומרת "בהגשה 3" חלה לפי הניסוח שלה: הבודק יודע איזו הגשה הוא בודק.`,
@@ -297,6 +301,7 @@
     // (NM.csDraft), busy, error: a refusal, notice, conflict: what someone saved since base, adding/newText: a rule
     // being written, editI/editText: a rule being changed}; csTry: the grade typed into the Moodle preview
     csEdit: {}, csTry: 73,
+    lrn: {},    // course folder → the learned-rule proposals of GET api/new/rubric/learned: {loading, hidden, proposals, texts: {id: the wording being edited}, busy: the id, error}
     csOwn: {},  // course folder → the assignments that keep their own Moodle policy (ownPolicy of GET course-settings)
     // "Claude, מה הבנת?", per course folder: {busy, error, rows (NM.understandRows), asked: the text Claude read}; undReady:
     // per course folder, this computer's Claude Code (GET api/ready of one of its assignments): {loading, data, error}
@@ -3466,10 +3471,12 @@
   // coming to the page from elsewhere reads the settings again (another computer's save doesn't reload the state)
   const csForget = () => {
     Object.keys(S.csEdit).forEach((k) => { const E = S.csEdit[k]; if (!E.loading && !csDirtyOf(E)) delete S.csEdit[k]; });
+    Object.keys(S.lrn).forEach((k) => { if (!S.lrn[k].loading && !S.lrn[k].busy) delete S.lrn[k]; });
     Object.keys(S.undReady).forEach((k) => { if (!S.undReady[k].loading) delete S.undReady[k]; });  // installed or signed in meanwhile
   };
   function csLoad(folder) {
     S.csEdit[folder] = { loading: true };
+    lrnLoad(folder);
     NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; csKeepOwn(folder, r); },
       (e) => { S.csEdit[folder] = { loadError: NA.describeError(e) }; })
       .then(() => { if (CS_ROUTES.includes(route())) render(); });
@@ -3544,8 +3551,68 @@
             ${md("none", "רק הערות, בלי ציון", "הסטודנטים מקבלים את העבודה המסומנת עם ההערות, בלי ציון ובלי נקודות. שום ציון לא עולה למודל. הצוות עדיין רואה את הציונים באתר ובסטטיסטיקה.")}
           </div>
           <div class="cs-preview" id="cs-preview">${csPreviewHTML(E)}</div></div>`, { lg: "csMoodle", cls: "full" })}
+        ${csProposalsHTML()}
         ${csLearnedHTML(E)}
       </div>`;
+  }
+
+  // "הצעות לכללים": what the team decided for the whole course or edited again and again (rubric/learned.py). A course manager adds one
+  // to the rules in her own wording, or sets it aside; anyone else sees it wait. Hidden for a person the server does not let read it
+  function csProposalsHTML() {
+    const folder = courseFolder(), L = S.lrn[folder];
+    if (!L || L.hidden) return "";
+    const may = NM.learnedMay(person(), folder), busy = !!L.busy, dis = busy ? "disabled" : "";
+    const err = L.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(L.error)}</div></div>` : "";
+    const items = L.loading ? `<li><span class="muted">${ICON.spin} טוען…</span></li>`
+      : (L.proposals || []).map((p, i) => {
+        const text = p.id in L.texts ? L.texts[p.id] : p.text;
+        const why = (p.reasons || []).length ? `<ul class="lp-reasons">${p.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : "";
+        const act = may
+          ? `<div class="add-form" style="margin:8px 0 0"><label for="lp-text-${i}">הנוסח של הכלל</label>
+              <textarea id="lp-text-${i}" rows="2" data-lp-text="${esc(p.id)}" ${dis}>${esc(text)}</textarea>
+              <div class="row"><button class="btn ghost small" data-act="lp-dismiss" data-id="${esc(p.id)}" ${dis}>לא עכשיו</button>
+                <button class="btn primary small" data-act="lp-accept" data-id="${esc(p.id)}" ${dis}>${L.busy === p.id ? ICON.spin : ICON.plus}להוסיף לכללים</button></div></div>`
+          : `<div class="lp-wait"><span class="tag warn">${NM.WAITING_FOR_MANAGER}</span> <span class="muted">${esc(text)}</span></div>`;
+        return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${why}${act}</div></li>`;
+      }).join("") || `<li><span class="muted">אין הצעות כרגע.</span></li>`;
+    return panel("הצעות לכללים", `<div class="panel-body tight">${err}<ul class="learned proposals">${items}</ul></div>`,
+      { lg: "csProposals", cls: "full", meta: L.loading ? "" : `${(L.proposals || []).length} ממתינות` });
+  }
+  function lrnLoad(folder) {
+    S.lrn[folder] = { loading: true, hidden: false, proposals: [], texts: {}, busy: "", error: "" };
+    const L = S.lrn[folder];
+    NA.learned(folder).then((r) => { L.proposals = Array.isArray(r.proposals) ? r.proposals : []; },
+      (e) => { if (e && (e.status === 403 || e.status === 404)) L.hidden = true; else L.error = NA.describeError(e); })   // an older system has no such address: no panel
+      .then(() => { L.loading = false; if (CS_ROUTES.includes(route())) render(); });
+  }
+  const LRN_SAVE_FIRST = "יש בטופס שינויים שעוד לא נשמרו. שמרו או בטלו אותם לפני שמוסיפים כלל להגדרות.";
+  async function lrnAct(act, id) {
+    const folder = courseFolder(), L = S.lrn[folder], E = csOf(folder);
+    if (!L || L.busy || L.loading || !E || !E.draft) return;
+    const p = (L.proposals || []).find((x) => x.id === id);
+    if (!p) return;
+    const accept = act === "lp-accept", text = (id in L.texts ? L.texts[id] : p.text).trim();
+    if (accept) {
+      if (!text) { toast("כתבו את הכלל.", ICON.warn); return; }
+      if ([...text].length > NM.CS_MAX.learnedText) { toast(`הכלל ארוך מדי: ${[...text].length} תווים, עד ${NM.CS_MAX.learnedText}.`, ICON.warn); return; }
+      if (csDirtyOf(E)) { toast(LRN_SAVE_FIRST, ICON.warn); return; }
+    }
+    L.busy = id; L.error = ""; render();
+    try {
+      const r = await NA.learnedAct(folder, id, accept ? "accept" : "dismiss", text);
+      L.proposals = Array.isArray(r.proposals) ? r.proposals : []; delete L.texts[id];
+      if (accept && r.settings) {
+        S.csEdit[folder] = { ...csFresh(r.settings), skillsBehind: Array.isArray(r.skillsBehind) ? r.skillsBehind : [] };   // the rules list and the "skills behind" line, as after a save
+        S.cset[folder] = { data: r.settings };
+        toast("הכלל נוסף לכללי הקורס. הוא בתוקף מהבדיקה הבאה.");
+      } else toast("ההצעה הוסרה.");
+    } catch (e) {
+      L.error = NA.describeError(e);
+      NA.learned(folder).then((r) => { L.proposals = Array.isArray(r.proposals) ? r.proposals : L.proposals; }, () => {}).then(() => render());   // maybe someone handled it first
+    } finally {
+      L.busy = "";
+      render();
+    }
   }
 
   function csLearnedHTML(E) {
@@ -4818,6 +4885,9 @@
       case "learn-add-open": case "learn-add": case "learn-add-cancel": case "learn-edit": case "learn-save": case "learn-cancel": case "learn-del":
         csLearned(btn.dataset.act, Number(btn.dataset.i));
         return;
+      case "lp-accept": case "lp-dismiss":
+        lrnAct(btn.dataset.act, btn.dataset.id);
+        return;
       default:
     }
   });
@@ -4921,6 +4991,7 @@
     touched(e);
     const t = e.target;
     if (t.dataset && t.dataset.det && t.dataset.det !== "sumtick") { detEdit(t, false); return; }
+    if (t.dataset && t.dataset.lpText !== undefined) { const L = S.lrn[courseFolder()]; if (L) L.texts[t.dataset.lpText] = t.value; return; }   // a proposal's wording: kept, no new drawing (the field keeps its caret)
     if (t.dataset && t.dataset.detMat) { const k = t.dataset.detMat; if (k === "pages") S.det.pages = t.value; else S.det.sheet[k] = t.value; return; }
     if (t.id === "imp-md" && S.rb.imp) {                                  // the text: no new drawing (the field keeps its focus); the save and the approve follow
       S.rb.imp.md = t.value;

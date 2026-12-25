@@ -2240,6 +2240,39 @@ test("rubricPhase: a rebuild of the skill shows as the publishing phase", () => 
 test("skillsBehindLine: one assignment or several", () => {
   assert.ok(NM.skillsBehindLine([{}]).includes("מטלה אחת") && NM.skillsBehindLine([{}, {}, {}]).includes("3 מטלות"));
 });
+test("proposalLine: where a proposal came from, from counts and names only; the direction, and the course decision", () => {
+  const edits = { kind: "edits", count: 3, label: "דף קבוצות 11", direction: "down", from: "Assignment 0" };
+  assert.strictEqual(NM.proposalLine(edits), "בשאלה דף קבוצות 11 (Assignment 0) הניקוד הורד בבדיקה ב-3 עבודות");
+  assert.ok(NM.proposalLine({ ...edits, direction: "up", count: 5 }).includes("הועלה בבדיקה ב-5 עבודות"));
+  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "הוכרע לכל הקורס במטלה Assignment 1");
+  assert.ok(!/\d{4}/.test(NM.proposalLine(edits)), "no work number");
+});
+test("learnedMay: the admin, a manager of THIS course, and everyone when there is no permissions list; nobody else", () => {
+  const f = "2026-2027/A/Linear Algebra";
+  assert.strictEqual(NM.learnedMay(null, f), true);                                                    // no list on this system
+  assert.strictEqual(NM.learnedMay({ role: "admin", courses: null, manages: true }, f), true);
+  assert.strictEqual(NM.learnedMay({ role: "manager", courses: ["Linear Algebra"], manages: true }, f), true);
+  assert.strictEqual(NM.learnedMay({ role: "manager", courses: ["Linear Algebra"], manages: true }, "2025-2026/B/Linear Algebra"), true);   // every semester
+  assert.strictEqual(NM.learnedMay({ role: "manager", courses: ["Discrete Mathematics"], manages: true }, f), false);
+  assert.strictEqual(NM.learnedMay({ role: "manager", courses: null, manages: true }, f), true);       // a manager of every course
+  assert.strictEqual(NM.learnedMay({ role: "editor", courses: ["Linear Algebra"], manages: false, can: ["rubric"] }, f), false);
+  assert.strictEqual(NM.learnedMay({ role: "viewer", courses: ["Linear Algebra"] }, f), false);
+  assert.strictEqual(NM.WAITING_FOR_MANAGER, "מחכה למנהל הקורס");
+});
+test("the course settings page: a panel of proposals, with the manager's two buttons and everyone else's waiting line, saved through the server's accept", () => {
+  assert.ok(NEW_APP.includes("${csProposalsHTML()}") && NEW_APP.indexOf("${csProposalsHTML()}") < NEW_APP.indexOf("${csLearnedHTML(E)}"), "above the rules");
+  const html = NEW_APP.slice(NEW_APP.indexOf("function csProposalsHTML"), NEW_APP.indexOf("function lrnLoad"));
+  for (const t of ["הצעות לכללים", "להוסיף לכללים", "לא עכשיו", "NM.WAITING_FOR_MANAGER", "NM.proposalLine(p)", "NM.learnedMay(person(), folder)", "data-lp-text", 'lg: "csProposals"']) assert.ok(html.includes(t), t);
+  const manager = html.slice(html.indexOf("const act = may"), html.indexOf("NM.WAITING_FOR_MANAGER"));
+  assert.ok(manager.includes('data-act="lp-accept"') && manager.includes('data-act="lp-dismiss"'), "the buttons are the manager's branch only");
+  assert.ok(!html.slice(html.indexOf("NM.WAITING_FOR_MANAGER")).includes('data-act="lp-accept"'), "the waiting line has none");
+  assert.ok(NEW_APP.includes("csProposals: [\"הצעות לכללים\""), "its מה קורה כאן");
+  const act = NEW_APP.slice(NEW_APP.indexOf("async function lrnAct"), NEW_APP.indexOf("// \"במילים שלי\": the text"));
+  assert.ok(act.includes("NA.learnedAct(folder, id, accept ? \"accept\" : \"dismiss\", text)"), "the server decides");
+  assert.ok(act.indexOf("csDirtyOf(E)") > -1 && act.indexOf("csDirtyOf(E)") < act.indexOf("NA.learnedAct"), "never over a form with unsaved changes");
+  assert.ok(act.includes("r.skillsBehind") && act.includes("csFresh(r.settings)"), "the rules list and the skills-behind line follow an accept");
+  assert.ok(NEW_APP.includes('case "lp-accept": case "lp-dismiss":') && NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"')).slice(0, 700).includes("t.dataset.lpText") && NEW_APP.includes("lrnLoad(folder);"));
+});
 test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with a yes about the standard options; a rebuild asks nothing", () => {
   assert.strictEqual(NM.publishLabel({ published: false }), "פרסום הסקיל");
   assert.strictEqual(NM.publishLabel({ published: true }), "לבנות שוב");
