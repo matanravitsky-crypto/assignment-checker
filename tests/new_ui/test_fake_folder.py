@@ -656,7 +656,7 @@ def test_assignment_1_has_three_open_dilemmas_one_decided_for_the_assignment_and
     assert items[3]["decision"]["scope"] == "assignment" and items[3]["decision"]["by"] == fake_folder.ME
     assert items[4]["decision"]["scope"] == "course" and items[4]["decision"]["by"] == fake_folder.ME      # item 23: a proposal for the course's rules
     notes = (draft.draft_dir(a1) / paths.GRADING_NOTES_MD).read_text(encoding="utf-8")
-    assert f"- {items[3]['q']}: חצי מהנקודות" in notes.splitlines()
+    assert f"- {items[3]['q']}: {items[3]['text']} — הוכרע: חצי מהנקודות" in notes.splitlines()
     text = (draft.notes_dir(a1) / paths.DILEMMAS).read_text(encoding="utf-8")
     assert "@" not in text and not re.search(r"(?<![\d.])\d{8,}", text)
     assert draft.read_state(a1)["step"] == "dilemmas" and draft.read_state(a1)["rendered_from"] == draft.rubric_sha(a1)
