@@ -116,6 +116,7 @@ RUBRIC, TEX = "/api/new/rubric", "/api/new/tex"
 SKILLS_DIR: Path | None = None     # where a published skill is installed on this computer (None: ~/.claude/skills); the tests point it at a temp folder
 PUBLISH_TRIES = 3                  # the last rename of a build is tried this many times (Windows: an indexer holds the new folder)
 NO_ID = "אי אפשר לפרסם סקיל: למטלה אין מזהה במודל (Moodle id)"
+CALIBRATE_NOT_APPROVED = "כיול רק למחוון מאושר: מאשרים את המחוון לפני כיול (הכיול מתחיל ממה שאושר)"
 NOT_APPROVED = "אי אפשר לפרסם סקיל: המחוון עוד לא אושר (הסקיל נבנה באישור)"
 NOT_READ = "אי אפשר לפרסם סקיל: קובצי המטלה לא נקראו עכשיו (אולי נכתבים ברגע זה)"
 NOT_DELIVERED = "אי אפשר לפרסם סקיל: עדיין אין מחוון שנמסר (פדגוגי/Rubric.md)"
@@ -240,7 +241,7 @@ def _calibration_view(a_dir: Path) -> dict:
     try:
         return calibration.view(a_dir)
     except (grading.GradingError, ValueError, OSError) as e:
-        return {"graded": 0, "needed": calibration.MIN_GRADED, "ok": False, "cost": calibration.COST, "imported": False, "last": None,
+        return {"graded": 0, "needed": calibration.MIN_GRADED, "ok": False, "cost": calibration.COST, "imported": False, "open": 0, "last": None,
                 "error": str(e) or f"קובץ של חומר הבדיקה לא נקרא כרגע ({type(e).__name__})"}
 
 
@@ -729,7 +730,7 @@ def _calibrate(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return _err(CALIBRATE_NEEDS_YES)
     state = draft.read_state(a_dir)
     if state is not None and state.get("step") == "building":
-        return _err(rounds.BUILDING)
+        return _err(calibration.BUILDING)
     if calibration.imported(a_dir):
         return _err(calibration.IMPORTED)
     try:
@@ -740,6 +741,10 @@ def _calibrate(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return _err(calibration.NOT_YET.format(min=calibration.MIN_GRADED, n=got["needed"]))
     if state is None and not (draft.notes_dir(a_dir) / paths.RUBRIC_JSON).is_file():
         return _err(rounds.NO_TABLE)
+    if not _is_approved(a_dir):
+        return _err(CALIBRATE_NOT_APPROVED)
+    if calibration.open_count(a_dir):
+        return _err(calibration.OPEN)
     key = new_jobs.key_of(a_dir)
     running = new_jobs.get(key)
     if running is not None and running.running:

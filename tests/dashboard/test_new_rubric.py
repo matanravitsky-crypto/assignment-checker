@@ -1727,9 +1727,16 @@ def _calibrate(server, **body):
     return act(server, "calibrate", **body)
 
 
+def _approved(a_dir):
+    """The delivered rubric is approved: a delivery line and an approval line in the changelog (the calibrate route needs both)."""
+    log = notes(a_dir) / paths.RUBRIC_LOG
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("- סבב 1: נבנה\n- נמסר (מתן, 2026-12-20)\n- מאושר (מתן, 2026-12-20)\n", encoding="utf-8")
+
+
 def test_the_state_says_how_many_works_of_the_current_rubric_were_graded(server, a_dir, hw_draft):
     cal = state(server)[1]["calibration"]
-    assert cal == {"graded": 0, "needed": 3, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "last": None}   # 3 works in the folder
+    assert cal == {"graded": 0, "needed": 3, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}   # 3 works in the folder
     _graded_by_current(a_dir, 2)
     assert state(server)[1]["calibration"]["graded"] == 2 and state(server)[1]["calibration"]["needed"] == 1
     _graded_by_current(a_dir, 3)
@@ -1747,6 +1754,7 @@ def test_reading_the_calibration_state_writes_nothing(server, root, a_dir, hw_dr
 
 def test_a_calibration_is_a_job_that_needs_a_yes_and_its_patch_applies_only_on_a_yes(server, a_dir, hw_draft, patch_script, fake_round):
     _graded_by_current(a_dir)
+    _approved(a_dir)
     st, got = _calibrate(server)
     assert st == 400 and "confirm" in got["error"] and "15–25K" in got["error"] and fake_round.calls == []       # the yes comes first
     st, got = _calibrate(server, confirm=True)
@@ -1771,9 +1779,17 @@ def test_a_calibration_is_a_job_that_needs_a_yes_and_its_patch_applies_only_on_a
     assert "שורה חדשה מהוועדה" in rows and state(server)[1]["draft"]["rendered"] is True
     log = draft.draft_dir(a_dir) / paths.RUBRIC_LOG
     assert "כיול מ-" not in (log.read_text(encoding="utf-8") if log.is_file() else "")        # two dilemmas are still open
-    assert act(server, "dilemmas", action="decide", id=note["id"], text="לא", scope="assignment")[0] == 200
+    after_yes, md = draft.read_rubric(a_dir), (draft.draft_dir(a_dir) / paths.RUBRIC_MD).read_bytes()
+    grader_notes = draft.draft_dir(a_dir) / paths.GRADING_NOTES_MD
+    notes_before = grader_notes.read_bytes() if grader_notes.is_file() else None
+    # "לא" from the screen: scope "section" (what the UI sends for a card with a section), records the decision and writes nothing
+    st, got = act(server, "dilemmas", action="decide", id=note["id"], text="לא", scope="section")
+    assert st == 200 and next(i for i in got["items"] if i["id"] == note["id"])["applied"] == "נדחה"
+    assert draft.read_rubric(a_dir) == after_yes and (draft.draft_dir(a_dir) / paths.RUBRIC_MD).read_bytes() == md
+    assert (grader_notes.read_bytes() if grader_notes.is_file() else None) == notes_before
     st, got = act(server, "dilemmas", action="decide", id=question["id"], text="להשאיר", scope="assignment")
     assert st == 200 and got["open"] == 0
+    assert (grader_notes.read_bytes() if grader_notes.is_file() else None) == notes_before       # a points answer is no line for the grader
     assert "כיול מ-3 דוחות: +1 שורות, 0 ניסוחים" in log.read_text(encoding="utf-8")            # the last decision closes the round
     points = lambda r: [(q["points"], [s["points"] for s in q["sections"]]) for q in r["questions"]]
     assert points(draft.read_rubric(a_dir)) == points(hw_draft)                                   # a points question changed no points
@@ -1805,6 +1821,7 @@ def test_a_calibration_without_any_rubric_is_a_400(server, a_dir, fake_round):
 
 def test_a_calibration_while_another_computer_holds_the_run_is_a_409_with_who_and_since(server, a_dir, hw_draft, fake_round):
     _graded_by_current(a_dir)
+    _approved(a_dir)
     (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
     st, got = _calibrate(server, confirm=True)
     assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and fake_round.calls == [] and new_jobs.get(new_jobs.key_of(a_dir)) is None
@@ -1812,6 +1829,7 @@ def test_a_calibration_while_another_computer_holds_the_run_is_a_409_with_who_an
 
 def test_a_second_calibration_while_one_runs_is_refused_and_the_phase_is_not_misread(server, a_dir, hw_draft, fake_round):
     _graded_by_current(a_dir)
+    _approved(a_dir)
     fake_round.hold.clear()
     assert _calibrate(server, confirm=True)[0] == 202
     st, got = _calibrate(server, confirm=True)
@@ -1829,6 +1847,7 @@ def test_a_failed_calibration_is_the_jobs_error_and_leaves_the_draft_as_it_was(s
         raise RoleFailed("נגמרה המכסה של Claude", limit=True)
     monkeypatch.setattr(new_rubric, "role", broke)
     _graded_by_current(a_dir)
+    _approved(a_dir)
     before = draft.read_rubric(a_dir)
     assert _calibrate(server, confirm=True)[0] == 202
     job = finished(server, "calibrate")
@@ -1851,3 +1870,44 @@ def test_the_calibrate_route_is_listed_as_a_full_string():
     from pathlib import Path
     source = Path(new_rubric.__file__).read_text(encoding="utf-8")
     assert '"/api/new/rubric/calibrate"' in source and source.count('"/api/new/rubric/calibrate"') >= 2
+
+
+def test_a_delivered_but_unapproved_rubric_is_a_400_for_a_calibration(server, a_dir, hw_draft, fake_round):
+    """Ruling T15-carry: like the publish of Task 13, the round starts from an APPROVED rubric."""
+    _graded_by_current(a_dir)
+    st, got = _calibrate(server, confirm=True)
+    assert st == 400 and got["error"] == new_rubric.CALIBRATE_NOT_APPROVED and fake_round.calls == []
+    log = notes(a_dir) / paths.RUBRIC_LOG
+    log.write_text("- נמסר (מתן, 2026-12-20)\n", encoding="utf-8")                       # delivered, nobody approved
+    st, got = _calibrate(server, confirm=True)
+    assert st == 400 and got["error"] == new_rubric.CALIBRATE_NOT_APPROVED and new_jobs.get(new_jobs.key_of(a_dir)) is None
+
+
+def test_a_stopped_build_has_its_own_line_for_a_calibration(server, a_dir, hw_draft, fake_round):
+    _graded_by_current(a_dir)
+    _approved(a_dir)
+    draft.write_state(a_dir, step="building")
+    st, got = _calibrate(server, confirm=True)
+    assert st == 400 and got["error"] == calibration_text("BUILDING") and "סבב הערות" not in got["error"] and fake_round.calls == []
+
+
+def calibration_text(name):
+    from rubric import calibration
+    return getattr(calibration, name)
+
+
+def test_a_calibration_waits_while_the_last_ones_dilemmas_are_open_and_the_state_says_so(server, a_dir, hw_draft, patch_script, fake_round):
+    """Ruling T15-second: approval discards the draft but Dilemmas.json stays; a second run would add the same cards again."""
+    _graded_by_current(a_dir)
+    _approved(a_dir)
+    assert state(server)[1]["calibration"]["open"] == 0
+    assert _calibrate(server, confirm=True)[0] == 202 and finished(server, "calibrate")["error"] == ""
+    assert state(server)[1]["calibration"]["open"] == 3
+    calls = len(fake_round.calls)
+    st, got = _calibrate(server, confirm=True)
+    assert st == 400 and got["error"] == calibration_text("OPEN") and len(fake_round.calls) == calls
+    assert len(dilemmas_of(server)[1]["items"]) == 3                                       # no second set of cards
+    for i in dilemmas_of(server)[1]["items"]:                                              # every card decided (or removed): it may run again
+        assert act(server, "dilemmas", action="decide", id=i["id"], text="לא" if i["patch"] else "x", scope="section" if i["section"] else "assignment")[0] == 200
+    assert state(server)[1]["calibration"]["open"] == 0
+    assert _calibrate(server, confirm=True)[0] == 202

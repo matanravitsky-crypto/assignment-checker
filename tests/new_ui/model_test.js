@@ -2861,6 +2861,12 @@ test("calibration: not before the works are there, a yes with the cost first, im
   assert.ok(NM.calibrationLine({ ...ready, imported: true }, null).includes("אי אפשר לכייל"));
   assert.strictEqual(NM.calibrationLine({ ...wait, error: "קובץ לא נקרא" }, null), "קובץ לא נקרא");
   assert.strictEqual(NM.calibrationLine(null, null), "");
+  // Ruling T15-second: open dilemmas of an earlier round keep the button off, and the line says why and what to do
+  assert.strictEqual(NM.calibrationState({ ...ready, open: 2 }, null), "open");
+  assert.strictEqual(NM.calibrationState({ ...ready, open: 0 }, null), "ready");
+  assert.strictEqual(NM.calibrationState({ ...ready, open: 2 }, { running: true, kind: "calibrate" }), "running");
+  const open = NM.calibrationLine({ ...ready, open: 2 }, null);
+  assert.ok(open.includes("2 דילמות כיול פתוחות") && open.includes("מכריעים בהן") && open.includes("לפני כיול נוסף"), open);
   const ask = NM.calibrateAsk(ready);
   assert.ok(ask.startsWith("≈ 15–25K טוקנים") && ask.includes("61 העבודות") && ask.includes("לכייל את המחוון?") && ask.includes("הניקוד לא משתנה"), ask);
   assert.strictEqual(NM.CALIBRATE_COST, "≈ 15–25K טוקנים");
@@ -2876,7 +2882,7 @@ test("rubricPhase: a running calibration is the approved phase, and the draft it
 test("the approved phase wires the calibration panel, its disabled state and the yes before the call", () => {
   const html = NEW_APP.slice(NEW_APP.indexOf("function rbCalibrationHTML"), NEW_APP.indexOf("const rbCalibrate = "));
   assert.ok(html.includes("NM.calibrationState(c, r.job)") && html.includes('data-act="rb-calibrate"') && html.includes("לכיול ←"), html);
-  assert.ok(html.includes('st !== "ready"') && html.includes("NM.CALIBRATE_COST") && html.includes("rb-calibration-line"), "disabled until ready, with the cost line");
+  assert.ok(html.includes('st !== "ready"') && html.includes('st === "open"') && html.includes("NM.CALIBRATE_COST") && html.includes("rb-calibration-line"), "disabled until ready, with the cost line");
   const run = NEW_APP.slice(NEW_APP.indexOf("const rbCalibrate = "), NEW_APP.indexOf("const rbPublish = "));
   assert.ok(run.indexOf("confirm(NM.calibrateAsk(c))") > -1 && run.indexOf("confirm(NM.calibrateAsk(c))") < run.indexOf("NA.rubricCalibrate(A)"), run);   // the yes first
   assert.ok(NEW_APP.includes('case "rb-calibrate": rbCalibrate()') && NEW_APP.includes("${rbCalibrationHTML(r)}"));

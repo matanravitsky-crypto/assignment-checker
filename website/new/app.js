@@ -1002,12 +1002,12 @@
     const button = st === "imported" || st === "running" ? ""
       : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
     return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
-      <div class="banner ${st === "error" || st === "imported" ? "warn" : ""}" role="status">${st === "error" ? ICON.warn : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
+      <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
       ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}</div>`;
   }
   const rbCalibrate = () => {
     const c = (S.rb.data || {}).calibration;
-    if (!c || !c.ok || !confirm(NM.calibrateAsk(c))) return;
+    if (!c || !c.ok || Number(c.open) > 0 || !confirm(NM.calibrateAsk(c))) return;
     rbDo("calibrate", async (A) => { await NA.rubricCalibrate(A); toast("הכיול התחיל. אפשר לצאת מהעמוד."); });
   };
   const rbPublish = () => {

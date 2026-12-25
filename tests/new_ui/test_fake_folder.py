@@ -547,8 +547,8 @@ def test_the_calibration_panel_is_disabled_for_assignment_0_and_enabled_for_assi
         mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
         a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
         a3 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.POLICY)
-    assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "last": None}
-    assert a3["calibration"] == {"graded": fake_folder.N_POLICY, "needed": 0, "ok": True, "cost": "≈ 15–25K טוקנים", "imported": False, "last": None}
+    assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}
+    assert a3["calibration"] == {"graded": fake_folder.N_POLICY, "needed": 0, "ok": True, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}
     assert _phase(a0) == "approved" and _phase(a3) == "approved" and a3["file"]["approved"] is True
 
 

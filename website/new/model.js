@@ -1734,6 +1734,7 @@
     if (job && job.running && job.kind === "calibrate") return "running";
     if (c.imported) return "imported";
     if (c.error) return "error";
+    if (Number(c.open) > 0) return "open";
     return c.ok ? "ready" : "waiting";
   }
   // the panel's one line: how many works of the CURRENT rubric were graded, and what is missing
@@ -1742,6 +1743,7 @@
     if (st === "none") return "";
     if (st === "imported") return "מחוון מיובא אי אפשר לכייל: הוא משתנה בייבוא מחדש";
     if (st === "error") return c.error;
+    if (st === "open") return `יש ${c.open} דילמות כיול פתוחות מסבב קודם: פותחים את המחוון לעריכה ומכריעים בהן (או מוחקים אותן) לפני כיול נוסף`;
     const n = Number(c.graded) || 0;
     if (st === "waiting") return `כיול מ-${n} עבודות שנבדקו: עוד ${c.needed} עבודות`;
     return `כיול מ-${n} עבודות שנבדקו`;

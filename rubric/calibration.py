@@ -50,6 +50,10 @@ NOT_YET = "כיול מתחיל אחרי {min} עבודות שנבדקו (או כ
 EMPTY = rounds.EMPTY
 OPTIONS = {"add": "להוסיף למחוון", "reword": "לנסח מחדש", "note": "להוסיף הערה"}
 NO = "לא"
+BUILDING = "הבנייה של הטיוטה לא הסתיימה: ממשיכים אותה (או זורקים) לפני כיול"
+OPEN = "יש עוד דילמות כיול פתוחות מסבב קודם: פותחים את המחוון לעריכה ומכריעים בהן (או מוחקים אותן) לפני כיול נוסף"
+TABLE_CHANGED = ('הסקיל rubric-builder השתנה: בפלט של calibrate.py אין טבלה "## לפי שאלה" עם שורה לכל שאלה של המחוון '
+                 "({rows} שורות, {count} שאלות), והמערכת קוראת ממנה אילו שאלות לשלוח לוועדה")
 
 PROMPT = """
 
@@ -239,13 +243,13 @@ def by_question(notes: list[dict], table: dict, labels: list[str]) -> list[dict]
 
 
 def _uncovered(text: str, count: int) -> list[int]:
-    """The last column of `calibrate.build`'s per-question table (the mistakes that match no row of the rubric), by question; [] when the
-    table is not as it was."""
+    """The last column of `calibrate.build`'s per-question table (the mistakes that match no row of the rubric), by question.
+    `skill.SkillChanged` when that table is missing or has not a row per question (R15: a changed skill is never read as "nothing found")."""
     lines = text.splitlines()
     try:
         start = next(i for i, l in enumerate(lines) if l.startswith("## ") and "לפי שאלה" in l)
     except StopIteration:
-        return []
+        raise skill.SkillChanged(TABLE_CHANGED.format(rows=0, count=count)) from None
     rows = []
     for line in lines[start + 1:]:
         if line.startswith("## "):
@@ -253,11 +257,13 @@ def _uncovered(text: str, count: int) -> list[int]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
         if cells and re.fullmatch(r"\d+", cells[-1]):
             rows.append(int(cells[-1]))
-    return rows if len(rows) == count else []
+    if len(rows) != count:
+        raise skill.SkillChanged(TABLE_CHANGED.format(rows=len(rows), count=count))
+    return rows
 
 
 def _sections_of(table: dict, text: str) -> list[tuple[str, str]]:
-    """[(n, letter)] of the sections of the questions with most uncovered mistakes (at most TOP_QUESTIONS); [] when none has any."""
+    """[(n, letter)] of the sections of the questions with most uncovered mistakes (at most TOP_QUESTIONS); [] when none has any. `skill.SkillChanged` as `_uncovered`."""
     questions = [q for q in table.get("questions") or [] if isinstance(q, dict)]
     counts = _uncovered(text, len(questions))
     ranked = sorted((i for i, c in enumerate(counts) if c > 0), key=lambda i: (-counts[i], i))[:TOP_QUESTIONS]
@@ -305,9 +311,18 @@ def last_run(a_dir: Path) -> dict | None:
     return {"n": got.get("n"), "at": got.get("at"), "by": got.get("by"), "works": got.get("works"), "dilemmas": len(got.get("dilemmas") or [])}
 
 
+def open_count(a_dir: Path) -> int:
+    """How many dilemmas of source "calibration" still wait for a decision (Dilemmas.json outlives an approval, which discards the draft)."""
+    try:
+        return sum(1 for i in dilemmas.read(Path(a_dir)) if i.get("source") == "calibration" and not i.get("decision"))
+    except (ValueError, OSError):
+        return 0
+
+
 def view(a_dir: Path) -> dict:
-    """What the approved phase shows: `eligible`, the cost line, whether the rubric is an import and the last round."""
-    return {**eligible(a_dir), "cost": COST, "imported": imported(a_dir), "last": last_run(a_dir)}
+    """What the approved phase shows: `eligible`, the cost line, whether the rubric is an import, the calibration dilemmas still open and the
+    last round."""
+    return {**eligible(a_dir), "cost": COST, "imported": imported(a_dir), "open": open_count(a_dir), "last": last_run(a_dir)}
 
 
 def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callable[..., dict] = claude_jobs.run_role) -> dict:
@@ -320,9 +335,11 @@ def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callabl
         job.step("calibration", 0, 3, "קוראים את דוחות הבדיקה")
         state = draft.read_state(a_dir)
         if state is not None and state.get("step") == "building":
-            raise ValueError(rounds.BUILDING)
+            raise ValueError(BUILDING)
         if imported(a_dir):
             raise ValueError(IMPORTED)
+        if open_count(a_dir):
+            raise ValueError(OPEN)
         got = eligible(a_dir)
         if not got["ok"]:
             raise ValueError(NOT_YET.format(min=MIN_GRADED, n=got["needed"]))
@@ -372,10 +389,8 @@ def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callabl
         job.step("calibration", 2, 3, "פותחים את הדילמות")
         if state is None:
             draft.open_draft(a_dir, by)
-        dilemmas.add(a_dir, items)
-        have = dilemmas.read(a_dir)
-        done["dilemmas"] = list(dict.fromkeys(
-            next(i["id"] for i in have if i.get("source") == "calibration" and i.get("text") == item["text"].strip()) for item in items))
+        added = dilemmas.add(a_dir, items)        # ids from what add returns, never by text (an earlier round may have the same words)
+        done["dilemmas"] = [i["id"] for i in added]
         done["n"] = _next(a_dir)
         with draft.writing(a_dir):
             atomic.write_json_atomic(_dir(a_dir) / f"calibration-{done['n']}.json", done)

@@ -208,7 +208,7 @@ def test_the_changelog_line_comes_when_every_dilemma_of_the_round_is_decided(six
     dilemmas.decide(a, items[0]["id"], items[0]["options"][0], "section", "נועה")
     assert calibration.close_decided(a) == [] and "כיול מ-" not in log.read_text(encoding="utf-8")       # one of three: not yet
     dilemmas.decide(a, items[1]["id"], items[1]["options"][0], "section", "נועה")
-    dilemmas.decide(a, items[2]["id"], items[2]["options"][1], "assignment", "נועה")                        # "לא"
+    dilemmas.decide(a, items[2]["id"], items[2]["options"][1], "section", "נועה")                           # "לא", as the screen sends it
     assert calibration.close_decided(a) == ["- כיול מ-6 דוחות: +1 שורות, 1 ניסוחים"]
     assert log.read_text(encoding="utf-8").count("כיול מ-6 דוחות: +1 שורות, 1 ניסוחים") == 1
     assert calibration.close_decided(a) == []                                                               # written once
@@ -235,14 +235,119 @@ def test_a_points_question_changes_no_points(six_graded, built_draft, fake_roles
     assert len(items) == 2 and all(i["patch"] is None and i["source"] == "calibration" for i in items)
     assert any("להעלות את הניקוד" in i["text"] for i in items) and any("שינוי שאינו תיקון" in i["text"] for i in items)
     before = draft.read_rubric(a)
+    notes_md = draft.draft_dir(a) / paths.GRADING_NOTES_MD
+    notes_before = notes_md.read_bytes() if notes_md.is_file() else None
     points = lambda r: [(q["points"], [s["points"] for s in q["sections"]]) for q in r["questions"]]
     for i in items:
-        done = dilemmas.decide(a, i["id"], "להשאיר כמו שהוא", "assignment", "נועה")           # a dilemma without a patch: a line for the grader
-        assert done["decision"]["scope"] == "assignment"
+        done = dilemmas.decide(a, i["id"], "להשאיר כמו שהוא", "assignment", "נועה")           # a dilemma without a patch: the answer is recorded
+        assert done["decision"]["scope"] == "assignment" and done["decision"]["text"] == "להשאיר כמו שהוא"
+        assert done["applied"] == dilemmas.CALIBRATION_ANSWERED
     after = draft.read_rubric(a)
     assert points(after) == points(before) == [(50, [50]), (50, [50])] and after == before
     assert len(fake_render.calls) == renders                                                 # the table was never rebuilt
-    assert "להשאיר כמו שהוא" in (draft.draft_dir(a) / paths.GRADING_NOTES_MD).read_text(encoding="utf-8")
+    assert (notes_md.read_bytes() if notes_md.is_file() else None) == notes_before           # no context-less line for the grader (P1)
+    assert "להשאיר כמו שהוא" not in (notes_md.read_text(encoding="utf-8") if notes_md.is_file() else "")
+
+
+# ---------- Ruling T15-decline: "לא" is recorded and writes nothing ----------
+@pytest.mark.parametrize("scope", ["section", "assignment", "course"])
+def test_declining_a_suggestion_records_the_decision_and_changes_nothing(scope, six_graded, built_draft, fake_roles, fake_render, tree_hash):
+    a = six_graded
+    calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    [item] = dilemmas.read(a)
+    d = draft.draft_dir(a)
+    snap = {n: (d / n).read_bytes() for n in (paths.RUBRIC_JSON, paths.RUBRIC_MD) if (d / n).is_file()}
+    notes_md = d / paths.GRADING_NOTES_MD
+    notes_before = notes_md.read_bytes() if notes_md.is_file() else None
+    log_before = (d / paths.RUBRIC_LOG).read_bytes() if (d / paths.RUBRIC_LOG).is_file() else None
+    renders = len(fake_render.calls)
+    done = dilemmas.decide(a, item["id"], "לא", scope, "נועה")
+    assert done["applied"] == "נדחה" and done["decision"]["text"] == "לא" and done["decision"]["scope"] == scope
+    assert {n: (d / n).read_bytes() for n in snap} == snap                             # rubric.json and Rubric.md: byte for byte
+    assert (notes_md.read_bytes() if notes_md.is_file() else None) == notes_before     # הערות לבדיקה.md: no "- <label>: לא"
+    assert len(fake_render.calls) == renders
+    assert ((d / paths.RUBRIC_LOG).read_bytes() if (d / paths.RUBRIC_LOG).is_file() else None) == log_before       # no changelog line either
+
+
+def test_declining_leaves_no_note_in_the_section(six_graded, built_draft, fake_roles, fake_render):
+    a = six_graded
+    calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    [item] = dilemmas.read(a)
+    before = draft.read_rubric(a)
+    dilemmas.decide(a, item["id"], "לא", "section", "נועה")
+    assert draft.read_rubric(a) == before                                              # no "note" key appeared in any section
+    assert dilemmas.read(a)[0]["decision"]["scope"] == "section"
+
+
+def test_a_free_text_answer_to_a_calibration_suggestion_is_still_a_note(six_graded, built_draft, fake_roles, fake_render):
+    """Only the decline option is special: a person's own words are the person's note (today's behaviour)."""
+    a = six_graded
+    calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    [item] = dilemmas.read(a)
+    done = dilemmas.decide(a, item["id"], "בודקים רק כשיש נימוק חסר", "section", "נועה")
+    assert done["applied"].startswith("הערה בסעיף")
+
+
+def test_other_sources_keep_declining_as_a_note(six_graded, built_draft, fake_render):
+    a = six_graded
+    q = json.loads((built_draft / paths.RUBRIC_JSON).read_text(encoding="utf-8"))["questions"][0]["n"]
+    [item] = dilemmas.add(a, [{"source": "new-grader", "q": q, "section": {"q": q, "letter": "א"}, "seen": 2, "text": "מקבלים דוגמה?",
+                               "options": ["כן", "לא"]}])
+    done = dilemmas.decide(a, item["id"], "לא", "section", "נועה")
+    assert done["applied"].startswith("הערה בסעיף")                                     # unchanged: the note "לא" in the section
+
+
+# ---------- Ruling T15-second: a second round waits for the first one's open dilemmas ----------
+def test_a_second_round_is_refused_while_calibration_dilemmas_are_open(six_graded, built_draft, fake_roles, fake_render):
+    a = six_graded
+    calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    assert calibration.open_count(a) == 1 and calibration.view(a)["open"] == 1
+    calls = len(fake_roles.calls)
+    with pytest.raises(ValueError) as e:
+        calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    assert str(e.value) == calibration.OPEN and len(fake_roles.calls) == calls and len(dilemmas.read(a)) == 1
+    [item] = dilemmas.read(a)
+    dilemmas.decide(a, item["id"], "לא", "section", "נועה")
+    assert calibration.open_count(a) == 0
+
+
+def test_a_round_takes_its_dilemma_ids_from_add_not_from_the_text(six_graded, built_draft, fake_roles, fake_render):
+    a = six_graded
+    first = calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    [item] = dilemmas.read(a)
+    dilemmas.decide(a, item["id"], "לא", "section", "נועה")
+    # the same words are on record from an earlier round (the draft was approved and discarded, Dilemmas.json stayed): add skips them
+    again = calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    assert first["dilemmas"] == [item["id"]] and again["dilemmas"] == [] and [i["id"] for i in dilemmas.read(a)] == [item["id"]]
+
+
+# ---------- R15: a changed calibrate.py is never read as "nothing found" ----------
+TABLE = "# קלט\n\n## לפי שאלה\n\n| שאלה | עבודות | לא מכוסות |\n|---|---|---|\n| 1 | 6 | 2 |\n| 2 | 6 | 0 |\n"
+
+
+def test_the_per_question_table_is_read_and_a_changed_one_raises_skill_changed():
+    table = {"questions": [{"n": "1", "sections": [{"letter": "א"}]}, {"n": "2", "sections": [{"letter": "א"}]}]}
+    assert calibration._sections_of(table, TABLE) == [("1", "א")]
+    with pytest.raises(skill.SkillChanged, match="לפי שאלה"):
+        calibration._sections_of(table, "# קלט\n\nשום טבלה\n")                      # the heading is gone
+    with pytest.raises(skill.SkillChanged, match=r"1 שורות, 2 שאלות"):
+        calibration._sections_of(table, TABLE.replace("| 2 | 6 | 0 |\n", ""))        # a row per question is missing
+    with pytest.raises(skill.SkillChanged):
+        calibration._sections_of(table, TABLE.replace("| 2 | 6 | 0 |", "| 2 | 6 | אין |"))   # a last column that is no number
+
+
+def test_a_run_whose_skill_output_changed_stops_before_asking_claude(six_graded, built_draft, fake_roles, monkeypatch, tree_hash):
+    a = six_graded
+    real = skill.load
+
+    class Stub:
+        build = staticmethod(lambda *args, **kw: "# קלט לסבב כיול\n\nבלי טבלה\n")
+
+    monkeypatch.setattr(skill, "load", lambda name: Stub if name == "calibrate" else real(name))
+    before = tree_hash(draft.notes_dir(a))
+    with pytest.raises(skill.SkillChanged):
+        calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
+    assert fake_roles.calls == [] and dilemmas.read(a) == [] and tree_hash(draft.notes_dir(a)) == before and not draft.busy(a)
 
 
 # ---------- brief test 5: an imported rubric cannot be calibrated ----------

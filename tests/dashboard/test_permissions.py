@@ -933,6 +933,8 @@ def started(monkeypatch):
     from rubric import calibration
     monkeypatch.setattr(calibration, "eligible", lambda a_dir: {"graded": 50, "needed": 0, "ok": True})
     monkeypatch.setattr(calibration, "run_calibration", lambda *a, **k: {"n": 1})
+    from dashboard import new_rubric as rubric_screen
+    monkeypatch.setattr(rubric_screen, "_is_approved", lambda a_dir: True)       # the approval of the rubric is tested in test_new_rubric
     # an import of this computer: the file is really saved (and a draft set aside), the transcription and the text save are fakes
     from rubric import importing
     monkeypatch.setattr(importing, "run_import", lambda *a, **k: {"unmatched": []})

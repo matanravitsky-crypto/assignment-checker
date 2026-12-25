@@ -13,6 +13,8 @@
 התיקון של הפריט עצמו כשההכרעה היא האפשרות הראשונה שלו; `assignment`, או טיוטה בלי `rubric.json` (מיובאת) = שורה
 ב-`הערות לבדיקה.md` של הטיוטה; `course` = נשמר בפריט בלבד, שום דבר בטיוטה לא משתנה (הצעה למנהל הקורס). הכרעה שנכנסה לטיוטה
 לא נערכת כאן (עוד כתיבה הייתה מוסיפה הערה שנייה): את הטבלה עורכים בעורך הטבלה; `remove` מוחקת רק את הרישום.
+**כיול** (`source == "calibration"`, Ruling T15-decline): "לא" (האפשרות האחרונה של פריט עם תיקון) ותשובה לשאלה בלי תיקון (ניקוד) רק נרשמות
+בפריט (`applied`), בכל היקף: בלי תיקון, בלי הערה בסעיף ובלי שורה בהערות לבדיקה. מקורות אחרים נשארים כמו שהיו.
 """
 from __future__ import annotations
 
@@ -198,6 +200,22 @@ def _record_locked(a_dir: Path, id: str, decision: dict, applied: str, line: str
     return item
 
 
+CALIBRATION_DECLINED = "נדחה"
+CALIBRATION_ANSWERED = "נרשמה התשובה: הניקוד משתנה רק בעורך הטבלה"
+
+
+def _calibration_record_only(item: dict, text: str) -> str:
+    """For a calibration item (Ruling T15-decline): the `applied` line when the decision is only recorded and writes nothing else (no patch,
+    no note in a section, no grader line): the decline option of an item with a patch (its last option, "לא"), and any answer to a
+    question without a patch (a points question: points change only in the table editor). "" for every other decision and source."""
+    if item.get("source") != "calibration":
+        return ""
+    if not item.get("patch"):
+        return CALIBRATION_ANSWERED
+    options = item.get("options") or []
+    return CALIBRATION_DECLINED if options and text == options[-1] else ""
+
+
 def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
     """מכריעה בדילמה (ראו את ראש הקובץ ללאן ההכרעה הולכת) ומחזירה את הפריט. שום דבר לא נכתב כשמשהו נכשל:
     `ValueError` (דילמה שאין, הכרעה שכבר בטיוטה, אין סעיף, אין טיוטה), `patches.PatchFailed` (התיקון לא נקלט),
@@ -211,11 +229,14 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
         raise ValueError(f"אין דילמה {id}")
     if (item.get("decision") or {}).get("scope") in ("section", "assignment"):
         raise ValueError(IN_DRAFT)
-    if scope == "section" and not item.get("section"):
+    only = _calibration_record_only(item, text)       # Ruling T15-decline: decided before any scope check, nothing but the record
+    if scope == "section" and not item.get("section") and not only:
         raise ValueError(NO_SECTION)
     if scope != "course" and draft.read_state(a_dir) is None:
         raise ValueError(edit.NO_DRAFT)
     decision = {"text": text, "scope": scope, "by": by, "at": datetime.now().isoformat(timespec="seconds")}
+    if only:
+        return _record(a_dir, id, decision, only, None)
     if scope == "section" and draft.read_rubric(a_dir) is not None:
         sec, options = item["section"], item.get("options") or []
         own = item.get("patch") if item.get("patch") and options and text == options[0] else None
