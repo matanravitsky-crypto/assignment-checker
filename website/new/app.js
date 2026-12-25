@@ -788,8 +788,10 @@
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
     approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
-  const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
-      <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
+  const rbStepsHTML = (phase, r) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase, r).map((st, i) => {
+      const inner = `<span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}${st.note ? ` <small>· ${esc(st.note)}</small>` : ""}</span>`;
+      return `<li class="${st.state}" ${st.state === "now" ? `aria-current="step"` : ""}>${st.go ? `<button type="button" data-act="rb-step" data-step="${st.key}" ${S.rb.busy ? "disabled" : ""}>${inner}</button>` : inner}</li>`;
+    }).join("")}</ol>`;
   // ---------- start, follow, stop and resume a build (POST api/new/rubric/build and stop; rubric/build.py) ----------
   // the number of works typed (or the default for this many works pulled), as typed; NM.buildY says whether it is accepted
   const rbYText = (n) => (S.rb.y != null ? S.rb.y : String(NM.buildDefaultY(n)));
@@ -813,6 +815,7 @@
     const n = Number((r.materials || {}).submissions) || 0, y = NM.buildY(rbYText(n), n), why = rbBlock(r);
     const cost = $("#rb-cost"), go = $('[data-act="rb-build"]');
     if (cost) cost.textContent = y == null ? "" : NM.buildCostLine(y);
+    const left = $("#rb-left"); if (left) left.textContent = y == null ? "" : NM.buildLeftLine(y, n);
     const no = NM.actDenied(person(), "rb-build");                 // a person who may not build: off, whatever the number
     if (go) { go.disabled = !!why || !!no; go.title = no || why; }
     document.querySelectorAll("[data-rb-chip]").forEach((c) => c.setAttribute("aria-pressed", String(String(c.dataset.rbChip) === String(rbYText(n)).trim())));
@@ -833,6 +836,7 @@
       <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`}</p>
       ${form}
       <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
+      <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>
       <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
         ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
       <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
@@ -840,8 +844,8 @@
       ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
   }
   // the yes before a build: the cost first (whoever clicks pays), then the question
-  const rbBuild = (y) => {
-    if (y == null || !confirm(NM.buildAsk(y))) return;
+  const rbBuild = (y, again) => {
+    if (y == null || !confirm(again ? NM.resumeAsk(y) : NM.buildAsk(y))) return;
     rbDo("build", async (A) => { await NA.rubricBuild(A, y); S.rb.stopAsked = false; toast("הבנייה התחילה. אפשר לצאת מהעמוד."); });
   };
   const rbStop = () => rbDo("stop", async (A) => {
@@ -871,10 +875,15 @@
   }
   const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>
     <p class="hint">ריצה אחת בכל פעם. כשהיא מסתיימת הדף מתעדכן מעצמו.</p>`;
+  // what the build has to say to a person (rubric/build.py `report`): open where the draft is first met, folded at the approval
+  function rbReportHTML(r, open) {
+    const lines = ((r.draft || {}).report || []).filter((l) => typeof l === "string" && l.trim());
+    return lines.length ? `<details class="rb-report" ${open ? "open" : ""}><summary>סיכום הבנייה</summary><ul>${lines.map((l) => `<li dir="auto">${pretty(l)}</li>`).join("")}</ul></details>` : "";
+  }
   function rbDraftHTML(r, text) {
     const d = r.draft || {};
     return `<p class="lead-line" style="margin:0 0 6px">${esc(text)}</p>
-      <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
+      <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, !(r.samples && r.samples.count))}`;
   }
   // ---------- dilemmas (rubric/dilemmas.py; GET/POST api/new/rubric/dilemmas) ----------
   async function dlLoad(A) {
@@ -913,7 +922,7 @@
         <button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="${inDraft ? 1 : 0}" ${S.rb.busy ? "disabled" : ""}>מחיקה</button></div></li>`;
   }
   const rbStepFoot = (buttons) => `<div class="rb-foot"><span></span><div class="rb-acts" style="margin:0">${buttons.map(([step, label, primary]) =>
-    `<button class="btn ${primary ? "" : "ghost"}" data-act="rb-step" data-step="${step}" ${S.rb.busy ? "disabled" : ""}>${esc(label)}</button>`).join("")}</div></div>`;
+    `<button class="btn ${primary ? "primary" : "ghost"}" data-act="rb-step" data-step="${step}" ${S.rb.busy ? "disabled" : ""}>${esc(label)}</button>`).join("")}</div></div>`;
   function rbDilemmasHTML(r) {
     const D = S.dl, head = rbDraftHTML(r, "אלה שאלות על המחוון שהבנייה (או אדם) העלו. מכריעים כאן, או מדלגים והבדיקה תכריע לפי הכללים.");
     if (D.loading || !D.data) {
@@ -1077,21 +1086,36 @@
     const dirty = $("#tb-dirty"); if (dirty) dirty.hidden = !tbDirty();
     const go = document.querySelector('[data-act="rb-approve"]'); if (go) go.disabled = true;
   }
-  const tbInput = (path, value, extra = "") => `<input class="tb-in" data-tb="${path}" value="${esc(value == null ? "" : value)}" ${extra}>`;
+  // a text of the table: shown whole, the math readable (plain-math.js); a click, or Enter on it, opens it as it is written ($...$)
+  const tbText = (path, value, label, lines) => `<div class="tb-in tb-show" tabindex="0" role="button" title="${esc(label)}: לחיצה לעריכה" data-tb-show="${path}" data-label="${esc(label)}" ${lines ? `data-lines="1"` : ""} dir="auto">${value ? pretty(value) : `<span class="muted">${lines ? "אין הערה" : "ריק"}</span>`}</div>`;
+  function tbOpen(el) {
+    if (!S.rb.tb || !S.rb.tb.edit) return;
+    const path = el.dataset.tbShow, t = document.createElement("textarea"), value = tbGet(S.rb.tb.edit, tbPath(path));
+    t.className = "tb-in tb-edit"; t.dir = "auto"; t.dataset.tb = path; t.dataset.tbText = el.dataset.label; t.setAttribute("aria-label", el.dataset.label);
+    if (el.dataset.lines) t.dataset.lines = "1";
+    t.value = value == null ? "" : value;
+    t.rows = Math.max(2, Math.ceil(t.value.length / 34));
+    el.replaceWith(t); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  }
+  // the field was left: its text again (after the click that left it, which a page that moves would lose)
+  const tbClose = (t) => whenReleased(() => {
+    if (!t.isConnected || document.activeElement === t || !S.rb.tb || !S.rb.tb.edit) return;
+    t.outerHTML = tbText(t.dataset.tb, tbGet(S.rb.tb.edit, tbPath(t.dataset.tb)), t.dataset.tbText, !!t.dataset.lines);
+  });
   function tbSectionHTML(q, i, sec, j) {
     const at = `questions.${i}.sections.${j}`;
-    const steps = (sec.steps || []).map((st, k) => `<div class="tb-step">${tbInput(`${at}.steps.${k}.desc`, st.desc, `aria-label="מה בודקים"`)}
+    const steps = (sec.steps || []).map((st, k) => `<div class="tb-step">${tbText(`${at}.steps.${k}.desc`, st.desc, "מה בודקים")}
         <input class="tb-in tb-pts num" type="number" min="0" data-tb="${at}.steps.${k}.points" data-tb-num="1" value="${esc(st.points)}" aria-label="ניקוד">`).join("</div>") + ((sec.steps || []).length ? "</div>" : "");
-    const errs = (sec.errors || []).map((er, k) => `<div class="tb-err">${tbInput(`${at}.errors.${k}.desc`, er.desc, `aria-label="ההורדה"`)}
+    const errs = (sec.errors || []).map((er, k) => `<div class="tb-err">${tbText(`${at}.errors.${k}.desc`, er.desc, "ההורדה")}
         <select class="tb-in" data-tb="${at}.errors.${k}.type" aria-label="סוג">${NM.ERROR_TYPES.map((t) => `<option ${t === er.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <input class="tb-in tb-pts" data-tb="${at}.errors.${k}.regular" data-tb-regular="${at}" value="${esc(er.regular)}" aria-label="רגיל" title="רגיל">
         <span class="tb-strict" title="מחמיר: רגיל + 1, לא יותר מהסעיף">מחמיר <b id="tb-e-${i}-${j}-${k}" class="num">${esc(er.strict)}</b></span></div>`).join("");
     return `<div class="tb-sec">
         <div class="tb-sec-head"><b>סעיף ${esc(sec.letter)}</b>${Number(sec.count) > 1 ? ` <small>(כל אחד, ${esc(sec.count)} סעיפים)</small>` : ""}
-          <span class="num tb-sec-pts"><span id="tb-s-${i}-${j}">${esc(sec.points)}</span> נק׳</span>${sec.title ? `<span class="tb-title">${esc(sec.title)}</span>` : ""}</div>
+          <span class="num tb-sec-pts"><span id="tb-s-${i}-${j}">${esc(sec.points)}</span> נק׳</span>${sec.title ? `<span class="tb-title" dir="auto">${pretty(sec.title)}</span>` : ""}</div>
         <div class="tb-cols"><div><h5>מה בודקים</h5>${steps || `<p class="hint">אין שלבים</p>`}</div>
           <div><h5>ההורדות העיקריות</h5>${errs || `<p class="hint">אין הורדות</p>`}</div></div>
-        <label class="tb-note">הערה לסעיף<textarea class="tb-in" data-tb="${at}.note" rows="2">${esc(sec.note || "")}</textarea></label></div>`;
+        <div class="tb-note">הערה לסעיף${tbText(`${at}.note`, sec.note || "", "הערה לסעיף", true)}</div></div>`;
   }
   function tbTableHTML(T) {
     const rows = NM.tableTotals(T.edit, T.data.points, T.data.matches);
@@ -1180,7 +1204,7 @@
   function rbApproveHTML(r) {
     if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמחוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
     const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
-    const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>`;
+    const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, false)}`;
     if (!T || T.loading) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
     if (T.error) return `${head}<div class="banner warn" role="alert">${ICON.warn}<div>${esc(T.error)}</div></div>${rbApproveFoot(r, T)}`;
     if (T.data && T.data.kind === "imported") return rbImportedHTML(r, T, head);
@@ -1195,8 +1219,8 @@
     return `${head}${notes}${standing}${diffLine}
       <div class="tb-bar"><span class="${d.rendered ? "hint" : "warn-text"}">${d.rendered ? ICON.check + "ה-PDF נבנה מהטבלה כמו שהיא" : ICON.warn + "ה-PDF לא נבנה מהטבלה כמו שהיא"}</span>${pdf}
         <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו</span>
-        <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>שמירה</button>
-        ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>בניית ה-PDF מחדש</button>`}</div>
+        <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button>
+        ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>${S.rb.busy === "render" ? `${ICON.spin}בונים את ה-PDF…` : "בניית ה-PDF מחדש"}</button>`}</div>
       ${table}${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
   }
   function rbApproveFoot(r, T) {
@@ -1207,6 +1231,7 @@
       ${rbJobError(r)}
       <p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>
       <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
+        <button class="btn ghost" data-act="rb-step" data-step="samples" ${S.rb.busy ? "disabled" : ""}>← ל-5 עבודות לדוגמה</button>
         <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
   }
   // ---------- remarks on the rubric and the remark round (rubric/remarks.py, rubric/rounds.py; POST api/new/rubric/remark, round, patches) ----------
@@ -1279,14 +1304,14 @@
   }
   // why a run cannot start here now, in one line ("" = it may)
   function smBlock(r, n) {
-    if (!n) return "אין עבודות לבדוק: כל העבודות שנמשכו שימשו לבנייה";
+    if (!n) return "אין עבודות לבדוק: עוד לא נמשכו עבודות";
     if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
     if (r.lock) return "מחשב אחר עובד עכשיו על המחוון של המטלה";
     return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
   }
   function rbSamplesHTML(r) {
     const A = cur(), M = S.sm, sv = r.samples || {}, j = r.job || {};
-    const head = rbDraftHTML(r, "עבודות שהבנייה לא קראה נבדקות כאן לפי הטיוטה, בדיוק כמו שהבדיקה תבדוק אותן אחרי האישור. שום ציון לא נשמר ושום דבר לא נכתב לתיקיית המטלה.");
+    const head = rbDraftHTML(r, "עבודות (קודם כול כאלה שהבנייה לא קראה) נבדקות כאן לפי הטיוטה, בדיוק כמו שהבדיקה תבדוק אותן אחרי האישור. שום ציון לא נשמר ושום דבר לא נכתב לתיקיית המטלה.");
     if (j.running && j.kind === "samples") {
       const line = j.message || "בודקים עבודות לדוגמה…";
       const bar = j.total ? `<progress max="${esc(j.total)}" value="${esc(j.current)}" aria-label="${esc(line)}"></progress>` : "";
@@ -1311,7 +1336,7 @@
       ran === "stopped" ? `<p class="hint">הבדיקה נעצרה לפני שכל העבודות נבדקו.</p>` : "",
     ].join("");
     const grid = M.loading && !data ? `<div class="banner">${ICON.spin}<div>קורא את העבודות לדוגמה…</div></div>`
-      : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>בדיקת ניסיון: ${rows.length === 1 ? "עבודה אחת שלא שימשה" : `${rows.length} עבודות שלא שימשו`} לבנייה נבדקו לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}. לוחצים על עבודה כדי לראות אותה עם הסימונים.</div></div>
+      : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>בדיקת ניסיון: ${rows.length === 1 ? "עבודה אחת נבדקה" : `${rows.length} עבודות נבדקו`} לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}. לוחצים על עבודה כדי לראות אותה עם הסימונים.</div></div>
         <div class="samples">${rows.map((x) => {
           const res = results.find((y) => y.number === x.number) || {};
           return `<button type="button" class="sample" data-act="sm-open" data-n="${esc(x.number)}" aria-label="עבודה ${esc(x.number)}, ציון ${esc(num(x.grade))}">
@@ -1321,9 +1346,10 @@
       : `<p class="lead-line" style="margin:0 0 6px">עוד לא נבדקו עבודות לדוגמה לפי הטיוטה הזו.</p>`;
     const run = `<div class="rb-run" style="margin-top:14px">
         ${next.length ? `<p class="hint" style="margin:0">${rows.length ? "ריצה חדשה תחליף את הקודמת. " : ""}ייבדקו ${next.length === 1 ? "עבודה" : `${next.length} עבודות`}: ${next.map((n) => `<span class="num">${esc(n)}</span>`).join(", ")}</p>
+        ${NM.samplesSeenLine(sv) ? `<p class="hint">${esc(NM.samplesSeenLine(sv))}</p>` : ""}
         <p class="hint">עלות: <b><bdi>${esc(NM.SAMPLE_COST)}</bdi></b>, מהמנוי של Claude שלך (נשאלים לפני).</p>` : ""}
-        <div class="rb-acts"><button class="btn ${rows.length ? "secondary" : ""}" data-act="sm-run" ${why ? `disabled title="${esc(why)}"` : ""}>${rows.length ? "לבדוק שוב" : `לבדוק ${next.length === 1 ? "עבודה אחת" : `${next.length} עבודות`} לדוגמה`}</button>${why ? `<span class="hint" style="margin:0">${esc(why)}</span>` : ""}</div></div>`;
-    return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לדילמות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", true]])}`;
+        <div class="rb-acts"><button class="btn ${rows.length ? "secondary" : "primary"}" data-act="sm-run" ${why ? `disabled title="${esc(why)}"` : ""}>${rows.length ? "לבדוק שוב" : `לבדוק ${next.length === 1 ? "עבודה אחת" : `${next.length} עבודות`} לדוגמה`}</button>${why ? `<span class="hint" style="margin:0">${esc(why)}</span>` : ""}</div></div>`;
+    return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לדילמות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", !!rows.length]])}`;
   }
   // one sample work, read only: its pages with the marks of the draft's grading, the points per question, and under each question
   // "מה לא נכון כאן?", a remark on the rubric (source "sample") that waits in the approve step for the next round
@@ -1511,8 +1537,8 @@
       ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.draft.error)}<br><small>אם הקובץ לא נקרא גם אחרי שהסנכרון נגמר, צריך לזרוק את הטיוטה.</small></div>${rbDiscardBtn()}</div>`
       : r.draft && r.draft.orphan
         ? `<div class="banner warn" role="alert">${ICON.warn}<div>בתיקיית הטיוטה יש קבצים בלי קובץ מצב: אולי OneDrive עוד מביא אותה ממחשב אחר, ואולי פתיחה שנקטעה.<br><small>אחרי שהסנכרון נגמר, אפשר לזרוק אותה.</small></div>${rbDiscardBtn()}</div>` : "";
-    return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase)}${bad}${P.body(r)}${TEX_PHASES.includes(phase) ? rbTexHTML(r) : ""}</div>`,
-      { lg: P.lg, end: `<span class="tag ${phase === "approved" ? "ok" : phase === "start" ? "" : "warn"}">${esc(P.title)}</span>`, cls: "rb-panel" });
+    return panel(P.title, `<div class="panel-body">${rbStepsHTML(phase, r)}${bad}${P.body(r)}${TEX_PHASES.includes(phase) ? rbTexHTML(r) : ""}</div>`,
+      { lg: P.lg, cls: "rb-panel" });
   }
   function rubricPanel(A) {
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0);
@@ -4472,11 +4498,14 @@
   let lastView = "";
   // a redraw that a timer asks for (a job's progress): never between the press and the release of a click, which the new
   // page would lose; it waits for the release
-  let pressed = false, waiting = false;
-  const release = () => setTimeout(() => { pressed = false; if (waiting) { waiting = false; render(); } }, 0);
+  let pressed = false;
+  const after = new Set();
+  const release = () => setTimeout(() => { pressed = false; const todo = [...after]; after.clear(); todo.forEach((f) => f()); }, 0);
+  const whenReleased = (f) => { if (pressed) after.add(f); else f(); };
   addEventListener("pointerdown", () => { pressed = true; }, true);
-  for (const type of ["pointerup", "pointercancel", "blur"]) addEventListener(type, release, true);
-  function quietRender() { if (pressed) waiting = true; else render(); }
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, release, true);
+  addEventListener("blur", (e) => { if (e.target === window) release(); }, true);   // the window lost the focus, not a field in it
+  const quietRender = () => whenReleased(render);
   function render() {
     const gate = S.loading ? "loading" : S.error ? "offline" : (S.me && !S.me.set) || S.naming ? "name" : "";
     $("#login").hidden = !gate;
@@ -4630,7 +4659,10 @@
   }
 
   // ---------- האזנה אחת לכל סוג אירוע ----------
+  document.addEventListener("focusout", (e) => { if (e.target.dataset && e.target.dataset.tbText != null) tbClose(e.target); });
   document.addEventListener("click", (e) => {
+    const cell = e.target.closest && e.target.closest("[data-tb-show]");
+    if (cell) { tbOpen(cell); return; }
     const t = e.target;
     const rsm = t.closest("details[data-ref-open] > summary");  // folded until opened; stays as it was on the next drawing
     if (rsm) {  // the body is drawn only while open (refPanel), so every toggle draws the page again: the loading line, or the cached wording
@@ -4840,9 +4872,9 @@
       case "rm-apply": rmApply(Number(btn.dataset.n)); return;
       case "rb-y": { S.rb.y = String(btn.dataset.y); render(); return; }
       case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
-      case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null); return;
+      case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null, true); return;
       case "rb-stop": rbStop(); return;
-      case "rb-step": { const step = btn.dataset.step; rbDo("step", (A) => NA.setStep(A, step)); return; }
+      case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", (A) => NA.setStep(A, step)); return; }
       case "tb-save": tbSave(); return;
       case "rb-import": rbImport(btn.dataset.restart === "1"); return;
       case "imp-save": impSave(); return;
@@ -5125,6 +5157,9 @@
     if (!S.nameBusy) saveName($("#nm-name").value);
   });
   document.addEventListener("keydown", (e) => {
+    const d = (e.target && e.target.dataset) || {};
+    if (d.tbShow != null && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tbOpen(e.target); return; }
+    if (d.tbText != null && ((e.key === "Enter" && !d.lines) || e.key === "Escape")) { e.preventDefault(); e.target.blur(); return; }   // one line in the rubric: Enter ends it
     touched(e);
     // a row of the table opens from the keyboard too
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr[data-open]")) {

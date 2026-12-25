@@ -233,6 +233,20 @@ def root_of(assignment_dir: Path) -> Path:
     return Path(assignment_dir).parent.parent.parent.parent
 
 
+def hebrew_year(year: str) -> str:
+    """The Hebrew name of an academic year: "2026-2027" -> 'תשפ"ז'; "" for anything else."""
+    if not YEAR_FOLDER.fullmatch(str(year)):
+        return ""
+    n = (int(str(year)[5:]) + 3760) % 1000
+    letters = ""
+    for value, letter in ((400, "ת"), (300, "ש"), (200, "ר"), (100, "ק"), (90, "צ"), (80, "פ"), (70, "ע"), (60, "ס"), (50, "נ"),
+                          (40, "מ"), (30, "ל"), (20, "כ"), (16, "טז"), (15, "טו"), (10, "י"), (9, "ט"), (8, "ח"), (7, "ז"), (6, "ו"),
+                          (5, "ה"), (4, "ד"), (3, "ג"), (2, "ב"), (1, "א")):
+        while n >= value:
+            letters, n = letters + letter, n - value
+    return letters if len(letters) < 2 else f'{letters[:-1]}"{letters[-1]}'
+
+
 def period_label(year: str, semester: str) -> str:
     """For people: "2026-2027 · סמסטר א׳"."""
     return f"{year} · {SEMESTER_NAMES.get(semester, semester)}"

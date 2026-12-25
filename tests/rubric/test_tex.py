@@ -139,6 +139,21 @@ def test_check_builds_a_real_pdf_where_there_is_mikTeX(monkeypatch):
     assert got["ok"] is True and got["checked"] is True, got
 
 
+def test_a_rubric_that_was_built_counts_as_the_check(bin_dir, versions, fake_build):
+    assert tex.ready()["checked"] is False
+    tex.worked()
+    assert tex.ready() == {"found": True, "checked": True, "ok": True, "message": tex.READY}
+    assert fake_build[0] == []                                  # nothing was built for it
+    versions[0] = "XeTeX 3.15 (MiKTeX 25.1)"                    # another version: not known yet
+    assert tex.ready()["checked"] is False
+
+
+def test_worked_with_no_xelatex_is_quiet(monkeypatch, tmp_path):
+    tex.worked()
+    monkeypatch.setattr(tex, "find", lambda: tmp_path / "gone" / "xelatex")
+    tex.worked()
+
+
 def test_the_made_up_rubric_of_the_check_is_valid():
     assert skill.load("validate_rubric").problems(tex.TINY_RUBRIC) == []
 

@@ -1783,7 +1783,20 @@
   // the yes before a run: the cost first, then what is read and that nothing enters the rubric without a yes on the dilemma screen
   const calibrateAsk = (c) => `${CALIBRATE_COST} מהמנוי של Claude שלך, בערך כמה דקות. אפשר לצאת מהעמוד.\nהוועדה קוראת את דוחות הבדיקה של ${Number(c && c.graded) || 0} העבודות שנבדקו במחוון הנוכחי (מספרים בלבד, בלי שמות) ומציעה שורות וניסוחים. שום דבר לא נכנס למחוון בלי "כן" שלך במסך הדילמות, והניקוד לא משתנה.\n\nלכייל את המחוון?`;
   // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
-  const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : n < 50 ? n : 30; };
+  // 30, or fewer when the assignment is small: 11 works stay out (6 for the new grader, 5 for the samples), at least 5 are read
+  const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : Math.min(30, Math.max(5, n - 11)); };
+  // what the number leaves for the checks after the build: "" when enough works stay out of it
+  function buildLeftLine(y, n) {
+    const left = (Number(n) || 0) - y;
+    return left >= 9 ? "" : left > 0
+      ? `${left === 1 ? "נשארת עבודה אחת" : `נשארות ${left} עבודות`} שהוועדה לא תקרא: הבודק החדש ו-5 העבודות לדוגמה יתחלקו בהן.`
+      : "הוועדה תקרא את כל העבודות: הבודק החדש, שמנסה את המחוון על עבודות שלא נקראו, לא ירוץ.";
+  }
+  // the samples that the build has read too, when too few works were left out of it
+  function samplesSeenLine(v) {
+    const seen = ((v && v.seen) || []).length, all = ((v && v.next) || []).length;
+    return !seen ? "" : `${seen === all ? "כולן" : seen === 1 ? "אחת מהן" : `${seen} מהן`} ${seen === 1 && all !== 1 ? "שימשה" : "שימשו"} גם לבנייה, כי לא נשארו מספיק עבודות אחרות.`;
+  }
   // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
   function buildChips(n) {
     n = Number(n) || 0;
@@ -1798,7 +1811,7 @@
     return y >= 5 && y <= (Number(n) || 0) ? y : null;
   }
   // what a build costs, before the click (ruling 12: whoever clicks pays): tokens of the person's own Claude subscription and minutes
-  const buildCost = (y) => ({ tokens: 670000 + 14000 * Math.max(0, Number(y) || 0), minutes: "20–45" });
+  const buildCost = (y) => ({ tokens: 670000 + 14000 * Math.max(0, Number(y) || 0), minutes: "10–30" });
   const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   function buildCostLine(y) {
     const c = buildCost(y);
@@ -1806,6 +1819,8 @@
   }
   // the yes dialog: the cost first, then the question
   const buildAsk = (y) => `${buildCostLine(y)} אפשר לצאת מהעמוד.\n\nלהתחיל לבנות מחוון מ-${y} עבודות?`;
+  // going on with a build that stopped: only what is not finished yet runs, so the full cost is the most it can be
+  const resumeAsk = (y) => `ממשיכים רק את מה שלא הסתיים, מהמנוי של Claude שלך: פחות מבנייה שלמה (כ-${thousands(buildCost(y).tokens)} טוקנים). אפשר לצאת מהעמוד.\n\nלהמשיך את הבנייה מ-${y} עבודות?`;
   // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
   const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
     merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
@@ -1870,9 +1885,21 @@
   const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
   // which of the four steps is done, now or waits in each phase
   const STEP_NOW = { start: 0, importing: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
-  function rubricSteps(phase) {
-    const now = STEP_NOW[phase] ?? 0;
-    return RUBRIC_STEPS.map(([key, label], i) => ({ key, label, state: i < now ? "done" : i === now ? "now" : "wait" }));
+  // with the state of the screen (`r`): an optional step that was passed over says so ("passed") and has no check mark, and the
+  // steps of an open draft can be opened (`go`) while nothing runs
+  function rubricSteps(phase, r) {
+    const now = STEP_NOW[phase] ?? 0, drafted = !!(r && r.draft && ["dilemmas", "samples", "approve"].includes(phase));
+    const idle = drafted && !r.lock && !(r.job && r.job.running), D = (r && r.dilemmas) || {}, open = Number(D.open) || 0;
+    return RUBRIC_STEPS.map(([key, label], i) => {
+      const st = { key, label, state: i < now ? "done" : i === now ? "now" : "wait" };
+      if (drafted && i < now) {
+        if (key === "dilemmas" && open) { st.state = "passed"; st.note = open === 1 ? "אחת פתוחה" : `${open} פתוחות`; }
+        else if (key === "dilemmas" && !Number(D.decided)) { st.state = "passed"; st.note = "אין"; }
+        if (key === "samples" && !(r.samples && Number(r.samples.count) > 0)) { st.state = "passed"; st.note = "לא נבדקו"; }
+      }
+      if (idle && i > 0 && i !== now) st.go = true;
+      return st;
+    });
   }
   // what the start screen lists (rubric.materials): each item, whether it is there and where a missing one is fixed. The points
   // are "confirmed" when the details say so, or the key / a delivered rubric holds them (the server says true)
@@ -2080,7 +2107,7 @@
   const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
-    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
+    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, buildLeftLine, samplesSeenLine, resumeAsk, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     NO_GRADES_LINE, feedbackOnly, gradedBefore, UND_KIND, understandRows, applySetting, settingIn,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,

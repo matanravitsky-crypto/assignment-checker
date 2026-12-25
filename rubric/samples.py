@@ -1,6 +1,6 @@
 """5 עבודות לדוגמה, נבדקות לפי **הטיוטה** לפני שמאשרים אותה (item 19, Plan B Task 12).
 
-`run_samples` בודקת כמה עבודות שלא שימשו לבנייה בדיוק כמו שהבדיקה תבדוק אותן אחרי המסירה של הטיוטה, ולא כותבת כלום
+`run_samples` בודקת כמה עבודות (קודם כול כאלה שלא שימשו לבנייה, `pick`) בדיוק כמו שהבדיקה תבדוק אותן אחרי המסירה של הטיוטה, ולא כותבת כלום
 לתיקיית המטלה (ריצה דרך Claude Code מוסיפה, כמו כל ריצה של Claude, שורת שימוש של טוקנים ועלות בלבד ל-`Grading usage.jsonl`
 שבראש תיקיית הנתונים):
 - **ההקשר הוא של אחרי המסירה.** קובצי הטקסט שבראש `פדגוגי/` כמו שיהיו אחרי המסירה (`deliver._staging`, אותה תיקייה
@@ -41,7 +41,7 @@ COST = "≈ $0.6–1.1 לעבודה"                  # מה בדיקה של ע�
 FOLDER = "samples"                          # בתוך תיקיית העבודה המקומית של המטלה
 RUN = "run.json"
 NO_DRAFT = "אין טיוטה של מחוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
-NONE_LEFT = "אין עבודות לבדוק: כל העבודות שנמשכו שימשו לבנייה"
+NONE_LEFT = "אין עבודות לבדוק: עוד לא נמשכו עבודות"
 TOUCHED = ("בזמן שהעבודות לדוגמה נבדקו השתנו קבצי הבדיקה של אחת מהן (ציון, הערות, קובץ מסומן או \"לקחתי\"; אולי בדיקה "
            "אמיתית שלה, כאן או במחשב אחר). התוצאות נשמרו, אבל כדאי לבדוק מה השתנה")
 _KEEP = ("grade", "points", "comments", "marks", "unsure", "mistakes", "review", "review_kind", "feedback", "submitted",
@@ -83,11 +83,16 @@ def _read_by_build(moodle_id: str) -> set[str]:
 
 
 def pick(a_dir: Path, n: int = N) -> list[str]:
-    """`n` works that the build did not read, the same ones every time for the same folder (by the Moodle id), by number."""
+    """`n` works, the same ones every time for the same folder (by the Moodle id), by number: works that the build did not read,
+    and only when there are fewer than `n` of those, works it did read too (`view` says which: `seen`). Until 2026-12-25 a
+    rubric built from every work had no samples at all."""
     a_dir = Path(a_dir)
     moodle_id = _moodle_id(a_dir)
-    left = sorted(set(grade.submission_numbers(a_dir)) - _read_by_build(moodle_id))
-    return sorted(random.Random(int(moodle_id)).sample(left, k=min(max(n, 0), len(left))))
+    every, read, n = set(grade.submission_numbers(a_dir)), _read_by_build(moodle_id), max(n, 0)
+    left, rng = sorted(every - read), random.Random(int(moodle_id))
+    got = rng.sample(left, k=min(n, len(left)))
+    more = sorted(every & read)
+    return sorted(got + rng.sample(more, k=min(n - len(got), len(more))))
 
 
 def _of_numbers(name: str, numbers: set[str]) -> bool:
@@ -276,18 +281,20 @@ def results(a_dir: Path) -> list[dict]:
 def view(a_dir: Path) -> dict:
     """What the screen shows: {count, numbers, at, by, failed, stopped, finished (False with no error and no stop and no job
     running = the run was cut: a crash, a closed laptop), touched (Ruling T12-touched), older (the draft changed since), error?,
-    next (the works a new run would grade), cost, results}."""
+    next (the works a new run would grade), seen (those of `next` that the build read), cost, results}."""
     a_dir = Path(a_dir)
     run = _run_of(a_dir) or {}
     rows = results(a_dir)
     try:
         upcoming = pick(a_dir)
+        read = _read_by_build(_moodle_id(a_dir))
     except ValueError:
-        upcoming = []
+        upcoming, read = [], set()
     out = {"count": len(rows), "numbers": run.get("numbers") or [], "at": run.get("at"), "by": run.get("by"),
            "failed": run.get("failed") or {}, "stopped": bool(run.get("stopped")), "finished": bool(run.get("finished")),
            "touched": bool(run.get("touched")),
-           "older": bool(run) and run.get("draft") != _draft_sha(a_dir), "next": upcoming, "cost": COST, "results": rows}
+           "older": bool(run) and run.get("draft") != _draft_sha(a_dir), "next": upcoming,
+           "seen": [x for x in upcoming if x in read], "cost": COST, "results": rows}
     if run.get("error"):
         out["error"] = run["error"]
     return out

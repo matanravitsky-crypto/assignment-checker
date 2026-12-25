@@ -16,7 +16,7 @@
 4. **הבודק החדש** (Step 4, פעם אחת): `rubric.json` כטקסט ו-`NEW_GRADER_WORKS` העבודות שהוועדה לא ראתה עם הכי הרבה עמודים;
    הניחושים והתיקונים שלו הם דילמות (`dilemmas.add`), לא תיקונים בשקט. אין עבודות כאלה (Y = כל העבודות): לא רץ, והדוח אומר.
 5. **הטיוטה**: הקבצים של `deliver.from_work` ב-`Working notes/Draft/`, שורה ביומן "- נבנה מ-Y עבודות (<מי>)" ו-`State.json`
-   `{kind: "built", step: "dilemmas" | "approve", y, by, at, rendered_from, rendered_md, rendered_pdf, report}`
+   `{kind: "built", step: "dilemmas" | "samples", y, by, at, rendered_from, rendered_md, rendered_pdf, report}`
    (`rendered_md`/`rendered_pdf`: ה-sha256 של הקבצים שנכתבו, `draft.rendered_hashes`). ראש `פדגוגי/` לא משתנה עד האישור.
 
 **פרטיות**: כל טקסט של תפקיד עובר `privacy.scrub` (השמות של העבודות שנקראו, מטבלת המפתח; מספרי זהות; מיילים) לפני שהוא
@@ -45,7 +45,7 @@ from typing import Callable
 import pymupdf
 
 from grading import claude_jobs, grade, sample
-from moodle import atomic, paths
+from moodle import atomic, new_folders, paths
 
 from . import deliver, dilemmas, draft, edit, pdf, privacy, schemas, skill
 from . import materials as rule
@@ -548,16 +548,25 @@ class _Run:
                 line, extra, r = e.text, _again(e.text, r), None
 
     def _course(self) -> str:
-        return str(self.details.get("course_title") or self.details.get("course") or "")
+        """The course's Hebrew name (the details, else the course's own), else its folder's name."""
+        return str(self.details.get("course_title") or new_folders.hebrew_title(self.a_dir.parent) or self.details.get("course") or "")
+
+    def _term(self) -> str:
+        """The second line of the rubric's heading: 'הגשה 1 - וקטורים · סמסטר א׳ תשפ"ז'."""
+        year, semester = paths.period_of(self.a_dir)
+        when = " ".join(x for x in (paths.SEMESTER_NAMES.get(semester, ""), paths.hebrew_year(year)) if x)
+        return " · ".join(x for x in (str(self.details.get("title") or "").strip(), when) if x)
 
     def _take(self, answer) -> dict:
-        """תשובה של היו"ר לתיקיית העבודה, בלי פרטים של אדם: `rubric.json` (עם התאריך, שם הקורס כשחסר והסך מהניקוד),
+        """תשובה של היו"ר לתיקיית העבודה, בלי פרטים של אדם: `rubric.json` (עם התאריך, שם הקורס, המטלה והסמסטר, והסך מהניקוד),
         `agents/errors-summary.md`, `Solution methods.md`."""
         answer = answer if isinstance(answer, dict) else {}
         r = answer.get("rubric")
         r = dict(privacy.scrub_all(r, self.names)) if isinstance(r, dict) else {}
-        if not str(r.get("course") or "").strip() and self._course():
+        if self._course():
             r["course"] = self._course()
+        if not str(r.get("term") or "").strip():
+            r["term"] = self._term()
         if _date(self.details.get("due")):
             r["date"] = _date(self.details.get("due"))
         total = sum(self.points.values())
@@ -667,7 +676,7 @@ class _Run:
                     atomic.write_atomic(dest, src.read_bytes())
             sha = draft.save_rubric(self.a_dir, r)
             waiting = dilemmas.counts(dilemmas.read(self.a_dir))["open"]
-            draft.write_state(self.a_dir, kind="built", step="dilemmas" if waiting else "approve", y=self.y, by=self.by,
+            draft.write_state(self.a_dir, kind="built", step="dilemmas" if waiting else "samples", y=self.y, by=self.by,
                               at=_now(), rendered_from=sha if rendered else None, report=lines, **draft.rendered_hashes(self.a_dir))
         self.job.step("draft", 1, 1, "הטיוטה נשמרה")
         return {"report": lines}
@@ -747,7 +756,7 @@ def report(work: Path, r: dict) -> list[str]:
     findings = _read_text(work / "agents" / SUMMARY).splitlines()
     common = [l for l in findings if _LISTED.match(l) and re.search(r"\d", l) and "⚠" not in l
               and not _RULER.fullmatch(l.strip())]
-    lines += [f"נפוץ: {_clip(_bare(l))}" for l in common[:2]]
+    lines += [f"שווה לדעת: {_clip(_bare(l))}" for l in common[:2]]
     saved = _read_json(work / "agents" / NEW_GRADER_SAVED)
     listed = manifest.get("pages") or {}
     if isinstance(saved, dict):

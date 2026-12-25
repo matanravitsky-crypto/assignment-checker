@@ -166,6 +166,19 @@ def test_the_new_graders_count_is_an_anchor_in_step_4(monkeypatch, ready, fake_r
     assert fake_roles.calls == [] and draft.read_state(a) is None
 
 
+def test_the_heading_says_the_course_the_assignment_and_the_semester_in_hebrew(ready, fake_roles, fake_render):
+    a = ready(6)
+    info = a / "Assignment details.json"
+    d = json.loads(info.read_text(encoding="utf-8"))
+    d.pop("course_title", None)                                        # an assignment opened from the site has none: the course has it
+    info.write_text(json.dumps({**d, "course": "Linear Algebra", "title": "הגשה 0 - קבוצות"}, ensure_ascii=False), encoding="utf-8")
+    (a.parent / paths.COURSE_INFO).write_text(json.dumps({"title": "אלגברה לינארית להנדסה"}, ensure_ascii=False), encoding="utf-8")
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    r = json.loads((draft.draft_dir(a) / "rubric.json").read_text(encoding="utf-8"))
+    assert r["course"] == "אלגברה לינארית להנדסה"                      # not "Linear Algebra", which the PDF turned round
+    assert r["term"] == 'הגשה 0 - קבוצות · סמסטר א׳ תשפ"ז'
+
+
 def test_the_schemas_take_what_the_format_and_the_validator_know():
     error = schemas.RUBRIC["properties"]["questions"]["items"]["properties"]["sections"]["items"]["properties"]["errors"]
     assert set(error["items"]["properties"]["type"]["enum"]) == set(skill.load("validate_rubric").TYPES)
@@ -500,7 +513,7 @@ def test_no_new_grader_when_no_fresh_works(ready, fake_roles, fake_render):
     assert "new-grader" not in fake_roles.roles() and fake_roles.roles()[-1] == "merge"
     state = draft.read_state(a)
     assert any("הבודק החדש לא רץ" in line for line in state["report"])
-    assert state["step"] == "approve" and dilemmas.read(a) == []
+    assert state["step"] == "samples" and dilemmas.read(a) == []       # no dilemma: on to the 5 sample works, never past them
     assert not (draft.draft_dir(a) / "Agents" / "new-grader.md").exists()
 
 

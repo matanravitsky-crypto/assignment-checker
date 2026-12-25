@@ -73,19 +73,29 @@ def test_the_samples_take_the_drafts_points(assignment, rubric_json, fake_render
         assert row["points"][0] <= 45
 
 
-def test_samples_avoid_the_works_the_build_read(assignment, work_root):     # pick() ∩ manifest["sample"] == set()
+def test_samples_take_the_works_the_build_did_not_read_first(assignment, work_root):
     assert len(samples.pick(assignment)) == samples.N and samples.pick(assignment) == samples.pick(assignment)
     assert len(samples.pick(assignment, 2)) == 2
     pages = work.pages_dir(ID)
     pages.mkdir(parents=True)
     (pages / "manifest.json").write_text(json.dumps({"sample": ["0001", "0002"], "fresh": ["0003"], "pages": {}}), encoding="utf-8")
-    got = samples.pick(assignment)
-    assert set(got) & {"0001", "0002", "0003"} == set() and got == ["0004", "0005", "0006"]
+    assert samples.pick(assignment, 3) == ["0004", "0005", "0006"]
+    got = samples.pick(assignment)                                       # only 3 were left out: 2 of the build's own fill up
+    assert len(got) == samples.N and {"0004", "0005", "0006"} < set(got) and got == samples.pick(assignment)
+    v = samples.view(assignment)
+    assert v["next"] == got and v["seen"] == [n for n in got if n in ("0001", "0002", "0003")] and len(v["seen"]) == 2
     # after the approval the pages are deleted; the build's own mark (build.json) still says which works it read
     work.delete_pages(ID)
     (work.folder(ID) / "build.json").write_text(json.dumps({"opened_at": "x", "sample": ["0004"], "fresh": ["0005"]}), encoding="utf-8")
+    assert samples.pick(assignment, 4) == ["0001", "0002", "0003", "0006"]
+
+
+def test_a_rubric_built_from_every_work_still_has_samples(assignment, work_root):
+    work.folder(ID).mkdir(parents=True)
+    every = [f"{i:04d}" for i in range(1, 7)]
+    (work.folder(ID) / "build.json").write_text(json.dumps({"opened_at": "x", "sample": every, "fresh": []}), encoding="utf-8")
     got = samples.pick(assignment)
-    assert set(got) & {"0004", "0005"} == set() and len(got) == 4
+    assert len(got) == samples.N and samples.view(assignment)["seen"] == got
 
 
 def test_sample_results_stay_on_this_computer(assignment, built_draft, fake_ask, work_root, tree_hash):   # files only under work.ROOT

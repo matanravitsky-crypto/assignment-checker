@@ -98,7 +98,7 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 
 Five sample works graded by the draft (rubric/samples.py, item 19), both `can:rubric`:
 - POST /api/new/rubric/samples {confirm: true, numbers? (at most samples.N)}: a job of kind "samples" (202 {job}; rubric.samples.run_samples on its own
-  thread) that grades the works (default: samples.pick, works the build did not read) exactly as grading would after the draft is
+  thread) that grades the works (default: samples.pick, first of all works the build did not read) exactly as grading would after the draft is
   delivered, and writes nothing to the assignment's folder (a real Claude Code run adds its usage line, tokens and cost only, to
   the data folder's Grading usage.jsonl, as every Claude run does). Only after the person's yes (the cost per work is shown first,
   ruling 12).

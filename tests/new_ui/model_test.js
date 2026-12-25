@@ -2354,9 +2354,16 @@ test("lockLine: who, since when and how long ago", () => {
   assert.ok(line.includes("נועה (PC-2)") && line.includes("10:00") && line.includes("12 דקות"), line);
   assert.ok(NM.lockLine({ who: "נועה", since: "2026-12-23T07:00:00" }, now).includes("3 שעות"));
 });
-test("buildDefaultY: none below 5, every one below 50, 30 above", () => {
-  assert.deepStrictEqual([NM.buildDefaultY(3), NM.buildDefaultY(40), NM.buildDefaultY(200)], [0, 40, 30]);
-  assert.deepStrictEqual([NM.buildDefaultY(0), NM.buildDefaultY(4), NM.buildDefaultY(5), NM.buildDefaultY(49), NM.buildDefaultY(50)], [0, 0, 5, 49, 30]);
+test("buildDefaultY: none below 5, 30 at most, and 11 works stay for the new grader and the samples", () => {
+  assert.deepStrictEqual([NM.buildDefaultY(3), NM.buildDefaultY(40), NM.buildDefaultY(200)], [0, 29, 30]);
+  assert.deepStrictEqual([NM.buildDefaultY(0), NM.buildDefaultY(4), NM.buildDefaultY(5), NM.buildDefaultY(49), NM.buildDefaultY(50)], [0, 0, 5, 30, 30]);
+  assert.deepStrictEqual([NM.buildDefaultY(12), NM.buildDefaultY(20)], [5, 9]);
+  assert.strictEqual(NM.buildLeftLine(30, 200), "");
+  assert.strictEqual(NM.buildLeftLine(9, 20), "");
+  assert.ok(NM.buildLeftLine(20, 20).includes("לא ירוץ") && NM.buildLeftLine(18, 20).includes("נשארות 2 עבודות") && NM.buildLeftLine(19, 20).includes("נשארת עבודה אחת"));
+  assert.strictEqual(NM.samplesSeenLine({ next: ["0001", "0002"], seen: [] }), "");
+  assert.ok(NM.samplesSeenLine({ next: ["0001", "0002"], seen: ["0001", "0002"] }).startsWith("כולן שימשו גם לבנייה"));
+  assert.ok(NM.samplesSeenLine({ next: ["0001", "0002"], seen: ["0002"] }).startsWith("אחת מהן שימשה גם לבנייה"));
   assert.strictEqual(NM.buildDefaultY(undefined), 0);
 });
 test("rubricSteps: four steps with their labels, and which one is now", () => {
@@ -2370,6 +2377,18 @@ test("rubricSteps: four steps with their labels, and which one is now", () => {
   assert.deepStrictEqual(states("samples"), ["done", "done", "now", "wait"]);
   for (const p of ["approve", "publishing", "delivered"]) assert.deepStrictEqual(states(p), ["done", "done", "done", "now"], p);
   assert.deepStrictEqual(states("approved"), ["done", "done", "done", "done"]);
+});
+test("rubricSteps with the state: a step that was passed over has no check mark, and a draft's steps can be opened", () => {
+  const r = { draft: { step: "approve" }, dilemmas: { open: 0, decided: 0 }, samples: { count: 0 } };
+  const s = NM.rubricSteps("approve", r);
+  assert.deepStrictEqual(s.map((x) => x.state), ["done", "passed", "passed", "now"]);
+  assert.deepStrictEqual(s.map((x) => !!x.go), [false, true, true, false]);
+  assert.strictEqual(s[2].note, "לא נבדקו");
+  assert.deepStrictEqual(NM.rubricSteps("approve", { ...r, dilemmas: { open: 2, decided: 1 }, samples: { count: 5 } }).map((x) => [x.state, x.note || ""]),
+    [["done", ""], ["passed", "2 פתוחות"], ["done", ""], ["now", ""]]);
+  assert.strictEqual(NM.rubricSteps("approve", { ...r, dilemmas: { open: 0, decided: 3 } })[1].state, "done");
+  assert.ok(NM.rubricSteps("samples", { ...r, job: { running: true, kind: "samples" } }).every((x) => !x.go));    // nothing is opened over a run
+  assert.ok(NM.rubricSteps("approved", { samples: { count: 0 } }).every((x) => x.state === "done" && !x.go));
 });
 test("startItems: what the start screen lists, and where each missing one is fixed", () => {
   const ok = { sheet: ["Exercise sheet 1 - Sets.pdf"], solution: "Official solution.pdf", key: false, points: true, pointsBy: { a: 10 }, pointsConfirmed: { by: "x" }, submissions: 40 };
@@ -2541,11 +2560,12 @@ test("the dilemmas screen wires the cards, the decisions, my own dilemma and the
 });
 
 test("the cost of a build before the click, and the yes dialog that says it first", () => {
-  assert.deepStrictEqual(NM.buildCost(50), { tokens: 1370000, minutes: "20–45" });
+  assert.deepStrictEqual(NM.buildCost(50), { tokens: 1370000, minutes: "10–30" });
   assert.strictEqual(NM.buildCost(5).tokens, 740000);
-  assert.strictEqual(NM.buildCostLine(30), "כ-1,090,000 טוקנים מהמנוי של Claude שלך, 20–45 דקות.");
+  assert.strictEqual(NM.buildCostLine(30), "כ-1,090,000 טוקנים מהמנוי של Claude שלך, 10–30 דקות.");
+  assert.ok(NM.resumeAsk(20).includes("רק את מה שלא הסתיים") && NM.resumeAsk(20).includes("פחות מבנייה שלמה (כ-950,000"));
   const ask = NM.buildAsk(30);
-  assert.ok(ask.startsWith("כ-1,090,000 טוקנים מהמנוי של Claude שלך, 20–45 דקות. אפשר לצאת מהעמוד."), ask);   // the cost comes first
+  assert.ok(ask.startsWith("כ-1,090,000 טוקנים מהמנוי של Claude שלך, 10–30 דקות. אפשר לצאת מהעמוד."), ask);   // the cost comes first
   assert.ok(ask.includes("30 עבודות"));
 });
 test("the line under a running build, by the phase of rubric/build.py", () => {

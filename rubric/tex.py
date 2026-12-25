@@ -137,6 +137,19 @@ def check(timeout: float = 300) -> dict:
     return ready()
 
 
+def worked() -> None:
+    """A real rubric was just built with this xelatex (`pdf.render`): it is ready, and the screen asks for no separate check."""
+    try:
+        found = find()
+        version = _version(found) if found is not None else None
+        if version is None or (_cached(version) or {}).get("ok"):
+            return
+        _cache_path().parent.mkdir(parents=True, exist_ok=True)
+        atomic.write_json_atomic(_cache_path(), {"version": version, "ok": True, "message": READY})
+    except OSError:
+        return                                               # only a note for the screen: the PDF is there
+
+
 def install_command() -> list[str]:
     """The skill's own installer: on Windows install-windows.ps1 without Perl and without updating every package, else install-mac.sh."""
     setup = skill.SKILL / "setup"

@@ -59,6 +59,7 @@ def render(r: dict, out: Path) -> tuple[Path, Path]:
         md, pdf = out / "Rubric.md", out / "Rubric.pdf"
         shutil.copyfile(built_md, md)
         shutil.copyfile(built_pdf, pdf)
+        tex.worked()
         return md, pdf
     finally:
         shutil.rmtree(folder, ignore_errors=True)
