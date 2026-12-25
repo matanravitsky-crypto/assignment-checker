@@ -184,6 +184,9 @@
     // (by work number only); the run (202 {job}, followed through `rubric`) only after the person's yes, with `numbers` only when given
     samples: (A) => call(withQ("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder })),
     rubricSamples: (A, numbers) => post("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder, confirm: true, ...(numbers && numbers.length ? { numbers } : {}) }),
+    // a calibration round of the approved rubric from the works graded by it (rubric/calibration.py; 202 {job}, followed through `rubric`; its
+    // patches and questions come to the dilemma screen); only after the person's yes: the call always carries confirm: true
+    rubricCalibrate: (A) => post("api/new/rubric/calibrate", { course: A.courseFolder, assignment: A.folder, confirm: true }),
     // MiKTeX on this computer (dashboard/new_rubric.py): its state with the install and check jobs; the check starts a real build of a tiny
     // rubric (202); the install only after a person's yes (the server answers 400 without {yes: true}) and takes minutes (202)
     tex: () => call("api/new/tex"),

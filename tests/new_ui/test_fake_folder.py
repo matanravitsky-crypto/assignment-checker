@@ -538,6 +538,20 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
     assert a1["materials"]["submissions"] == fake_folder.N_PULLED and a1["materials"]["pointsConfirmed"]["by"] == fake_folder.ME
 
 
+def test_the_calibration_panel_is_disabled_for_assignment_0_and_enabled_for_assignment_3(built):
+    """Plan B, Task 15: Assignment 0's works were graded before its rubric was delivered (none counts: "עוד 24 עבודות"); Assignment 3's
+    rubric was approved first, so its 8 works, every submission it has, count and the panel's button is on."""
+    from dashboard import new_rubric
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ASSIGNMENT_DATA", str(built))
+        mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
+        a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
+        a3 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.POLICY)
+    assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "last": None}
+    assert a3["calibration"] == {"graded": fake_folder.N_POLICY, "needed": 0, "ok": True, "cost": "≈ 15–25K טוקנים", "imported": False, "last": None}
+    assert _phase(a0) == "approved" and _phase(a3) == "approved" and a3["file"]["approved"] is True
+
+
 def test_assignment_1_has_everything_a_build_needs(built, tmp_path, monkeypatch):
     """Plan B, Task 9: the exercise sheet, the official solution, the confirmed points and the works: `build.missing` is empty,
     so the rubric screen of Assignment 1 can start a build (after its draft is thrown away)."""

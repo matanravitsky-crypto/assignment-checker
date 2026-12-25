@@ -1604,6 +1604,7 @@
     if (!r.lock && r.draft && !r.draft.error && !r.draft.orphan && r.draft.step === "importing") return "importing";   // the same, after a restart or a failed run: the screen says so and offers a new try (a lock with no job here is another computer's run: "elsewhere" below)
     if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
     if (job && job.running && job.kind === "samples") return "samples";  // sample works graded by the draft: their own phase shows the progress, whatever the step
+    // a running "calibrate" job has no line of its own: it reads the grading notes with no draft open (the phase stays "approved", where its progress is shown), and the draft it opens when it has dilemmas has the step "dilemmas"
     if (r.lock && !(job && job.running)) return "elsewhere";
     if (d) return d.step === "building" ? "interrupted" : ["dilemmas", "samples", "approve"].includes(d.step) ? d.step : "approve";
     if (!f.md && !f.pdf) return "start";
@@ -1724,6 +1725,29 @@
   const patchesLeft = (round) => ((round && round.patches) || []).map((_, i) => i).filter((i) => !((round.accepted || []).includes(i)));
   // the yes before a round: the cost first, then the question
   const roundAsk = (n) => `${ROUND_COST} מהמנוי של Claude שלך, בדרך כלל כמה דקות. אפשר לצאת מהעמוד.\n\nלכנס את הוועדה על ${n} ${n === 1 ? "הערה" : "הערות"}?`;
+  // ---------- calibration from graded works (rubric/calibration.py; GET api/new/rubric `calibration`, POST calibrate; Plan B Task 15, item 22) ----------
+  const CALIBRATE_COST = "≈ 15–25K טוקנים";               // SKILL.md Step 7; rubric.calibration.COST: shown before the click (ruling 12: whoever clicks pays)
+  // c = state.calibration {graded, needed, ok, cost, imported, last, error?}, job = state.job:
+  // "none" (no answer yet) | "imported" (no rubric.json to calibrate) | "running" | "error" (the material cannot be read) | "waiting" (fewer works than the round needs) | "ready"
+  function calibrationState(c, job) {
+    if (!c) return "none";
+    if (job && job.running && job.kind === "calibrate") return "running";
+    if (c.imported) return "imported";
+    if (c.error) return "error";
+    return c.ok ? "ready" : "waiting";
+  }
+  // the panel's one line: how many works of the CURRENT rubric were graded, and what is missing
+  function calibrationLine(c, job) {
+    const st = calibrationState(c, job);
+    if (st === "none") return "";
+    if (st === "imported") return "מחוון מיובא אי אפשר לכייל: הוא משתנה בייבוא מחדש";
+    if (st === "error") return c.error;
+    const n = Number(c.graded) || 0;
+    if (st === "waiting") return `כיול מ-${n} עבודות שנבדקו: עוד ${c.needed} עבודות`;
+    return `כיול מ-${n} עבודות שנבדקו`;
+  }
+  // the yes before a run: the cost first, then what is read and that nothing enters the rubric without a yes on the dilemma screen
+  const calibrateAsk = (c) => `${CALIBRATE_COST} מהמנוי של Claude שלך, בערך כמה דקות. אפשר לצאת מהעמוד.\nהוועדה קוראת את דוחות הבדיקה של ${Number(c && c.graded) || 0} העבודות שנבדקו במחוון הנוכחי (מספרים בלבד, בלי שמות) ומציעה שורות וניסוחים. שום דבר לא נכנס למחוון בלי "כן" שלך במסך הדילמות, והניקוד לא משתנה.\n\nלכייל את המחוון?`;
   // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
   const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : n < 50 ? n : 30; };
   // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
@@ -1751,7 +1775,7 @@
   // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
   const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
     merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
-    draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים",
+    draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים", calibration: "הוועדה קוראת את דוחות הבדיקה ומציעה שורות וניסוחים",
     import: "מתמללים את המחוון מילה במילה", lint: "בודקים את המחוון מול פרטי המטלה" };
   function jobLine(job) {
     const j = job || {}, text = JOB_PHASES[j.phase];
@@ -2005,7 +2029,7 @@
   const staleKeep = (state, aid) => (state && state.aid === aid ? state.data || null : null);
   const STALE_UNKNOWN = "גם עבודות שלא נרשם איזה מחוון בדק אותן";
 
-  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

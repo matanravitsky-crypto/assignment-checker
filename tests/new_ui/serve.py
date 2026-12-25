@@ -18,6 +18,8 @@ Moodle, OneDrive, the desktop or the repo's .env:
   - no process is started and nothing is opened on the desktop (POST /api/open);
   - a rubric build (the rubric screen's "בניית מחוון מעבודות", Assignment 1 once its draft is thrown away) asks a fake Claude
     (fake_folder.fake_role: a made-up rubric for the assignment's own labels, two made-up guesses): a few seconds, no tokens;
+  - a calibration (the approved phase's "לכיול ←", Assignment 3: its 8 works count as graded by its current rubric; Assignment 0's
+    panel says "עוד 24 עבודות") asks the same fake Claude: a made-up patch, a note and a points question reach the dilemma screen;
   - the rubric's PDF is built without TeX (rubric.pdf.render is fake_render: render_md.py and a placeholder PDF), so the
     table editor of Assignment 1's made-up draft saves and approves, and a dilemma decided into a section patches it
     (apply_patches.py runs in this process: fake_run_script);

@@ -863,6 +863,7 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"}),
               ("GET", "/api/new/rubric/samples", None), ("POST", "/api/new/rubric/samples", {"confirm": True}),
               ("POST", "/api/new/rubric/publish", {}),
+              ("POST", "/api/new/rubric/calibrate", {"confirm": True}),
               ("GET", "/api/new/rubric/stale", None)]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
@@ -894,6 +895,7 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("GET",  nq("/api/new/rubric/samples", assignment=HW), YES, NO, NO, YES),   # can:rubric (the results of the sample run)
                 ("POST", "/api/new/rubric/samples",            YES, NO, NO, YES),    # can:rubric (the run itself is a fake: see `started`)
                 ("POST", "/api/new/rubric/publish",            YES, NO, NO, YES),    # can:rubric (the build itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/calibrate",          YES, NO, NO, YES),    # can:rubric (the round itself is a fake: see `started`)
                 ("GET",  nq("/api/new/rubric/stale", assignment=HW), YES, YES, NO, YES)]   # can:grade (reads only: the works a regrade would take)
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
@@ -927,6 +929,10 @@ def started(monkeypatch):
     from rubric import rounds
     monkeypatch.setattr(rounds, "run_round", lambda *a, **k: {"n": 1})
     monkeypatch.setattr(rounds, "accept", lambda *a, **k: {"lines": [], "round": {}})
+    # a calibration round of this computer: enough graded works, and the engine is tested in tests/rubric
+    from rubric import calibration
+    monkeypatch.setattr(calibration, "eligible", lambda a_dir: {"graded": 50, "needed": 0, "ok": True})
+    monkeypatch.setattr(calibration, "run_calibration", lambda *a, **k: {"n": 1})
     # an import of this computer: the file is really saved (and a draft set aside), the transcription and the text save are fakes
     from rubric import importing
     monkeypatch.setattr(importing, "run_import", lambda *a, **k: {"unmatched": []})

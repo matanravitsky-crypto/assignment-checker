@@ -27,7 +27,10 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `skill`: skill_state(): {"names": the published packages of the assignment, "published": there is one, "behind": {name: [what changed
   since it was built]} (tools.assignment_skill.stale: hashes the few files of the assignment's folder, so it is computed only when a
   package exists), "approved", "canPublish": a Moodle id, a delivered Rubric.md and an APPROVED rubric, "error"?: why the packages cannot be read}.
-Later tasks add `calibration`.
+- `calibration`: calibration.view: {graded, needed, ok, cost, imported, last} (rubric/calibration.py): how many works of the CURRENT rubric were graded,
+  how many more until the round may run (50, or all of them), the cost line, whether the delivered rubric is an import (no calibration)
+  and the last round saved in the draft; `error` when the grading material cannot be read now. Memoised on the notes folder's listing, so
+  a poll reads no note it has read. Later tasks add the rest.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
@@ -38,6 +41,11 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
   "approve" (202) that delivers, writes the approval line, deletes the pages and throws the draft away; what only the delivery
   finds (the official key, zero points) is the job's error;
+- POST /api/new/rubric/calibrate {confirm: true} (`can:rubric`): the calibration round of the approved rubric (Step 7), as a job of kind "calibrate"
+  (202 {job}; rubric/calibration.py `run_calibration` on its own thread: one Claude run reads the grading notes of the works graded by the
+  current rubric and its patches and questions go to the dilemma screen, where they apply only on a person's yes). Only after the person's
+  yes (the cost is shown first, ruling 12). 400 without `confirm: true`, for an imported rubric, before 50 graded works (or all of them), with
+  no rubric or on a draft whose build stopped; 409 while a job runs here or another computer holds the assignment;
 - POST /api/new/rubric/publish (`can:rubric`): "לבנות שוב": a job of kind "publish" (202 {job}) that builds the assignment's grading skill package
   from the delivered rubric (tools.assignment_skill.build: into the course's Grading skills folder, assembled into SKILLS_DIR, default
   ~/.claude/skills) and answers {skill, version, installed}. The approve job calls the same function after the delivery: a failed build
@@ -98,7 +106,7 @@ from pathlib import Path
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, stale, tex, work
+from rubric import build, calibration, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, stale, tex, work
 
 from . import actions, new_jobs, usage
 
@@ -118,13 +126,15 @@ WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/op
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
           "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
           "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text",
-          "/api/new/rubric/samples", "/api/new/rubric/publish")      # the POST addresses of the rubric screen (each a full string, T4-M3)
+          "/api/new/rubric/samples", "/api/new/rubric/publish", "/api/new/rubric/calibrate")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 IMPORT_NEEDS_YES = "ייבוא מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 SAMPLES_NEEDS_YES = ("בדיקה של עבודות לדוגמה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי "
                      f"שלוחץ ({samples.COST})")
+CALIBRATE_NEEDS_YES = ("כיול מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ "
+                       f"({calibration.COST})")
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -223,6 +233,15 @@ def _samples_view(a_dir: Path) -> dict:
     except (ValueError, OSError) as e:
         return {"count": 0, "next": [], "cost": samples.COST, "error": str(e)}
     return {k: v for k, v in got.items() if k != "results"}
+
+
+def _calibration_view(a_dir: Path) -> dict:
+    """rubric.calibration.view; when the grading material cannot be read right now the screen gets the text, not a failed state."""
+    try:
+        return calibration.view(a_dir)
+    except (grading.GradingError, ValueError, OSError) as e:
+        return {"graded": 0, "needed": calibration.MIN_GRADED, "ok": False, "cost": calibration.COST, "imported": False, "last": None,
+                "error": str(e) or f"קובץ של חומר הבדיקה לא נקרא כרגע ({type(e).__name__})"}
 
 
 def _is_approved(a_dir: Path) -> bool:
@@ -394,6 +413,7 @@ def state(root: Path, a_dir: Path) -> dict:
     out = {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": _draft_view(a_dir),
            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
            "dilemmas": _dilemmas_view(a_dir), "remarks": _remarks_view(a_dir), "rounds": [], "samples": _samples_view(a_dir),
+           "calibration": _calibration_view(a_dir),
            "imported": importing.delivered_import(a_dir)}      # the delivered rubric came from an import: no table to reopen, no round
     out["skill"] = skill_state(a_dir, scan=not (job is not None and job.running))
     try:
@@ -535,6 +555,11 @@ def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     else:
         dilemmas.remove(a_dir, body["id"])
         item = None
+    if action != "add":
+        try:
+            calibration.close_decided(a_dir)        # the changelog line of a calibration round whose dilemmas are all decided now
+        except (draft.Busy, draft.Conflict, ValueError, OSError):
+            pass                                    # the decision stands; the line is written by the next decision
     return _dilemmas(a_dir, item=item), OK
 
 
@@ -697,6 +722,39 @@ def _samples(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"job": job.view()}, ACCEPTED
 
 
+def _calibrate(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST calibrate {confirm: true}: everything that can be refused is refused here, before a job starts; the job then runs
+    `calibration.run_calibration` on its own thread (it opens a draft from the approved rubric when none is open)."""
+    if body.get("confirm") is not True:
+        return _err(CALIBRATE_NEEDS_YES)
+    state = draft.read_state(a_dir)
+    if state is not None and state.get("step") == "building":
+        return _err(rounds.BUILDING)
+    if calibration.imported(a_dir):
+        return _err(calibration.IMPORTED)
+    try:
+        got = calibration.eligible(a_dir)
+    except grading.GradingError as e:
+        raise ValueError(str(e)) from e
+    if not got["ok"]:
+        return _err(calibration.NOT_YET.format(min=calibration.MIN_GRADED, n=got["needed"]))
+    if state is None and not (draft.notes_dir(a_dir) / paths.RUBRIC_JSON).is_file():
+        return _err(rounds.NO_TABLE)
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
+    by, moodle_id = _name(), (grading.read_details(a_dir) or {}).get("id")
+
+    def run(job):
+        return calibration.run_calibration(a_dir, job, by=by, role=role)
+    job = new_jobs.start("calibrate", key, run, str(moodle_id) if moodle_id else None)
+    return {"job": job.view()}, ACCEPTED
+
+
 def role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
     """The one role call of a build job (`claude_jobs.run_role`: a locked-down `claude -p`). Looked up at every call, so the
     test server (tests/new_ui/serve.py) and the tests put a fake Claude in its place."""
@@ -808,6 +866,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _samples(a_dir, body)
             if path == "/api/new/rubric/publish":
                 return _publish(a_dir, body)
+            if path == "/api/new/rubric/calibrate":
+                return _calibrate(a_dir, body)
     except Exception as e:
         told = error_of(e)
         if told is None:

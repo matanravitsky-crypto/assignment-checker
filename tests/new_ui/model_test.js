@@ -2843,3 +2843,44 @@ test("staleKeep: the last answer of the same assignment stays on screen while th
   assert.ok(/T\.error\) return `<section[^`]*\$\{esc\(T\.error\)\}/.test(app), "a failed read is said in the panel");
   assert.ok(!/T\.loading \|\|/.test(app.slice(app.indexOf("function stalePanelHTML"), app.indexOf("function stalePanelHTML") + 600)), "the panel is not hidden while it loads");
 });
+
+// ---------- calibration from graded works (Plan B, Task 15, item 22) ----------
+test("calibration: not before the works are there, a yes with the cost first, imported and a running job are told apart", () => {
+  const wait = { graded: 38, needed: 12, ok: false, cost: "≈ 15–25K טוקנים", imported: false, last: null };
+  const ready = { ...wait, graded: 61, needed: 0, ok: true };
+  assert.strictEqual(NM.calibrationState(null, null), "none");
+  assert.strictEqual(NM.calibrationState(wait, null), "waiting");
+  assert.strictEqual(NM.calibrationState(ready, null), "ready");
+  assert.strictEqual(NM.calibrationState({ ...ready, imported: true }, null), "imported");
+  assert.strictEqual(NM.calibrationState({ ...wait, error: "קובץ לא נקרא" }, null), "error");
+  assert.strictEqual(NM.calibrationState(ready, { running: true, kind: "calibrate" }), "running");
+  assert.strictEqual(NM.calibrationState(ready, { running: true, kind: "round" }), "ready");            // another kind of job is not a calibration
+  assert.strictEqual(NM.calibrationState(ready, { running: false, kind: "calibrate" }), "ready");
+  assert.strictEqual(NM.calibrationLine(wait, null), "כיול מ-38 עבודות שנבדקו: עוד 12 עבודות");
+  assert.strictEqual(NM.calibrationLine(ready, null), "כיול מ-61 עבודות שנבדקו");
+  assert.ok(NM.calibrationLine({ ...ready, imported: true }, null).includes("אי אפשר לכייל"));
+  assert.strictEqual(NM.calibrationLine({ ...wait, error: "קובץ לא נקרא" }, null), "קובץ לא נקרא");
+  assert.strictEqual(NM.calibrationLine(null, null), "");
+  const ask = NM.calibrateAsk(ready);
+  assert.ok(ask.startsWith("≈ 15–25K טוקנים") && ask.includes("61 העבודות") && ask.includes("לכייל את המחוון?") && ask.includes("הניקוד לא משתנה"), ask);
+  assert.strictEqual(NM.CALIBRATE_COST, "≈ 15–25K טוקנים");
+});
+test("rubricPhase: a running calibration is the approved phase, and the draft it opens is the dilemmas phase", () => {
+  const approved = { md: "rendered", approved: true };
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "calibrate" }, draft: null, file: approved }), "approved");
+  assert.strictEqual(NM.rubricPhase({ job: { running: true, kind: "calibrate" }, draft: { step: "approve" }, file: approved }), "approve");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "calibrate" }, draft: { step: "dilemmas" }, file: approved }), "dilemmas");
+  assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "calibrate", error: "x" }, draft: null, file: approved }), "approved");
+  assert.strictEqual(NM.jobLine({ running: true, kind: "calibrate", phase: "calibration", current: 1, total: 3 }), "הוועדה קוראת את דוחות הבדיקה ומציעה שורות וניסוחים");
+});
+test("the approved phase wires the calibration panel, its disabled state and the yes before the call", () => {
+  const html = NEW_APP.slice(NEW_APP.indexOf("function rbCalibrationHTML"), NEW_APP.indexOf("const rbCalibrate = "));
+  assert.ok(html.includes("NM.calibrationState(c, r.job)") && html.includes('data-act="rb-calibrate"') && html.includes("לכיול ←"), html);
+  assert.ok(html.includes('st !== "ready"') && html.includes("NM.CALIBRATE_COST") && html.includes("rb-calibration-line"), "disabled until ready, with the cost line");
+  const run = NEW_APP.slice(NEW_APP.indexOf("const rbCalibrate = "), NEW_APP.indexOf("const rbPublish = "));
+  assert.ok(run.indexOf("confirm(NM.calibrateAsk(c))") > -1 && run.indexOf("confirm(NM.calibrateAsk(c))") < run.indexOf("NA.rubricCalibrate(A)"), run);   // the yes first
+  assert.ok(NEW_APP.includes('case "rb-calibrate": rbCalibrate()') && NEW_APP.includes("${rbCalibrationHTML(r)}"));
+  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(/rubricCalibrate: \(A\) => post\("api\/new\/rubric\/calibrate", \{[^}]*confirm: true \}\)/.test(api), "the call always carries the yes");
+  assert.ok(NEW_APP.includes("כיול מ-N") === false && NEW_APP.includes("rubricApproved") && NEW_APP.includes("<b>כיול</b>"), "the screen's מה קורה כאן mentions it");
+});

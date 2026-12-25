@@ -57,6 +57,12 @@ _PATCH = _object({"q": _STR, "letter": _STR, "action": {"type": "string", "enum"
 # not patches (a change of points is never a patch: points change only in the table editor)
 ROUND = _object({"voices": _STR, "patches": _list(_PATCH), "questions": _list(_STR)})
 
+# what the calibration round returns (SKILL.md Step 7): the same three parts as a remark round (voices, the patches a person ticks,
+# the questions that are not patches); its own object (the description says which round it is) so a reader of the prompt and a test
+# double can tell the two apart
+CALIBRATION = {**_object({"voices": _STR, "patches": _list(_PATCH), "questions": _list(_STR)}),
+               "description": "the calibration round of SKILL.md Step 7"}
+
 
 # an existing rubric transcribed word for word (references/brief-rubric-from-pdf.md): the whole Rubric.md, the points table as
 # {label, points} in the rubric's own wording of the labels, every `[?]` it wrote, and the total the rubric states. Python writes the

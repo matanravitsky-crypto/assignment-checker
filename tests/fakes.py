@@ -114,9 +114,9 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
         points = [{"label": label, "points": int(p) if p.is_integer() else p} for label, p in rows]
         return {"markdown": text, "points": points, "unsure": ["[?] בהיטל: לא ברור אם 5 או 6"] if "[?]" in text else [],
                 "total": sum(p["points"] for p in points)}
-    if "voices" in props:                                  # a remark round (schemas.ROUND): one patch on the first section it was given
+    if "voices" in props:                                  # a remark round (schemas.ROUND) or a calibration (schemas.CALIBRATION): one patch on the first section it was given
         import json
-        part = next((Path(p) for p in inputs if Path(p).name == "rubric-part.json"), None)
+        part = next((Path(p) for p in inputs if Path(p).name in ("rubric-part.json", "rubric.json")), None)     # a round's part, or a calibration's whole rubric
         q = json.loads(part.read_text(encoding="utf-8"))["questions"][0] if part else {}
         letter = ((q.get("sections") or [{}])[0]).get("letter", "א")
         return {"voices": "פותר: מסכים. סטודנט: ברור. מרצה: בסדר. מתרגל: להוסיף שורה. בודק: נתמך בדוח.",

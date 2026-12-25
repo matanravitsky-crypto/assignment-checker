@@ -31,7 +31,9 @@ moodle/new_folders.open_years opens them), and:
           by that draft as the samples phase grades them (write_samples): "המשך ל-5 עבודות לדוגמה" shows them, each opens read
           only with its marks, and "מה לא נכון כאן?" adds a remark of source "sample". Never written without `work_root`.
   "Assignment 3 - Linear Equations": Moodle's grade by what was handed in ("moodle_grade" basis submission, per_question
-          any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question.
+          any); 8 works, all graded by ME, two of them (PART_HANDED) did not hand in their last question. Its rubric was approved
+          before the grading, so the 8 works count as graded by the current rubric: the approved phase's calibration panel
+          ("כיול מ-8 עבודות שנבדקו", "לכיול ←", the cost) is enabled; Assignment 0's says how many works are missing.
   "Assignment 2": opened ahead by the site's "הוספה" (details with no Moodle id): the server shows it as empty.
 2026-2027/A/Discrete Mathematics: an empty course folder.
 2025-2026/B/Linear Algebra, the same course a semester earlier: "Assignment 0 - Sets and Complex Numbers" with 6 works
@@ -285,6 +287,10 @@ def build(target: Path, work_root: Path | None = None) -> Path:
 
     a3 = _assignment(la, POLICY, _details("99000004", POLICY, "הגשה 3 - מערכות משוואות לינאריות", RUBRIC0,
                                           "2026-11-27T23:59:00", by_submission=True), "2026-11-28T00:10:00", N_POLICY, seed=17)
+    # item 22: its rubric was delivered and approved BEFORE the works were graded, so all of its 8 notes carry the fingerprint of the
+    # rubric that grades now: the approved phase's calibration panel is enabled (every submission graded). Assignment 0's works are
+    # older than its rubric: the same panel says "עוד 24 עבודות" there
+    write_approved_rubric(a3, RUBRIC0)
     for i in range(1, N_POLICY + 1):
         n = f"{i:04d}"
         last = (len(RUBRIC0) - 1,) if n in PART_HANDED else ()

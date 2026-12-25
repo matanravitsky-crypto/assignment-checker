@@ -54,6 +54,8 @@ def role_of(prompt: str, schema: dict, inputs: list[Path], blocks: dict[str, str
         return "merge"
     if schema == schemas.NEW_GRADER:
         return "new-grader"
+    if schema == schemas.CALIBRATION:
+        return "calibration"
     if schema == schemas.ROUND:
         return "round"
     if schema == schemas.IMPORT:
@@ -78,6 +80,8 @@ class FakeRoles:
       rubric's own questions and nothing unsure
     - `round`: the remark round's answer (a dict of schemas.ROUND); by default two `add` patches, one in section א of each of
       the rubric's first two questions, and no questions
+    - `calibration`: the calibration round's answer (a dict of schemas.CALIBRATION); by default one `add` patch in section א of
+      the rubric's first question and no questions
     - `fail[role] = exc`: that role raises it (every time, until removed)
     - `hook(call)`: runs at every call, before the answer (a test stops the job there, say)
     - `calls`: every `Call`, in the order they came
@@ -93,6 +97,7 @@ class FakeRoles:
         self.fixes = ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]
         self.round: dict | None = None
         self.imported: dict | None = None
+        self.calibration: dict | None = None
         self.fail: dict[str, Exception] = {}
         self.hook: Callable[[Call], None] | None = None
         self.calls: list[Call] = []
@@ -125,6 +130,13 @@ class FakeRoles:
             return {"markdown": f"# מחוון מיובא\n\n| שאלה | נק' |\n|---|---|\n{rows}\n",
                     "points": [{"label": q["n"], "points": q["points"]} for q in qs], "unsure": [],
                     "total": sum(q["points"] for q in qs)}
+        if schema == schemas.CALIBRATION:
+            if self.calibration is not None:
+                return copy.deepcopy(self.calibration)
+            q = self.rubric["questions"][0]["n"]
+            return {"voices": "פותר: מסכים. סטודנט: ברור. מרצה: בסדר. מתרגל: שורה חדשה. בודק: נתמך בדוחות.",
+                    "patches": [{"q": q, "letter": "א", "action": "add", "desc": "חיתוך ריק בלי נימוק", "type": "נימוק חסר",
+                                 "regular": "2", "strict": "3"}], "questions": []}
         if schema == schemas.ROUND:
             if self.round is not None:
                 return copy.deepcopy(self.round)

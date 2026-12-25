@@ -259,7 +259,8 @@
     rubricApproved: ["מחוון מאושר", [
       "המחוון נמסר ואושר: הבדיקה הולכת לפיו (Rubric.md), והצוות קורא אותו ב-Rubric.pdf.",
       "הערה על המחוון, גם אחרי האישור, פותחת סבב חדש מהמחוון הנוכחי ולא בונה מאפס.",
-      "עבודות שכבר נבדקו לא משתנות מעצמן: עבודה לא מאושרת שנבדקה במחוון קודם מוצעת לבדיקה חוזרת, ורק אחרי \"כן\" שאומר כמה עבודות וכמה זה עולה."]],
+      "עבודות שכבר נבדקו לא משתנות מעצמן: עבודה לא מאושרת שנבדקה במחוון קודם מוצעת לבדיקה חוזרת, ורק אחרי \"כן\" שאומר כמה עבודות וכמה זה עולה.",
+      "<b>כיול</b>: אחרי 50 עבודות שנבדקו במחוון הנוכחי (או כולן) הוועדה קוראת את דוחות הבדיקה שלהן ומציעה שורות חדשות וניסוחים (כ-15–25K טוקנים מהמנוי שלכם, אחרי אישור). ההצעות מגיעות למסך הדילמות ונכנסות לטיוטה רק ב\"כן\"; הניקוד לא משתנה."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -775,7 +776,7 @@
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -988,6 +989,27 @@
       <div class="banner ${behind || s.error ? "warn" : ""}" role="status">${behind || s.error ? ICON.warn : ICON.check}<div id="rb-skill-line">${esc(line)}</div>${button}</div>
       ${approved && !s.published ? `<p class="hint">${esc(NM.publishNote(s))}</p>` : ""}</div>`;
   }
+  // calibration from the works the current rubric graded (rubric/calibration.py): the line, its cost, and "לכיול ←" after a yes
+  function rbCalibrationHTML(r) {
+    const c = r.calibration, st = NM.calibrationState(c, r.job);
+    if (st === "none") return "";
+    const j = r.job && r.job.kind === "calibrate" ? r.job : null;
+    const off = S.rb.busy || st !== "ready";
+    const fail = j && !j.running && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
+    const none = j && !j.running && !j.error && j.result && j.result.n === 0
+      ? `<div class="banner" role="status">${ICON.check}<div>הכיול לא מצא מה להוסיף למחוון.${j.result.voices ? ` ${esc(j.result.voices)}` : ""}</div></div>` : "";
+    const run = st === "running" ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(j) || "הוועדה קוראת את דוחות הבדיקה…")}</div></div>` : "";
+    const button = st === "imported" || st === "running" ? ""
+      : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
+    return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
+      <div class="banner ${st === "error" || st === "imported" ? "warn" : ""}" role="status">${st === "error" ? ICON.warn : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
+      ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}</div>`;
+  }
+  const rbCalibrate = () => {
+    const c = (S.rb.data || {}).calibration;
+    if (!c || !c.ok || !confirm(NM.calibrateAsk(c))) return;
+    rbDo("calibrate", async (A) => { await NA.rubricCalibrate(A); toast("הכיול התחיל. אפשר לצאת מהעמוד."); });
+  };
   const rbPublish = () => {
     const ask = NM.publishAsk((S.rb.data || {}).skill);       // a first publish writes the standard grading options: a yes first
     if (ask && !confirm(ask)) return;
@@ -4738,6 +4760,7 @@
       case "rb-approve": case "rb-approve-asis": rbApprove(); return;
       case "rb-open": rbOpen(); return;
       case "rb-publish": rbPublish(); return;
+      case "rb-calibrate": rbCalibrate(); return;
       case "rb-discard": rbDiscard(); return;
       case "tex-check": texAct("check"); return;
       case "tex-install": texAct("install"); return;
