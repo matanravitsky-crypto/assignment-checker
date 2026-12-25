@@ -14,7 +14,7 @@ import { rbApproveHTML } from "./approve.js";
 import { rbBuildingHTML, rbElsewhereHTML, rbInterruptedHTML, rbStartHTML } from "./build.js";
 import { rbDiscardBtn, rbJobHTML } from "./common.js";
 import { rbDilemmasHTML } from "./dilemmas.js";
-import { rbDo, rbForget, rbLoad, rbTop } from "./engine.js";
+import { rbDo, rbForget, rbLoad } from "./engine.js";
 import { claudePanel, instrPanel, keyPanel, rubricFileHTML } from "./files.js";
 import { rbImportingHTML, rbReimportHTML } from "./import.js";
 import { rbCalibrationHTML, rbNextHTML, rbReopenHTML, rbSkillHTML } from "./publish.js";
@@ -117,7 +117,7 @@ function goStep(step) {
   rbDo("step", async (A) => {
     const got = await NA.setStep(A, step);
     if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn);
-  }).then(rbTop);
+  });
 }
 
 export const hooks = [{

@@ -6,7 +6,7 @@ import { ICON } from "../../core/icons.js";
 import { S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { rbJobHTML, rbReportHTML } from "./common.js";
-import { rbDo, rbTop } from "./engine.js";
+import { rbDo } from "./engine.js";
 import { rbImportedHTML } from "./import.js";
 import { rbRemarksHTML, rmOpen, rmRoundJob } from "./remarks.js";
 import { rbApproveFoot, tbDirty, tbTableHTML } from "./table.js";
@@ -50,7 +50,7 @@ const rbApprove = () => rbDo("approve", async (A) => {
   S.rb.tb = null;
   toast("האישור התחיל: מוסרים את המחוון.");
   return sent;
-}).then(rbTop);
+});
 const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמחוון המאושר."); });
 const rbDiscard = () => {
   if (!confirm(NM.discardAsk(S.rb.data))) return;      // with how many remarks its rounds handled come back open (Ruling F3)

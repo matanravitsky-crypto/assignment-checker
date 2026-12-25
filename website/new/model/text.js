@@ -3,8 +3,9 @@
 export const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 
 // A text with commands, file names and keys in it (the server's NO_KEY): its parts, each command or key marked ltr,
-// so that inside a Hebrew line "ANTHROPIC_API_KEY=..." does not show as "...=ANTHROPIC_API_KEY"
-const LTR_RE = /(claude auth login|ANTHROPIC_API_KEY=\S*|\.env\b|start\.(?:bat|sh)\b)/;
+// so that inside a Hebrew line "ANTHROPIC_API_KEY=..." does not show as "...=ANTHROPIC_API_KEY", and neither do a
+// folder's name in quotes ("1 - Submissions to grade" showed as "Submissions to grade - 1")
+const LTR_RE = /(claude auth login|ANTHROPIC_API_KEY=\S*|\.env\b|start\.(?:bat|sh)\b|"(?=[^"]*[A-Za-z])[^"\u0590-\u05FF\n]+")/;
 export const ltrParts = (text) => String(text ?? "").split(LTR_RE).map((t, i) => ({ t, ltr: i % 2 === 1 })).filter((p) => p.t);
 export const chars = (s) => [...String(s)].length;  // as Python's len: an emoji is one
 

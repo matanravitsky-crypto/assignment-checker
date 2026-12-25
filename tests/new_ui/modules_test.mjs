@@ -122,6 +122,24 @@ test("every step of the rubric has a panel and a text", async () => {
     ["start", "importing", "building", "interrupted", "elsewhere", "dilemmas", "samples", "approve", "publishing", "delivered", "approved"]);
   for (const m of table.matchAll(/lg: "(\w+)"/g)) assert.ok(LG[m[1]], m[1]);
 });
+test("what is typed and not saved is never lost: whoever has something to lose says so, before a reload and before leaving", async () => {
+  const has = (hook) => Object.keys(FILES).filter((f) => new RegExp(`^ {2,4}${hook}(?::|\\()`, "m").test(FILES[f])).sort();
+  assert.deepStrictEqual(has("unsaved"), ["screens/course-settings/index.js", "screens/details.js", "screens/gate.js", "screens/grade/run.js",
+    "screens/pull.js", "screens/review/draft.js", "screens/review/first.js", "screens/review/upload-run.js", "screens/rubric/files.js",
+    "screens/rubric/remarks.js", "screens/rubric/table.js", "screens/rubric/wording.js"]);
+  assert.deepStrictEqual(has("holds"), ["screens/course-settings/index.js", "screens/review/draft.js", "screens/rubric/table.js"]);
+  const { S } = await load("core/state.js");
+  const says = async (f, key, value) => {
+    const h = [(await load(f)).hooks].flat().find((x) => x.unsaved), was = S[key];
+    assert.ok(!h.unsaved(), `${f}: nothing typed yet`);
+    S[key] = value;
+    try { assert.ok(h.unsaved(), f); } finally { S[key] = was; }
+  };
+  await says("screens/gate.js", "naming", true);
+  await says("screens/rubric/remarks.js", "rm", { ...S.rm, text: "הערה" });
+  await says("screens/review/draft.js", "work", { edit: { text: "a" } });
+  await says("screens/review/first.js", "first", { x: { changed: true } });
+});
 test("the rubric page is drawn after every action", () => {
   // A finished action turns its busy mark off, and the server's answer may be the same as before (saving the table): rbRead
   // skips a drawing that shows nothing new, so there it must be told to draw. Otherwise every button stays off.

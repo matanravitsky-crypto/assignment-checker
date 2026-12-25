@@ -1,7 +1,7 @@
 // Stage 1 (#pull): pulling the submissions, by a script the person pastes in Moodle's page.
 import * as NM from "../model/index.js";
 import { NA } from "../api.js";
-import { $, esc, plural, when } from "../core/html.js";
+import { $, esc, ltrHTML, plural, when } from "../core/html.js";
 import { ICON } from "../core/icons.js";
 import { loadFresh } from "../core/loading.js";
 import { route } from "../core/registry.js";
@@ -190,7 +190,7 @@ function pullReportHTML(A) {
   const lines = [...(r.notes || []), ...((r.result && r.result.problems) || []).map((p) => `דורשת טיפול: ${p}`)];
   return `<section class="panel report">
     <div class="panel-head"><h3>המשיכה האחרונה</h3><span class="meta">${esc(when(r.pulled_at))}</span><span class="end"><span class="tag ${r.result && r.result.total ? "ok" : ""}">${esc(r.summary)}</span></span></div>
-    ${lines.length ? `<ul class="report-lines">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
+    ${lines.length ? `<ul class="report-lines">${lines.map((l) => `<li>${ltrHTML(l)}</li>`).join("")}</ul>` : ""}
   </section>`;
 }
 

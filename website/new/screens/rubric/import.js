@@ -20,7 +20,7 @@ export function rbImportZoneHTML(restart, title) {
   const block = rbImportBlock(), off = !!S.rb.busy || !f || !!why || !!block;
   return `<div class="rb-import" role="group" aria-label="העלאת מחוון קיים"><h4 style="margin:18px 0 6px">${esc(title || "יש כבר מחוון? העלאת מחוון קיים")}</h4>
     <label class="drop ${f ? "has" : ""}" data-imp-drop="1">${ICON.upload}<span>${f ? esc(f.name) : "גוררים לכאן קובץ, או לוחצים לבחירה"}</span>
-      <small>${esc(NM.IMPORT_ACCEPT.join(" "))} · עד 30 MB</small>
+      <small><bdi dir="ltr">${esc(NM.IMPORT_ACCEPT.join(" "))}</bdi> · עד 30 MB</small>
       <input id="imp-file" type="file" accept="${esc(NM.IMPORT_ACCEPT.join(","))}"></label>
     ${why ? `<p class="warn-text" role="alert" style="margin:6px 0">${ICON.warn} ${esc(why)}</p>` : ""}
     ${f && !why ? `<p class="rb-cost lead-line" id="imp-cost" style="margin:8px 0 4px"><b>עלות:</b> ${esc(NM.importCostLine(f.name, f.size))}</p>` : ""}

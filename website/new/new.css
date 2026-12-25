@@ -677,6 +677,7 @@ tr.slot-empty td b { font-weight: 500; }
 .edit-summary p { margin: 2px 0; font-size: 13.5px; }
 
 /* #details */
+#det-q:not(:empty) { margin-top: 10px; }
 .det-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
 .det-row input[type=text] { flex: 1 1 10em; min-width: 6em; }
 .det-row .rq { min-width: 9em; }
@@ -718,6 +719,7 @@ tr.slot-empty td b { font-weight: 500; }
 
 /* the rubric screen's table editor, reopening and approve (Plan B, Task 6) */
 .rb-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.rb-import .drop + .rb-acts { margin-top: 10px; }
 .tb-bar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 12px 0; padding: 10px 12px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); }
 .tb-bar .btn:first-of-type { margin-inline-start: auto; }
 .tb-q { margin: 0 0 18px; border: 1px solid var(--rule); border-radius: var(--r-md); overflow: hidden; }

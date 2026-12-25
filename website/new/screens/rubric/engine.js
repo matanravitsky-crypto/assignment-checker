@@ -21,17 +21,19 @@ export async function rbLoad(A) {
   if (rmQueue().length) rmFlush(true).then(() => rbRead(A));
   await rbRead(A);
 }
-// an action of this screen that asks the server and then reads the state again
 // a step opens from its top: the one before it may be thousands of pixels long
-export const rbTop = () => { const p = route() === "rubric" && document.querySelector(".rb-panel"); if (p && p.getBoundingClientRect().top < 0) window.scrollTo(0, Math.max(0, p.getBoundingClientRect().top + window.scrollY - barHeight() - 12)); };
+const rbTop = () => { const p = route() === "rubric" && document.querySelector(".rb-panel"); if (p && p.getBoundingClientRect().top < 0) window.scrollTo(0, Math.max(0, p.getBoundingClientRect().top + window.scrollY - barHeight() - 12)); };
 export const barHeight = () => { const b = document.querySelector(".topbar"); return b ? b.getBoundingClientRect().height : 0; };
+const phaseNow = () => (S.rb.data ? NM.rubricPhase(S.rb.data) : "");
+// an action of this screen that asks the server and then reads the state again; one that moved the rubric to another
+// step (a build that started, an approval) shows that step from its top
 export async function rbDo(label, fn, after) {
-  const A = cur();
+  const A = cur(), was = phaseNow();
   if (!A || S.rb.busy) return;
   S.rb.busy = label; render();
   try { await fn(A); if (after) await after(A); }
   catch (e) { toast(NA.describeError(e), ICON.warn); }
-  finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A, true); }
+  finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A, true); if (S.rb.aid === A.id && phaseNow() !== was) rbTop(); }
 }
 
 // what makes the page ask again in a few seconds
@@ -50,7 +52,7 @@ export async function rbRead(A, draw) {
   } finally {
     if (S.rb.aid === A.id) {
       S.rb.loading = false;
-      const phase = S.rb.data ? NM.rubricPhase(S.rb.data) : "";
+      const phase = phaseNow();
       each("rubricRead", A, phase);                         // each step reads what it shows (the table, the dilemmas, the sample works)
       if (route() === "rubric") {
         // the page is drawn again only when something changed: a redraw every few seconds loses a click or a marked text

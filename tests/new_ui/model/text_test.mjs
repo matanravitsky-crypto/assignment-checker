@@ -22,4 +22,11 @@ test("ltrParts: the commands and the key of NO_KEY are kept left to right; the t
   assert.deepStrictEqual(NM.ltrParts(""), []);
 });
 
+test("ltrParts: a folder's name in quotes inside a Hebrew line is marked, Hebrew in quotes is not", () => {
+  const ltr = (t) => NM.ltrParts(t).filter((p) => p.ltr).map((p) => p.t);
+  assert.deepStrictEqual(ltr('נשמרו ב-"1 - Submissions to grade". ה-ZIP נשמר ב-"Backup - Moodle downloads".'), ['"1 - Submissions to grade"', '"Backup - Moodle downloads"']);
+  assert.deepStrictEqual(ltr('הכפתור "בדוק" והמספר "12"'), []);
+  assert.strictEqual(NM.ltrParts('עברו ל-"Earlier versions"; 0 קבצים').map((p) => p.t).join(""), 'עברו ל-"Earlier versions"; 0 קבצים');
+});
+
 await run();
