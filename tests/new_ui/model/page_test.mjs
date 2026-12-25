@@ -3,6 +3,12 @@ import assert from "node:assert";
 import * as NM from "../../../website/new/model/index.js";
 import { run, test } from "../page.mjs";
 
+test("lowered: an index is written low on the screen, and only in math", () => {
+  assert.strictEqual(NM.lowered("$L_1$ מול $v_{12}+a_n=x_{ij}$, _1 בשם_1"), "$L₁$ מול $v₁₂+aₙ=x_{ij}$, _1 בשם_1");
+  assert.strictEqual(NM.lowered("$\\max_index$"), "$\\max_index$");
+  assert.strictEqual(NM.lowered(null), "");
+});
+
 test("mathReady: the shapes Claude writes that plain-math.js does not draw", () => {
   assert.strictEqual(NM.mathReady("$(3,6)=\\frac32(2,4)$"), "$(3,6)=\\frac{3}{2}(2,4)$");
   assert.strictEqual(NM.mathReady("$\\frac{7-z}{4}$ $\\vec{v}$ $\\vec{AB}$"), "$\\frac{7-z}{4}$ $v\u20d7$ $AB$");

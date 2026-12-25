@@ -14,9 +14,9 @@ export function rbReportHTML(r, open) {
   return lines.length ? `<details class="rb-report" ${(S.rbReport[(cur() || {}).id] ?? open) ? "open" : ""}><summary>סיכום הבנייה</summary><ul>${lines.map((l) => `<li dir="auto">${pretty(l)}</li>`).join("")}</ul></details>` : "";
 }
 export function rbDraftHTML(r, text) {
-  const d = r.draft || {};
+  const d = r.draft || {}, asked = (r.dilemmas || {}).open || (r.dilemmas || {}).decided;    // with dilemmas, the summary was read there
   return `<p class="lead-line" style="margin:0 0 6px">${esc(text)}</p>
-    <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, !(r.samples && r.samples.count))}`;
+    <p class="hint">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, !(r.samples && r.samples.count) && !(d.step === "samples" && asked))}`;
 }
 export const rbStepFoot = (buttons) => `<div class="rb-foot"><span class="hint" role="status">${S.rb.busy === "step" && !(((S.rb.data || {}).draft || {}).rendered) ? `${ICON.spin}בונים את ה-PDF עם ההכרעות (כ-10 שניות)…` : ""}</span><div class="rb-acts" style="margin:0">${buttons.map(([step, label, primary]) =>
   `<button class="btn ${primary ? "primary" : "ghost"}" data-act="rb-step" data-step="${step}" ${S.rb.busy ? "disabled" : ""}>${esc(label)}</button>`).join("")}</div></div>`;

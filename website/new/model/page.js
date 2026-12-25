@@ -1,6 +1,5 @@
 // Two questions about the page itself: is there math to draw, and how to find a field again after a redraw.
 
-// the dilemmas of a draft (GET api/new/rubric/dilemmas): how many wait and how many were decided
 // formulas as Claude writes them, in the shapes plain-math.js draws: \frac32, an arrow over a letter, a small matrix in one line
 export function mathReady(text) {
   return String(text == null ? "" : text)
@@ -11,6 +10,11 @@ export function mathReady(text) {
       return k === "b" ? `[${rows}]` : k === "v" ? `|${rows}|` : `(${rows})`;
     });
 }
+
+// $L_1$, $v_{12}$, $a_n$ as they are written by hand: L₁, v₁₂, aₙ. For the screen only: the font of the marked PDF may not have these.
+const LOW = { n: "ₙ", i: "ᵢ", j: "ⱼ", k: "ₖ", m: "ₘ" };
+export const lowered = (text) => String(text ?? "").replace(/\$[^$]+\$/g, (m) => m.replace(/_(?:\{(\d+|[nijkm])\}|(\d|[nijkm](?![A-Za-z])))/g,
+  (_, a, b) => [...(a || b)].map((c) => LOW[c] || String.fromCharCode(0x2080 + Number(c))).join("")));
 // a form field without an id, found again after the page is drawn: its tag and data-* attributes (a radio: its value too)
 export function fieldSelector(el) {
   const tag = String((el && el.tagName) || "").toLowerCase(), data = Object.entries((el && el.dataset) || {});

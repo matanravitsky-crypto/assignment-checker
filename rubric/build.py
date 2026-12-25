@@ -256,8 +256,8 @@ def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, 
         f"- questions: the open questions for the lecturer, the ones of `findings` that change points, at most {CHAIR_MAX}, the ones "
         "that touch the most submissions first; [] when nothing is open. The person sees only this list, with no report next to it. "
         "Each has `q` (the question's `n` exactly as in the rubric, or \"\" when it is about several questions), `letter` (the "
-        "section's letter, or \"\"), `text` (in Hebrew, one or two short sentences that stand on their own: what is open, and what the "
-        "rubric does now), and " + _OPTIONS + " The first option keeps what the rubric does now. One that changes a row says what it "
+        "section's letter, or \"\" when it is about several of them), `text` (in Hebrew, one or two short sentences that stand on their "
+        "own: what the rubric does now, and what is open, as a question), and " + _OPTIONS + " The first option keeps what the rubric does now. One that changes a row says what it "
         "replaces, such as \"נמצא פרמטר ולא נכתבה הנקודה: מורידים 3, ולא 2 כמו בטבלה\".",
         "Privacy: refer to a submission only by its 4-digit number. Never write a name, ID number or email, even if a "
         "report has one.",
@@ -793,6 +793,10 @@ def _most_common(findings: list[str], y: int) -> list[str]:
     return [text for _, text in sorted(got, key=lambda x: x[0])]
 
 
+def _count(n: int, one: str, many: str) -> str:
+    return one if n == 1 else f"{n} {many}"
+
+
 def _deduction(value) -> int:
     found = [int(x) for x in re.findall(r"\d+", str(value or ""))]
     return max(found) if found else 0
@@ -818,12 +822,12 @@ def report(work: Path, r: dict) -> list[str]:
     findings = _read_text(work / "agents" / SUMMARY).splitlines()
     lines += [f"שווה לדעת: {_clip(l)}" for l in _most_common(findings, len(manifest.get("sample") or []))[:2]]
     asked = len(_read_json(work / "agents" / CHAIR_QUESTIONS) or [])
-    council_asked = f"הוועדה השאירה {asked} שאלות פתוחות, והן עכשיו דילמות. " if asked else ""
+    council_asked = f"הוועדה השאירה {_count(asked, 'שאלה פתוחה אחת', 'שאלות פתוחות')}, עכשיו בדילמות. " if asked else ""
     saved = _read_json(work / "agents" / NEW_GRADER_SAVED)
     listed = manifest.get("pages") or {}
     if isinstance(saved, dict):
         g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
-        lines.append(council_asked + f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, השאלות שעלו מהם הן עכשיו דילמות" if g or f
+        lines.append(council_asked + f"הבודק החדש: {_count(g, 'ניחוש אחד', 'ניחושים')}, {_count(f, 'תיקון מוצע אחד', 'תיקונים מוצעים')}. מה שעלה מהם עכשיו בדילמות" if g or f
                      else council_asked + "הבודק החדש בדק את המחוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
         lines.append(council_asked + NO_NEW_GRADER)

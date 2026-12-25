@@ -16,4 +16,4 @@ export const dots = (n, on, cap = 300) => Array.from({ length: Math.min(n, cap) 
 export const num = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? "—" : String(Number(x)));
 
 // the same, for a text with math in it: drawn by website/plain-math.js when it is there
-export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.mathReady(t), esc) : esc(t));
+export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.lowered(NM.mathReady(t)), esc) : esc(t));
