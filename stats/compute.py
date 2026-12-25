@@ -204,31 +204,38 @@ def _flag(note: dict | None, field: str, i: int) -> bool:
     return isinstance(xs, list) and i < len(xs) and bool(xs[i])
 
 
+def _wording(text: str) -> str:
+    """הניסוח להשוואה: "אין נימוק ש-$A$ מישור" ו-"אין נימוק ש-A מישור" הם אותה טעות (Claude לא תמיד כותב את סימני ה-LaTeX)."""
+    return " ".join(text.replace("$", "").split())
+
+
 def _mistakes(i: int, q: dict, pts: float, graded: dict, fits: dict, notes: dict) -> list[dict]:
     """הטעויות של שאלה i: כמה עבודות עשו כל אחת, ובכמה בדרך כלל ירד עליה (כמו `mistakeStats` באתר).
 
     האחוז הוא מתוך העבודות הבדוקות שיש להן הערות בדיקה עם רשימת טעויות (גם ריקה: עבודה נקייה נספרת במכנה, כמו
     באתר). "כמה ירד בדרך כלל": כשהטעות היא היחידה בשאלה, כל מה שירד בשאלה הוא בגללה (חציון, לחצי נקודה). טעות
-    שבמחוון (`deductions`) מקבלת את הניקוד שכתוב שם.
+    שבמחוון (`deductions`) מקבלת את הניקוד שכתוב שם. ניסוחים ששונים רק בסימני ה-$ נספרים יחד, ומוצג הנפוץ מהם.
     """
     with_notes = [n for n in graded if isinstance((notes.get(n) or {}).get("mistakes"), list) and notes[n]["mistakes"]]
-    counts: dict[str, int] = {}
+    forms: dict[str, dict[str, int]] = {}
     losses: dict[str, list[float]] = {}
     for n in with_notes:
         ms = (notes[n].get("mistakes") or [])
         texts = [t.strip() for t in ms[i] if isinstance(t, str)] if i < len(ms) and isinstance(ms[i], list) else []
-        for text in dict.fromkeys(t for t in texts if t):  # פעם אחת לכל עבודה
-            counts[text] = counts.get(text, 0) + 1
+        for key, text in {_wording(t): t for t in reversed(texts) if t}.items():  # פעם אחת לכל עבודה
+            mine = forms.setdefault(key, {})
+            mine[text] = mine.get(text, 0) + 1
             if len(texts) == 1 and n in fits and pts:  # רק ניקוד בתוך המחוון, אז ההפסד בין 0 לניקוד השאלה
-                losses.setdefault(text, []).append(pts - fits[n][i])
-    known = {str(d.get("text") or "").strip(): dp for d in q.get("deductions") or [] if isinstance(d, dict)
+                losses.setdefault(key, []).append(pts - fits[n][i])
+    known = {_wording(str(d.get("text") or "")): dp for d in q.get("deductions") or [] if isinstance(d, dict)
              if (dp := _num(d.get("points"))) is None or 0 <= dp <= pts}  # הורדה מעל ניקוד השאלה = מחוון פגום
     out = []
-    for text, c in counts.items():
-        typical = _half(_median(losses[text])) if losses.get(text) else None
+    for key, spelled in forms.items():
+        text, c = min(spelled, key=lambda t: (-spelled[t], t)), sum(spelled.values())
+        typical = _half(_median(losses[key])) if losses.get(key) else None
         out.append({"text": text, "count": c, "pct": _pct(c, len(with_notes)),
-                    "in_rubric": text in known,
-                    "deduction": _round(known[text]) if text in known and known[text] is not None else _round(typical)})
+                    "in_rubric": key in known,
+                    "deduction": _round(known[key]) if known.get(key) is not None else _round(typical)})
     return sorted(out, key=lambda m: (-m["count"], m["text"]))
 
 

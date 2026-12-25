@@ -105,6 +105,19 @@ def test_a_mistake_written_twice_in_one_work_counts_once():
     assert s["per_question"][0]["mistakes"][0]["count"] == 3  # 0003 has it twice in its list
 
 
+def test_wordings_that_differ_only_in_the_dollar_signs_are_one_mistake():
+    # Claude writes "ש-$A$" in one work and "ש-A" in another: LA0 and LA1 had 61 such pairs, 372 works counted beside their mistake
+    plain, tex = "אין נימוק ש-A מישור", "אין נימוק ש-$A$ מישור"
+    notes = {n: note([[t], [], []]) for n, t in (("0002", tex), ("0003", plain), ("0004", tex))}
+    top = compute(notes=notes)["per_question"][0]["mistakes"]
+    assert [(m["text"], m["count"], m["in_rubric"]) for m in top] == [(tex, 3, False)]          # shown as most works have it
+    q = [{**QUESTIONS[0], "deductions": [{"text": plain, "points": 4}]}, *QUESTIONS[1:]]
+    top = compute(notes=notes, questions=q)["per_question"][0]["mistakes"][0]
+    assert top["count"] == 3 and top["in_rubric"] and top["deduction"] == 4
+    both = compute(notes={"0002": note([[tex, plain], [], []])})["per_question"][0]["mistakes"]
+    assert [(m["text"], m["count"]) for m in both] == [(tex, 1)]                                 # twice in one work: once
+
+
 def test_graders_are_team_members_with_counts():
     assert compute()["graders"] == {"count": 2, "by": [{"name": "אורי", "graded": 4}, {"name": "מתן", "graded": 1}]}
 

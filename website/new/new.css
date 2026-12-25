@@ -776,6 +776,7 @@ tr.slot-empty td b { font-weight: 500; }
 .rm-item small { grid-column: 1 / -1; }
 .rm-item label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .panel .stale-panel { margin-bottom: 14px; }
+.panel-body > .banner + .det-row { margin-top: 12px; }
 .rm-item input { accent-color: var(--blue); margin-top: 4px; flex: none; }
 .rm-add { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .rm-round { padding: 12px 16px; margin-top: 12px; }

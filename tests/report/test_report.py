@@ -48,6 +48,25 @@ def test_identical_sections_are_one_unit_and_unblocked_sections_stand_alone():
     assert [u["title"] for u in qs["מרוכבים 6"]["units"]] == ["סעיף א"]  # בלי בלוק במחוון: עומד לבדו
 
 
+def test_a_question_of_one_section_gets_its_question_and_answer():
+    """במחוון לשאלה 16 יש סעיף אחד, "א", ובציונים התווית היא השאלה עצמה: עד 2026-12-25 היא הופיעה בדוח בלי שאלה ובלי פתרון."""
+    one = {"question": "וקטורים 16", "letters": ["א"], "labels": ["וקטורים 16א"], "title": "חיתוך מישורים", "answer": "ישר", "solution": "", "errors": []}
+    units = model.group_units([q("וקטורים 16", 8, 7.0), q("קבוצות 11", 3, 2.0)], [*blocks_fixture(), one])
+    assert [(u["name"], u["units"][0]["labels"], u["units"][0]["block"]) for u in units] == [
+        ("וקטורים 16", ["וקטורים 16"], one), ("קבוצות 11", ["קבוצות 11"], None)]      # שאלה עם כמה סעיפים: אין תשובה אחת
+
+
+def test_the_report_names_the_course_in_hebrew_also_for_an_assignment_opened_on_the_site(tmp_path, monkeypatch):
+    a = tmp_path / "2026-2027" / "A" / "Linear Algebra" / "Assignment 1"
+    a.mkdir(parents=True)
+    (a / paths.INFO).write_text(json.dumps({"id": "1", "title": "הגשה 1"}), encoding="utf-8")
+    assert report._inputs(a, {"v": 1})[2]["course_title"] == "Linear Algebra"
+    (a.parent / paths.COURSE_INFO).write_text(json.dumps({"title": "אלגברה לינארית"}, ensure_ascii=False), encoding="utf-8")
+    assert report._inputs(a, {"v": 1})[2]["course_title"] == "אלגברה לינארית"
+    (a / paths.INFO).write_text(json.dumps({"id": "1", "course_title": "שם מפרטי המטלה"}, ensure_ascii=False), encoding="utf-8")
+    assert report._inputs(a, {"v": 1})[2]["course_title"] == "שם מפרטי המטלה"
+
+
 def test_mistake_threshold_and_similar_wordings_are_merged():
     m = build()
     unit_a = m["questions"][0]["units"][0]

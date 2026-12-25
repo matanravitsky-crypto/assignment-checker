@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import stats
-from moodle import claims, paths
+from moodle import claims, new_folders, paths
 
 from . import edits as _edits
 from . import merge as _merge
@@ -44,7 +44,10 @@ PdfFailed = _pdf.PdfFailed
 
 def _inputs(assignment_dir: Path, st: dict | None = None) -> tuple[dict, list[dict], dict]:
     a = Path(assignment_dir)
-    return st or stats.read(a), _sources.blocks(a), paths.read_info(a)
+    details = paths.read_info(a)
+    if not details.get("course_title"):       # מטלה שנפתחה מהאתר: שם הקורס בעברית שמור בקובץ הקורס, לא בפרטי המטלה
+        details = {**details, "course_title": new_folders.hebrew_title(a.parent) or a.parent.name}
+    return st or stats.read(a), _sources.blocks(a), details
 
 
 def save_edits(assignment_dir: Path, raw, by: str | None = None) -> dict:
