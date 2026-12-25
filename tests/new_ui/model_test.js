@@ -2555,7 +2555,7 @@ test("dilemmaCounts, the labels and what a card's answer is", () => {
 });
 test("the dilemmas screen wires the cards, the decisions, my own dilemma and the two foot buttons", () => {
   for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NM.dilemmaDecision(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(NEW_APP.includes(f), f);
-  for (const t of ["נראה ב-", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(NEW_APP.includes(t), t);
+  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(NEW_APP.includes(t), t);
   assert.ok(NEW_APP.includes('NA.setStep(A, btn.dataset.step)') || NEW_APP.includes("NA.setStep(A, step)"));
   const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
   assert.ok(api.includes("api/new/rubric/dilemmas") && api.includes('action: "decide"') && api.includes('action: "add"') && api.includes('action: "remove"'));
@@ -3026,4 +3026,14 @@ test("the approved phase wires the calibration panel, its disabled state and the
 test("the rubric page: what is typed and not saved is not lost by leaving, reloading or a redraw", () => {
   for (const f of ["function rbUnsaved()", "|| rbUnsaved() ||", "|| detDirty()", "S.sm.text[smKey(t.dataset.smQ)] = t.value", 'if (picked || to !== "rubric") { const why = rbUnsaved(); if (why) return why; }', "openFirst(to, true)", 'case "tb-revert": tbRevert(); return;', 'data-act="tb-revert"']) assert.ok(NEW_APP.includes(f), f);
   assert.ok(NEW_APP.includes("const cell = ae && ae.dataset && ae.dataset.tb;") && NEW_APP.includes("if (show) tbOpen(show);"));   // an open cell of the table stays open
+});
+test("mathReady: the shapes Claude writes that plain-math.js does not draw", () => {
+  assert.strictEqual(NM.mathReady("$(3,6)=\\frac32(2,4)$"), "$(3,6)=\\frac{3}{2}(2,4)$");
+  assert.strictEqual(NM.mathReady("$\\frac{7-z}{4}$ $\\vec{v}$ $\\vec{AB}$"), "$\\frac{7-z}{4}$ $v\u20d7$ $AB$");
+  assert.strictEqual(NM.mathReady("$\\begin{pmatrix}1 & 2\\\\3 & 4\\end{pmatrix}$"), "$(1, 2; 3, 4)$");
+  assert.strictEqual(NM.mathReady(null), "");
+});
+test("dilemmaSeen: the work it came up in, else how many", () => {
+  assert.strictEqual(NM.dilemmaSeen({ work: "0002", seen: 3 }), "עלתה בעבודה 0002");
+  assert.deepStrictEqual([NM.dilemmaSeen({ seen: 1 }), NM.dilemmaSeen({ seen: 4 }), NM.dilemmaSeen({ seen: 0 }), NM.dilemmaSeen(null)], ["נראה בעבודה אחת", "נראה ב-4 עבודות", "", ""]);
 });

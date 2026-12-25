@@ -690,6 +690,17 @@ def test_dilemmas_of_an_assignment_without_any_are_empty_and_the_state_counts_th
     assert state(server)[1]["dilemmas"] == {"open": 0, "decided": 0}
 
 
+def test_a_dilemma_links_to_the_work_it_came_up_in(server, a_dir, hw_draft):
+    from grading import grade
+    from rubric import dilemmas
+    number, files = next(iter(grade.submission_files(a_dir).items()))
+    dilemmas.add(a_dir, [{**D_ITEM, "work": number}, {**D_ITEM, "text": "ב", "work": "9999"}, {**D_ITEM, "text": "ג"}])
+    one, two, three = dilemmas_of(server)[1]["items"]
+    assert one["file"].endswith(f"/{files[0].name}") and one["file"].startswith("2026-2027/")
+    assert (a_dir.parents[3] / one["file"]).samefile(files[0])                         # GET api/file reads a path from the data folder
+    assert two["file"] is None and "file" not in three
+
+
 def test_the_state_counts_open_and_decided_dilemmas_for_the_approve_gate(server, a_dir, hw_draft):
     from rubric import dilemmas
     a, b, _ = dilemmas.add(a_dir, [D_ITEM, {**D_ITEM, "text": "ב"}, {**D_ITEM, "text": "ג"}])

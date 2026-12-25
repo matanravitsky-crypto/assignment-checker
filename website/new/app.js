@@ -899,11 +899,11 @@
   function dlCardHTML(d) {
     const c = dlCard(d.id), name = `dl-${d.id}`, opts = d.options || [];
     const where = [d.q, d.section ? `סעיף ${d.section.letter}` : ""].filter(Boolean).join(" · ");
-    const radios = opts.map((o, i) => `<label class="dl-opt"><input type="radio" name="${esc(name)}" value="${i}" data-dl-pick="${esc(d.id)}" ${String(c.pick) === String(i) ? "checked" : ""}><span>${esc(o)}</span></label>`).join("");
+    const radios = opts.map((o, i) => `<label class="dl-opt"><input type="radio" name="${esc(name)}" value="${i}" data-dl-pick="${esc(d.id)}" ${String(c.pick) === String(i) ? "checked" : ""}><span dir="auto">${pretty(o)}</span></label>`).join("");
     return `<div class="dl-card" data-dl-card="${esc(d.id)}">
       <div class="dl-head"><b>${esc(where || "כללי")}</b>${NM.sourceLabel(d.source) ? `<span class="tag">${esc(NM.sourceLabel(d.source))}</span>` : ""}
-        ${d.seen ? `<span class="hint">נראה ב-${esc(d.seen)} עבודות</span>` : ""}</div>
-      <p class="dl-text" dir="auto">${esc(d.text)}</p>
+        ${d.file ? `<a class="link small" href="${esc(NA.fileUrl(d.file))}" target="_blank" rel="noopener" title="פתיחת העבודה בלשונית חדשה">${esc(NM.dilemmaSeen(d))}</a>` : NM.dilemmaSeen(d) ? `<span class="hint">${esc(NM.dilemmaSeen(d))}</span>` : ""}</div>
+      <p class="dl-text" dir="auto">${pretty(d.text)}</p>
       <div class="dl-opts" role="radiogroup" aria-label="האפשרויות">${radios}
         <label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>
         <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="תשובה אחרת" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
@@ -915,8 +915,8 @@
     const x = d.decision, inDraft = x.scope !== "course";
     return `<li class="dl-done"><div class="dl-head"><b>${esc([d.q, d.section ? `סעיף ${d.section.letter}` : ""].filter(Boolean).join(" · ") || "כללי")}</b>
         <span class="tag ${inDraft ? "ok" : ""}">${esc(NM.scopeLabel(x.scope))}</span></div>
-      <p class="hint" dir="auto" style="margin:2px 0">${esc(d.text)}</p>
-      <p style="margin:2px 0" dir="auto"><b>${esc(x.text)}</b> <small class="muted">${esc(x.by || "")}${x.at ? `, ${esc(when(x.at))}` : ""}</small></p>
+      <p class="hint" dir="auto" style="margin:2px 0">${pretty(d.text)}</p>
+      <p style="margin:2px 0" dir="auto"><b>${pretty(x.text)}</b> <small class="muted">${esc(x.by || "")}${x.at ? `, ${esc(when(x.at))}` : ""}</small></p>
       ${d.applied ? `<p class="hint" style="margin:2px 0">${esc(d.applied)}</p>` : ""}
       <div class="rb-acts">${inDraft ? "" : `<button class="btn ghost small" data-act="dl-edit" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>עריכה</button>`}
         <button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="${inDraft ? 1 : 0}" ${S.rb.busy ? "disabled" : ""}>מחיקה</button></div></li>`;
@@ -4181,7 +4181,7 @@
 
   // ---------- סטטיסטיקה (GET api/stats) והדוח לסגל (website/report.js) ----------
   // The numbers of the viewed assignment from the statistics database (stats/), never computed here; the usage line under them
-  const pretty = (t) => (window.PlainMath ? window.PlainMath.html(t, esc) : esc(t));
+  const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.mathReady(t), esc) : esc(t));
   const reportBtn = (A, cls = "secondary") => `<button class="btn ${cls}" data-act="report-open">${ICON.rubric}הפקת דוח לסגל</button>`;
   function loadStats() {
     return NA.stats().then((list) => {

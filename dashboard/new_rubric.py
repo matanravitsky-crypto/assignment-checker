@@ -596,9 +596,19 @@ def _table(root: Path, a_dir: Path) -> dict:
             "rendered": edit.rendered(a_dir), "pdf": rel, "pdfAt": at}
 
 
+def _work_file(a_dir: Path, files: list[Path] | None) -> str | None:
+    """The address (GET api/file?path=) of the work a dilemma came up in, or None when it is not here."""
+    try:
+        return files[0].relative_to(paths.period_dir_of(a_dir).parent.parent).as_posix() if files else None
+    except ValueError:
+        return None
+
+
 def _dilemmas(a_dir: Path, **extra) -> dict:
     items = dilemmas.read(a_dir)
-    return {"items": items, **dilemmas.counts(items), **extra}
+    files = grading.submission_files(a_dir) if any(i.get("work") for i in items) else {}
+    shown = [{**i, "file": _work_file(a_dir, files.get(i["work"]))} if i.get("work") else i for i in items]
+    return {"items": shown, **dilemmas.counts(items), **extra}
 
 
 def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:

@@ -262,8 +262,12 @@ def _new_grader_answer(k: int) -> str:
             "any file and do not return `text`. Return two fields instead. `guesses`: every moment you had to guess, one "
             "item each: `number` (the submission's 4-digit number), `q` (the question's `n` exactly as in rubric.json), "
             "`letter` (the section's letter, or \"\" for the whole question), `text` (what you had to guess and why, in "
-            "Hebrew, one or two sentences). `fixes`: the list \"תיקונים מוצעים למחוון\", one concrete edit per item, in "
-            "Hebrew, at most 10. Both lists empty when you could grade every submission without guessing. Never write a "
+            "Hebrew, one or two short sentences), `options` (the 2 or 3 decisions a teaching assistant can choose from, in Hebrew, "
+            "the one you think is right first. A chosen option goes into the rubric as it is, without `text`, so each is one "
+            "whole instruction to a grader that stands on its own: what the student did and what it costs, such as "
+            "\"בדיקה על וקטורי מיקום במקום על הפרשים: מורידים 2 (הבנה)\" and \"בדיקה על וקטורי מיקום במקום על הפרשים: הערה בלבד\"). "
+            "The same question in several submissions is one item. `fixes`: the list \"תיקונים מוצעים למחוון\", only edits that no "
+            "guess of yours already asks about, one concrete edit per item, in Hebrew, at most 5. Both lists empty when you could grade every submission without guessing. Never write a "
             "name, ID number or email.\n")
 
 
@@ -627,10 +631,17 @@ class _Run:
             if text:
                 guesses.append({"number": number if re.fullmatch(r"\d{1,6}", number) else "",
                                 "q": privacy.scrub(str(g.get("q") or ""), self.names).strip(),
-                                "letter": privacy.scrub(str(g.get("letter") or ""), self.names).strip(), "text": text})
+                                "letter": privacy.scrub(str(g.get("letter") or ""), self.names).strip(), "text": text,
+                                "options": self._options(g.get("options"))})
         fixes = [t for t in (privacy.scrub(str(f), self.names).strip() for f in raw.get("fixes") or []
                              if isinstance(f, str)) if t]
         return {"guesses": guesses, "fixes": fixes}
+
+    def _options(self, raw) -> list[str]:
+        """ההכרעות המוכנות של ניחוש, נקיות ובלי כפולות: שתיים או שלוש, או אף אחת (הכרעה יחידה היא לא בחירה)."""
+        texts = [privacy.scrub(x, self.names).strip() for x in (raw if isinstance(raw, list) else []) if isinstance(x, str)]
+        got = list(dict.fromkeys(t for t in texts if t))[:3]
+        return got if len(got) > 1 else []
 
     def _place(self, r: dict, q: str, letter: str) -> tuple[str, str]:
         """(ה-`n` של השאלה ב-rubric.json, אות הסעיף או "") של ניחוש: `q` שהוא `n`, או תווית של הבדיקה דרך המיפוי היחיד
@@ -650,11 +661,13 @@ class _Run:
         return str(found.get("n", "")).strip(), letter if letter in letters else ""
 
     def _dilemmas(self, answer: dict, r: dict) -> list[dict]:
-        """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף), וכל תיקון מוצע דילמה של כל המטלה."""
+        """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף, `work` = העבודה שבה הוא עלה), עם ההכרעות
+        המוכנות שלו; כל תיקון מוצע הוא דילמה של כל המטלה."""
         placed = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
         seen = Counter(where for where, _ in placed)
         items = [{"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
-                  "seen": seen[(q, letter)], "text": g["text"]} for (q, letter), g in placed]
+                  "seen": seen[(q, letter)], "text": g["text"], "options": g.get("options") or [],
+                  "work": g.get("number") or ""} for (q, letter), g in placed]
         return items + [{"source": "new-grader", "text": fix} for fix in answer.get("fixes") or []]
 
     # --- the draft

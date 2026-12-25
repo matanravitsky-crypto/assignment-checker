@@ -188,7 +188,7 @@ def test_the_schemas_take_what_the_format_and_the_validator_know():
     assert {"letter", "points", "count", "title", "answer", "solution", "note", "steps", "errors", "alt_methods"} <= set(section)
     assert set(schemas.MERGE["properties"]) == {"rubric", "findings", "methods"} and schemas.MERGE["properties"]["rubric"] is schemas.RUBRIC
     assert set(schemas.NEW_GRADER["properties"]) == {"guesses", "fixes"}
-    assert set(schemas.NEW_GRADER["properties"]["guesses"]["items"]["properties"]) == {"number", "q", "letter", "text"}
+    assert set(schemas.NEW_GRADER["properties"]["guesses"]["items"]["properties"]) == {"number", "q", "letter", "text", "options"}
     assert schemas.TEXT["required"] == ["text"]
 
 
@@ -275,6 +275,7 @@ def test_a_build_with_a_fake_claude(ready, fake_roles, fake_render):
     guesses = [i for i in items if i["section"]]
     assert [i["section"] for i in guesses] == [{"q": LABELS[0], "letter": "א"}] * 2 and {i["seen"] for i in guesses} == {2}
     assert {i["source"] for i in items} == {"new-grader"} and len(items) == 3
+    assert all(len(i["options"]) == 2 and i["work"] in fresh for i in guesses) and "`options`" in ng.prompt      # each comes with decisions to choose from
     # the local work folder has what the skill's own run would have
     w = work.folder(MOODLE_ID)
     assert pymupdf.Pixmap(str(w / "inputs" / "sheet" / "page-01.jpg")).n == 1

@@ -148,7 +148,9 @@ class FakeRoles:
             first = next((p.name.split("_")[0] for p in inputs if p.suffix == ".jpg"), "0001")
             q = self.rubric["questions"][0]["n"]
             guesses = self.guesses if self.guesses is not None else [
-                {"number": first, "q": q, "letter": "א", "text": "תשובה נכונה בלי נימוק: לא ברור כמה מורידים"},
-                {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?"}]
+                {"number": first, "q": q, "letter": "א", "text": "תשובה נכונה בלי נימוק: לא ברור כמה מורידים",
+                 "options": ["תשובה נכונה בלי נימוק: מורידים 2", "תשובה נכונה בלי נימוק: הערה בלבד"]},
+                {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?",
+                 "options": ["חיתוך במקום איחוד: מורידים 1 (סימון)", "חיתוך במקום איחוד: מורידים 3 (הבנה)", ""]}]
             return {"guesses": copy.deepcopy(guesses), "fixes": list(self.fixes)}
         return {"text": self.texts.get(call.role, f"# {call.role}\n- טעות נפוצה בסעיף א (0002)\n")}

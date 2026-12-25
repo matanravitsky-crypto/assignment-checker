@@ -2036,6 +2036,18 @@
     return gates;
   }
   // the dilemmas of a draft (GET api/new/rubric/dilemmas): how many wait and how many were decided
+  // formulas as Claude writes them, in the shapes plain-math.js draws: \frac32, an arrow over a letter, a small matrix in one line
+  function mathReady(text) {
+    return String(text == null ? "" : text)
+      .replace(/\\[dt]?frac\s*(\d)\s*(\d)/g, "\\frac{$1}{$2}")
+      .replace(/\\(?:vec|overrightarrow)\s*(?:\{([^{}]*)\}|([A-Za-z]))/g, (_, a, b) => { const x = (a || b || "").trim(); return x.length === 1 ? `${x}\u20d7` : x; })
+      .replace(/\\begin\{([pbv]?)matrix\}([\s\S]*?)\\end\{\1matrix\}/g, (_, k, body) => {
+        const rows = body.split("\\\\").map((r) => r.split("&").map((c) => c.trim()).join(", ")).filter(Boolean).join("; ");
+        return k === "b" ? `[${rows}]` : k === "v" ? `|${rows}|` : `(${rows})`;
+      });
+  }
+  // where a dilemma came up: the work's number when it is known, else how many times it was seen
+  const dilemmaSeen = (d) => (d && d.work ? `עלתה בעבודה ${d.work}` : d && d.seen ? (d.seen === 1 ? "נראה בעבודה אחת" : `נראה ב-${d.seen} עבודות`) : "");
   function dilemmaCounts(items) {
     const list = Array.isArray(items) ? items : [];
     const decided = list.filter((d) => d && d.decision).length;
@@ -2113,7 +2125,7 @@
   const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
-    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, buildLeftLine, samplesSeenLine, resumeAsk, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
+    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, mathReady, dilemmaSeen, buildLeftLine, samplesSeenLine, resumeAsk, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     NO_GRADES_LINE, feedbackOnly, gradedBefore, UND_KIND, understandRows, applySetting, settingIn,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,

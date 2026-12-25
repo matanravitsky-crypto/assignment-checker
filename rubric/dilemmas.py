@@ -5,7 +5,8 @@
 אחר מחזיק נעילה טרייה, `Conflict` כש-OneDrive השאיר עותק מתנגש שלו. קריאה לא נועלת. ריצת בנייה (`draft.holding`) מוסיפה
 דילמות מהחוט שלה דרך `add`: ההחזקות הן לחוט, ולכן הכתיבה שלה לא נעצרת בנעילה שהחוט עצמו לקח.
 
-פריט: `{"id", "source", "q", "section": {"q", "letter"} | None, "seen", "text", "options", "patch", "decision", "applied"}`;
+פריט: `{"id", "source", "q", "section": {"q", "letter"} | None, "seen", "text", "options", "patch", "decision", "applied"}`, ו-`work` (מספר
+העבודה שבה השאלה עלתה) כשיודעים;
 `decision` הוא None או `{"text", "scope", "by", "at"}`. `section.q` הוא ה-`n` של שאלה ב-`rubric.json` (אותו מפתח של
 `apply_patches.py`), והתווית של הבדיקה לאותה שאלה נקבעת רק במיפוי של `deliver.label_matches`.
 
@@ -13,6 +14,8 @@
 התיקון של הפריט עצמו כשההכרעה היא האפשרות הראשונה שלו; `assignment`, או טיוטה בלי `rubric.json` (מיובאת) = שורה
 ב-`הערות לבדיקה.md` של הטיוטה; `course` = נשמר בפריט בלבד, שום דבר בטיוטה לא משתנה (הצעה למנהל הקורס). הכרעה שנכנסה לטיוטה
 לא נערכת כאן (עוד כתיבה הייתה מוסיפה הערה שנייה): את הטבלה עורכים בעורך הטבלה; `remove` מוחקת רק את הרישום.
+**מה הבודק קורא** (`rule_text`): הכרעה מוכנה של הבודק החדש היא הוראה שלמה ונכתבת כמו שהיא. כל תשובה אחרת ("לא", "להוריד 1")
+לא מובנת לבד, ולכן נכתבת אחרי השאלה שלה.
 **כיול** (`source == "calibration"`, Ruling T15-decline): "לא" (האפשרות האחרונה של פריט עם תיקון) ותשובה לשאלה בלי תיקון (ניקוד) רק נרשמות
 בפריט (`applied`), בכל היקף: בלי תיקון, בלי הערה בסעיף ובלי שורה בהערות לבדיקה. מקורות אחרים נשארים כמו שהיו.
 """
@@ -104,6 +107,8 @@ def _new(raw: dict) -> dict:
             "options": [_text(o, "אפשרות") for o in options], "patch": patch, "decision": None, "applied": ""}
     if raw.get("by"):
         item["by"] = str(raw["by"])
+    if re.fullmatch(r"\d{1,6}", str(raw.get("work") or "")):
+        item["work"] = str(raw["work"])
     return item
 
 
@@ -144,6 +149,14 @@ def remove(a_dir: Path, id: str) -> None:
         if len(kept) == len(have):
             raise ValueError(f"אין דילמה {id}")
         _save(a_dir, kept, nxt)
+
+
+def rule_text(item: dict, answer: str) -> str:
+    """The decision as the rubric (and so the grader) reads it: a ready decision of the new grader stands on its own; any other
+    answer, a person's own words or a "כן" / "לא", comes after the question it answers."""
+    question = str(item.get("text") or "").strip()
+    alone = item.get("source") == "new-grader" and answer in (item.get("options") or [])
+    return answer if alone or not question else f"{question} — הוכרע: {answer}"
 
 
 def _heading(a_dir: Path, item: dict) -> str:
@@ -240,7 +253,7 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
     if scope == "section" and draft.read_rubric(a_dir) is not None:
         sec, options = item["section"], item.get("options") or []
         own = item.get("patch") if item.get("patch") and options and text == options[0] else None
-        patch = dict(own) if own else {"q": sec["q"], "letter": sec["letter"], "action": "note", "note": text}
+        patch = dict(own) if own else {"q": sec["q"], "letter": sec["letter"], "action": "note", "note": rule_text(item, text)}
         applied = f"{'תיקון' if own else 'הערה'} בסעיף {patch['letter']} של {patch['q']}"
         done: list[dict] = []
         # the record is written inside the patch's own short write: a patched draft never has its dilemma still open
@@ -249,4 +262,4 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
         return done[0]
     if scope == "course":
         return _record(a_dir, id, decision, "נשמר כהצעה לכל הקורס: מנהל הקורס מחליט אם זה כלל", None)
-    return _record(a_dir, id, decision, "שורה בהערות לבדיקה של הטיוטה", _grader_line(a_dir, item, text, scope))
+    return _record(a_dir, id, decision, "שורה בהערות לבדיקה של הטיוטה", _grader_line(a_dir, item, rule_text(item, text), scope))

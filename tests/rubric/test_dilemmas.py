@@ -82,17 +82,29 @@ def test_a_section_decision_becomes_a_note_in_the_draft(assignment, built_draft,
     assert fake_render.calls[-1]["questions"][0]["sections"][0]["note"].endswith("לא מורידים על סימון")
 
 
+def test_what_the_grader_reads_makes_sense_on_its_own():
+    guess = {"source": "new-grader", "text": "חץ חסר: מורידים?", "options": ["חץ חסר מעל וקטור: הערה בלבד", "חץ חסר מעל וקטור: מורידים 1"]}
+    assert dilemmas.rule_text(guess, guess["options"][1]) == "חץ חסר מעל וקטור: מורידים 1"            # a whole instruction, as it is
+    assert dilemmas.rule_text(guess, "לא") == "חץ חסר: מורידים? — הוכרע: לא"
+    assert dilemmas.rule_text({"source": "manual", "text": "האם לקבל גאוס?"}, "כן") == "האם לקבל גאוס? — הוכרע: כן"
+
+
+def test_an_item_keeps_the_work_it_came_from(assignment, built_draft):
+    got = dilemmas.add(assignment, [{**ITEM, "work": "0002"}, {**ITEM, "text": "ב", "work": "Dana"}])
+    assert got[0]["work"] == "0002" and "work" not in got[1]
+
+
 def test_an_assignment_decision_is_a_line_for_the_grader(assignment, built_draft, fake_render):
     before, calls = draft.rubric_sha(assignment), len(fake_render.calls)
     d = dilemmas.add(assignment, [ITEM])[0]
     done = dilemmas.decide(assignment, d["id"], "מתחשבים בסימון אחר", "assignment", "מתן")
-    assert "- קבוצות 11: מתחשבים בסימון אחר" in _notes_text(assignment).splitlines()
+    assert "- קבוצות 11: שאלה — הוכרע: מתחשבים בסימון אחר" in _notes_text(assignment).splitlines()
     assert draft.rubric_sha(assignment) == before and len(fake_render.calls) == calls          # the table is not touched or built again
     assert "הערות לבדיקה" in done["applied"] and "d1" in (draft.draft_dir(assignment) / paths.RUBRIC_LOG).read_text(encoding="utf-8")
     d2 = dilemmas.add(assignment, [{**ITEM, "text": "עוד"}])[0]
     dilemmas.decide(assignment, d2["id"], "כלל שני", "assignment", "מתן")
     lines = _notes_text(assignment).splitlines()
-    assert lines[0].startswith("#") and lines[-2:] == ["- קבוצות 11: מתחשבים בסימון אחר", "- קבוצות 11: כלל שני"]
+    assert lines[0].startswith("#") and lines[-2:] == ["- קבוצות 11: שאלה — הוכרע: מתחשבים בסימון אחר", "- קבוצות 11: עוד — הוכרע: כלל שני"]
 
 
 def test_a_course_decision_changes_nothing_in_the_draft(assignment, built_draft, tree_hash):
@@ -110,7 +122,7 @@ def test_a_decision_on_an_imported_draft_goes_to_the_notes_file(assignment, tree
     assert draft.read_rubric(assignment) is None
     d = dilemmas.add(assignment, [ITEM])[0]
     done = dilemmas.decide(assignment, d["id"], "מקבלים גם סימון אחר", "section", "מתן")        # a section, but no rubric.json to patch
-    assert "- קבוצות 11 סעיף א: מקבלים גם סימון אחר" in _notes_text(assignment).splitlines()
+    assert "- קבוצות 11 סעיף א: שאלה — הוכרע: מקבלים גם סימון אחר" in _notes_text(assignment).splitlines()
     assert not (draft.draft_dir(assignment) / paths.RUBRIC_JSON).exists() and "הערות לבדיקה" in done["applied"]
     assert draft.read_state(assignment)["rendered_from"] == "imported"
 
@@ -122,7 +134,7 @@ def test_the_line_for_the_grader_names_the_question_as_the_grading_knows_it(assi
     details.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     d = dilemmas.add(assignment, [ITEM])[0]
     dilemmas.decide(assignment, d["id"], "כלל", "assignment", "מתן")
-    assert "- דף קבוצות 11: כלל" in _notes_text(assignment).splitlines()
+    assert "- דף קבוצות 11: שאלה — הוכרע: כלל" in _notes_text(assignment).splitlines()
 
 
 def test_a_decision_during_anothers_build_is_refused(assignment, built_draft, tree_hash):
@@ -263,7 +275,7 @@ def test_something_arriving_during_the_render_never_leaves_a_patched_draft_with_
     monkeypatch.setattr(edit, "_render", render_then_it_arrives)
     done = dilemmas.decide(assignment, d["id"], "לא מורידים על סימון", "section", "מתן")
     note = draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"]
-    assert note == "לא מורידים על סימון" and done["decision"]["text"] == "לא מורידים על סימון"
+    assert note == "שאלה — הוכרע: לא מורידים על סימון" and done["decision"]["text"] == "לא מורידים על סימון"
     assert dilemmas.read(assignment)[0]["decision"] is not None                      # patched and recorded together, never one alone
     if arrives == "conflict copy":
         (draft.notes_dir(assignment) / "Dilemmas-DESKTOP1.json").unlink()
