@@ -283,7 +283,7 @@
     // nothing is chosen until the person picks; memory: the course name and assignment number to come back to
     year: null, semester: null, picking: false, memory: null,
     work: null, reviewed: null, settings: null,  // the review (S.work: one work, S.reviewed: "עברתי"); course settings next
-    rv: {}, pages: {}, logs: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
+    rv: {}, pages: {}, logs: {}, logsOf: {}, fb: {}, histOpen: false,  // per assignment / work: the table's filters, pages, history, feedback
     retry: {},  // per work: a save that was written only partly (409), {body, before, why, updated}, to save again
     hd: {},  // per work: what was handed in, changed on a graded work and not saved yet (NM.reviewHanded)
     first: {},  // per work ("<assignment id>:<work id>"): the first-grade form of a work with no points yet (NM.firstDraft), and firstBusy
@@ -3006,6 +3006,9 @@
         ${e.action === "grade_edit_failed" ? `<p class="rv-hist-err">לא הגיע לכל המקומות: ${esc(e.error || "")}</p>` : ""}`;
   }
   function historyHTML(A, s) {
+    // read again when the work was graded again while the page was open (an edit from here forgets it by itself)
+    const key = workKey(A.id, s.id);
+    if (S.logsOf[key] !== s.gradedAt) { delete S.logs[key]; S.logsOf[key] = s.gradedAt; }
     const log = gradeLogOf(A, s.id);
     if (log === null) return `<div class="wk-hist"><p class="muted">${ICON.spin}טוען את היסטוריית הציון…</p></div>`;
     if (!Array.isArray(log)) return `<div class="wk-hist"><p class="muted">היסטוריית הציון לא נטענה: ${esc(log.error)}</p></div>`;
@@ -3040,14 +3043,14 @@
     const list = NM.readyComments(A, qi, s);
     if (!list.length) return "";
     return `<div class="chips-box"><label>הערות מוכנות</label><div class="chips" role="group" aria-label="הערות מוכנות לסעיף">${list.map((c, i) =>
-      `<button type="button" class="chip ${c.src}" data-act="chip" data-i="${i}" ${busy ? "disabled" : ""} title="${esc(CHIP_SRC[c.src])}${c.n ? `, ${c.n} עבודות` : ""}">${esc(c.text)}${c.pts != null ? ` <b class="num">−${num(c.pts)}</b>` : ""}${c.n ? ` <small class="num">×${c.n}</small>` : ""}</button>`).join("")}</div></div>`;
+      `<button type="button" class="chip ${c.src}" data-act="chip" data-i="${i}" ${busy ? "disabled" : ""} title="${esc(CHIP_SRC[c.src])}${c.n ? `, ${c.n} עבודות` : ""}">${pretty(c.text)}${c.pts != null ? ` <b class="num">−${num(c.pts)}</b>` : ""}${c.n ? ` <small class="num">×${c.n}</small>` : ""}</button>`).join("")}</div></div>`;
   }
   function pickChip(i) {
     const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
     if (!e || !e.add || W.busy || !s) return;
     const q = (A.rubric || [])[e.qi], c = q && NM.readyComments(A, e.qi, s)[i];
     if (!c) return;
-    e.text = c.text;
+    e.text = window.PlainMath ? window.PlainMath.plain(NM.mathReady(c.text)) : c.text;  // the student reads A=B, not $A=B$
     if (c.pts != null && canPoints()) e.deduct = Math.min(Number(c.pts) || 0, Number(q.points));
     render();
     $("#ne-text")?.focus();
@@ -3060,7 +3063,7 @@
       const pts = NM.pointsAfterEdits(A, s, NM.draftEdits(s, draftOf(A, s, e))), was = Number((s.q || [])[qi]) || 0;
       const grade = NM.gradeFor(A, pts);
       after = pts[qi] !== was || (s.score != null && grade !== Number(s.score))
-        ? `אחרי השמירה: ${esc(q.label)} <b class="num">${num(was)} ← ${num(pts[qi])}</b> מתוך ${num(q.points)} · הציון <b class="num">${num(s.score)} ← ${grade}</b>`
+        ? `אחרי השמירה: ${esc(q.label)} <b class="num">${num(was)} ← ${num(pts[qi])}</b> מתוך ${num(q.points)} · הציון ${grade === Number(s.score) ? `נשאר <b class="num">${grade}</b>` : `<b class="num">${num(s.score)} ← ${grade}</b>`}`
         : "הציון לא משתנה.";
     }
     return `<div class="note-edit">
@@ -3074,7 +3077,7 @@
         <small>מתוך ${num(q.points)} בסעיף. 0 = הערה בלי הורדה</small></div>`
         : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
         : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.</p>`}
-      ${after ? `<p class="ne-after">${after}</p>` : ""}
+      ${after ? `<p class="ne-after ne-sum">${after}</p>` : ""}
       <label class="ne-rm"><input type="checkbox" id="ne-rm" ${e.rm && e.rm.on ? "checked" : ""} ${busy ? "disabled" : ""}> זו הערה למחוון</label>
       ${e.rm && e.rm.on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="מה במחוון צריך להשתנות, ולמה" aria-label="הערה למחוון" ${busy ? "disabled" : ""}>${esc(e.rm.text)}</textarea>
         <p class="hint" style="margin:2px 0 8px">אחרי השמירה היא נשלחת לצוות כהערה על המחוון, עם מספר העבודה והשאלה. ועדה בוחנת אותה במסך המחוון.</p>` : ""}
@@ -3521,7 +3524,7 @@
     const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
     if (!e || e.add || W.busy || !s) return;
     const ded = Number(s.marks[e.i].deduct) || 0;
-    saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded ? `, ו-${num(ded)} הנקודות חזרו לסעיף` : ""}.`);
+    saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded ? `, ו${ded === 1 ? "הנקודה חזרה" : ded === 0.5 ? "חצי הנקודה חזר" : `-${num(ded)} הנקודות חזרו`} לסעיף` : ""}.`);
   }
   function saveHanded() {
     const W = S.work, A = W && asg(W.aid), s = curSub(), hd = W && s && S.hd[workKey(W.aid, W.id)];

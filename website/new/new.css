@@ -459,6 +459,8 @@ tr.slot-empty td b { font-weight: 500; }
 .notes .page-no { font-size: 12px; font-weight: 600; color: var(--ink-3); }
 .ne-after { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .ne-after b { color: var(--ink); unicode-bidi: isolate; }
+/* two lines from the start: the checkbox and the buttons under it stay in place while the points change */
+.ne-sum { min-height: 3em; }
 .stepper button:disabled { opacity: .4; cursor: not-allowed; }
 /* מה שהשמירה ענתה, ולמה עבודה לא משתנה מכאן */
 .wk-msg { margin-bottom: 10px; align-items: center; }
