@@ -85,6 +85,7 @@ def test_a_section_decision_becomes_a_note_in_the_draft(assignment, built_draft,
 def test_what_the_grader_reads_makes_sense_on_its_own():
     guess = {"source": "new-grader", "text": "חץ חסר: מורידים?", "options": ["חץ חסר מעל וקטור: הערה בלבד", "חץ חסר מעל וקטור: מורידים 1"]}
     assert dilemmas.rule_text(guess, guess["options"][1]) == "חץ חסר מעל וקטור: מורידים 1"            # a whole instruction, as it is
+    assert dilemmas.rule_text({**guess, "source": "chair"}, guess["options"][0]) == "חץ חסר מעל וקטור: הערה בלבד"
     assert dilemmas.rule_text(guess, "לא") == "חץ חסר: מורידים? — הוכרע: לא"
     assert dilemmas.rule_text({"source": "manual", "text": "האם לקבל גאוס?"}, "כן") == "האם לקבל גאוס? — הוכרע: כן"
 

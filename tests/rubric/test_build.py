@@ -186,7 +186,7 @@ def test_the_schemas_take_what_the_format_and_the_validator_know():
         set(schemas.RUBRIC["properties"])
     section = schemas.RUBRIC["properties"]["questions"]["items"]["properties"]["sections"]["items"]["properties"]
     assert {"letter", "points", "count", "title", "answer", "solution", "note", "steps", "errors", "alt_methods"} <= set(section)
-    assert set(schemas.MERGE["properties"]) == {"rubric", "findings", "methods"} and schemas.MERGE["properties"]["rubric"] is schemas.RUBRIC
+    assert set(schemas.MERGE["properties"]) == {"rubric", "findings", "methods", "questions"} and schemas.MERGE["properties"]["rubric"] is schemas.RUBRIC
     assert set(schemas.NEW_GRADER["properties"]) == {"guesses", "fixes"}
     assert set(schemas.NEW_GRADER["properties"]["guesses"]["items"]["properties"]) == {"number", "q", "letter", "text", "options"}
     assert schemas.TEXT["required"] == ["text"]
@@ -334,6 +334,30 @@ def test_a_fix_on_a_section_with_a_guess_is_not_asked_again(ready, fake_roles, f
     assert (three["q"], three["text"], three["options"]) == ("", "תיקון מתשובה ישנה", [])
     report = (work.folder(MOODLE_ID) / "agents" / "new-grader.md").read_text(encoding="utf-8")
     assert f"- {LABELS[0]} א: להוסיף שורה: בלי נימוק" in report                      # what is not asked again is still in the report
+
+
+def test_what_the_chair_leaves_open_reaches_the_person(ready, fake_roles, fake_render, monkeypatch):
+    # until 2026-12-25 the open questions stayed in findings.md, which nobody who works from the site opens
+    fake_roles.questions = [
+        {"q": LABELS[0], "letter": "א", "text": "טעות חישוב: המחוון מוריד 1. להשאיר?", "options": ["טעות חישוב: מורידים 1", "טעות חישוב: הערה בלבד"]},
+        {"q": "", "letter": "", "text": "אי-קוליניאריות: אותו מחיר בכל השאלות?", "options": ["כן, בכל אחת"]},
+        "שאלה בלי תשובות מוכנות", {"q": LABELS[1], "letter": "א", "text": "  "}, 7]
+    fake_roles.guesses, fake_roles.fixes = [], []
+    a = ready(8)
+    out = build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    one, two, three = dilemmas.read(a)
+    assert {i["source"] for i in (one, two, three)} == {"chair"} and draft.read_state(a)["step"] == "dilemmas" and out["report"]
+    assert one["section"] == {"q": LABELS[0], "letter": "א"} and len(one["options"]) == 2 and one["seen"] == 0 and "work" not in one
+    assert any("הוועדה השאירה 3 שאלות פתוחות" in l for l in out["report"])
+    assert (two["q"], two["section"], two["options"]) == ("", None, []) and three["text"] == "שאלה בלי תשובות מוכנות"
+    prompt = next(c for c in fake_roles.calls if c.role == "merge").prompt
+    assert "Return four fields" in prompt and "- questions:" in prompt and prompt.count("`options`") == 1
+    # the same questions of a resumed build are not asked twice, and never more than CHAIR_MAX of them
+    run = build._Run(a_dir=a, w=work.folder(MOODLE_ID), moodle_id=MOODLE_ID, y=5, by="", job=Job("build", "k"), role=fake_roles, lock=None, m={}, details={})
+    run._chair_questions(fake_roles.rubric)
+    assert len(dilemmas.read(a)) == 3
+    run._take({"rubric": fake_roles.rubric, "questions": [{"text": f"שאלה {i}"} for i in range(20)]})
+    assert len(json.loads((run.agents / build.CHAIR_QUESTIONS).read_text(encoding="utf-8"))) == build.CHAIR_MAX
 
 
 def test_a_resume_with_another_y_is_refused(ready, fake_roles, fake_render, sampled):
@@ -612,6 +636,14 @@ def test_the_report_is_at_most_ten_hebrew_lines(ready, fake_roles, fake_render):
     assert "⚠" not in text                                               # no council's Rubric.md: nothing to differ from
     atomic.write_atomic(work.folder(MOODLE_ID) / "inputs" / build.COUNCIL, "# מחוון\n")
     assert any("⚠" in l for l in build.report(work.folder(MOODLE_ID), draft.read_rubric(a)))
+
+
+def test_the_report_says_the_question_and_the_most_common_mistakes_first():
+    findings = ["# ממצאים", "## סיכום", "- 9 עבודות נקראו", "## שאלה 8 (15)", "- (ב) שכח את הסימן: **2/9**", "| (א) בלי נימוק | **5/9** |",
+                "|---|---|", "- ⚠ 7/9 לא תואם", "- בלי מספר", "## שאלה 11", "- (ג) טעות חישוב: 3 מתוך 9", "- היחס $4/2$, ב-12/11/2026"]
+    assert build._most_common(findings, 9) == ["שאלה 8 (א) בלי נימוק — 5/9", "שאלה 11 (ג) טעות חישוב: 3 מתוך 9", "שאלה 8 (ב) שכח את הסימן: 2/9",
+                                            "9 עבודות נקראו", "שאלה 11 היחס $4/2$, ב-12/11/2026"]
+    assert build._most_common([], 9) == [] and build._most_common(["- 0/0 כלום"], 0) == ["0/0 כלום"]
 
 
 def test_a_built_draft_records_the_hashes_of_its_rendered_files(ready, fake_roles, fake_render):

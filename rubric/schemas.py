@@ -1,7 +1,7 @@
 """הסכמות של התשובות של תפקידי הבנייה (`claude -p --json-schema`): מה כל תפקיד מחזיר במקום לכתוב קובץ.
 
 `TEXT`: דוח של תפקיד (הקובץ שהסקיל היה כותב, כטקסט). `RUBRIC`: `rubric.json` עם כל שדה של `references/format.md`.
-`IMPORT`: מחוון קיים שתומלל מילה במילה (`importing.py`): ה-Markdown שלו, הניקוד של כל שאלה, כל `[?]` והסך. `MERGE`: היו"ר מחזיר את המחוון, את הממצאים (`errors-summary.md`) ואת דרכי הפתרון (`Solution methods.md`). `NEW_GRADER`: הבודק
+`IMPORT`: מחוון קיים שתומלל מילה במילה (`importing.py`): ה-Markdown שלו, הניקוד של כל שאלה, כל `[?]` והסך. `MERGE`: היו"ר מחזיר את המחוון, את הממצאים (`errors-summary.md`), את דרכי הפתרון (`Solution methods.md`) ואת השאלות שרק אדם יכול להכריע. `NEW_GRADER`: הבודק
 החדש מחזיר כל ניחוש שלו (עבודה, שאלה, סעיף, מה ניחש, וההכרעות שאפשר לבחור) ואת התיקונים שהוא מציע. השדות החובה הם מה שהמאמת של הסקיל דורש
 (`scripts/validate_rubric.py`); שדות הרשות של format.md (`example`, `solution`, `note`, `count`, `alt_methods`, `american`)
 נשארים רשות.
@@ -42,10 +42,12 @@ RUBRIC = _object({"course": _STR, "code": _STR, "term": _STR, "date": _STR, "lec
                   "american": _list(_AMERICAN)},
                  ["course", "code", "term", "date", "lecturer", "ta", "general_rules", "questions"])
 
-MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR})
+_QUESTION = {"q": _STR, "letter": _STR, "text": _STR, "options": _list(_STR)}      # a question for a person, with ready decisions
 
-NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, "q": _STR, "letter": _STR, "text": _STR, "options": _list(_STR)})),
-                      "fixes": _list(_object({"q": _STR, "letter": _STR, "text": _STR, "options": _list(_STR)}))})
+MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR, "questions": _list(_object(_QUESTION))})
+
+NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, **_QUESTION})),
+                      "fixes": _list(_object(_QUESTION))})
 
 # a patch of a remark round: the shapes of scripts/apply_patches.py (rubric/patches.py ACTIONS); the fields of one action are the
 # ones it needs, so only q, letter and action are required here and `patches.apply_to_draft` checks the rest

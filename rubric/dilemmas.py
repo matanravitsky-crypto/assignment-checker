@@ -14,7 +14,7 @@
 התיקון של הפריט עצמו כשההכרעה היא האפשרות הראשונה שלו; `assignment`, או טיוטה בלי `rubric.json` (מיובאת) = שורה
 ב-`הערות לבדיקה.md` של הטיוטה; `course` = נשמר בפריט בלבד, שום דבר בטיוטה לא משתנה (הצעה למנהל הקורס). הכרעה שנכנסה לטיוטה
 לא נערכת כאן (עוד כתיבה הייתה מוסיפה הערה שנייה): את הטבלה עורכים בעורך הטבלה; `remove` מוחקת רק את הרישום.
-**מה הבודק קורא** (`rule_text`): הכרעה מוכנה של הבודק החדש היא הוראה שלמה ונכתבת כמו שהיא. כל תשובה אחרת ("לא", "להוריד 1")
+**מה הבודק קורא** (`rule_text`): הכרעה מוכנה של היו"ר או של הבודק החדש היא הוראה שלמה ונכתבת כמו שהיא. כל תשובה אחרת ("לא", "להוריד 1")
 לא מובנת לבד, ולכן נכתבת אחרי השאלה שלה.
 **כיול** (`source == "calibration"`, Ruling T15-decline): "לא" (האפשרות האחרונה של פריט עם תיקון) ותשובה לשאלה בלי תיקון (ניקוד) רק נרשמות
 בפריט (`applied`), בכל היקף: בלי תיקון, בלי הערה בסעיף ובלי שורה בהערות לבדיקה. מקורות אחרים נשארים כמו שהיו.
@@ -30,7 +30,8 @@ from moodle import atomic, paths
 
 from . import deliver, draft, edit, patches
 
-SOURCES = ("new-grader", "lint", "import", "calibration", "sample", "manual")
+SOURCES = ("chair", "new-grader", "lint", "import", "calibration", "sample", "manual")
+WHOLE_OPTIONS = ("chair", "new-grader")            # their ready decisions are whole instructions (rule_text)
 SCOPES = ("section", "assignment", "course")
 _PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\d{8,}")     # an email, or a run of digits as long as an ID number
 IN_DRAFT = "ההכרעה כבר נכנסה לטיוטה: את הטבלה עורכים בעורך הטבלה (מחיקה כאן מוחקת רק את הרישום)"
@@ -152,10 +153,10 @@ def remove(a_dir: Path, id: str) -> None:
 
 
 def rule_text(item: dict, answer: str) -> str:
-    """The decision as the rubric (and so the grader) reads it: a ready decision of the new grader stands on its own; any other
+    """The decision as the rubric (and so the grader) reads it: a ready decision of the chair or the new grader stands on its own; any other
     answer, a person's own words or a "כן" / "לא", comes after the question it answers."""
     question = str(item.get("text") or "").strip()
-    alone = item.get("source") == "new-grader" and answer in (item.get("options") or [])
+    alone = item.get("source") in WHOLE_OPTIONS and answer in (item.get("options") or [])
     return answer if alone or not question else f"{question} — הוכרע: {answer}"
 
 

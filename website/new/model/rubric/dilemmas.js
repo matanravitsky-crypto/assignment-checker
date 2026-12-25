@@ -9,7 +9,7 @@ export function dilemmaCounts(items) {
 }
 const SCOPE_LABELS = { section: "בסעיף", assignment: "בכל המטלה", course: "הצעה לכל הקורס" };
 export const scopeLabel = (scope) => SCOPE_LABELS[scope] || "";
-const SOURCE_LABELS = { "new-grader": "בודק חדש", lint: "בדיקת המחוון", import: "ייבוא", calibration: "כיול", sample: "עבודה לדוגמה", manual: "של בודק" };
+const SOURCE_LABELS = { chair: "הוועדה", "new-grader": "בודק חדש", lint: "בדיקת המחוון", import: "ייבוא", calibration: "כיול", sample: "עבודה לדוגמה", manual: "של בודק" };
 export const sourceLabel = (source) => SOURCE_LABELS[source] || "";
 // what a card's answer is: the option picked (an index) or my own words, and where it goes: "נוגע לכל הקורס" is a proposal for the
 // course, else a dilemma about a section is decided in that section and any other for the whole assignment. null = nothing answered

@@ -74,7 +74,7 @@ class FakeRoles:
 
     - `texts[role]`: the `text` a role answers (default: a short report that names a submission by number)
     - `merges`: the chair's rubrics, one per merge, in order; then `rubric` (the made-up valid one) every time
-    - `findings`, `methods`: the chair's other two fields; `guesses`, `fixes`: the new grader's (guesses default to two on
+    - `findings`, `methods`, `questions`: the chair's other fields (no open questions by default); `guesses`, `fixes`: the new grader's (guesses default to two on
       section א of the rubric's first question, from the first work it was given)
     - `imported`: the transcription of an imported rubric (a dict of schemas.IMPORT); by default a points table of the
       rubric's own questions and nothing unsure
@@ -93,6 +93,7 @@ class FakeRoles:
         self.texts: dict[str, str] = {}
         self.findings = "# ממצאים\n- קבוצות 11 א: מחסיר איבר משותף, 3 מתוך 5\n"
         self.methods = "# דרכי פתרון\n- קבוצות 11 א: לפי ההגדרה\n"
+        self.questions: list = []
         self.guesses: list[dict] | None = None
         self.fixes: list | None = None
         self.round: dict | None = None
@@ -121,7 +122,8 @@ class FakeRoles:
         if schema == schemas.MERGE:
             with self._lock:
                 r = self.merges.pop(0) if self.merges else self.rubric
-            return {"rubric": copy.deepcopy(r), "findings": self.findings, "methods": self.methods}
+            return {"rubric": copy.deepcopy(r), "findings": self.findings, "methods": self.methods,
+                    "questions": copy.deepcopy(self.questions)}
         if schema == schemas.IMPORT:
             if self.imported is not None:
                 return copy.deepcopy(self.imported)

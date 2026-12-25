@@ -69,6 +69,8 @@ COPIES = (("solutions_md", SOLUTIONS), ("methods", METHODS), ("findings", FINDIN
 WORK_FILES = ("rubric.json", "Rubric.md", "rubric.pdf", "CHANGELOG.md", METHODS)   # בתיקיית העבודה (deliver.from_work)
 SUMMARY = "errors-summary.md"
 NEW_GRADER_SAVED = "new-grader.json"
+CHAIR_QUESTIONS = "chair-questions.json"
+CHAIR_MAX = 6                 # שאלות של היו"ר לאדם, לכל היותר
 MARK = "build.json"           # בתיקיית העבודה: {opened_at, sample, fresh}, מספרים בלבד
 # the council Rubric.md's parts (the retired `rubric` skill's "## §N ..." headings): SKILL.md Step 2 and its token table
 COUNCIL_HEADING = re.compile(r"^#{1,4}[ \t]*§[ \t]*(\d+)(?!\d)", re.MULTILINE)
@@ -218,6 +220,13 @@ def _text(answer, name: str) -> str:
 
 
 # ---------- the prompts that are not in roles.md ----------
+# the ready decisions of a question for a person: of the chair and of the new grader
+_OPTIONS = ("`options` (the 2 or 3 decisions a teaching assistant can choose from, in Hebrew). A chosen option goes into the rubric "
+            "as it is, without `text`, so each is one whole instruction to a grader that stands on its own: what the student did and "
+            "what it costs, such as \"בדיקה על וקטורי מיקום במקום על הפרשים: מורידים 2 (הבנה)\" and \"בדיקה על וקטורי מיקום במקום על "
+            "הפרשים: הערה בלבד\".")
+
+
 def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, y: int, k: int, council: bool) -> str:
     """היו"ר: `merge-rules.md` ו-`format.md` של הסקיל כמו שהם, ואחריהם העובדות של הריצה הזו ומה מחזירים במקום קבצים."""
     rules = skill.section(skill.SKILL / "references" / "merge-rules.md", "# Merging")
@@ -237,13 +246,19 @@ def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, 
         f"- the graders read {y} submissions: every count is out of {y}.",
         "Math only as LaTeX ($\\cap$, $\\mathbb{R}$, $\\times$), never Unicode math symbols; no Markdown (** or backticks) "
         "anywhere in the rubric. מחמיר = רגיל + 1 on every row, capped at the section's points.",
-        "Do not write any file. Return three fields:",
+        "Do not write any file. Return four fields:",
         "- rubric: the whole rubric.json object.",
         f"- findings: errors-summary.md in Hebrew Markdown: per question the most common errors with counts out of {y}, "
         "missing or unreadable submissions by number, rows added, open questions for the lecturer, and one ⚠ line for "
         "every disagreement with Rubric.md.",
         "- methods: Solution methods.md in Hebrew Markdown, from solver.md: the accepted methods per section and what is "
         "outside the course scope, for people and for the grading bot.",
+        f"- questions: the open questions for the lecturer, the ones of `findings` that change points, at most {CHAIR_MAX}, the ones "
+        "that touch the most submissions first; [] when nothing is open. The person sees only this list, with no report next to it. "
+        "Each has `q` (the question's `n` exactly as in the rubric, or \"\" when it is about several questions), `letter` (the "
+        "section's letter, or \"\"), `text` (in Hebrew, one or two short sentences that stand on their own: what is open, and what the "
+        "rubric does now), and " + _OPTIONS + " The first option keeps what the rubric does now. One that changes a row says what it "
+        "replaces, such as \"נמצא פרמטר ולא נכתבה הנקודה: מורידים 3, ולא 2 כמו בטבלה\".",
         "Privacy: refer to a submission only by its 4-digit number. Never write a name, ID number or email, even if a "
         "report has one.",
     ]
@@ -253,7 +268,7 @@ def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, 
 def _again(line: str, r: dict) -> str:
     """מה שמתווסף להוראות של היו"ר כשהתשובה הקודמת נדחתה: השורות של הבדיקה (או של TeX) והמחוון שנדחה."""
     return ("\n## The previous answer was refused\nThe checker said:\n" + line.strip() + "\n"
-            "Return the whole answer again (rubric, findings, methods) with exactly that fixed and everything else as it "
+            "Return the whole answer again (rubric, findings, methods, questions) with exactly that fixed and everything else as it "
             "was. The refused rubric:\n" + json.dumps(r, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -262,10 +277,7 @@ def _new_grader_answer(k: int) -> str:
             "any file and do not return `text`. Return two fields instead. `guesses`: every moment you had to guess, one "
             "item each: `number` (the submission's 4-digit number), `q` (the question's `n` exactly as in rubric.json), "
             "`letter` (the section's letter, or \"\" for the whole question), `text` (what you had to guess and why, in "
-            "Hebrew, one or two short sentences), `options` (the 2 or 3 decisions a teaching assistant can choose from, in Hebrew, "
-            "the one you think is right first. A chosen option goes into the rubric as it is, without `text`, so each is one "
-            "whole instruction to a grader that stands on its own: what the student did and what it costs, such as "
-            "\"בדיקה על וקטורי מיקום במקום על הפרשים: מורידים 2 (הבנה)\" and \"בדיקה על וקטורי מיקום במקום על הפרשים: הערה בלבד\"). "
+            "Hebrew, one or two short sentences), " + _OPTIONS + " The one you think is right is first. "
             "The same question in several submissions is one item. `fixes`: the list \"תיקונים מוצעים למחוון\", only edits that no "
             "guess of yours already asks about, at most 5, each with `q`, `letter`, `text` (one concrete edit, in Hebrew) and "
             "`options` as above (what the grader would then do, the edit's own answer first). Both lists empty when you could "
@@ -319,6 +331,7 @@ class _Run:
         self._solutions()
         asked = self._committee()
         r, rendered = self._merge(fresh=asked)
+        self._chair_questions(r)
         self._new_grader(r)
         return self._to_draft(r, rendered)
 
@@ -532,7 +545,7 @@ class _Run:
                 if asked > MERGE_RETRIES:
                     raise BuildFailed(NOT_MERGED.format(n=asked, line=line))
                 self._stopped()
-                for p in (self.agents / NEW_GRADER_SAVED, self.agents / "new-grader.md"):   # read another rubric
+                for p in (self.agents / NEW_GRADER_SAVED, self.agents / "new-grader.md", self.agents / CHAIR_QUESTIONS):   # of another rubric
                     p.unlink(missing_ok=True)
                 self.job.step("merge", asked + 1, MERGE_RETRIES + 1, "היו\"ר מאחד את הדוחות למחוון")
                 answer = self.role(base + extra, inputs, schemas.MERGE, model=grade.default_model(), tools="Read")
@@ -564,7 +577,7 @@ class _Run:
 
     def _take(self, answer) -> dict:
         """תשובה של היו"ר לתיקיית העבודה, בלי פרטים של אדם: `rubric.json` (עם התאריך, שם הקורס, המטלה והסמסטר, והסך מהניקוד),
-        `agents/errors-summary.md`, `Solution methods.md`."""
+        `agents/errors-summary.md`, `Solution methods.md`, ו-`agents/chair-questions.json` (השאלות שלו לאדם)."""
         answer = answer if isinstance(answer, dict) else {}
         r = answer.get("rubric")
         r = dict(privacy.scrub_all(r, self.names)) if isinstance(r, dict) else {}
@@ -579,8 +592,32 @@ class _Run:
             r["max_grade"] = int(total)
         self._write(self.agents / SUMMARY, str(answer.get("findings") or ""))
         self._write(self.w / METHODS, str(answer.get("methods") or ""))
+        questions = self._asked(answer.get("questions"))[:CHAIR_MAX]
+        atomic.write_atomic(self.agents / CHAIR_QUESTIONS, json.dumps(questions, ensure_ascii=False, indent=1))
         atomic.write_atomic(self.w / "rubric.json", json.dumps(r, ensure_ascii=False, indent=2) + "\n")
         return r
+
+    def _asked(self, raw) -> list[dict]:
+        """שאלות לאדם מתשובה של תפקיד, `{q, letter, text, options}`: בלי פרטים של אדם ובלי שאלה בלי נוסח."""
+        got = []
+        for x in raw if isinstance(raw, list) else []:
+            x = {"text": x} if isinstance(x, str) else x if isinstance(x, dict) else {}      # a string: an answer saved before 2026-12-25
+            q, letter, text = (privacy.scrub(str(x.get(k) or ""), self.names).strip() for k in ("q", "letter", "text"))
+            if text:
+                got.append({"q": q, "letter": letter, "text": text, "options": self._options(x.get("options"))})
+        return got
+
+    def _item(self, r: dict, source: str, x: dict, **more) -> dict:
+        """שאלה כדילמה של הסעיף שלה ב-`r`, או של כל השאלה / כל המטלה."""
+        q, letter = self._place(r, x["q"], x["letter"])
+        return {"source": source, "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
+                "text": x["text"], "options": x["options"], **more}
+
+    def _chair_questions(self, r: dict) -> None:
+        """מה שהיו"ר השאיר פתוח למרצה, כדילמות: מי שעובד מהאתר לא פותח את findings.md. שאלה זהה לא נוספת פעמיים."""
+        items = [self._item(r, "chair", x) for x in self._asked(_read_json(self.agents / CHAIR_QUESTIONS))]
+        if items:
+            dilemmas.add(self.a_dir, items)
 
     def _render(self, r: dict) -> None:
         """`Rubric.md` ו-`rubric.pdf` לתיקיית העבודה (השמות של `deliver.from_work`), דרך `pdf.render` בתיקייה זמנית."""
@@ -625,22 +662,10 @@ class _Run:
         raw = raw if isinstance(raw, dict) else {}
         guesses = []
         for g in raw.get("guesses") or []:
-            if not isinstance(g, dict):
-                continue
-            text = privacy.scrub(str(g.get("text") or ""), self.names).strip()
-            number = str(g.get("number") or "").strip()
-            if text:
-                guesses.append({"number": number if re.fullmatch(r"\d{1,6}", number) else "",
-                                "q": privacy.scrub(str(g.get("q") or ""), self.names).strip(),
-                                "letter": privacy.scrub(str(g.get("letter") or ""), self.names).strip(), "text": text,
-                                "options": self._options(g.get("options"))})
-        fixes = []
-        for f in raw.get("fixes") or []:
-            f = {"text": f} if isinstance(f, str) else f if isinstance(f, dict) else {}      # a string: an answer saved before 2026-12-25
-            q, letter, text = (privacy.scrub(str(f.get(k) or ""), self.names).strip() for k in ("q", "letter", "text"))
-            if text:
-                fixes.append({"q": q, "letter": letter, "text": text, "options": self._options(f.get("options"))})
-        return {"guesses": guesses, "fixes": fixes}
+            number = str(g.get("number") or "").strip() if isinstance(g, dict) else ""
+            guesses += [{"number": number if re.fullmatch(r"\d{1,6}", number) else "", **x}
+                        for x in (self._asked([g]) if isinstance(g, dict) else [])]
+        return {"guesses": guesses, "fixes": self._asked(raw.get("fixes"))}
 
     def _options(self, raw) -> list[str]:
         """ההכרעות המוכנות של ניחוש, נקיות ובלי כפולות: שתיים או שלוש, או אף אחת (הכרעה יחידה היא לא בחירה)."""
@@ -668,16 +693,13 @@ class _Run:
     def _dilemmas(self, answer: dict, r: dict) -> list[dict]:
         """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף, `work` = העבודה שבה הוא עלה), עם ההכרעות
         המוכנות שלו. תיקון מוצע בסעיף שיש בו ניחוש הוא אותה שאלה שוב: הוא נשאר בדוח של הבודק החדש ולא נשאל פעמיים."""
-        placed = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
-        seen = Counter(where for where, _ in placed)
-        items = [{"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
-                  "seen": seen[(q, letter)], "text": g["text"], "options": g.get("options") or [],
-                  "work": g.get("number") or ""} for (q, letter), g in placed]
+        guesses = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
+        seen = Counter(where for where, _ in guesses)
+        items = [self._item(r, "new-grader", g, seen=seen[where], work=g.get("number") or "") for where, g in guesses]
         for fix in answer.get("fixes") or []:
-            q, letter = self._place(r, fix.get("q") or "", fix.get("letter") or "")
+            q, letter = self._place(r, fix["q"], fix["letter"])
             if not (q and (q, letter) in seen):
-                items.append({"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
-                              "text": fix["text"], "options": fix.get("options") or []})
+                items.append(self._item(r, "new-grader", fix))
         return items
 
     # --- the draft
@@ -745,7 +767,7 @@ _RULER = re.compile(r"[|:\-\s]+")
 
 def _bare(line: str) -> str:
     """שורה של רשימה או של טבלה, בלי הסימנים: "- x" -> "x", "| a | 3/5 |" -> "a — 3/5"."""
-    line = line.strip()
+    line = line.strip().replace("**", "")
     if line.startswith("|"):
         return " — ".join(c.strip() for c in line.strip("|").split("|") if c.strip())
     return line.lstrip("-*• ").strip()
@@ -753,6 +775,18 @@ def _bare(line: str) -> str:
 
 def _clip(text: str, n: int = 320) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def _most_common(findings: list[str], y: int) -> list[str]:
+    """השורות עם מספרים בממצאים, הנפוצות קודם (3/9 לפני 2/9, מתוך `y` העבודות שנקראו; שבר אחר הוא מתמטיקה), וכל אחת עם השאלה שהיא נכתבה תחתיה: "(ב) ..." לא מובנת לבד."""
+    got, under = [], ""
+    for line in findings:
+        if line.startswith("#"):
+            under = re.sub(r"\s*\([\d.]+[^)]*\)\s*$", "", line.strip("# ").strip()) if line.startswith("##") else ""
+        elif _LISTED.match(line) and re.search(r"\d", line) and "⚠" not in line and not _RULER.fullmatch(line.strip()):
+            seen = [int(n) for n in re.findall(rf"(?<![\d/])(\d+)\s*(?:/|מתוך)\s*{y}(?![\d/])", line)]
+            got.append((-max((n for n in seen if n <= y), default=0), f"{under} {_bare(line)}" if re.search(r"\d", under) else _bare(line)))
+    return [text for _, text in sorted(got, key=lambda x: x[0])]
 
 
 def _deduction(value) -> int:
@@ -778,17 +812,17 @@ def report(work: Path, r: dict) -> list[str]:
     if heavy:
         lines.append("הניכויים הכבדים: " + "; ".join(f"{d} ({n} {letter}, {reg})" for _, d, n, letter, reg in heavy))
     findings = _read_text(work / "agents" / SUMMARY).splitlines()
-    common = [l for l in findings if _LISTED.match(l) and re.search(r"\d", l) and "⚠" not in l
-              and not _RULER.fullmatch(l.strip())]
-    lines += [f"שווה לדעת: {_clip(_bare(l))}" for l in common[:2]]
+    lines += [f"שווה לדעת: {_clip(l)}" for l in _most_common(findings, len(manifest.get("sample") or []))[:2]]
+    asked = len(_read_json(work / "agents" / CHAIR_QUESTIONS) or [])
+    council_asked = f"הוועדה השאירה {asked} שאלות פתוחות, והן עכשיו דילמות. " if asked else ""
     saved = _read_json(work / "agents" / NEW_GRADER_SAVED)
     listed = manifest.get("pages") or {}
     if isinstance(saved, dict):
         g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
-        lines.append(f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, השאלות שעלו מהם הן עכשיו דילמות" if g or f
-                     else "הבודק החדש בדק את המחוון בלי לנחש")
+        lines.append(council_asked + f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, השאלות שעלו מהם הן עכשיו דילמות" if g or f
+                     else council_asked + "הבודק החדש בדק את המחוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
-        lines.append(NO_NEW_GRADER)
+        lines.append(council_asked + NO_NEW_GRADER)
     council = _read_text(work / "inputs" / COUNCIL)
     if council:                                      # ⚠ is a difference from the council's Rubric.md: without one there is none to tell
         lines += [_clip(_bare(l)) for l in findings if "⚠" in l][:2]

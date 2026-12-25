@@ -10,7 +10,7 @@ test("dilemmaCounts, the labels and what a card's answer is", () => {
   assert.strictEqual(NM.scopeLabel("section"), "בסעיף");
   assert.strictEqual(NM.scopeLabel("assignment"), "בכל המטלה");
   assert.strictEqual(NM.scopeLabel("x"), "");
-  for (const s of ["new-grader", "lint", "import", "calibration", "sample", "manual"]) assert.ok(NM.sourceLabel(s), s);
+  for (const s of ["chair", "new-grader", "lint", "import", "calibration", "sample", "manual"]) assert.ok(NM.sourceLabel(s), s);
   assert.strictEqual(NM.sourceLabel("zzz"), "");
   const sec = { section: { q: "קבוצות 11", letter: "א" }, options: ["כן", "לא"] }, free = { section: null, options: [] };
   assert.deepStrictEqual(NM.dilemmaDecision({ pick: "1" }, sec), { text: "לא", scope: "section" });

@@ -126,7 +126,7 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
                 "questions": ["האם להעלות את הניקוד של הסעיף? (הניקוד משתנה רק בעורך הטבלה)"]}
     if "rubric" in props:
         return {"rubric": _made_up_rubric(_labels_of(prompt)), "findings": "# ממצאים\n- חיתוך בלי נימוק, 3 מתוך 5\n",
-                "methods": "# דרכי פתרון\n- לפי ההגדרה\n"}
+                "methods": "# דרכי פתרון\n- לפי ההגדרה\n", "questions": []}
     if "guesses" in props:
         import json
         names = [Path(p).name for p in inputs]

@@ -67,7 +67,7 @@ def test_a_build_runs_to_dilemmas_with_a_fake_claude(server, buildable, fake_cla
     assert got["draft"]["step"] == "dilemmas" and got["draft"]["kind"] == "built" and got["draft"]["y"] == 5
     assert got["draft"]["by"] == "מתן" and got["dilemmas"]["open"] >= 1 and got["lock"] is None
     assert (draft.draft_dir(buildable) / paths.RUBRIC_JSON).is_file()
-    assert ["findings", "methods", "rubric"] in fake_claude.calls and ["guesses", "fixes"] in [sorted(c, reverse=True) for c in fake_claude.calls]
+    assert ["findings", "methods", "questions", "rubric"] in fake_claude.calls and ["guesses", "fixes"] in [sorted(c, reverse=True) for c in fake_claude.calls]
     assert threading.get_ident() not in fake_claude.threads and fake_claude.threads    # the roles ran on the job's own thread
     assert (draft.draft_dir(buildable) / paths.RUBRIC_JSON).read_text(encoding="utf-8").count("דף קבוצות 11") >= 1
 
