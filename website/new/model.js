@@ -1679,7 +1679,7 @@
   // ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; Plan B Task 12, item 19) ----------
   const SAMPLE_COST = "≈ $0.6–1.1 לעבודה";              // rubric.samples.COST: shown before the click (ruling 12: whoever clicks pays)
   // the yes before a run: the cost first, then how many works and that nothing is saved
-  const samplesAsk = (n) => `${SAMPLE_COST} מהמנוי של Claude שלך, בערך דקה עד שתיים לעבודה. שום דבר לא נשמר בתיקיית המטלה ושום ציון לא נכתב.\n\nלבדוק ${Number(n) === 1 ? "עבודה אחת" : `${n} עבודות`} לפי הטיוטה?`;
+  const samplesAsk = (n) => `${SAMPLE_COST} מהמנוי של Claude שלך, בערך 3–4 דקות לכולן ביחד. שום דבר לא נשמר בתיקיית המטלה ושום ציון לא נכתב.\n\nלבדוק ${Number(n) === 1 ? "עבודה אחת" : `${n} עבודות`} לפי הטיוטה?`;
   // a sample whose grading would ask a person: a part that cannot be read (unsure), a reason to look, or not graded at all
   const sampleFlagged = (r) => !!(r && (String(r.review || "").trim() || (Array.isArray(r.unsure) && r.unsure.some(Boolean)) || String(r.not_graded || "").trim()));
   // the works of a sample run (results of GET samples), by number only: [{number, grade, flagged, notes}]

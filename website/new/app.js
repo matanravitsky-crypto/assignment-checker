@@ -1339,7 +1339,7 @@
     if (j.running && j.kind === "samples") {
       const line = j.message || "בודקים עבודות לדוגמה…";
       const bar = j.total ? `<progress max="${esc(j.total)}" value="${esc(j.current)}" aria-label="${esc(line)}"></progress>` : "";
-      const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: הבדיקה נעצרת אחרי העבודה שנבדקת עכשיו, ומה שכבר נבדק נשאר.</p>`
+      const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: העבודות שכבר התחילו מסתיימות ונשמרות, ואחרות לא מתחילות.</p>`
         : `<div class="rb-acts"><button class="btn secondary small" data-act="sm-stop" ${S.rb.busy ? "disabled" : ""}>עצירה</button></div>`;
       return `${head}<div class="banner" role="status">${ICON.spin}<div>${esc(line)}</div></div>${bar}${stop}
         <p class="hint">אפשר לצאת מהעמוד: הבדיקה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
@@ -1430,7 +1430,7 @@
   const smStop = () => rbDo("stop", async (A) => {
     const got = await NA.rubricStop(A);
     S.rb.stopAsked = !!got.stopped;
-    toast(got.stopped ? "העצירה התבקשה: הבדיקה נעצרת אחרי העבודה שנבדקת עכשיו." : "שום בדיקה לא רצה כאן.", got.stopped ? undefined : ICON.warn);
+    toast(got.stopped ? "העצירה התבקשה: העבודות שכבר התחילו מסתיימות ונשמרות." : "שום בדיקה לא רצה כאן.", got.stopped ? undefined : ICON.warn);
   });
   const smKey = (i) => `${S.sm.open}|${i}`;                             // a remark typed belongs to its work and its question
   function smRemark(i) {

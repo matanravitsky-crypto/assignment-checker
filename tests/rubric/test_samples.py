@@ -4,6 +4,7 @@ import copy
 import csv
 import json
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -177,7 +178,7 @@ def test_the_teams_work_on_other_works_meanwhile_does_not_touch_the_samples(assi
     monkeypatch.setattr(grade, "grade_offline", team)
     got, job = run(assignment, fake_ask, numbers=["0001", "0002"])
     v = samples.view(assignment)
-    assert calls == ["0001", "0002"] and job.phase == "done" and v["touched"] is False and "error" not in v
+    assert sorted(calls) == ["0001", "0002"] and job.phase == "done" and v["touched"] is False and "error" not in v
     assert [r["number"] for r in samples.results(assignment)] == ["0001", "0002"]
 
 
@@ -240,7 +241,7 @@ def test_a_work_that_failed_does_not_stop_the_others(assignment, built_draft, fa
         if len(calls) == 2:
             raise grade.GradingError("Claude לא החזיר תשובה.")
         return fake_ask(req)
-    got, _ = run(assignment, ask, numbers=["0001", "0002", "0003"])
+    got, _ = run(assignment, ask, numbers=["0001", "0002", "0003"], parallel=1)
     v = samples.view(assignment)
     assert [r["number"] for r in samples.results(assignment)] == ["0001", "0003"]
     assert v["failed"] == {"0002": "Claude לא החזיר תשובה."} and v["count"] == 2 and got["failed"] == v["failed"]
@@ -255,13 +256,29 @@ def test_the_quota_stops_the_run(assignment, built_draft, fake_ask):
     assert job.limit is True and samples.results(assignment) == []
 
 
+def test_the_samples_run_together_and_what_ended_before_the_quota_is_kept(assignment, built_draft, fake_ask):
+    together, calls = threading.Barrier(samples.N, timeout=20), []
+
+    def ask(req):
+        together.wait()                                                  # passes only when all of them are being graded at once
+        calls.append(1)
+        if len(calls) == 2:
+            raise grade.GradingError("You've hit your usage limit")
+        return fake_ask(req)
+    job = Job("samples", "k")
+    with pytest.raises(grade.ClaudeLimit, match="אחרי 4 עבודות"):
+        samples.run_samples(assignment, job, by="מתן", ask=ask, model="m")
+    got = [r["number"] for r in samples.results(assignment)]
+    assert job.limit is True and len(got) == 4 and got == sorted(got) == samples._run_of(assignment)["done"]
+
+
 def test_a_stop_ends_the_run_after_the_work_that_runs(assignment, built_draft, fake_ask):
     job = Job("samples", "k")
 
     def ask(req):
         job.stop.set()                                                   # "עצירה" while the first work is graded
         return fake_ask(req)
-    got = samples.run_samples(assignment, job, by="מתן", ask=ask, model="m")
+    got = samples.run_samples(assignment, job, by="מתן", ask=ask, model="m", parallel=1)
     assert len(got["numbers"]) == samples.N and [r["number"] for r in samples.results(assignment)] == got["numbers"][:1]
     assert got["stopped"] is True and samples.view(assignment)["stopped"] is True
 

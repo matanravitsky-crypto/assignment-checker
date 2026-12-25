@@ -20,7 +20,8 @@
   הבדיקה של העבודות האלה בזמן הריצה.
 
 הריצה היא עבודת רקע משלה (`new_jobs`, סוג "samples"), בחוט שלה; היא לא כותבת לטיוטה ולא לוקחת את הנעילה שלה (רק קוראת),
-ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). `job.stop` עוצר אחרי העבודה שרצה; המכסה של Claude עוצרת עם
+ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). העבודות נבדקות במקביל (`PARALLEL`). `job.stop` לא מתחיל
+עבודות חדשות, ומה שכבר רץ מסתיים ונשמר; המכסה של Claude עוצרת עם
 `grade.ClaudeLimit` (ו-`job.limit`), ומה שכבר נבדק נשאר.
 """
 from __future__ import annotations
@@ -28,6 +29,8 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
@@ -42,6 +45,7 @@ FOLDER = "samples"                          # בתוך תיקיית העבודה
 RUN = "run.json"
 NO_DRAFT = "אין טיוטה של מחוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
 NONE_LEFT = "אין עבודות לבדוק: עוד לא נמשכו עבודות"
+PARALLEL = 5                                     # כולן ביחד: 5 עבודות בזמן של אחת (הבדיקה הרגילה: grade.DEFAULT_PARALLEL)
 NOT_FRESH = "המחוון שהבדיקה קוראת לא נבנה מהטבלה האחרונה, ולכן לא בודקים לפיו עבודות לדוגמה. "
 TOUCHED = ("בזמן שהעבודות לדוגמה נבדקו השתנו קבצי הבדיקה של אחת מהן (ציון, הערות, קובץ מסומן או \"לקחתי\"; אולי בדיקה "
            "אמיתית שלה, כאן או במחשב אחר). התוצאות נשמרו, אבל כדאי לבדוק מה השתנה")
@@ -183,8 +187,9 @@ def _result(n: str, note: dict, ctx, names: list[str]) -> dict:
     return privacy.scrub_all(out, names)
 
 
-def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, ask=None, model: str | None = None) -> dict:
-    """Grades `numbers` (default `pick`) by the draft, one after the other, on the job's own thread. `ask`/`model`: as in
+def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, ask=None, model: str | None = None,
+                parallel: int = PARALLEL) -> dict:
+    """Grades `numbers` (default `pick`) by the draft, `parallel` at a time (a work takes 2-3 minutes). `ask`/`model`: as in
     `grade.grade_offline` (None = the real Claude of this computer, with the zoom pass). Returns {numbers, graded, failed,
     stopped}. ValueError (no draft, a number with no work, nothing left), `draft.Busy`, `SamplesTouched` (results kept, marked
     `touched`), `grade.ClaudeLimit`."""
@@ -223,30 +228,45 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
            "model": model or grade.default_model(), "done": [], "failed": {}, "stopped": False, "finished": False}
     _write_run(out, run)
     failure: Exception | None = None
-    try:
-        for i, n in enumerate(numbers):
-            if job.stop.is_set():
-                run["stopped"] = True
-                break
-            job.step("grading", i, total, f"בודקים את עבודה {n} לפי הטיוטה ({i + 1} מתוך {total})")
+    halt = threading.Event()                                       # the quota or a missing key: the works not started yet are not
+
+    def one(n: str):
+        if job.stop.is_set() or halt.is_set():
+            return None
+        return grade.grade_offline(a_dir, n, ctx, ask=ask, model=model)
+
+    def told() -> None:
+        ready = len(run["done"]) + len(run["failed"])
+        job.step("grading", ready, total, f"בודקים {total} עבודות לפי הטיוטה, ביחד: {ready} מוכנות" if total > 1
+                 else f"בודקים את עבודה {numbers[0]} לפי הטיוטה")
+    told()
+    with ThreadPoolExecutor(max_workers=max(1, min(parallel, total))) as pool:
+        futures = {pool.submit(one, n): n for n in numbers}
+        for fut in as_completed(futures):                          # every one is read, also after a failure: a work already paid for is kept
+            n = futures[fut]
             try:
-                note, marked = grade.grade_offline(a_dir, n, ctx, ask=ask, model=model)
-            except grade.NoApiKey:
-                raise
+                got = fut.result()
+                if got is None:
+                    run["stopped"] = run["stopped"] or job.stop.is_set()
+                    continue
+                note, marked = got
+                atomic.write_json_atomic(out / f"{n}.json", _result(n, note, ctx, every.get(n, [])))
+                atomic.write_atomic(out / f"{n}.pdf", marked)
+                run["done"] = [x for x in numbers if x in run["done"] or x == n]
+            except grade.NoApiKey as e:
+                halt.set()
+                failure = failure or e
             except Exception as e:  # noqa: BLE001 - one work that failed does not stop the others (as in grade_assignment)
                 if grade.is_limit(str(e)):
-                    job.limit = True
-                    raise grade.ClaudeLimit(f"המכסה של Claude נגמרה אחרי {len(run['done'])} עבודות לדוגמה. "
-                                            f"אפשר להריץ שוב כשהיא מתחדשת. ({e})") from e
-                run["failed"][n] = privacy.scrub(str(e) or type(e).__name__, every.get(n, []))
-                _write_run(out, run)
-                continue
-            atomic.write_json_atomic(out / f"{n}.json", _result(n, note, ctx, every.get(n, [])))
-            atomic.write_atomic(out / f"{n}.pdf", marked)
-            run["done"].append(n)
+                    halt.set()
+                    job.limit, failure = True, failure or e
+                else:
+                    run["failed"][n] = privacy.scrub(str(e) or type(e).__name__, every.get(n, []))
             _write_run(out, run)
-    except Exception as e:  # noqa: BLE001 - told below, after the check of the folder
-        failure = e
+            told()
+    if job.limit and failure is not None:
+        failure = grade.ClaudeLimit(f"המכסה של Claude נגמרה אחרי {len(run['done'])} עבודות לדוגמה. "
+                                    f"אפשר להריץ שוב כשהיא מתחדשת. ({failure})")
     touched = _grading_state(a_dir, numbers) != before
     if failure is not None:
         run["error"] = str(failure) or type(failure).__name__
