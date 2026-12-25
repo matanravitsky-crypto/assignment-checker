@@ -2779,8 +2779,8 @@ def context_fingerprint(assignment_dir: Path) -> str:
     reworded universal rule or a reworded course-rules text does not change it and two computers on different code agree:
     the questions (label, points, criteria, deductions), max_grade, the rubric text before the universal rules are added
     (the details' rubric notes and the pedagogy folder), the details' RAW grading_options (as stored, not filled with the
-    defaults), grading_instructions and moodle_grade, the submission rules, the course settings' data (settings_for without
-    its "at"/"by"), the official solution's sha256 (always counted, sent or not), the lecturer's key (points, sha256 of its text
+    defaults), grading_instructions and moodle_grade, the submission rules, the course settings as stored in the
+    folder (course_rules.stored_for: no defaults of this code, no "at"/"by"), the official solution's sha256 (always counted, sent or not), the lecturer's key (points, sha256 of its text
     and of each file). The instructions of one run are not in it. grade_assignment writes it into every note as `rubric_fp`;
     rubric/stale.py compares it with the notes. Reads files, writes nothing, never calls Claude; OSError if a file is unreadable."""
     assignment_dir = Path(assignment_dir)
@@ -2790,7 +2790,7 @@ def context_fingerprint(assignment_dir: Path) -> str:
     notes = str(rubric.get("notes") or "") if isinstance(rubric, dict) and rubric.get("questions") else rubric if isinstance(rubric, str) else ""
     key = ctx.official_key
     solution = assignment_dir / SOLUTION
-    settings = {k: v for k, v in course_rules.settings_for(assignment_dir).items() if k not in ("at", "by")}
+    settings = course_rules.stored_for(assignment_dir)
     material = {
         "questions": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                       for q in ctx.questions],

@@ -74,6 +74,22 @@ def read(course_dir: Path) -> dict:
     return {**_overlay(DEFAULT, data), "at": data.get("at") or None, "by": data.get("by") or None}
 
 
+def stored(course_dir: Path) -> dict:
+    """The newest saved settings exactly as the file holds them (without "at" and "by"), or {} when nothing was saved: read()
+    without the code's DEFAULT laid under it. The fingerprint of the grading material (grade.context_fingerprint) hashes this, so
+    a setting that a later version of the code adds does not change it."""
+    folder = Path(course_dir) / paths.COURSE_SETTINGS
+    newest = None
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        data = atomic.read_json(path, None)
+        if not isinstance(data, dict):
+            continue
+        key = (_when(data.get("at")), path.stem)
+        if newest is None or key > newest[0]:
+            newest = (key, data)
+    return {k: v for k, v in (newest[1] if newest else {}).items() if k not in ("at", "by")}
+
+
 def _num(v) -> bool:
     return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
 

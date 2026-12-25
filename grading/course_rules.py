@@ -132,6 +132,15 @@ def settings_for(assignment_dir: Path) -> dict:
     return course_settings.read(assignment_dir.parent)
 
 
+def stored_for(assignment_dir: Path) -> dict:
+    """What settings_for reads, as it is stored (no DEFAULT laid under it, no "at"/"by"): the same folder rules, for the
+    fingerprint of the grading material (grade.context_fingerprint)."""
+    assignment_dir = Path(assignment_dir).resolve()
+    if not (assignment_dir / paths.TO_GRADE).is_dir() and (assignment_dir / FROZEN).is_file():
+        return {k: v for k, v in settings_for(assignment_dir).items() if k not in ("at", "by")}   # the frozen copy is already as stored
+    return course_settings.stored(assignment_dir.parent)
+
+
 def for_assignment(assignment_dir: Path) -> str:
     """The block for this assignment folder (text of settings_for): "" when its course has no settings. NO_POINTS when
     its students get only comments (grades.feedback_only: the course's mode "none", from the frozen copy in a package,

@@ -182,3 +182,17 @@ def test_an_unreadable_file_leaves_the_notes_unknown_and_never_fails_the_run(ass
     monkeypatch.setattr(grade, "context_fingerprint", boom)
     note = graded(assignment, fake_ask)
     assert "rubric_fp" not in note and note["points"]
+
+
+def test_the_course_settings_count_as_stored_not_as_the_code_defaults_them(assignment, monkeypatch):
+    # ruling T14-settings: a new course-setting key added to the code's DEFAULT does not move it, a stored change does
+    before = grade.context_fingerprint(assignment)
+    monkeypatch.setattr(course_settings, "DEFAULT", {**course_settings.DEFAULT, "a_new_setting_of_main": 1})
+    assert grade.context_fingerprint(assignment) == before
+    course_settings.save(assignment.parent, "בודקת", {"level": "strict"})
+    stored = grade.context_fingerprint(assignment)
+    assert stored != before
+    monkeypatch.setattr(course_settings, "DEFAULT", {**course_settings.DEFAULT, "another_new_setting": 2})
+    assert grade.context_fingerprint(assignment) == stored
+    course_settings.save(assignment.parent, "בודקת", {"level": "normal"})
+    assert grade.context_fingerprint(assignment) not in (before, stored), "a stored change, even back to the default level, is a change"
