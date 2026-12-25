@@ -747,6 +747,22 @@ def test_a_string_rubric_moves_to_notes(server, root):
     assert read_info(root)["rubric"] == {"notes": "טקסט", "questions": [{"label": l, "points": 20} for l in LABELS]}
 
 
+def test_a_rubric_by_section_shows_each_question_with_the_sum_of_its_sections(server, root):
+    # every assignment of the team is like this: until 2026-12-25 the screen said none of its questions had points
+    rows = [{"label": "11א", "points": 5}, {"label": "11ב", "points": 7.5}, {"label": "קבוצות 12", "points": 20}] + [{"label": l, "points": 20} for l in LABELS[2:]]
+    write_info(root, {**read_info(root), "rubric": {"questions": rows}})
+    got = get_details(server)[1]
+    assert [(p["points"], p["from"]) for p in got["points"]] == [(12.5, "rubric")] + [(20, "rubric")] * 4
+    assert got["points"][0]["parts"] == [{"label": "11א", "points": 5}, {"label": "11ב", "points": 7.5}] and "parts" not in got["points"][1]
+    # details of the rubric-builder skill have no `questions`: they are read from the rows, and only shown
+    d = {k: v for k, v in read_info(root).items() if k != "questions"}
+    write_info(root, {**d, "rubric": {"questions": [{"label": l, "points": 25} for l in ("1א", "1ב", "2", "10א")]}})
+    got = get_details(server)[1]
+    assert got["questions"] == [{"sheet": "", "numbers": [1, 2, 10]}] and [(p["label"], p["points"]) for p in got["points"]] == [("1", 50), ("2", 25), ("10", 25)]
+    st, got = post_details(server, rules=["PDF אחד"])
+    assert st == 200 and "questions" not in read_info(root) and len(read_info(root)["rubric"]["questions"]) == 4
+
+
 def test_points_keep_the_rest_of_each_question_and_follow_the_questions(server, root):
     rubric = {"notes": "הערות", "source": "ידני",
               "questions": [{"label": l, "points": 20, **({"criteria": "נימוק מלא", "deductions": [{"text": "חסר נימוק", "points": 2}]}

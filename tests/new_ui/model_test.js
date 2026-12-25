@@ -2191,6 +2191,10 @@ test("detailsBody never sends points when a key or a rubric holds them", () => {
 test("detailsCheck: the server's rules, in Hebrew", () => {
   const d = NM.detailsDraft(view5);
   assert.ok(NM.detailsCheck({ ...d, questions: [{ sheet: "דף", numbers: [1, 1] }] }).includes("כפול"));
+  // the questions of an older rubric have no sheet's name: shown, not sent, so they do not stop the save of the rules
+  const old = { questions: [{ sheet: "", numbers: [1, 2] }], rules: [], maxGrade: 100, points: [{ label: "1", points: 50 }, { label: "2", points: 50 }], pedagogyRubric: true };
+  assert.strictEqual(NM.detailsCheck({ ...NM.detailsDraft(old), rules: ["PDF אחד"] }, old), "");
+  assert.ok(NM.detailsCheck({ ...NM.detailsDraft(old), questions: [{ sheet: "", numbers: [1] }] }, old).includes("שם הדף"));
   assert.ok(NM.detailsCheck({ ...d, points: [0.3, 20, 20, 20, 20] }));
   assert.ok(NM.detailsCheck({ ...d, maxGrade: 0 }));
   assert.ok(NM.detailsCheck({ ...d, questions: [] }));

@@ -316,7 +316,8 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             _imported_check(a_dir, state)
             _refuse_unrendered(a_dir, state)
             delivered = deliver.deliver(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), by=by,
-                                        confirm_points=confirm_points, line=line, grading_now=grading_now)["delivered"]
+                                        confirm_points=confirm_points, line=line, grading_now=grading_now,
+                                        by_section=True)["delivered"]
         result: dict = {"delivered": delivered, "line": line, "skill": None}
         moodle_id = (grade.read_details(a_dir) or {}).get("id")
         if moodle_id:

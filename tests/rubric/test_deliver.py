@@ -7,7 +7,7 @@ import pytest
 
 import activity_log
 from grading import grade
-from moodle import paths
+from moodle import grades, paths
 from rubric import deliver, skill
 from rubric import __main__ as cli
 
@@ -156,6 +156,73 @@ def test_a_yes_for_the_points_does_not_change_which_labels_the_details_have(assi
     assert [q["label"] for q in after["rubric"]["questions"]] == [A_LABEL, B_LABEL]
     assert after["rubric"]["questions"][0]["criteria"] == "קריטריון" and after["rubric"]["notes"] == "הערה"
     assert after["id"] == "99000001" and after["max_grade"] == 100
+
+
+# ---------- the questions of the details by section (the site's approval; 2026-12-25) ----------
+def _in_sections(d: Path, parts=(("א", 20), ("ב", 30))) -> Path:
+    """The first question of the draft `d` in sections: 50 points as 20 and 30."""
+    r = json.loads(read(d / "rubric.json"))
+    one = r["questions"][0]["sections"][0]
+    r["questions"][0]["sections"] = [{**copy.deepcopy(one), "letter": letter, "points": p} for letter, p in parts]
+    (d / "rubric.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+    return d
+
+
+def test_the_sites_approval_writes_the_questions_by_section(assignment, draft_files):
+    files = deliver.from_draft(_in_sections(draft_files))
+    out = deliver.deliver(assignment, files, by="מתן", by_section=True)
+    want = {A_LABEL + "א": 20, A_LABEL + "ב": 30, B_LABEL: 50}                    # one section: the question stays one row
+    assert details_points(assignment) == want and out["points"] == want and list(want) == list(details_points(assignment))
+    assert {q.label: q.points for q in grade.load_context(assignment, send_solution=False).questions} == want
+    assert activity_log.read(assignment, "rubric_delivered")[-1]["points"] == want
+    d = grade.read_details(assignment)
+    assert d["points_confirmed"]["by"] == "מתן" and d["questions"] == [{"sheet": "קבוצות", "numbers": [11, 12]}] and d["id"] == "99000001"
+    deliver.deliver(assignment, files, by="מתן", by_section=True)                  # again: the same rows
+    assert details_points(assignment) == want
+    _in_sections(draft_files, (("א", 10), ("ב", 15), ("ג", 25)))                 # another cut of the question, nothing graded yet
+    deliver.deliver(assignment, files, by="מתן", by_section=True, confirm_points=0)
+    assert details_points(assignment) == {A_LABEL + "א": 10, A_LABEL + "ב": 15, A_LABEL + "ג": 25, B_LABEL: 50}
+
+
+def test_details_with_no_points_yet_get_the_rows_of_the_rubric(assignment, draft_files):
+    d = grade.read_details(assignment)
+    del d["rubric"]
+    (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    deliver.deliver(assignment, deliver.from_draft(_in_sections(draft_files)), by="מתן", by_section=True)
+    assert details_points(assignment) == {A_LABEL + "א": 20, A_LABEL + "ב": 30, B_LABEL: 50}
+
+
+@pytest.mark.parametrize("why", ["the skill", "graded", "written by hand", "the key", "halves", "no letters"])
+def test_the_questions_stay_as_they_are_when_they_cannot_be_by_section(assignment, draft_files, why):
+    files, by_section = deliver.from_draft(_in_sections(draft_files)), why != "the skill"      # python -m rubric deliver: as it always was
+    if why == "graded":
+        grades.update_own(assignment, "0001", {"grade": "90", "feedback": "", "graded_by": "מתן", "graded_at": "2026-12-25T10:00:00"}, who="מתן")
+    if why == "written by hand":
+        d = grade.read_details(assignment)
+        d["rubric"]["questions"][0]["criteria"] = "קריטריון"
+        (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    if why == "the key":
+        (assignment / paths.OFFICIAL_KEY_TEXT).write_text("המכוון", encoding="utf-8")
+        d = grade.read_details(assignment)
+        (assignment / paths.INFO).write_text(json.dumps({**d, "official_key_points": {A_LABEL: 50, B_LABEL: 50}}, ensure_ascii=False), encoding="utf-8")
+    if why == "halves":
+        _in_sections(draft_files, (("א, ב, ג", 20), ("ד", 30)))                  # 20 points of three letters
+    if why == "no letters":
+        _in_sections(draft_files, (("1", 20), ("2", 30)))
+    deliver.deliver(assignment, files, by="מתן", by_section=by_section)
+    assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}
+
+
+def test_a_work_graded_during_the_approval_stops_the_change_of_the_questions(assignment, draft_files, monkeypatch):
+    real = deliver._archive
+
+    def graded_meanwhile(*a, **k):
+        grades.update_own(assignment, "0001", {"grade": "90", "feedback": "", "graded_by": "נועה", "graded_at": "2026-12-25T10:00:00"}, who="נועה")
+        return real(*a, **k)
+    monkeypatch.setattr(deliver, "_archive", graded_meanwhile)
+    with pytest.raises(deliver.PartlyDelivered, match="השתנו בינתיים"):
+        deliver.deliver(assignment, deliver.from_draft(_in_sections(draft_files)), by="מתן", by_section=True)
+    assert details_points(assignment) == {A_LABEL: 50, B_LABEL: 50}
 
 
 def test_the_official_key_decides_the_points_and_a_rubric_that_disagrees_is_not_delivered(

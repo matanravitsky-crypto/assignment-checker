@@ -164,6 +164,11 @@ def _context(a_dir: Path):
         labels = [q.label for q in ctx.questions]
         found = (deliver.rubric_points(rubric, labels) if rubric is not None
                  else grade.pedagogy_points(grade.pedagogy_text(grade.pedagogy_files(a_dir, folder=staged)), labels))
+    rows = deliver.section_rows(a_dir, rubric)                     # an approval writes the questions by section: so do the samples
+    if rows:
+        ctx.questions = [grade.Question(row["label"], row["points"], str(row.get("criteria") or ""), row.get("deductions") or [])
+                         for row in rows]
+        found = {row["label"]: row["points"] for row in rows}
     key = ctx.official_key
     for q in ctx.questions:
         if found.get(q.label) and not (key and key.points.get(q.label)):

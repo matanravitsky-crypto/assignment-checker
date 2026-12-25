@@ -90,6 +90,16 @@ def test_the_samples_take_the_drafts_points(assignment, rubric_json, fake_render
         assert row["points"][0] <= 45
 
 
+def test_the_samples_are_graded_by_section_as_the_works_will_be(assignment, rubric_json, fake_render, fake_ask):
+    one = rubric_json["questions"][0]["sections"][0]
+    rubric_json["questions"][0]["sections"] = [{**one, "letter": "א", "points": 20}, {**one, "letter": "ב", "points": 30}]
+    sha = draft.save_rubric(assignment, rubric_json)
+    fake_render(rubric_json, draft.draft_dir(assignment))
+    draft.write_state(assignment, kind="built", step="samples", by="מתן", opened_at="2026-12-23T09:00:00", rendered_from=sha)
+    ctx = samples._context(assignment)
+    assert [(q.label, q.points) for q in ctx.questions] == [("קבוצות 11א", 20), ("קבוצות 11ב", 30), ("קבוצות 12", 50)] and not ctx.no_rubric
+
+
 def test_samples_take_the_works_the_build_did_not_read_first(assignment, work_root):
     assert len(samples.pick(assignment)) == samples.N and samples.pick(assignment) == samples.pick(assignment)
     assert len(samples.pick(assignment, 2)) == 2

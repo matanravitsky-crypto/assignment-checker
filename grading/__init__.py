@@ -12,7 +12,7 @@ INTERFACE = {
         "context_fingerprint",
         "GradingError", "NoApiKey", "NoRubric", "ClaudeLimit", "is_limit",
         # המחוון, המכוון וחומר הבדיקה
-        "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",
+        "Question", "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",
         "parse_points", "pedagogy_files", "pedagogy_text", "pedagogy_points",
         # השמות של העבודות (rubric/privacy.py מוחק אותם מכל מה שתפקידי הבנייה כותבים)
         "student_names",

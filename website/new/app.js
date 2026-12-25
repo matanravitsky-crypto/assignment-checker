@@ -4309,7 +4309,7 @@
         <button type="button" class="btn ghost small" data-act="details-del-q" data-i="${i}" ${lockedQ ? "disabled" : ""} title="הסרת הדף">${ICON.trash}</button></div>`).join("");
     const questions = panel("הסעיפים", `<div class="panel-body">${no ? denyBanner(no) : ""}
         ${lockedQ ? `<div class="banner">${ICON.warn}<div>${esc(lockedQ)} שום עבודה לא נבדקת מחדש מעצמה.</div></div>` : ""}
-        <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. כל מספר הוא סעיף אחד.</p>
+        <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. הסעיפים של כל שאלה (א, ב, ג) והניקוד שלהם נקבעים במחוון.</p>
         <div id="det-q">${qRows}</div>
         <div class="row-start" style="gap:8px"><button type="button" class="btn secondary small" data-act="details-add-q" ${lockedQ ? "disabled" : ""}>${ICON.plus}דף שאלות</button></div></div>`);
     const rules = panel("כללי ההגשה", `<div class="panel-body">
@@ -4321,7 +4321,7 @@
         <input id="det-max" type="number" min="1" max="1000" step="any" dir="ltr" data-det="max" value="${esc(d.maxGrade)}" style="width:8em">
         <p class="hint">הציון הסופי נקבע לפי הנקודות שהתקבלו חלקי סכום הנקודות, כפול הציון המרבי. אין בונוס: אי אפשר לקבל יותר ממנו.</p></div>`);
     const ready = NM.materialsReady(v, D.mat || {});
-    const readyLine = ready.missing.length ? `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מחוון: ${esc(ready.missing.join(", "))}.</div></div>`
+    const readyLine = ready.missing.length && v.pedagogyRubric ? "" : ready.missing.length ? `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מחוון: ${esc(ready.missing.join(", "))}.</div></div>`
       : `<div class="banner">${ICON.check}<div>יש דף תרגיל, פתרון רשמי וניקוד מאושר.</div></div>`;
     return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}${readyLine}
       <div class="split wide-first">
@@ -4333,11 +4333,12 @@
   function detPointsHTML(A) {
     const D = S.det, v = D.view, d = D.draft, why = NM.pointsLocked(v), labels = NM.labelsOf(d.questions);
     const rows = labels.map((l, i) => {
-      const src = (v.points.find((p) => p.label === l) || {}).from;
+      const at = v.points.find((p) => p.label === l) || {}, src = at.from;
+      const parts = (at.parts || []).map((p) => `${p.label.slice(-1)} ${p.points}`).join(" · ");
       return `<div class="det-row"><span class="rq">${esc(l)}</span>
         <label class="sr" for="det-pt-${i}">ניקוד: ${esc(l)}</label>
         <input id="det-pt-${i}" type="number" min="0.5" max="1000" step="0.5" dir="ltr" data-det="pt" data-i="${i}" value="${esc(d.points[i] ?? "")}" ${why ? "readonly" : ""} style="width:7em" placeholder="—">
-        <span class="muted">נק׳</span>${src ? `<span class="tag">${src === "key" ? "מהמכוון" : src === "table" ? "מהמחוון" : "מפרטי המטלה"}</span>` : ""}</div>`;
+        <span class="muted">נק׳</span>${parts ? `<span class="muted">לפי סעיף: ${esc(parts)}</span>` : ""}${src ? `<span class="tag">${src === "key" ? "מהמכוון" : src === "table" ? "מהמחוון" : "מפרטי המטלה"}</span>` : ""}</div>`;
     }).join("");
     const by = v.pointsConfirmed ? `<span class="tag ok">הניקוד אושר${v.pointsConfirmed.by ? `: ${esc(v.pointsConfirmed.by)}` : ""}${v.pointsConfirmed.at ? `, ${esc(when(v.pointsConfirmed.at))}` : ""}</span>` : `<span class="tag">הניקוד עוד לא אושר</span>`;
     return panel("הניקוד לכל סעיף", `<div class="panel-body">

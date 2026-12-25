@@ -24,6 +24,9 @@ Where grading takes the points (grading.load_context), and what `points[i].from`
 - "table": with none of their own, the rubric in the assignment's פדגוגי folder (the rubric-builder's Rubric.md, its
   Working notes/rubric.json before Rubric.md is rendered, or any points table grading finds there);
 - "": no points yet.
+The rows of a rubric are per section ("8א", "8ב"; every assignment of the team, and what an approval on the site writes) while
+the questions here are numbers ("דף וקטורים 8"): a question shows the sum of its sections, with them in `parts`. Details with no
+`questions` at all (the ones the rubric-builder skill wrote) show the questions of their rows.
 Points are written here only when there is no key and the פדגוגי folder holds none (`key` and `pedagogyRubric` in the
 view): with any rubric in the folder (Rubric.md / מחוון.md, or Working notes/rubric.json), whether or not the details
 have rubric.questions of their own, since grading sends the folder's rubric to Claude as text next to the details'
@@ -37,6 +40,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
@@ -128,6 +132,41 @@ def _own_points(d: dict) -> dict[str, float] | None:
     return out
 
 
+_SECTION = re.compile(r"^(.*?\d+)\s*[א-ת]$")            # "8א" -> "8"
+_QUESTION = re.compile(r"^(?:(.*\S)\s+)?(\d+)$")         # "דף קבוצות 11" -> ("דף קבוצות", 11); "8" -> (None, 8)
+
+
+def _question_of(row: str) -> str:
+    m = _SECTION.match(row)
+    return m.group(1) if m else row
+
+
+def _by_question(own: dict[str, float], labels: list[str]) -> dict[str, list[dict]]:
+    """label of a question -> the rows of rubric.questions that are its sections ("8א" of "דף וקטורים 8"), in their order. A row
+    two questions could own ("8א" with a question 8 in two sheets) belongs to none."""
+    out: dict[str, list[dict]] = {}
+    for row, p in own.items():
+        base = _question_of(row)
+        mine = [row] if row in labels else [l for l in labels if l == base or l.endswith(f" {base}")]
+        if len(mine) == 1:
+            out.setdefault(mine[0], []).append({"label": row, "points": p})
+    return out
+
+
+def _questions_of_rows(own: dict[str, float]) -> list[dict]:
+    """The questions of details that have rows and no `questions`: [{sheet, numbers}]; [] when a row's name is not a number."""
+    out: list[dict] = []
+    for base in dict.fromkeys(_question_of(row) for row in own):
+        m = _QUESTION.match(base)
+        if not m:
+            return []
+        sheet, n = m.group(1) or "", int(m.group(2))
+        if not out or out[-1]["sheet"] != sheet:
+            out.append({"sheet": sheet, "numbers": []})
+        out[-1]["numbers"].append(n)
+    return out
+
+
 def _pedagogy_rubric(a_dir: Path) -> bool:
     """The assignment's פדגוגי folder (either spelling, paths.PEDAGOGY) has a rubric: the file grading sends first
     (Rubric.md or מחוון.md, any case, .md or .txt) or the committee's Working notes/rubric.json, which rubric-builder
@@ -173,17 +212,22 @@ def _points(a_dir: Path, d: dict, labels: list[str]) -> tuple[list[dict], bool, 
     key_points = key.points if key else {}
     own = _own_points(d)
     folder, table = _folder(a_dir, d, key_points)
+    rows = _by_question(own or {}, labels)
     out = []
     for label in labels:
+        parts = rows.get(label, [])
         if label in key_points:
             p, src = key_points[label], "key"
         elif own is not None:
-            p, src = (own[label], "rubric") if own.get(label) else (None, "")
+            p = sum(x["points"] for x in parts)
+            p, src = (p, "rubric") if p else (None, "")
         elif folder:
             p, src = table.get(label) or None, "table"
         else:
             p, src = None, ""
         out.append({"label": label, "points": _plain(p), "from": src})
+        if src == "rubric" and len(parts) > 1:
+            out[-1]["parts"] = [{"label": x["label"], "points": _plain(x["points"])} for x in parts]
     return out, key is not None, folder
 
 
@@ -200,10 +244,11 @@ def view(a_dir: Path) -> dict:
     approved) already."""
     d = grading.read_details(a_dir)
     d = d if isinstance(d, dict) else {}
-    labels = _labels(d)
+    qs = d.get("questions") if isinstance(d.get("questions"), list) else []
+    qs = qs or _questions_of_rows(_own_points(d) or {})
+    labels = _labels({"questions": qs})
     points, key, folder = _points(a_dir, d, labels)
     graded, approved = _graded(a_dir)
-    qs = d.get("questions") if isinstance(d.get("questions"), list) else []
     rules = d.get("submission_rules") if isinstance(d.get("submission_rules"), list) else []
     confirmed = d.get("points_confirmed")
     return {"questions": [{"sheet": str(q.get("sheet") or ""),

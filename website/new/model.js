@@ -1544,7 +1544,8 @@
   function detailsCheck(d, v) {
     const qs = d.questions || [];
     if (!qs.length || qs.length > 40) return "צריך בין 1 ל-40 דפים של שאלות";
-    for (const q of qs) {
+    const asWere = v && sameQuestions(qs, v.questions || []);         // not sent: a rubric's questions may have no sheet's name ("8", "11")
+    for (const q of asWere ? [] : qs) {
       const sheet = String(q.sheet || "").trim();
       if (!sheet || sheet.length > 60 || /[\r\n]/.test(sheet)) return "שם הדף צריך להיות שורה אחת של 1 עד 60 תווים";
       const n = q.numbers || [];
