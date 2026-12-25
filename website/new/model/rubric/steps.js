@@ -21,6 +21,10 @@ export function rubricPhase(r) {
   return f.approved ? "approved" : "delivered";
 }
 
+// the delivered rubric as one text when it is not the one the page has of the assignment (`have`, api/state), else ""
+const fileText = (f) => (f ? JSON.stringify([f.pdf, f.pdfAt, f.md, f.approved, f.rounds]) : "");
+export const deliveredFile = (have, now) => (now && fileText(now) !== fileText(have) ? fileText(now) : "");
+
 const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
 // which of the four steps is done, now or waits in each phase
 const STEP_NOW = { start: 0, importing: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };

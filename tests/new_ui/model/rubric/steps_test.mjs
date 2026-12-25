@@ -133,5 +133,14 @@ test("rubricPhase: a running calibration is the approved phase, and the draft it
   assert.strictEqual(NM.rubricPhase({ job: { running: false, kind: "calibrate", error: "x" }, draft: null, file: approved }), "approved");
   assert.strictEqual(NM.jobLine({ running: true, kind: "calibrate", phase: "calibration", current: 1, total: 3 }), "הוועדה קוראת את דוחות הבדיקה ומציעה שורות וניסוחים");
 });
+test("deliveredFile: the rubric state knows a newer delivered rubric than the page", () => {
+  const f = { pdf: true, pdfAt: "2026-12-25T16:36", md: "rendered", approved: true, rounds: 1, path: "x" };
+  assert.strictEqual(NM.deliveredFile(f, { ...f, path: "y" }), "");
+  assert.notStrictEqual(NM.deliveredFile(f, { ...f, pdfAt: "2026-12-25T16:53" }), "");
+  assert.notStrictEqual(NM.deliveredFile(f, { ...f, approved: false }), "");
+  assert.notStrictEqual(NM.deliveredFile(undefined, f), "");
+  assert.strictEqual(NM.deliveredFile(f, null), "");
+  assert.strictEqual(NM.deliveredFile(f, undefined), "");
+});
 
 await run();

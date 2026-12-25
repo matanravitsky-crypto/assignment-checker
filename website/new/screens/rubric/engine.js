@@ -4,9 +4,10 @@
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
 import { ICON } from "../../core/icons.js";
+import { loadFresh } from "../../core/loading.js";
 import { each, route } from "../../core/registry.js";
 import { quietRender, render } from "../../core/router.js";
-import { cur, S } from "../../core/state.js";
+import { asg, cur, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { rmFlush, rmQueue } from "../../parts/remark-queue.js";
 
@@ -36,6 +37,16 @@ export async function rbDo(label, fn, after) {
   finally { S.rb.busy = ""; clearTimeout(S.rb.timer); await rbRead(A, true); if (S.rb.aid === A.id && phaseNow() !== was) rbTop(); }
 }
 
+// A rubric that was delivered (here or on another computer) changes files that api/changes does not watch when the points
+// stay as they were. The state of the rubric tells: another file than the page has = the assignment is read again, once a file
+let sawFile = "";
+async function newRubricFile(A, r) {
+  const file = NM.deliveredFile((asg(A.id) || {}).rubricFile, r.file);
+  if (!file || file === sawFile) return;
+  sawFile = file;
+  await loadFresh();
+}
+
 // what makes the page ask again in a few seconds
 const RUNNING_PHASES = ["building", "publishing", "elsewhere", "importing"];
 const stillRuns = (r, phase) => RUNNING_PHASES.includes(phase) || !!(r && (NM.texBusy(r.tex) || (r.job && r.job.running)));
@@ -47,6 +58,7 @@ export async function rbRead(A, draw) {
     const r = await NA.rubric(A);
     if (S.rb.aid !== A.id) return;
     S.rb.data = r; S.rb.error = "";
+    await newRubricFile(A, r);
   } catch (e) {
     if (S.rb.aid === A.id) S.rb.error = NA.describeError(e);
   } finally {

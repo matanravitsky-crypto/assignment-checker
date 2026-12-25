@@ -61,7 +61,7 @@ export {
   accManages, accToggled, ACC_OFFERED, ACC_ROLE_TEXT, ACC_ACTIONS, accPeople, accCard, accBody, accCourseClick,
   accRoleAsks, accAsk, accAddBody, accCourseBody, accLogRole,
 } from "./access.js";
-export { rubricPhase, rubricSteps, startItems, lockAgeMinutes, lockLine } from "./rubric/steps.js";
+export { rubricPhase, rubricSteps, deliveredFile, startItems, lockAgeMinutes, lockLine } from "./rubric/steps.js";
 export {
   buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, buildLeftLine,
   resumeAsk,
