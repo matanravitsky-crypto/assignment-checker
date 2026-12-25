@@ -439,7 +439,7 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
         if path == "/api/new/rubric/samples":
             return samples.view(new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/stale":
-            return _stale(root, new_api._assignment(root, first("course"), first("assignment"))), OK
+            return _stale(root, new_api._assignment(root, first("course"), first("assignment")), first("model")), OK
     except Exception as e:
         told = error_of(e)
         if told is None:
@@ -448,7 +448,7 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
     return _err(NOT_HERE, NOT_FOUND)
 
 
-def _stale(root: Path, a_dir: Path) -> dict:
+def _stale(root: Path, a_dir: Path, model: str = "") -> dict:
     """The unapproved works graded with an older rubric (rubric/stale.py) and `perWorkUsd`, what one grading run of a work cost
     on average here (usage.average of "grade"; None before any run): the screen shows the price before its yes (item 21).
     Reads only: a regrade is started only by POST /api/new/regrade, after a person's yes."""
@@ -456,7 +456,9 @@ def _stale(root: Path, a_dir: Path) -> dict:
         found = stale.stale_works(a_dir)
     except grading.GradingError as e:
         raise ValueError(str(e)) from e
-    return {**found, "perWorkUsd": usage.average(root, "grade")}
+    except OSError as e:     # a file of the material cannot be read now (OneDrive, a lock): the screen says so and asks again later
+        raise ValueError(f"קובץ של חומר הבדיקה לא נקרא כרגע ({type(e).__name__}); נסו שוב בעוד רגע") from e
+    return {**found, "perWorkUsd": usage.average(root, "grade", model if model.startswith("claude-") else grading.default_model())}
 
 
 def _tex_job(kind: str, key: str, other: str, fn) -> tuple[dict, HTTPStatus]:

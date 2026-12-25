@@ -328,6 +328,12 @@ def build(target: Path, work_root: Path | None = None) -> Path:
     report = copying.report_path(a0)
     text = report.read_text(encoding="utf-8")
     report.write_text(re.sub(r'"\d(\d{15})"', r'"a\1"', text), encoding="utf-8")  # Assignment 0 has its check (with the pair); the others never ran it
+    # a note's rubric_fp is 16 hex digits too: digits only (one in two thousand) would read as an ID number to the same test
+    for note_file in root.rglob(f"{paths.NOTES}/*.json"):
+        text = note_file.read_text(encoding="utf-8")
+        fixed = re.sub(r'("rubric_fp": ")\d(\d{15})"', r'\1a\2"', text)
+        if fixed != text:
+            note_file.write_text(fixed, encoding="utf-8")
     write_usage(root)
     return root
 

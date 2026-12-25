@@ -2809,7 +2809,7 @@ test("app.js: the stale panel is in the grade view and in the approved phase, an
   const fs = require("fs");
   const app = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
   const api = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(/rubricStale: \(a\) => call\(withQ\("api\/new\/rubric\/stale"/.test(api), "NA.rubricStale is a GET of the stale address");
+  assert.ok(/rubricStale: \(a, model\) => call\(withQ\("api\/new\/rubric\/stale"/.test(api), "NA.rubricStale is a GET of the stale address");
   assert.ok((app.match(/stalePanelHTML\(/g) || []).length >= 3, "defined once, used in the grade view and the approved phase");
   assert.ok(/NA\.rubricStale\(/.test(app));
   assert.ok(/case "stale-yes":/.test(app) && /NA\.regrade\(/.test(app), "the regrade goes through the existing regrade route");
@@ -2820,3 +2820,26 @@ test("app.js: the stale panel is in the grade view and in the approved phase, an
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
+
+// ---------- Task 14 fix round 1: the stale panel does not blink and does not scan during a run ----------
+test("staleNeeds: asks once per assignment, sig and model, and never while a run is going", () => {
+  const prev = { aid: "c2a0", sig: "s1", model: "claude-opus-5-5", data: { older: ["0003"] } };
+  assert.strictEqual(NM.staleNeeds(null, { aid: "c2a0", sig: "s1", model: "m", run: false }), true);
+  assert.strictEqual(NM.staleNeeds(prev, { aid: "c2a0", sig: "s1", model: "claude-opus-5-5", run: false }), false, "same answer, no new read");
+  assert.strictEqual(NM.staleNeeds(prev, { aid: "c2a0", sig: "s2", model: "claude-opus-5-5", run: false }), true, "the folder changed");
+  assert.strictEqual(NM.staleNeeds(prev, { aid: "c2a1", sig: "s1", model: "claude-opus-5-5", run: false }), true, "another assignment");
+  assert.strictEqual(NM.staleNeeds(prev, { aid: "c2a0", sig: "s1", model: "claude-sonnet-5-5", run: false }), true, "another model quotes another price");
+  assert.strictEqual(NM.staleNeeds(prev, { aid: "c2a0", sig: "s9", model: "claude-opus-5-5", run: true }), false, "a run moves sig every poll: no read");
+  assert.strictEqual(NM.staleNeeds(null, { aid: "c2a0", sig: "s1", model: "m", run: true }), false);
+});
+test("staleKeep: the last answer of the same assignment stays on screen while the next one is read", () => {
+  const prev = { aid: "c2a0", sig: "s1", data: { older: ["0003"] } };
+  assert.deepStrictEqual(NM.staleKeep(prev, "c2a0"), { older: ["0003"] });
+  assert.strictEqual(NM.staleKeep(prev, "c2a1"), null, "never another assignment's");
+  assert.strictEqual(NM.staleKeep(null, "c2a0"), null);
+  assert.strictEqual(NM.staleKeep({ aid: "c2a0", data: null }, "c2a0"), null);
+  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  assert.ok(/NM\.staleNeeds\(S\.stale/.test(app) && /NM\.staleKeep\(S\.stale/.test(app) && /data: keep, error: NA\.describeError/.test(app), "loadStale uses them");
+  assert.ok(/T\.error\) return `<section[^`]*\$\{esc\(T\.error\)\}/.test(app), "a failed read is said in the panel");
+  assert.ok(!/T\.loading \|\|/.test(app.slice(app.indexOf("function stalePanelHTML"), app.indexOf("function stalePanelHTML") + 600)), "the panel is not hidden while it loads");
+});

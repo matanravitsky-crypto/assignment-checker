@@ -63,3 +63,13 @@ def test_average_ignores_runs_without_a_cost(tmp_path):
         "bad\n" + row(purpose="grade", cost_usd=None) + "\n" + row(purpose="grade", cost_usd=0.2, at="2026-10-24T10:00:00") + "\n",
         encoding="utf-8")
     assert usage.average(tmp_path, "grade") == 0.2
+
+
+def test_average_of_one_model(tmp_path):
+    (tmp_path / "Grading usage.jsonl").write_text("\n".join([
+        row(purpose="grade", model="claude-opus-5-5", cost_usd=1.0), row(purpose="grade", model="claude-opus-5-5", cost_usd=0.9, at="2026-10-23T11:00:00"),
+        row(purpose="grade", model="claude-sonnet-5-5", cost_usd=0.16, at="2026-10-23T12:00:00")]) + "\n", encoding="utf-8")
+    assert usage.average(tmp_path, "grade", "claude-opus-5-5") == 0.95
+    assert usage.average(tmp_path, "grade", "claude-sonnet-5-5") == 0.16
+    assert usage.average(tmp_path, "grade", "claude-haiku-5-5") is None
+    assert usage.average(tmp_path, "grade") == round((1.0 + 0.9 + 0.16) / 3, 4)      # no model: every model, as before

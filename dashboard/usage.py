@@ -55,9 +55,9 @@ def summary(root: Path) -> dict | None:
             "models": models, "since": times[0] if times else None, "last": times[-1] if times else None}
 
 
-def average(root: Path, purpose: str) -> float | None:
+def average(root: Path, purpose: str, model: str | None = None) -> float | None:
     """What one Claude run of this `purpose` ("grade", "rubric"...) cost on average, from the same log and the same de-duplication
-    as summary(); None when no run of it has a cost. The price of one work, shown before a yes (item 21)."""
+    as summary(); None when no run of it has a cost. `model`: only the runs of that model (the default, None, counts every model). The price of one work, shown before a yes (item 21)."""
     seen: set[str] = set()
     costs: list[float] = []
     for f in sorted(root.glob(PATTERN)):
@@ -74,7 +74,7 @@ def average(root: Path, purpose: str) -> float | None:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row, dict) and row.get("purpose") == purpose and isinstance(row.get("cost_usd"), (int, float)) \
+            if isinstance(row, dict) and row.get("purpose") == purpose and (model is None or row.get("model") == model) and isinstance(row.get("cost_usd"), (int, float)) \
                     and not isinstance(row.get("cost_usd"), bool):
                 costs.append(float(row["cost_usd"]))
     return round(sum(costs) / len(costs), 4) if costs else None

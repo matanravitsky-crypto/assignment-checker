@@ -2774,23 +2774,33 @@ def write_notes(assignment_dir: Path, number: str, data: dict) -> None:
 
 
 def context_fingerprint(assignment_dir: Path) -> str:
-    """16 hex characters that say which material grades this assignment now (item 21): the questions (label, points, criteria,
-    deductions), max_grade, the rubric text (the pedagogy folder, course rules in the options), the instructions of the
-    assignment and of the course, the official solution's sha256, the lecturer's key (its points and the sha256 of its text and
-    files), the grading options and the course policy. The instructions of one run are not in it (load_context gets "" for them),
-    and the solution is always counted, whether or not a run sends it. grade_assignment writes it into every note as `rubric_fp`;
-    rubric/stale.py compares it with the notes. Reads files, writes nothing, never calls Claude."""
-    ctx = load_context(assignment_dir, "", send_solution=True)
+    """16 hex characters that say which material of the FOLDER grades this assignment now (item 21, ruling T14-fp-material).
+    Only what is stored in the shared folder counts, never what this checkout's code adds to it, so a new default option, a
+    reworded universal rule or a reworded course-rules text does not change it and two computers on different code agree:
+    the questions (label, points, criteria, deductions), max_grade, the rubric text before the universal rules are added
+    (the details' rubric notes and the pedagogy folder), the details' RAW grading_options (as stored, not filled with the
+    defaults), grading_instructions and moodle_grade, the submission rules, the course settings' data (settings_for without
+    its "at"/"by"), the official solution's sha256 (always counted, sent or not), the lecturer's key (points, sha256 of its text
+    and of each file). The instructions of one run are not in it. grade_assignment writes it into every note as `rubric_fp`;
+    rubric/stale.py compares it with the notes. Reads files, writes nothing, never calls Claude; OSError if a file is unreadable."""
+    assignment_dir = Path(assignment_dir)
+    ctx = load_context(assignment_dir, "", send_solution=True)   # questions and points as grading reads them; raises as grading does
+    d = read_details(assignment_dir)
+    rubric = d.get("rubric")
+    notes = str(rubric.get("notes") or "") if isinstance(rubric, dict) and rubric.get("questions") else rubric if isinstance(rubric, str) else ""
     key = ctx.official_key
+    solution = assignment_dir / SOLUTION
+    settings = {k: v for k, v in course_rules.settings_for(assignment_dir).items() if k not in ("at", "by")}
     material = {
         "questions": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                       for q in ctx.questions],
-        "max_grade": ctx.max_grade, "rubric_text": ctx.rubric_text, "instructions": ctx.instructions,
-        "solution": hashlib.sha256(ctx.solution).hexdigest() if ctx.solution else "",
+        "max_grade": ctx.max_grade, "rubric_notes": notes, "pedagogy": pedagogy_text(pedagogy_files(assignment_dir)),
+        "grading_options": d.get("grading_options"), "grading_instructions": str(d.get("grading_instructions") or ""),
+        "moodle_grade": d.get("moodle_grade"), "rules": ctx.rules, "course_settings": settings,
+        "solution": hashlib.sha256(solution.read_bytes()).hexdigest() if solution.is_file() else "",
         "key": None if key is None else {
             "points": key.points, "text": hashlib.sha256(key.text.encode("utf-8")).hexdigest(),
-            "files": [hashlib.sha256(f.read_bytes()).hexdigest() for f in key.files]},
-        "options": ctx.options, "policy": ctx.policy}
+            "files": [hashlib.sha256(f.read_bytes()).hexdigest() for f in key.files]}}
     blob = json.dumps(material, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -3393,7 +3403,10 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
 
     ctx = load_context(assignment_dir, instructions, send_solution)
     require_rubric(ctx)
-    fingerprint = context_fingerprint(assignment_dir)  # once for the run: every note says which material graded it (item 21)
+    try:
+        fingerprint = context_fingerprint(assignment_dir)  # once for the run: every note says which material graded it (item 21)
+    except OSError:
+        fingerprint = ""   # a file that cannot be read now (a OneDrive placeholder, a lock) never fails the run: the notes show as "unknown"
     names = student_names(assignment_dir)  # במחשב בלבד: לא נשלח ל-Claude
     marked = assignment_dir / paths.MARKED
     marked.mkdir(exist_ok=True)

@@ -2091,19 +2091,25 @@
   // "N עבודות לא מאושרות נבדקו במחוון קודם" (item 21, the grade page and the approved rubric): read again when the assignment changed
   // (its sig). Reading never starts a grading: "לבדוק שוב" asks first (the works, the cost) and only its yes goes to regradeGo
   function loadStale(A) {
-    if (mayNot("grade") || S.newApi === false || (S.stale && S.stale.aid === A.id && S.stale.sig === A.sig)) return;
-    const aid = A.id, sig = A.sig, keep = S.stale && S.stale.aid === aid ? S.stale.unknown : false;
-    S.stale = { aid, sig, data: null, error: "", loading: true, confirm: false, unknown: keep };
-    NA.rubricStale(A).then(
-      (r) => { if (S.stale && S.stale.aid === aid && S.stale.sig === sig) S.stale = { aid, sig, data: r, error: "", confirm: false, unknown: keep }; },
-      (e) => { if (S.stale && S.stale.aid === aid && S.stale.sig === sig) S.stale = { aid, sig, data: null, error: NA.describeError(e), confirm: false, unknown: keep }; },
+    if (mayNot("grade") || S.newApi === false) return;
+    const aid = A.id, sig = A.sig, model = NM.gradeBody(A, [], savedGrade()).model;
+    const run = !!gradeRunOf(A) || otherGradeRun(A) || S.grade.busy;
+    if (!NM.staleNeeds(S.stale, { aid, sig, model, run })) return;
+    const keep = NM.staleKeep(S.stale, aid), unknown = S.stale && S.stale.aid === aid ? S.stale.unknown : false;
+    const mine = () => S.stale && S.stale.aid === aid && S.stale.sig === sig && S.stale.model === model;
+    S.stale = { aid, sig, model, data: keep, error: "", loading: true, confirm: false, unknown };   // the old answer stays on screen meanwhile
+    NA.rubricStale(A, model).then(
+      (r) => { if (mine()) S.stale = { aid, sig, model, data: r, error: "", loading: false, confirm: false, unknown }; },
+      (e) => { if (mine()) S.stale = { aid, sig, model, data: keep, error: NA.describeError(e), loading: false, confirm: false, unknown }; },
     ).then(() => { if (["grade", "rubric"].includes(route())) render(); });
   }
   function stalePanelHTML(A) {
     if (!A) return "";
     loadStale(A);
     const T = S.stale;
-    if (!T || T.aid !== A.id || T.loading || !T.data) return "";
+    if (!T || T.aid !== A.id) return "";
+    if (T.error) return `<section class="panel stale-panel" role="alert"><div class="panel-body"><p class="send-line">${ICON.warn}<b>לא הצלחתי לבדוק אילו עבודות נבדקו במחוון קודם:</b> ${esc(T.error)}</p></div></section>`;
+    if (!T.data) return "";
     const d = T.data, line = NM.staleLine(d), ids = NM.staleIds(d, T.unknown), held = NM.staleHolders(d);
     if (!line && !(d.unknown || []).length) return "";
     const running = !!gradeRunOf(A) || otherGradeRun(A) || S.grade.busy;

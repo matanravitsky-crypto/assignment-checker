@@ -1649,8 +1649,8 @@ def _put_stale(a_dir, n, fp="", approved=False):
                                  "approved": "מתן 2026-12-21 10:00" if approved else ""}, who="מתן")
 
 
-def _stale(server):
-    return call(server, "GET", f"/api/new/rubric/stale?course={quote(COURSE)}&assignment={quote(HW)}", headers=HDR)
+def _stale(server, model="claude-sonnet-5-5"):
+    return call(server, "GET", f"/api/new/rubric/stale?course={quote(COURSE)}&assignment={quote(HW)}&model={model}", headers=HDR)
 
 
 def test_stale_gives_the_works_the_holders_and_the_price_of_one(server, root, a_dir):
@@ -1660,13 +1660,32 @@ def test_stale_gives_the_works_the_holders_and_the_price_of_one(server, root, a_
     _put_stale(a_dir, "0003")
     claims.take(a_dir, ["0002"], "מתן")
     (root / paths.USAGE_LOG).write_text(
-        json.dumps({"at": "2026-12-20T10:00:00", "model": "m", "purpose": "grade", "cost_usd": 0.4}) + "\n" +
-        json.dumps({"at": "2026-12-20T11:00:00", "model": "m", "purpose": "grade", "cost_usd": 0.6}) + "\n", encoding="utf-8")
+        json.dumps({"at": "2026-12-20T10:00:00", "model": "claude-sonnet-5-5", "purpose": "grade", "cost_usd": 0.4}) + "\n" +
+        json.dumps({"at": "2026-12-20T11:00:00", "model": "claude-sonnet-5-5", "purpose": "grade", "cost_usd": 0.6}) + "\n", encoding="utf-8")
     st, got = _stale(server)
     assert st == 200
     assert (got["older"], got["unknown"], got["approved"], got["mine"], got["free"], got["others"]) == (
         ["0002"], ["0003"], 1, ["0002"], ["0003"], {})
     assert got["perWorkUsd"] == 0.5 and len(got["fingerprint"]) == 16
+
+
+def test_stale_quotes_the_average_of_the_model_asked(server, root, a_dir):
+    (root / paths.USAGE_LOG).write_text(
+        json.dumps({"at": "2026-12-20T10:00:00", "model": "claude-opus-5-5", "purpose": "grade", "cost_usd": 0.97}) + "\n" +
+        json.dumps({"at": "2026-12-20T11:00:00", "model": "claude-sonnet-5-5", "purpose": "grade", "cost_usd": 0.16}) + "\n", encoding="utf-8")
+    base = f"/api/new/rubric/stale?course={quote(COURSE)}&assignment={quote(HW)}"
+    assert call(server, "GET", base + "&model=claude-opus-5-5", headers=HDR)[1]["perWorkUsd"] == 0.97
+    assert call(server, "GET", base + "&model=claude-sonnet-5-5", headers=HDR)[1]["perWorkUsd"] == 0.16
+    assert call(server, "GET", base + "&model=claude-haiku-5-5", headers=HDR)[1]["perWorkUsd"] is None
+
+
+def test_stale_when_a_file_cannot_be_read_says_so_in_hebrew(server, a_dir, monkeypatch):
+    from rubric import stale
+    def boom(a):
+        raise PermissionError("locked")
+    monkeypatch.setattr(stale, "stale_works", boom)
+    st, got = _stale(server)
+    assert st == 400 and "לא נקרא" in got["error"]
 
 
 def test_stale_without_a_usage_log_has_no_price(server, a_dir):
