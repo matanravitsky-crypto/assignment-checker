@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import stat
+import time
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -175,16 +176,19 @@ def _rmtree(folder: Path) -> None:
 
 
 # ---------- the rubric package (shared folder) ----------
+RENAME_PAUSE_S = 0.5                            # between the tries of `build(rename_tries=)`
 DRAFTS = Path.home() / ".grading-skill-drafts"  # a draft's package: this computer only, never the shared folder
 
 
 def build(assignment_id: str, name: str | None = None, by: str | None = None, triggers: list[str] | None = None,
           install_to: Path | None = None, draft: bool = False, drafts: Path | None = None,
-          source: Path | None = None) -> dict:
+          source: Path | None = None, rename_tries: int = 1) -> dict:
     """Freezes the assignment's rubric into <course>/Grading skills/<name>/ and assembles the skill on this computer
     (`install_to`, default ~/.claude/skills). Refuses a rubric without points for every question, and a copy that would
     not grade exactly like the assignment folder. `draft`: the package goes to ~/.grading-skill-drafts/ (this computer
-    only), for the calibration round before the team gets it; the same build without it publishes."""
+    only), for the calibration round before the team gets it; the same build without it publishes. `rename_tries` (default 1: as it always was): how many times the last step, the
+    rename of the finished folder into place, is tried when Windows refuses it (an indexer holding the folder), with a short
+    pause between tries; only that step is repeated, after the copy has been checked."""
     home = paths.assignment_dir(assignment_id)  # the assignment the skill is for (its course, its slot, its works)
     # `source`: a rubric package someone brought (the pedagogical team's assignment folder: Assignment details.json and
     # פדגוגי/), dressed instead of the shared folder's own; a draft only, never published from here
@@ -256,7 +260,14 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         raise SystemExit("the copy does not grade like the assignment folder (context differs): nothing written")
     if dest.exists():
         _rmtree(dest)
-    tmp.rename(dest)
+    for attempt in range(max(1, int(rename_tries))):
+        try:
+            tmp.rename(dest)
+            break
+        except PermissionError:
+            if attempt + 1 >= max(1, int(rename_tries)):
+                raise
+            time.sleep(RENAME_PAUSE_S)
     return {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
             "grading_options": d.get(options.KEY), "standard_options_written": standard,
             "course_settings": frozen is not None,

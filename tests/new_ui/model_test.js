@@ -2240,9 +2240,20 @@ test("rubricPhase: a rebuild of the skill shows as the publishing phase", () => 
 test("skillsBehindLine: one assignment or several", () => {
   assert.ok(NM.skillsBehindLine([{}]).includes("מטלה אחת") && NM.skillsBehindLine([{}, {}, {}]).includes("3 מטלות"));
 });
-test("the rubric screen shows the skill line and 'לבנות שוב' where the rubric is delivered or approved, and the course settings link each assignment", () => {
+test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with a yes about the standard options; a rebuild asks nothing", () => {
+  assert.strictEqual(NM.publishLabel({ published: false }), "פרסום הסקיל");
+  assert.strictEqual(NM.publishLabel({ published: true }), "לבנות שוב");
+  assert.ok(NM.publishAsk({ published: false }).includes("grading_options") && NM.publishAsk(undefined).includes("grading_options"));
+  assert.strictEqual(NM.publishAsk({ published: true }), "");
+});
+test("the rubric screen: the approved phase builds (with the first-publish note and a yes), the delivered phase only says it updates at approval", () => {
   const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(app.includes("${rbSkillHTML(r)}") && (app.match(/\$\{rbSkillHTML\(r\)\}/g) || []).length === 2, "delivered and approved both show it");
+  assert.ok(app.includes("${rbSkillHTML(r, true)}") && app.includes("${rbSkillHTML(r, false)}"), "approved builds, delivered does not");
+  const fn = app.slice(app.indexOf("function rbSkillHTML(r, approved)"), app.indexOf("const rbPublish"));
+  assert.ok(fn.includes("approved\n      ? `<button") || fn.includes("const button = approved"), "the button only in the approved phase");
+  assert.ok(fn.includes("approved && !s.published") && fn.includes("NM.publishNote(s)"), "a first publish shows the note in the approved phase");
+  assert.ok(fn.includes("NM.SKILL_AT_APPROVAL") && fn.includes("NM.publishLabel(s)"));
+  assert.ok(app.includes("NM.publishAsk(") && app.includes("if (ask && !confirm(ask)) return;"), "a yes before a first publish");
   assert.ok(app.includes('data-act="rb-publish"') && app.includes('case "rb-publish": rbPublish()') && app.includes("NA.publish(A)"));
   assert.ok(app.includes("NM.publishNote(r.skill)") && app.includes("data-skill-rubric") && app.includes("NM.skillsBehindLine(E.skillsBehind)"));
 });

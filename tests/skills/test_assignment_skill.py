@@ -361,3 +361,28 @@ def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
     whole = options.course_rules(course, options.STANDARD)
     assert "ראו הערה בסעיף" not in whole and options._COURSE_FULL in whole
     assert options.course_rules(course, options.DEFAULTS) == course
+
+
+def _refuse_rename_once(monkeypatch, refused: list):
+    real = Path.rename
+
+    def rename(self, target):
+        if self.name.endswith(".tmp") and "Grading skills" in str(self) and not refused:
+            refused.append(self)                              # Windows: an indexer holds the finished folder for a moment
+            raise PermissionError(5, "Access is denied")
+        return real(self, target)
+    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr(S, "RENAME_PAUSE_S", 0)
+
+
+def test_build_tries_the_last_rename_again_only_when_asked(data, tmp_path, monkeypatch):
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    refused: list = []
+    _refuse_rename_once(monkeypatch, refused)
+    again = S.build("3438638", install_to=tmp_path / "skills", rename_tries=3)
+    assert len(refused) == 1 and again["version"] == 2 and S._manifest(package)["version"] == 2   # repeated, version kept
+    assert S.stale(package) == []
+    refused.clear()
+    with pytest.raises(PermissionError):                       # the default is one try: as it always was
+        S.build("3438638", install_to=tmp_path / "skills")
+    assert len(refused) == 1

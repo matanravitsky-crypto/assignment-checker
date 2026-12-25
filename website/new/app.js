@@ -773,8 +773,8 @@
     samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
-    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -976,15 +976,22 @@
   // ---------- the table editor, reopening and approve (rubric/edit.py; GET/POST api/new/rubric/table, open, render, approve, discard) ----------
   // the grading skill of the assignment (state.skill): its line, why the last build left none, and "לבנות שוב"; shown where the rubric is
   // delivered or approved (the approval stands when the build fails)
-  function rbSkillHTML(r) {
+  function rbSkillHTML(r, approved) {
     const s = r.skill || {}, behind = Object.keys(s.behind || {}).length > 0, fail = NM.skillFailure(r);
     const off = S.rb.busy || !s.canPublish;
+    const button = approved
+      ? `<button class="btn secondary small" data-act="rb-publish" ${off ? "disabled" : ""}>${esc(NM.publishLabel(s))}</button>` : "";
+    const line = approved ? NM.skillLine(s) : `${NM.skillLine(s)} · ${NM.SKILL_AT_APPROVAL}`;
     return `<div class="rb-skill" role="group" aria-label="סקיל הבדיקה">
       ${fail ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line"><b>הסקיל לא נבנה.</b> ${esc(fail)}${(r.job && r.job.kind === "approve") ? "<br>האישור נשאר בתוקף." : ""}</div></div>` : ""}
-      <div class="banner ${behind || s.error ? "warn" : ""}" role="status">${behind || s.error ? ICON.warn : ICON.check}<div id="rb-skill-line">${esc(NM.skillLine(s))}</div>
-        <button class="btn secondary small" data-act="rb-publish" ${off ? "disabled" : ""} ${s.canPublish ? "" : 'title="צריך מחוון שנמסר ומזהה של המטלה במודל"'}>לבנות שוב</button></div></div>`;
+      <div class="banner ${behind || s.error ? "warn" : ""}" role="status">${behind || s.error ? ICON.warn : ICON.check}<div id="rb-skill-line">${esc(line)}</div>${button}</div>
+      ${approved && !s.published ? `<p class="hint">${esc(NM.publishNote(s))}</p>` : ""}</div>`;
   }
-  const rbPublish = () => rbDo("publish", async (A) => { await NA.publish(A); toast("בונים את הסקיל. אפשר לצאת מהעמוד."); });
+  const rbPublish = () => {
+    const ask = NM.publishAsk((S.rb.data || {}).skill);       // a first publish writes the standard grading options: a yes first
+    if (ask && !confirm(ask)) return;
+    rbDo("publish", async (A) => { await NA.publish(A); toast("בונים את הסקיל. אפשר לצאת מהעמוד."); });
+  };
   const rbJobError = (r) => {
     const j = r.job && r.job.kind === "approve" ? r.job : null;
     const text = j && (j.error || (j.result && j.result.draftError));

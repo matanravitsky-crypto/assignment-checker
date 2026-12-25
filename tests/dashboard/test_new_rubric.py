@@ -362,12 +362,19 @@ def act(server, what, **body):
 
 
 def finished(server, kind="approve"):
-    for _ in range(600):
-        job = state(server)[1]["job"]
-        if job and job["kind"] == kind and not job["running"]:
-            return job
+    """The job's final view. It waits on the registry, not on HTTP polls: a build or an approval replaces Assignment details.json
+    (the first publish writes the standard options through a temp file), and on Windows a request that has the file open at that
+    instant makes the replace fail. One request after the job has ended."""
+    for _ in range(1500):
+        jobs = [j for j in list(new_jobs._jobs.values()) if j.kind == kind]
+        if jobs and not any(j.running for j in jobs):
+            job = state(server)[1]["job"]
+            if job and job["kind"] == kind and not job["running"]:
+                return job
         threading.Event().wait(0.02)
     raise AssertionError(state(server)[1]["job"])
+
+
 
 
 def test_the_table_of_a_draft_with_its_points_and_pdf(server, a_dir, hw_draft):
@@ -1427,7 +1434,8 @@ def test_a_windows_refusal_of_the_last_rename_is_tried_again_and_the_version_goe
             raise PermissionError(5, "Access is denied")
         return real(self, target)
     monkeypatch.setattr(Path, "rename", rename)
-    monkeypatch.setattr(new_rubric, "PUBLISH_PAUSE_S", 0)
+    from tools import assignment_skill
+    monkeypatch.setattr(assignment_skill, "RENAME_PAUSE_S", 0)
     assert act(server, "publish")[0] == 202
     job = finished(server, "publish")
     assert refused and job["error"] == "" and job["result"]["version"] == 2 and job["result"]["skill"] == name
@@ -1508,3 +1516,125 @@ def test_the_publish_route_is_listed_as_a_full_string():
     from pathlib import Path
     source = Path(new_rubric.__file__).read_text(encoding="utf-8")
     assert '"/api/new/rubric/publish"' in source and "/api/new/rubric/publish" in new_rubric.WRITES
+
+
+# ---------- fix round 1: the run lock, the approved rubric, no retry from outside, a cheap state ----------
+def test_the_publish_job_holds_the_run_lock_while_it_builds(server, a_dir, hw_draft, monkeypatch):
+    from tools import assignment_skill
+    approve_it(server)
+    seen = []
+    real = assignment_skill.build
+
+    def build(*a, **k):
+        seen.append((notes(a_dir) / paths.RUBRIC_LOCK).exists())
+        return real(*a, **k)
+    monkeypatch.setattr(assignment_skill, "build", build)
+    assert act(server, "publish")[0] == 202
+    assert finished(server, "publish")["error"] == "" and seen == [True]
+    assert not (notes(a_dir) / paths.RUBRIC_LOCK).exists()                 # released when it ends
+
+
+def test_a_publish_waits_while_a_grading_part_runs_or_grading_runs_here(server, a_dir, hw_draft, monkeypatch):
+    from dashboard import actions
+    approve_it(server)
+    before = new_jobs.get(new_jobs.key_of(a_dir))
+    part = a_dir / "Grading part 1 in progress.txt"
+    part.write_text("נועה (OTHER-PC-9) 2026-12-23 09:00", encoding="utf-8")
+    st, got = act(server, "publish")
+    assert st == 409 and "בדיקה רצה על המטלה" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is before
+    part.unlink()
+    monkeypatch.setattr(actions, "grade_status", lambda: {"running": True, "course": COURSE, "assignment": HW})
+    st, got = act(server, "publish")
+    assert st == 409 and "רצה עכשיו במחשב הזה" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is before
+    monkeypatch.setattr(actions, "grade_status", lambda: {"running": False})
+    assert act(server, "publish")[0] == 202
+    assert finished(server, "publish")["error"] == ""
+
+
+def test_a_delivered_rubric_nobody_approved_cannot_publish(server, root, a_dir, draft_for_hw):
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")
+    s = skill_of(server)
+    assert s["canPublish"] is False and s["names"] == [] and s["approved"] is False
+    before = new_jobs.get(new_jobs.key_of(a_dir))
+    st, got = act(server, "publish")
+    assert st == 400 and "אושר" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is before
+    assert finished(server, "approve") if act(server, "approve")[0] == 202 else False
+    assert skill_of(server)["canPublish"] is True and skill_of(server)["published"] is True      # approving publishes
+
+
+def test_publish_gives_a_failure_of_the_build_as_a_400_in_hebrew_and_no_other_exception_type(server, a_dir, hw_draft, monkeypatch):
+    from tools import assignment_skill
+    approve_it(server)
+
+    def denied(*a, **k):
+        raise PermissionError(5, "Access is denied")
+    monkeypatch.setattr(assignment_skill, "build", denied)
+    assert act(server, "publish")[0] == 202
+    job = finished(server, "publish")
+    assert job["error"].startswith("בניית הסקיל נכשלה") and job["result"] is None
+    with pytest.raises(ValueError):
+        new_rubric.publish(a_dir, "מתן")
+
+
+def test_the_skill_state_is_not_recomputed_while_nothing_changed(server, a_dir, hw_draft, monkeypatch):
+    from tools import assignment_skill
+    approve_it(server)
+    calls = []
+    real = assignment_skill.stale
+    monkeypatch.setattr(assignment_skill, "stale", lambda p: calls.append(p) or real(p))
+    new_rubric._skill_memo.clear()
+    first = skill_of(server)
+    for _ in range(3):
+        assert skill_of(server) == first
+    assert len(calls) == 1 and first["behind"] == {}                          # one scan for four polls
+    md = a_dir / "פדגוגי" / "Rubric.md"
+    md.write_text(md.read_text(encoding="utf-8") + "\nעוד\n", encoding="utf-8")
+    assert list(skill_of(server)["behind"]) == first["names"] and len(calls) == 2     # a changed file is seen at once
+    assert skill_of(server) and len(calls) == 2
+
+
+def test_a_package_with_a_broken_manifest_does_not_break_the_state(server, root, a_dir, hw_draft):
+    name = approve_it(server)["result"]["skill"]["skill"]
+    manifest = root / COURSE / "Grading skills" / name / "MANIFEST.json"
+    info = json.loads(manifest.read_text(encoding="utf-8"))
+    del info["files"]
+    manifest.write_text(json.dumps(info), encoding="utf-8")
+    st, got = state(server)
+    assert st == 200 and got["skill"]["error"] and got["skill"]["behind"] == {} and got["file"]["approved"] is True
+
+
+def test_the_skill_state_does_not_scan_while_a_job_of_the_assignment_runs(server, a_dir, hw_draft, monkeypatch):
+    from tools import assignment_skill
+    approve_it(server)
+    first = skill_of(server)
+    calls = []
+    real = assignment_skill.stale
+    monkeypatch.setattr(assignment_skill, "stale", lambda p: calls.append(p) or real(p))
+    md = a_dir / "פדגוגי" / "Rubric.md"
+    md.write_text(md.read_text(encoding="utf-8") + "\nעוד\n", encoding="utf-8")        # the inputs changed, but a build replaces them now
+    gate = threading.Event()
+    job = new_jobs.start("build", new_jobs.key_of(a_dir), lambda j: gate.wait(10))
+    try:
+        for _ in range(3):
+            assert skill_of(server)["behind"] == first["behind"] and calls == []      # the last scan, no hashing under a running job
+    finally:
+        gate.set()
+        job.stop.set()
+    for _ in range(300):
+        if not new_jobs.get(new_jobs.key_of(a_dir)).running:
+            break
+        threading.Event().wait(0.02)
+    assert list(skill_of(server)["behind"]) == first["names"] and len(calls) == 1      # and it looks again when the job is over
+
+
+def test_a_poll_that_meets_a_file_being_replaced_is_answered_after_a_moment(server, a_dir, monkeypatch):
+    real, refused = new_rubric.state, []
+
+    def state_once_denied(root, a):
+        if not refused:
+            refused.append(1)
+            raise PermissionError(13, "Permission denied")        # the build replaces Assignment details.json at this instant
+        return real(root, a)
+    monkeypatch.setattr(new_rubric, "state", state_once_denied)
+    st, got = state(server)
+    assert st == 200 and refused == [1] and got["moodleId"] == "3438636"
