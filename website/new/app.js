@@ -1069,6 +1069,8 @@
       if (S.rb.tb === T) { T.loading = false; if (route() === "rubric") render(); }
     }
   }
+  // "יש שינויים שלא נשמרו": in the bar above the table, and in the one that stays at the bottom of the window (the table is long)
+  const tbMark = () => { for (const id of ["#tb-dirty", "#tb-float"]) { const x = $(id); if (x) x.hidden = !tbDirty(); } };
   const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.tb.edit) !== S.rb.tb.base) || impDirty();
   // what is typed on the rubric page and not saved: the table (or the text of an imported rubric), an answer to a dilemma, a remark on a
   // sample work. Another page or assignment would drop it (rbForget), so openFirst refuses to leave, and dirtyDrafts counts it
@@ -1109,7 +1111,7 @@
         (sec.errors || []).forEach((er, k) => { const st = $(`#tb-e-${i}-${j}-${k}`); if (st) st.textContent = String(er.strict); });
       });
     });
-    const dirty = $("#tb-dirty"); if (dirty) dirty.hidden = !tbDirty();
+    tbMark();
     const go = document.querySelector('[data-act="rb-approve"]'); if (go) go.disabled = true;
   }
   // a text of the table: shown whole, the math readable (plain-math.js); a click, or Enter on it, opens it as it is written ($...$)
@@ -1249,7 +1251,9 @@
         <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span>
         <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button>
         ${d.rendered || !T.edit ? "" : `<button class="btn ghost small" data-act="tb-render" ${busy ? "disabled" : ""}>${S.rb.busy === "render" ? `${ICON.spin}בונים את ה-PDF…` : "בניית ה-PDF מחדש"}</button>`}</div>
-      <div ${T.loading ? "inert" : ""}>${table}</div>${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
+      <div ${T.loading ? "inert" : ""}>${table}</div>
+      <div id="tb-float" class="tb-float" role="group" aria-label="שינויים שלא נשמרו" ${tbDirty() ? "" : "hidden"}><span>יש שינויים שלא נשמרו בטבלה</span>
+        <button class="btn primary small" data-act="tb-save" ${busy ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button><button class="btn ghost small" data-act="tb-revert" ${busy ? "disabled" : ""}>ביטול השינויים</button></div>${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
   }
   function rbApproveFoot(r, T) {
     const gates = NM.approveGates({ ...r, table: T && T.data });
@@ -5138,7 +5142,7 @@
     }
     if (t.dataset && t.dataset.dlOther != null) { dlCard(t.dataset.dlOther).other = t.value; return; }
     if (t.dataset && t.dataset.dlMine && S.dl.mine) { S.dl.mine[t.dataset.dlMine] = t.value; return; }
-    if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit && !t.dataset.tbNum && t.dataset.tbRegular == null) { tbSet(t.dataset.tb, t.value); const d = $("#tb-dirty"); if (d) d.hidden = !tbDirty(); }
+    if (t.dataset && t.dataset.tb != null && S.rb.tb && S.rb.tb.edit && !t.dataset.tbNum && t.dataset.tbRegular == null) { tbSet(t.dataset.tb, t.value); tbMark(); }
     // the rubric page: the key's draft, and what the current site keeps in this browser (the same keys, website/app.js)
     if (t.matches && t.matches("[data-key-text]")) { const A = cur(); if (A) { const d = keyDraftOf(A); d.text = t.value; d.changed = true; } return; }
     if (t.dataset && t.dataset.refDraft != null) { S.ref.edit[t.dataset.refDraft] = t.value; return; }
