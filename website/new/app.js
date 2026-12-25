@@ -258,8 +258,8 @@
     rubricApprove: ["אישור המחוון", [
       "אישור <b>מוסר</b> את הטיוטה לתיקיית פדגוגי: Rubric.md שהבדיקה קוראת, Rubric.pdf לאנשים והקבצים שבתיקיית העבודה. אפשרי רק כש-ה-PDF נבנה מהטבלה כמו שהיא.",
       "בטבלה אפשר לערוך את השלבים והניקוד שלהם ואת ההורדות; \"שמירה\" בונה את ה-PDF מחדש. שינוי ניקוד אחרי שנבדקו עבודות דורש אישור עם מספר העבודות, ומסירה חדשה מבטלת אישור קודם.",
-      "<b>הערות על המחוון</b> מגיעות מהבדיקה (עריכת ציון שמסומנת \"זו הערה למחוון\"), מעבודות לדוגמה או מהתיבה מתחת לטבלה. \"לכנס את הוועדה\" שולח את ההערות שסימנתם לוועדה של Claude (כ-3–12K טוקנים מהמנוי שלכם, אחרי אישור).",
-      "התיקונים של הוועדה לא נכנסים לבד: מסמנים ולוחצים \"החלת התיקונים שסומנו\". שינוי ניקוד אף פעם לא נכנס כתיקון: הוא מופיע כשאלה, והניקוד משתנה רק בטבלה."]],
+      "<b>הערות על המחוון</b> מגיעות מהבדיקה (עריכת ציון שמסומנת \"זו הערה למחוון\"), מעבודות לדוגמה או מהתיבה מתחת לטבלה. \"לכנס את הוועדה\" שולח את ההערות שסימנתם לוועדה של Claude (כ-10–30K טוקנים מהמנוי שלכם, אחרי אישור), עם העמודים של העבודות שההערות מדברות עליהן.",
+      "התיקונים של הוועדה לא נכנסים לבד: מסמנים ולוחצים \"החלת התיקונים שסומנו\". תיקון יכול לשנות כמה שורת הורדה מורידה (כתוב מכמה לכמה). הניקוד של סעיף או של שאלה משתנה רק בטבלה."]],
     rubricApproved: ["מחוון מאושר", [
       "המחוון נמסר ואושר: הבדיקה הולכת לפיו (Rubric.md), והצוות קורא אותו ב-Rubric.pdf.",
       "הערה על המחוון, גם אחרי האישור, פותחת סבב חדש מהמחוון הנוכחי ולא בונה מאפס.",
@@ -1240,7 +1240,9 @@
     const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
     const pdf = T.data.pdf ? `<a class="link" href="${esc(NA.fileUrl(T.data.pdf) + "&v=" + (T.data.pdfAt || ""))}" target="_blank" rel="noopener">פתיחת ה-PDF של הטיוטה</a>` : "";
     const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;
-    return `${head}${notes}${standing}${diffLine}
+    const wait = rmOpen(r).length;
+    const jump = wait || rmRoundJob(r) ? `<div class="banner" role="status">${ICON.info || ""}<div>${wait ? `${wait === 1 ? "הערה אחת" : `${wait} הערות`} על המחוון ${wait === 1 ? "מחכה" : "מחכות"} לטיפול, מתחת לטבלה.` : "סבב ההערות מתחת לטבלה."} <button type="button" class="btn secondary small" data-act="rm-jump">להערות</button></div></div>` : "";
+    return `${head}${notes}${standing}${diffLine}${jump}
       <div class="tb-bar"><span class="${d.rendered ? "hint" : "warn-text"}">${d.rendered ? ICON.check + "ה-PDF נבנה מהטבלה כמו שהיא" : ICON.warn + "ה-PDF לא נבנה מהטבלה כמו שהיא"}</span>${pdf}
         <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span>
         <button class="btn secondary small" data-act="tb-save" ${busy || !T.edit ? "disabled" : ""}>${S.rb.busy === "save" ? `${ICON.spin}שומרים ובונים את ה-PDF…` : "שמירה"}</button>
@@ -1268,17 +1270,17 @@
     const patches = (rd.patches || []).map((p, i) => {
       const done = (rd.accepted || []).includes(i);
       return `<label class="rm-patch ${done ? "done" : ""}"><input type="checkbox" data-rm-tick="${esc(rd.n)}:${i}" ${done || ticks[i] ? "checked" : ""} ${done || busy ? "disabled" : ""}>
-        <span dir="auto">${esc(NM.patchLine(p))}</span>${done ? `<span class="tag ok">נכנס לטיוטה</span>` : ""}</label>`;
+        <span dir="auto">${pretty(NM.patchLine(p))}</span>${done ? `<span class="tag ok">נכנס לטיוטה</span>` : ""}</label>`;
     }).join("");
-    const asks = (rd.questions || []).map((q) => `<li dir="auto">${esc(q)}</li>`).join("");
+    const asks = (rd.questions || []).map((q) => `<li dir="auto">${pretty(q)}</li>`).join("");
     return `<div class="dl-card rm-round" data-rm-round="${esc(rd.n)}">
       <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${esc((rd.remarks || []).length)} הערות</span></div>
-      ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: הם כבר לא במחשב הזה.</p>` : ""}
-      <details><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${esc(rd.voices || "")}</p></details>
+      ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: אי אפשר לקרוא אותם במחשב הזה.</p>` : ""}
+      <details><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(rd.voices || "")}</p></details>
       ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
         <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}</button>
           <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש.</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
-      ${asks ? `<h5 style="margin:10px 0 4px">שאלות לאדם (לא תיקונים: הניקוד משתנה רק בעורך הטבלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
+      ${asks ? `<h5 style="margin:10px 0 4px">שאלות אליכם (לא תיקונים: הניקוד של סעיף משתנה רק בטבלה שלמעלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
   }
   function rbRemarksHTML(r) {
     const R = r.remarks || {}, open = rmOpen(r), job = rmRoundJob(r), running = !!(job && job.running), busy = !!S.rb.busy || running;
@@ -1298,7 +1300,7 @@
       ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למחוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
       <div class="rm-add">
         <label class="tb-note">הערה חדשה על המחוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במחוון, ולמה">${esc(S.rm.text)}</textarea></label>
-        <div class="row-start" style="gap:8px"><input class="tb-in" data-rm="q" value="${esc(S.rm.q)}" placeholder="שאלה (למשל קבוצות 11)" aria-label="שאלה" style="max-width:200px">
+        <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.keyQuestions(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
           <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
           <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
       <div class="rb-acts"><button class="btn primary" data-act="rm-round" ${busy || !picked.length || r.imported ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
@@ -1407,6 +1409,7 @@
       return `<div class="note" style="border-inline-start-color:${lost ? "var(--red)" : "var(--ok)"}">
         <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span><span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
         ${comment ? `<p>${esc(comment)}</p>` : ""}
+        ${rmOpen(S.rb.data || {}).filter((x) => x.source === "sample" && x.number === res.number && x.q === q.label).map((x) => `<p class="hint" dir="auto">${ICON.check} ההערה שלכם: ${esc(x.text)}</p>`).join("")}
         <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במחוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
         <div class="rb-acts" style="margin-top:6px"><button class="btn secondary small" data-act="sm-remark" data-i="${i}" ${why || S.rb.busy ? "disabled" : ""} title="${esc(why)}">הוספה להערות על המחוון</button></div></div>`;
     }).join("");
@@ -1497,6 +1500,9 @@
     return rmFlush(false);
   }
   // an action of this screen that asks the server and then reads the state again
+  // a step opens from its top: the one before it may be thousands of pixels long
+  const rbTop = () => { const p = route() === "rubric" && document.querySelector(".rb-panel"); if (p && p.getBoundingClientRect().top < 0) window.scrollTo(0, Math.max(0, p.getBoundingClientRect().top + window.scrollY - barHeight() - 12)); };
+  const barHeight = () => { const b = document.querySelector(".topbar"); return b ? b.getBoundingClientRect().height : 0; };
   async function rbDo(label, fn, after) {
     const A = cur();
     if (!A || S.rb.busy) return;
@@ -4896,6 +4902,7 @@
       case "rm-add": rmAdd(); return;
       case "sm-run": smRun(); return;
       case "sm-stop": smStop(); return;
+      case "rm-jump": { const b = document.querySelector(".rm-box"); if (b) window.scrollTo({ top: b.getBoundingClientRect().top + window.scrollY - barHeight() - 12, behavior: "smooth" }); return; }
       case "sm-open": S.sm.open = btn.dataset.n; render(); window.scrollTo(0, 0); return;
       case "sm-back": S.sm.open = null; render(); return;
       case "sm-remark": smRemark(Number(btn.dataset.i)); return;
@@ -4906,7 +4913,7 @@
       case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
       case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null, true); return;
       case "rb-stop": rbStop(); return;
-      case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", async (A) => { const got = await NA.setStep(A, step); if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn); }); return; }
+      case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", async (A) => { const got = await NA.setStep(A, step); if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn); }).then(rbTop); return; }
       case "tb-save": tbSave(); return;
       case "tb-revert": tbRevert(); return;
       case "rb-import": rbImport(btn.dataset.restart === "1"); return;

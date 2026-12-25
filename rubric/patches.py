@@ -1,7 +1,8 @@
 """תיקונים בטיוטה של המחוון: `apply_patches.py` של הסקיל על עותק זמני, כתיבה חזרה רק בהצלחה, ובנייה מחדש (item 16).
 
-תיקון הוא `{"q", "letter", "action": "add" | "reword" | "note", ...}` בדיוק כמו שהסקריפט של הסקיל מכיר (הניקוד אף פעם לא
-משתנה בו). `apply_to_draft` לוקחת את `rubric.json` של הטיוטה תחת `draft.writing`, מריצה עליו את הסקריפט בתיקייה זמנית
+תיקון הוא `{"q", "letter", "action": "add" | "reword" | "note", ...}` בדיוק כמו שהסקריפט של הסקיל מכיר, ועוד אחד של האתר:
+`points` (`desc` = הניסוח המדויק של שורת הורדה קיימת, `regular`, `strict`), שמשנה כמה השורה הזו מורידה (`_repoint`, לפני הסקריפט; המאמת
+של הסקיל רץ גם עליו). ניקוד של סעיף או של שאלה אף פעם לא משתנה בתיקון. `apply_to_draft` לוקחת את `rubric.json` של הטיוטה תחת `draft.writing`, מריצה עליו את הסקריפט בתיקייה זמנית
 מחוץ ל-OneDrive, וכותבת את התוצאה חזרה רק כשכל התיקונים נקלטו והמאמת עבר: תיקון שלא מתאים (שורה שאין כזו, סעיף שאין)
 לא משנה כלום. אחרי כתיבה מוצלחת ה-`rendered_from` נמחק באותה כתיבה, ו-`edit._render` (אותו זרם בנייה של עורך הטבלה: בונה מחוץ
 לנעילה וכותב את התוצאה רק אם `rubric.json` עדיין זה שנבנה) בונה את ה-PDF מחדש, כך ש-`rendered_from` אף פעם לא נשאר מצביע על
@@ -20,7 +21,8 @@ from moodle import atomic, paths
 
 from . import draft, edit, skill
 
-ACTIONS = {"add": ("desc", "type", "regular", "strict"), "reword": ("old_desc", "desc"), "note": ("note",)}
+ACTIONS = {"add": ("desc", "type", "regular", "strict"), "reword": ("old_desc", "desc"), "note": ("note",),
+           "points": ("desc", "regular", "strict")}
 SCRIPT = "apply_patches"                      # scripts/apply_patches.py של הסקיל
 
 
@@ -50,13 +52,37 @@ def _sentence(text: str) -> str:
     return text if text[-1] in ".!?:;" else text + "."
 
 
+def row(r: dict, p: dict) -> dict:
+    """שורת ההורדה של המחוון `r` שהתיקון `p` (action "points") מדבר עליה: אותה שאלה, אותו סעיף ואותו ניסוח בדיוק. `PatchFailed` כשאין."""
+    q, letter, desc = (str(p.get(k, "")).strip() for k in ("q", "letter", "desc"))
+    for question in r.get("questions") or []:
+        for s in (question.get("sections") or []) if str(question.get("n", "")).strip() == q else []:
+            if str(s.get("letter", "")).strip() == letter:
+                for e in s.get("errors") or []:
+                    if str(e.get("desc", "")).strip() == desc:
+                        return e
+    raise PatchFailed(f"{q} {letter}: לא נמצאה שורת הורדה עם הניסוח המדויק '{desc[:50]}'")
+
+
+def _repoint(r: dict, p: dict) -> str:
+    e = row(r, p)
+    was, e["regular"], e["strict"] = e.get("regular"), str(p["regular"]).strip(), str(p["strict"]).strip()
+    return f"± {p['q']} {p['letter']}: {e['desc'][:50]}: {was} → {e['regular']} (מחמיר {e['strict']})"
+
+
 def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:
     """מריץ את הסקריפט על עותק זמני של `rubric.json`: (המחוון אחרי התיקונים, שורות הסקריפט). `PatchFailed` כשהוא נכשל."""
     scratch = Path(tempfile.mkdtemp(prefix="rubric-patch-"))
     try:
         src, patches = scratch / paths.RUBRIC_JSON, scratch / "patches.json"
         src.write_bytes(rubric_bytes)
-        patches.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+        moved = [p for p in items if p["action"] == "points"]
+        lines = []
+        if moved:
+            r = json.loads(rubric_bytes.decode("utf-8-sig"))
+            lines = [_repoint(r, p) for p in moved]
+            src.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        patches.write_text(json.dumps([p for p in items if p["action"] != "points"], ensure_ascii=False), encoding="utf-8")
         done = skill.run_script(SCRIPT, str(src), str(patches), timeout=120)
         out = [l for l in done.stdout.splitlines() if l.strip()]
         if done.returncode:
@@ -64,7 +90,7 @@ def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:
             if "הבדיקה" in text and out:                        # the validator's own lines (stdout) say what is wrong
                 text += "\n" + "\n".join(l for l in out if l[:2] not in ("+ ", "= ", "~ ", "* "))
             raise PatchFailed(text.strip() or "התיקונים לא נקלטו")
-        return json.loads(src.read_text(encoding="utf-8-sig")), [l for l in out if l[:2] in ("+ ", "= ", "~ ", "* ")]     # the script's own lines, not the validator's "OK"
+        return json.loads(src.read_text(encoding="utf-8-sig")), lines + [l for l in out if l[:2] in ("+ ", "= ", "~ ", "* ")]     # the script's own lines, not the validator's "OK"
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

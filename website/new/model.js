@@ -1658,7 +1658,7 @@
   const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המחוון של המטלה (לבנות שוב).`;
   // before the approve click: a FIRST publish writes the team's standard grading options into the assignment's details; one that
   // already has a skill keeps its rules (assignment_skill.build / standard_options)
-  const SKILL_FIRST = "הסקיל של המטלה הזו עוד לא פורסם. הפרסום הראשון כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות (grading_options, ההחלטות של 29.11–1.12): הערות שלמות במקומן, בדיקה ידנית רק כשהספק בניקוד גדול, עמוד ארוך אחד לא נבדק, ועוד.";
+  const SKILL_FIRST = "הסקיל של המטלה הזו עוד לא פורסם. הפרסום הראשון כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות: הערות שלמות במקומן, בדיקה ידנית רק כשהספק בניקוד גדול, עמוד ארוך אחד לא נבדק, ועוד.";
   const SKILL_KEEPS = "למטלה הזו כבר יש סקיל מפורסם: הוא נבנה מחדש עם אותם כללי בדיקה, בלי לשנות אותם.";
   const publishNote = (s) => (s && s.published ? SKILL_KEEPS : SKILL_FIRST);
   // the button of the approved phase: the first build of the skill is "פרסום הסקיל" and asks a yes that says it writes the standard options;
@@ -1708,7 +1708,7 @@
   }
   // ---------- remarks and remark rounds (rubric/remarks.py, rubric/rounds.py) ----------
   const REMARK_MAX = 1000;                               // characters of a remark (remarks.MAX_TEXT)
-  const ROUND_COST = "≈ 3–12K טוקנים";                    // SKILL.md Step 6: each round; shown before the click (ruling 12: whoever clicks pays)
+  const ROUND_COST = "≈ 10–30K טוקנים";                   // rubric.rounds.ROUND_COST, as measured; shown before the click (ruling 12: whoever clicks pays)
   const REMARK_SOURCES = { review: "מהבדיקה", sample: "מעבודה לדוגמה", rubric: "מהמסך" };
   const remarkSource = (s) => REMARK_SOURCES[s] || "";
   // what a typed remark may be: a line saying why not, or "" when it can be sent
@@ -1747,9 +1747,10 @@
   function patchLine(p) {
     p = p || {};
     const where = [p.q, p.letter].filter((x) => x != null && String(x).trim() !== "").join(" ");
-    if (p.action === "add") return `+ ${where}: ${p.desc} (${p.type}, ${p.regular}/${p.strict})`;
-    if (p.action === "reword") return `~ ${where}: ${p.old_desc} → ${p.desc}`;
-    if (p.action === "note") return `* ${where}: ${p.note}`;
+    if (p.action === "add") return `שורה חדשה, ${where}: ${p.desc} (${p.type}, מורידים ${p.regular})`;
+    if (p.action === "reword") return `ניסוח חדש, ${where}: ${p.old_desc} ← ${p.desc}`;
+    if (p.action === "note") return `הערה לסעיף, ${where}: ${p.note}`;
+    if (p.action === "points" && p.desc) return `שינוי הורדה, ${where}: ${p.desc}: ${p.was != null && p.was !== "" ? `במקום ${p.was} מורידים ${p.regular}` : `מורידים ${p.regular}`}`;
     return `? ${where}: ${p.action || ""}`;
   }
   // the patches of a round a person may still tick (the indexes the server takes), and the ones already in the draft
@@ -2032,6 +2033,8 @@
     if (imported && /\[\?\]/.test(r.table.markdown || "")) gates.push({ text: "במחוון נשארו סימוני [?] (מילים לא ברורות): אפשר לאשר, והבדיקה תקרא אותם כמו שהם", blocking: false });
     const open = r.dilemmas && Number(r.dilemmas.open) || 0;
     if (open > 0) gates.push({ text: `עוד ${open} דילמות פתוחות: אפשר לאשר, והבדיקה תכריע בהן לפי הכללים`, blocking: false });
+    const remarks = ((r.remarks || {}).open || []).length;
+    if (remarks) gates.push({ text: `${remarks === 1 ? "הערה אחת" : `${remarks} הערות`} על המחוון עוד לא נכנסו אליו: אפשר לאשר גם ככה, והן יישארו פתוחות`, blocking: false });
     if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
     return gates;
   }

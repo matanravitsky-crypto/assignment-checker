@@ -49,13 +49,18 @@ NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, "q": _STR, "lett
 
 # a patch of a remark round: the shapes of scripts/apply_patches.py (rubric/patches.py ACTIONS); the fields of one action are the
 # ones it needs, so only q, letter and action are required here and `patches.apply_to_draft` checks the rest
-_PATCH = _object({"q": _STR, "letter": _STR, "action": {"type": "string", "enum": ["add", "reword", "note"]}, "desc": _STR,
-                  "type": {"type": "string", "enum": ERROR_TYPES}, "regular": _STR, "strict": _STR, "old_desc": _STR,
-                  "note": _STR}, ["q", "letter", "action"])
+def _patch(*actions: str) -> dict:
+    return _object({"q": _STR, "letter": _STR, "action": {"type": "string", "enum": list(actions)}, "desc": _STR,
+                    "type": {"type": "string", "enum": ERROR_TYPES}, "regular": _STR, "strict": _STR, "old_desc": _STR,
+                    "note": _STR}, ["q", "letter", "action"])
+
+
+_PATCH = _patch("add", "reword", "note")
 
 # what a remark round returns (SKILL.md Step 6): the five voices as text, the patches a person ticks, and the questions that are
-# not patches (a change of points is never a patch: points change only in the table editor)
-ROUND = _object({"voices": _STR, "patches": _list(_PATCH), "questions": _list(_STR)})
+# not patches. `points` (a remark round only) changes what one existing row deducts, never the points of a section or a question:
+# those change only in the table editor
+ROUND = _object({"voices": _STR, "patches": _list(_patch("add", "reword", "note", "points")), "questions": _list(_STR)})
 
 # what the calibration round returns (SKILL.md Step 7): the same three parts as a remark round (voices, the patches a person ticks,
 # the questions that are not patches); its own object (the description says which round it is) so a reader of the prompt and a test

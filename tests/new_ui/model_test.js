@@ -2245,9 +2245,9 @@ test("skillLine: two packages of one assignment list each changed file once", ()
   assert.strictEqual(NM.skillLine(s), "הסקיל מאחור: x.md, y.md");
 });
 test("publishNote: a first publish says it writes the standard options, a published one says it keeps its rules", () => {
-  assert.ok(NM.publishNote({ published: false }).includes("grading_options") && NM.publishNote(undefined).includes("grading_options"));
-  assert.ok(NM.publishNote({ published: false }).includes("29.11"));
-  assert.ok(NM.publishNote({ published: true }).includes("בלי לשנות אותם") && !NM.publishNote({ published: true }).includes("grading_options"));
+  assert.ok(NM.publishNote({ published: false }).includes("אפשרויות הבדיקה הרגילות") && NM.publishNote(undefined).includes("אפשרויות הבדיקה הרגילות"));
+  assert.ok(NM.publishNote({ published: false }).includes("הערות שלמות במקומן"));
+  assert.ok(NM.publishNote({ published: true }).includes("בלי לשנות אותם") && !NM.publishNote({ published: true }).includes("אפשרויות הבדיקה הרגילות"));
 });
 test("skillFailure: a failed publish after an approval is the approval's result; a failed rebuild is the job's error; nothing while it runs", () => {
   assert.strictEqual(NM.skillFailure({ job: { kind: "approve", running: false, error: "", result: { skill: { error: "x" } } } }), "x");
@@ -2302,7 +2302,7 @@ test("the course settings page: a panel of proposals, with the manager's two but
 test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with a yes about the standard options; a rebuild asks nothing", () => {
   assert.strictEqual(NM.publishLabel({ published: false }), "פרסום הסקיל");
   assert.strictEqual(NM.publishLabel({ published: true }), "לבנות שוב");
-  assert.ok(NM.publishAsk({ published: false }).includes("grading_options") && NM.publishAsk(undefined).includes("grading_options"));
+  assert.ok(NM.publishAsk({ published: false }).includes("אפשרויות הבדיקה הרגילות") && NM.publishAsk(undefined).includes("אפשרויות הבדיקה הרגילות"));
   assert.strictEqual(NM.publishAsk({ published: true }), "");
 });
 test("the rubric screen: the approved phase builds (with the first-publish note and a yes), the delivered phase only says it updates at approval", () => {
@@ -2633,12 +2633,14 @@ test("the build screens wire the start, the cost, the yes dialog, the follow, th
 });
 
 // ---------- remarks and remark rounds (Task 10, item 17) ----------
-test("patchLine: one line per patch, as the skill's apply_patches prints it", () => {
+test("patchLine: one line per patch, in words", () => {
   assert.strictEqual(NM.patchLine({ q: "קבוצות 11", letter: "א", action: "add", desc: "מחסיר איבר משותף", type: "חישוב", regular: "2", strict: "3" }),
-    "+ קבוצות 11 א: מחסיר איבר משותף (חישוב, 2/3)");
+    "שורה חדשה, קבוצות 11 א: מחסיר איבר משותף (חישוב, מורידים 2)");
   assert.strictEqual(NM.patchLine({ q: "קבוצות 11", letter: "א", action: "reword", old_desc: "מחסיר איבר", desc: "מחסיר איבר מהחיתוך" }),
-    "~ קבוצות 11 א: מחסיר איבר → מחסיר איבר מהחיתוך");
-  assert.strictEqual(NM.patchLine({ q: "קבוצות 12", letter: "ב", action: "note", note: "מקבלים גם סימון אחר" }), "* קבוצות 12 ב: מקבלים גם סימון אחר");
+    "ניסוח חדש, קבוצות 11 א: מחסיר איבר ← מחסיר איבר מהחיתוך");
+  assert.strictEqual(NM.patchLine({ q: "קבוצות 12", letter: "ב", action: "note", note: "מקבלים גם סימון אחר" }), "הערה לסעיף, קבוצות 12 ב: מקבלים גם סימון אחר");
+  assert.strictEqual(NM.patchLine({ q: "קבוצות 11", letter: "א", action: "points", desc: "מחסיר איבר", regular: "0", strict: "1", was: "2" }),
+    "שינוי הורדה, קבוצות 11 א: מחסיר איבר: במקום 2 מורידים 0");
   assert.ok(NM.patchLine({ q: "1", letter: "", action: "points" }).startsWith("? 1:"));        // never mistaken for a real patch
 });
 test("a running round is the approve phase, and no other phase is misread", () => {
@@ -2668,9 +2670,9 @@ test("patchesLeft: the patches of a round not yet in the draft; roundAsk shows t
   assert.deepStrictEqual(NM.patchesLeft({ patches: [{}] }), [0]);
   assert.deepStrictEqual(NM.patchesLeft(null), []);
   const ask = NM.roundAsk(2);
-  assert.ok(ask.startsWith("≈ 3–12K טוקנים") && ask.includes("לכנס את הוועדה על 2 הערות?"), ask);
+  assert.ok(ask.startsWith("≈ 10–30K טוקנים") && ask.includes("לכנס את הוועדה על 2 הערות?"), ask);
   assert.ok(NM.roundAsk(1).includes("על 1 הערה?"));
-  assert.strictEqual(NM.ROUND_COST, "≈ 3–12K טוקנים");
+  assert.strictEqual(NM.ROUND_COST, "≈ 10–30K טוקנים");
 });
 test("the screens wire the remarks, the round with its yes dialog, the ticked patches and the work's checkbox", () => {
   for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(NEW_APP.includes(f), f);

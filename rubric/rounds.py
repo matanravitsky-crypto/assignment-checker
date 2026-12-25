@@ -5,11 +5,13 @@
    שמאשרים. טיוטה שהבנייה שלה נעצרה (step "building") לא מקבלת סבב.
 2. **מה נשלח** (רק זה; הגשות לא נקראות מחדש): `remarks.md` (ההערות שנבחרו), `rubric-part.json` (`relevant`: רק הסעיפים
    ש-ההערות מזכירות, והמחוון כולו כשהערה אחת לא מזכירה סעיף), `agents.md` (`agent_paragraphs`: הפסקאות של אותם סעיפים בקובצי
-   `Agents/` של הטיוטה) ו-`pages/` של העבודות שההערות מזכירות כשהעמודים עוד במחשב הזה (`work.pages_dir`); בלעדיהם ההוראות אומרות
-   שהסבב רץ בלי עמודים (החלופה של הסקיל). ההוראות: `## Step 6` של הסקיל ואחריו חמשת הקולות. מודל `SONNET`.
+   `Agents/` של הטיוטה) ו-`pages/` של העבודות שההערות מזכירות: העמודים שהבודק סימן בהם את השאלה של ההערה (`_marks`, ומה שהוא כתב
+   שם נכנס ל-`remarks.md`), אחרת עמודי הבנייה שעוד במחשב הזה (`work.pages_dir`), אחרת העמודים הראשונים של ההגשה (`_draw`, בתיקייה
+   הזמנית בלבד); בלעדיהם ההוראות אומרות שהסבב רץ בלי עמודים (החלופה של הסקיל). ההוראות: `## Step 6` של הסקיל ואחריו חמשת הקולות. מודל `SONNET`.
 3. **התשובה** `schemas.ROUND` עוברת `privacy.scrub` עם השמות של העבודות של ההערות ושל המדגם (Ruling C5) ונשמרת
-   ב-`Draft/Rounds/round-N.json`; ההערות מסומנות כמטופלות בקובץ של `by`. תיקון שאינו add / reword / note (שינוי ניקוד, למשל)
-   לא נשמר כתיקון: הוא עובר לשאלות, שמוצגות כהערות בלבד (הניקוד משתנה רק בעורך הטבלה, Ruling P1).
+   ב-`Draft/Rounds/round-N.json`; ההערות מסומנות כמטופלות בקובץ של `by`. תיקון שאינו add / reword / note / points
+   לא נשמר כתיקון: הוא עובר לשאלות, שמוצגות כהערות בלבד. `points` משנה כמה שורת הורדה קיימת מורידה, רק כשאדם מסמן אותו (המסך
+   מראה מכמה לכמה, `was`); הניקוד של סעיף ושל שאלה משתנה רק בעורך הטבלה (Ruling P1).
 
 `accept` מחילה את התיקונים שסומנו דרך `patches.apply_to_draft` (אותה בנייה מחדש של ה-PDF, שורה ביומן, ו"נתקבל" בקובץ הסבב
 באותה כתיבה קצרה; "כבר נקלט" נבדק שוב בתוך אותה כתיבה, כך שתיקון לא נקלט פעמיים).
@@ -34,7 +36,7 @@ from . import patches as patching
 from . import work as workdir
 
 ROUNDS = "Rounds"                         # בתיקיית הטיוטה: round-N.json
-ROUND_COST = "≈ 3–12K טוקנים"             # SKILL.md Step 6 ("Each round ≈ 3–12K"): הוראה: מחיר לפני כן (ruling 12)
+ROUND_COST = "≈ 10–30K טוקנים"            # נמדד 2026-12-25: 12K בלי עמודים, ועוד כ-1.5K לכל עמוד של עבודה: מחיר לפני כן (ruling 12)
 PAGES_PER_WORK = 8
 PAGES_MAX = 24
 VOICES = ("solver", "student", "lecturer", "ta", "grader")
@@ -51,7 +53,8 @@ PROMPT = """
 You are the committee of ONE remark round (Step 6 above), as one agent on `sonnet`. Do not write any file and do not use
 any tool other than Read on the files listed in the message: `remarks.md` (the open remarks, one block each),
 `rubric-part.json` (ONLY the sections the remarks are about, or the whole rubric when a remark names no section) and
-`agents.md` (only the paragraphs of those sections from the agents' reports). Submissions are never re-read.
+`agents.md` (only the paragraphs of those sections from the agents' reports). When there is a `pages` folder, it holds the pages of the
+works the remarks name (`<work>_p<page>.jpg`): look at them before you answer. Nothing else is re-read.
 
 Answer in the five voices, in `voices` (Hebrew, <= 30 lines in all, one short paragraph each): {voices}. Per remark: what
 changes, where, any objection, and which grader file supports it.
@@ -59,8 +62,15 @@ changes, where, any objection, and which grader file supports it.
 Then, in `patches`, the changes a person may tick, each exactly in the shapes of `scripts/apply_patches.py` and nothing else:
 `add` (q, letter, action, desc, type, regular, strict), `reword` (q, letter, action, old_desc = the exact current desc, desc)
 and `note` (q, letter, action, note). `q` is the question's `n` and `letter` the section's letter, as in `rubric-part.json`.
-Points never change in a patch: a deduction too high or too low, a section's points, a rebalance: put it in `questions`
-(one line each, Hebrew) and not in a patch. Anything that is not a patch but a question for the person goes there too.
+One more shape: `points` (q, letter, action, desc = the exact current desc of an existing row, regular, strict = regular + 1, never
+above the section's points) when a remark says a row deducts too much, too little or nothing (then regular is "0"). The remark is
+the person's decision and the tick is their approval: propose it, do not ask whether to. The points of a section, of a step or of a
+question never change in a patch: put that in `questions` (one line each, Hebrew), with anything else that is a real question for
+the person and is not already answered by the remark. Often there is none: then `questions` is empty.
+The patches together must leave the section with no two lines that contradict each other, and say each change once: change or reword
+the row itself, and add a `note` only for what no row says.
+When the person approves, the site builds the PDF, `Rubric.md` and the grading skill from this table by itself: never ask about
+them or mention them.
 {without_pages}"""
 
 
@@ -214,6 +224,50 @@ def _page_files(moodle_id: str | None, numbers: list[str]) -> tuple[list[Path], 
     return found, gone
 
 
+def _marks(a_dir: Path, items: list[dict]) -> dict[str, list[dict]]:
+    """מה שהבודק סימן בעבודה של כל הערה, בשאלה שלה: {מזהה הערה: [{page, text, deduct}]}. הערה מעבודה לדוגמה קוראת את תוצאות הדוגמאות
+    שבמחשב הזה, אחרת את Grading notes. מה שלא נקרא = אין סימונים."""
+    from . import samples
+    out: dict[str, list[dict]] = {}
+    tried = None
+    for r in items:
+        n, q = r.get("number"), str(r.get("q") or "").strip()
+        if not n or not q:
+            continue
+        try:
+            if r.get("source") == "sample":
+                tried = {x.get("number"): x for x in samples.results(a_dir)} if tried is None else tried
+                note = tried.get(n) or {}
+            else:
+                note = grade.read_notes(a_dir, n)
+        except (OSError, ValueError):
+            continue
+        hits = [m for m in note.get("marks") or [] if isinstance(m, dict) and str(m.get("part") or "").strip() == q
+                and isinstance(m.get("page"), int)]
+        if hits:
+            out[r["id"]] = [{k: m.get(k) for k in ("page", "text", "deduct")} for m in hits]
+    return out
+
+
+def _draw(a_dir: Path, n: str, wanted: set[int], out: Path) -> list[Path]:
+    """העמודים `wanted` של ההגשה `n` (ריק: הראשונים) כתמונות `<n>_pNN.jpg` ב-`out`, במספור שהבודק רואה. [] כשאי אפשר לקרוא אותה."""
+    made: list[Path] = []
+    with tempfile.TemporaryDirectory(prefix="rubric-round-pages-", ignore_cleanup_errors=True) as tmp:
+        try:
+            pdf, _ = grade.submission_pdf(grade.submission_files(a_dir).get(n) or [])
+            if not pdf:
+                return []
+            (Path(tmp) / "work.pdf").write_bytes(pdf)
+            drawn = build.pages(Path(tmp) / "work.pdf", Path(tmp) / "pages")
+        except Exception:  # noqa: BLE001 - a work that cannot be drawn: the round runs without its pages, and says so
+            return []
+        out.mkdir(parents=True, exist_ok=True)
+        for i, p in enumerate(drawn, 1):
+            if i in wanted or (not wanted and i <= PAGES_PER_WORK):
+                made.append(Path(shutil.copy2(p, out / f"{n}_p{i:02d}.jpg")))
+    return made[:PAGES_PER_WORK]
+
+
 def _sample_numbers(moodle_id: str | None) -> list[str]:
     """מספרי העבודות של המדגם של הבנייה (שהעמודים שלהן אולי עוד כאן): השמות שלהן נמחקים מכל טקסט של סבב."""
     if not moodle_id:
@@ -225,25 +279,32 @@ def _sample_numbers(moodle_id: str | None) -> list[str]:
     return [str(n) for key in ("sample", "fresh") for n in (manifest.get(key) or [])] if isinstance(manifest, dict) else []
 
 
-def _remarks_md(items: list[dict], names) -> str:
+def _remarks_md(items: list[dict], names, marks: dict[str, list[dict]] | None = None) -> str:
     out = ["# הערות על המחוון", ""]
     for r in items:
         where = " ".join(x for x in (f"עבודה {r['number']}" if r.get("number") else "", r.get("q") or "",
                                      f"סעיף {r['letter']}" if r.get("letter") else "") if x)
         out.append(f"## {r['id']}" + (f" ({where})" if where else ""))
         out += [privacy.scrub(str(r.get("text", "")), names), ""]
+        seen = (marks or {}).get(r["id"]) or []
+        if seen:
+            out += ["מה הבודק סימן שם, לפי הטיוטה של אז:"] + [
+                privacy.scrub(f"- עמוד {m['page']}: {m.get('text') or ''}" + (f" (הוריד {m['deduct']:g})" if m.get("deduct") else ""), names)
+                for m in seen] + [""]
     return "\n".join(out)
 
 
-def _sanitized(answer: dict, names) -> tuple[str, list[dict], list[str]]:
-    """(קולות, תיקונים תקינים, שאלות) מתשובת התפקיד, הכול מנוקה משמות. תיקון בצורה לא תקינה או בפעולה אחרת (שינוי ניקוד...)
-    הופך לשאלה: הוא אף פעם לא ניתן להחלה."""
+def _sanitized(answer: dict, names, table: dict | None = None) -> tuple[str, list[dict], list[str]]:
+    """(קולות, תיקונים תקינים, שאלות) מתשובת התפקיד, הכול מנוקה משמות. תיקון בצורה לא תקינה או בפעולה אחרת, ושינוי
+    הורדה של שורה שאין ב-`table`, הופך לשאלה: הוא אף פעם לא ניתן להחלה. `points` מקבל `was`: כמה השורה מורידה עכשיו."""
     voices = privacy.scrub(str(answer.get("voices") or ""), names).strip()
     questions = [privacy.scrub(str(q), names).strip() for q in answer.get("questions") or []]
     good: list[dict] = []
     for p in answer.get("patches") or []:
         try:
             patching._checked([p])
+            if p["action"] == "points":
+                p = {**p, "was": str(patching.row(table or {}, p).get("regular", ""))}
         except patching.PatchFailed:
             if isinstance(p, dict):
                 where = " ".join(str(p.get(k, "")).strip() for k in ("q", "letter") if str(p.get(k, "")).strip())
@@ -287,10 +348,13 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
         names = sorted({n for num in [*numbers, *_sample_numbers(moodle_id)] for n in every.get(num, [])}, key=len, reverse=True)
         part = relevant(table, chosen)
         sections = named(table, chosen)
-        pages, gone = _page_files(moodle_id, numbers)
+        marks = _marks(a_dir, chosen)
+        at = {n: {m["page"] for r in chosen if r.get("number") == n for m in marks.get(r["id"], [])} for n in numbers}
+        pages, gone = _page_files(moodle_id, [n for n in numbers if not at[n]])
+        gone = sorted({*gone, *(n for n in numbers if at[n])})
         scratch = Path(tempfile.mkdtemp(prefix="rubric-round-")).absolute()
         try:
-            (scratch / "remarks.md").write_text(_remarks_md(chosen, names), encoding="utf-8", newline="\n")
+            (scratch / "remarks.md").write_text(_remarks_md(chosen, names, marks), encoding="utf-8", newline="\n")
             (scratch / "rubric-part.json").write_text(
                 json.dumps(privacy.scrub_all(part, names), ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
             text = agent_paragraphs(draft.draft_dir(a_dir) / draft.AGENTS, sections) or "(אין פסקאות רלוונטיות בדוחות הסוכנים)\n"
@@ -300,8 +364,15 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
                 (scratch / "pages").mkdir()
                 for p in pages:
                     shutil.copy2(p, scratch / "pages" / p.name)
+            sent = len(pages)
+            for n in list(gone):                             # not a page of the build: drawn from the submission itself, in this folder only
+                got = _draw(a_dir, n, at[n], scratch / "pages") if sent < PAGES_MAX else []
+                sent += len(got)
+                if got:
+                    gone.remove(n)
+            if sent:
                 inputs.append(scratch / "pages")
-            note = (f"\nThe pages of works {', '.join(gone)} are not on this computer any more: "
+            note = (f"\nThe pages of works {', '.join(gone)} cannot be read on this computer: "
                     "this round runs without pages, as Step 6 says (\"after <work> is gone\"), on the remarks, the rubric "
                     "and the agents' paragraphs alone. Say so in `voices`.\n") if gone else ""
             prompt = (skill.section(skill.SKILL / "SKILL.md", "## Step 6") + PROMPT.format(voices=", ".join(VOICES), without_pages=note))
@@ -310,7 +381,7 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         draft.keep(lock)
-        voices, good, questions = _sanitized(answer, names)
+        voices, good, questions = _sanitized(answer, names, table)
         n = _next(a_dir)
         done = {"n": n, "at": datetime.now().isoformat(timespec="seconds"), "by": by, "remarks": [r["id"] for r in chosen],
                 "voices": voices, "patches": good, "questions": questions, "accepted": [], "withoutPages": gone}

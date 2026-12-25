@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 
+import pymupdf
 import pytest
 from grading.claude_jobs import Job
 
@@ -59,7 +60,8 @@ def _write_key(a, rows: dict) -> None:
 
 def test_the_round_schema_has_the_three_parts():
     assert set(schemas.ROUND["properties"]) == {"voices", "patches", "questions"}
-    assert set(schemas.ROUND["properties"]["patches"]["items"]["properties"]["action"]["enum"]) == {"add", "reword", "note"}
+    assert set(schemas.ROUND["properties"]["patches"]["items"]["properties"]["action"]["enum"]) == {"add", "reword", "note", "points"}
+    assert "points" not in schemas.CALIBRATION["properties"]["patches"]["items"]["properties"]["action"]["enum"]
 
 
 # ---------- what is sent ----------
@@ -205,6 +207,43 @@ def test_a_points_question_is_never_applied(assignment, built_draft, fake_roles,
     assert [s["points"] for s in after["questions"][0]["sections"]] == [50]
     assert _errors(assignment)[-1]["desc"] == "שורה אמיתית"
     assert json.loads((draft.draft_dir(assignment) / "Rounds" / "round-1.json").read_text(encoding="utf-8"))["questions"] == done["questions"]
+
+
+def test_a_ticked_change_of_what_a_row_deducts_goes_into_the_table(assignment, built_draft, fake_roles):
+    row = dict(_errors(assignment)[0])
+    fake_roles.round = {"voices": "v", "questions": [], "patches": [
+        {"q": "קבוצות 11", "letter": "א", "action": "points", "desc": row["desc"], "regular": "0", "strict": "1"},
+        {"q": "קבוצות 11", "letter": "א", "action": "note", "note": "הערה בלבד"},
+        {"q": "קבוצות 11", "letter": "א", "action": "points", "desc": "שורה שאין", "regular": "0", "strict": "1"}]}
+    r = remarks.add(assignment, "דנה", "לא להוריד על זה", q="קבוצות 11", letter="א")
+    done = rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert [p["action"] for p in done["patches"]] == ["points", "note"] and done["patches"][0]["was"] == row["regular"]
+    assert len(done["questions"]) == 1 and "שורה שאין" in done["questions"][0]          # no such row: a question, never a patch
+    lines = rounds.accept(assignment, 1, [0, 1], "נועה")["lines"]
+    after = _errors(assignment)[0]
+    assert (after["desc"], after["regular"], after["strict"]) == (row["desc"], "0", "1") and lines[0].startswith("± ")
+    assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"].endswith("הערה בלבד.")
+    assert [q["points"] for q in draft.read_rubric(assignment)["questions"]] == [50, 50]
+
+
+def test_a_remark_on_a_sample_work_brings_the_page_the_check_marked_and_what_it_wrote(assignment, built_draft, fake_roles, monkeypatch):
+    from rubric import samples
+    pdf = assignment / "1 - Submissions to grade" / "0003.pdf"
+    doc = pymupdf.open()
+    for i in range(11):
+        doc.new_page().insert_text((72, 90), f"page {i + 1} " * 8)
+    doc.save(pdf)
+    monkeypatch.setattr(samples, "results", lambda a: [{"number": "0003", "marks": [
+        {"page": 10, "part": "קבוצות 11", "text": "חסר: נימוק", "deduct": 2.0}, {"page": 1, "part": "קבוצות 12", "text": "אחר", "deduct": 1.0}]}])
+    r = remarks.add(assignment, "דנה", "לא להוריד על זה", number="0003", q="קבוצות 11", source="sample")
+    seen = _seen(fake_roles)
+    done = rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert seen["pages"] == ["0003_p10.jpg"] and done["withoutPages"] == []           # past the first 8 pages: the one that matters
+    assert "עמוד 10: חסר: נימוק (הוריד 2)" in seen["remarks.md"] and "אחר" not in seen["remarks.md"]
+    # nothing marked there: the first pages of the work
+    plain = remarks.add(assignment, "דנה", "ועוד אחת", number="0003", q="קבוצות 12", letter="א")
+    rounds.run_round(assignment, [plain["id"]], JOB(), by="נועה", role=fake_roles)
+    assert len(seen["pages"]) == rounds.PAGES_PER_WORK and seen["pages"][0] == "0003_p01.jpg"
 
 
 # ---------- after the approval, and what is kept private ----------
