@@ -62,6 +62,8 @@ changes, where, any objection, and which grader file supports it.
 Then, in `patches`, the changes a person may tick, each exactly in the shapes of `scripts/apply_patches.py` and nothing else:
 `add` (q, letter, action, desc, type, regular, strict), `reword` (q, letter, action, old_desc = the exact current desc, desc)
 and `note` (q, letter, action, note). `q` is the question's `n` and `letter` the section's letter, as in `rubric-part.json`.
+`regular` and `strict` are whole points: the table takes no halves. When less than a point is fair, `regular` is "0" (a comment
+only) or "1", whichever is closer to the remark and to the rows beside it.
 One more shape: `points` (q, letter, action, desc = the exact current desc of an existing row, regular, strict = regular + 1, never
 above the section's points) when a remark says a row deducts too much, too little or nothing (then regular is "0"). The remark is
 the person's decision and the tick is their approval: propose it, do not ask whether to. The points of a section, of a step or of a
@@ -294,9 +296,17 @@ def _remarks_md(items: list[dict], names, marks: dict[str, list[dict]] | None = 
     return "\n".join(out)
 
 
+def takes(table: dict, good: list[dict], questions: list[str]) -> tuple[list[dict], list[str]]:
+    """(התיקונים שהמחוון `table` מקבל, השאלות): אדם מסמן רק מה שייקלט (`patches.refused`), והשאר נאמר לו כשאלה עם הסיבה."""
+    no = patching.refused(table, good)
+    said = [f"הוועדה הציעה ({p['q']} {p['letter']}): {p.get('note') or p['desc']}. זה לא נכנס למחוון כמו שהוא: {no[i]}. "
+            "אפשר להוסיף את זה בעורך הטבלה, בניסוח ובניקוד שלכם" for i, p in enumerate(good) if i in no]
+    return [p for i, p in enumerate(good) if i not in no], questions + said
+
+
 def _sanitized(answer: dict, names, table: dict | None = None) -> tuple[str, list[dict], list[str]]:
     """(קולות, תיקונים תקינים, שאלות) מתשובת התפקיד, הכול מנוקה משמות. תיקון בצורה לא תקינה או בפעולה אחרת, ושינוי
-    הורדה של שורה שאין ב-`table`, הופך לשאלה: הוא אף פעם לא ניתן להחלה. `points` מקבל `was`: כמה השורה מורידה עכשיו."""
+    הורדה של שורה שאין ב-`table`, או תיקון שהמחוון לא היה מקבל (`takes`), הופך לשאלה: הוא אף פעם לא ניתן להחלה. `points` מקבל `was`: כמה השורה מורידה עכשיו."""
     voices = privacy.scrub(str(answer.get("voices") or ""), names).strip()
     questions = [privacy.scrub(str(q), names).strip() for q in answer.get("questions") or []]
     good: list[dict] = []
@@ -312,6 +322,8 @@ def _sanitized(answer: dict, names, table: dict | None = None) -> tuple[str, lis
                 questions.append(privacy.scrub(f"הוועדה הציעה שינוי שאינו תיקון של שורה או הערה ({where}): {what}", names).strip())
             continue
         good.append(privacy.scrub_all(p, names))
+    if table:
+        good, questions = takes(table, good, questions)
     if not voices and not good and not questions:
         raise ValueError(EMPTY)
     return voices, good, [q for q in questions if q]

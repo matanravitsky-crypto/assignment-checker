@@ -72,6 +72,7 @@ wording (quote the exact current desc and the new one), which stay out (a one-of
 Then, in `patches`, the changes a person may tick, each exactly in the shapes of `scripts/apply_patches.py` and nothing else:
 `add` (q, letter, action, desc, type, regular, strict), `reword` (q, letter, action, old_desc = the exact current desc, desc)
 and `note` (q, letter, action, note). `q` is the question's `n` and `letter` the section's letter, as in `rubric.json`.
+`regular` and `strict` are whole points: the table takes no halves.
 Points never change in a calibration round: a deduction too high or too low, a section's points, a rebalance: put it in
 `questions` (one line each, Hebrew) and not in a patch. Anything that is not a patch but a question for the person goes there too.
 """
@@ -389,6 +390,7 @@ def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callabl
             shutil.rmtree(scratch, ignore_errors=True)
         draft.keep(lock)
         voices, good, questions = rounds._sanitized(answer, names)
+        good, questions = rounds.takes(table, good, questions)
         works = len(notes)
         items = [_dilemma(p, works, by) for p in good]
         items += [{"source": "calibration", "q": "", "section": None, "seen": 0, "options": [], "patch": None, "by": by,

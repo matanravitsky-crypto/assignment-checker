@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from datetime import datetime
@@ -23,6 +24,7 @@ from . import draft, edit, skill
 
 ACTIONS = {"add": ("desc", "type", "regular", "strict"), "reword": ("old_desc", "desc"), "note": ("note",),
            "points": ("desc", "regular", "strict")}
+WHOLE = "הורדה במחוון היא מספר שלם של נקודות"
 SCRIPT = "apply_patches"                      # scripts/apply_patches.py של הסקיל
 
 
@@ -100,6 +102,31 @@ def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:
         return json.loads(src.read_text(encoding="utf-8-sig")), lines + [l for l in out if l[:2] in ("+ ", "= ", "~ ", "* ")]     # the script's own lines, not the validator's "OK"
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def refused(r: dict, items: list[dict]) -> dict[int, str]:
+    """{מספר התיקון ב-`items`: למה, במילים} של תיקונים שלא ייקלטו במחוון `r`: ה-`apply` של הסקריפט והמאמת של הסקיל, בתהליך הזה
+    ועל עותק (שום דבר לא נכתב). כל תיקון לבד, כי אדם יכול לסמן רק חלק; תקלה שהייתה בטבלה עוד לפני התיקון לא נזקפת לו."""
+    if not items:
+        return {}
+    apply, problems = skill.load(SCRIPT).apply, skill.load("validate_rubric").problems
+    before, out = set(problems(r)), {}
+    for i, p in enumerate(items):
+        t = json.loads(json.dumps(r))
+        try:
+            if p["action"] == "points":
+                _repoint(t, p)
+            else:
+                apply(t, [p])
+            why = next((x for x in problems(t) if x not in before), "")
+        except PatchFailed as e:
+            why = str(e)
+        except SystemExit as e:                                  # the script says what is missing this way
+            why = str(e.code)
+        if why:
+            half = any(re.search(r"\d[.,]\d", str(p.get(k, ""))) for k in ("regular", "strict"))
+            out[i] = WHOLE if half else why
+    return out
 
 
 def _log(a_dir: Path, line: str) -> None:

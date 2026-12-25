@@ -181,15 +181,36 @@ def test_a_wrong_pick_changes_nothing(assignment, built_draft, fake_roles, tree_
 
 
 def test_a_patch_that_no_longer_fits_the_table_changes_nothing(assignment, built_draft, fake_roles, tree_hash):
+    was = _errors(assignment)[0]["desc"]
     fake_roles.round = {"voices": "v", "questions": [], "patches": [
-        {"q": "קבוצות 11", "letter": "ז", "action": "add", "desc": "שורה בסעיף שאין", "type": "סימון", "regular": "2", "strict": "3"}]}
+        {"q": "קבוצות 11", "letter": "א", "action": "reword", "old_desc": was, "desc": "ניסוח אחר"}]}
     r = remarks.add(assignment, "דנה", "תיקון", q="קבוצות 11", letter="א")
     rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    table = draft.read_rubric(assignment)                                             # the row is changed by hand after the round
+    table["questions"][0]["sections"][0]["errors"][0]["desc"] = "שורה שנכתבה מחדש ביד"
+    with draft.writing(assignment):
+        draft.save_rubric(assignment, table)
     before = tree_hash(draft.draft_dir(assignment))
     from rubric import patches
-    with pytest.raises(patches.PatchFailed, match="אין סעיף"):
+    with pytest.raises(patches.PatchFailed):
         rounds.accept(assignment, 1, [0], "נועה")
     assert tree_hash(draft.draft_dir(assignment)) == before                          # and the patch is still not "accepted"
+
+
+def test_only_a_change_the_table_takes_can_be_ticked(assignment, built_draft, fake_roles):
+    add = {"q": "קבוצות 11", "letter": "א", "action": "add", "type": "סימון"}
+    fake_roles.round = {"voices": "v", "questions": ["שאלה"], "patches": [
+        {**add, "desc": "חצי נקודה", "regular": "0.5", "strict": "1"},                 # 2026-12-25: this one blocked the row beside it
+        {**add, "desc": "שורה רגילה", "regular": "1", "strict": "2"},
+        {**add, "letter": "ז", "desc": "סעיף שאין", "regular": "1", "strict": "2"}]}
+    r = remarks.add(assignment, "דנה", "תיקון", q="קבוצות 11", letter="א")
+    done = rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert [p["desc"] for p in done["patches"]] == ["שורה רגילה"] and done["questions"][0] == "שאלה" and len(done["questions"]) == 3
+    assert "חצי נקודה" in done["questions"][1] and "מספר שלם" in done["questions"][1]
+    assert "סעיף שאין" in done["questions"][2] and "rubric.json" not in " ".join(done["questions"])
+    rounds.accept(assignment, 1, [0], "נועה")
+    assert _errors(assignment)[-1]["desc"] == "שורה רגילה"
+    assert "whole points" in rounds.PROMPT
 
 
 def test_a_points_question_is_never_applied(assignment, built_draft, fake_roles, rubric_json):

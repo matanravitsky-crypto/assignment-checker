@@ -1282,7 +1282,7 @@
     }).join("");
     const asks = (rd.questions || []).map((q) => `<li dir="auto">${pretty(q)}</li>`).join("");
     return `<div class="dl-card rm-round" data-rm-round="${esc(rd.n)}">
-      <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${esc((rd.remarks || []).length)} הערות</span></div>
+      <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${plural((rd.remarks || []).length, "הערה אחת", "הערות")}</span></div>
       ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: אי אפשר לקרוא אותם במחשב הזה.</p>` : ""}
       <details data-fold="round-${esc(rd.n)}" ${S.folds[`round-${rd.n}`] ? "open" : ""}><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(rd.voices || "")}</p></details>
       ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
