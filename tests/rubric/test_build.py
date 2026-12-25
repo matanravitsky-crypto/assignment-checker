@@ -360,6 +360,16 @@ def test_what_the_chair_leaves_open_reaches_the_person(ready, fake_roles, fake_r
     assert len(json.loads((run.agents / build.CHAIR_QUESTIONS).read_text(encoding="utf-8"))) == build.CHAIR_MAX
 
 
+def test_a_question_with_no_sections_does_not_send_the_chair_back(ready, fake_roles, fake_render):
+    whole = copy.deepcopy(fake_roles.rubric)                              # as a real chair answered on 2026-12-25
+    whole["questions"][1]["sections"][0]["letter"] = ""
+    fake_roles.merges = [whole]
+    a = ready(8)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert fake_roles.roles().count("merge") == 1
+    assert draft.read_rubric(a)["questions"][1]["sections"][0]["letter"] == "א"
+
+
 def test_a_resume_with_another_y_is_refused(ready, fake_roles, fake_render, sampled):
     a = ready(8)
     job = Job("build", "k")

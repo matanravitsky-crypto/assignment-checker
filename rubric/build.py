@@ -239,7 +239,7 @@ def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, 
                                          if council else ""),
         f"- course: {course}",
         f"- the questions of the assignment: {', '.join(questions)}. Every question's `n` is \"<sheet> <number>\" as in "
-        "format.md and ends with one of these; never a question that is not here.",
+        "format.md and ends with one of these; never a question that is not here. A question with no sections is one section, `letter` \"א\".",
         "- the points, fixed, per grading label (a label such as \"8א\" is section א of the question whose `n` ends with 8); "
         f"never change them: {points}",
         *([f"- date: {date}"] if date else []),
@@ -581,6 +581,10 @@ class _Run:
         answer = answer if isinstance(answer, dict) else {}
         r = answer.get("rubric")
         r = dict(privacy.scrub_all(r, self.names)) if isinstance(r, dict) else {}
+        for q in r.get("questions") if isinstance(r.get("questions"), list) else []:     # the checker wants a letter; asking the chair again takes minutes
+            only = q.get("sections") if isinstance(q, dict) else None
+            if isinstance(only, list) and len(only) == 1 and isinstance(only[0], dict) and not str(only[0].get("letter") or "").strip():
+                only[0]["letter"] = "א"
         if self._course():
             r["course"] = self._course()
         if not str(r.get("term") or "").strip():
