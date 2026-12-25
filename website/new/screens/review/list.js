@@ -70,21 +70,24 @@ export const hooks = {
 // the prototype's chips; "נערכו" (not "שיניתי"): an approved work may be someone else's save
 const RV_FILTERS = { all: "הכל", todo: "עוד לא עברתי", seen: "עברתי", person: "המערכת התלבטה", edited: "נערכו", sel: "סימנתי" };
 
-// "עברתי" of this assignment: GET api/new/reviewed, once per assignment (and again after "סיימתי עם העבודה")
+// "עברתי" of this assignment: GET api/new/reviewed, once per assignment, again after "סיימתי עם העבודה" and when works were
+// graded again (a new grade is one nobody went over yet: moodle/reviewed.py). The marks read before stay on screen meanwhile
 function loadReviewed(A) {
-  if (S.reviewed && S.reviewed.aid === A.id) return;
+  const sig = NM.gradedSig(A), had = S.reviewed && S.reviewed.aid === A.id ? S.reviewed : null;
+  if (had && had.sig === sig) return;
   if (!NM.sees(person(), "works", A.courseFolder)) return;  // the server would refuse it (sees:works): never asked
   const aid = A.id;
-  S.reviewed = { aid, mine: new Set(), loading: true, error: "" };
+  const mine = () => S.reviewed && S.reviewed.aid === aid && S.reviewed.sig === sig;
+  S.reviewed = { aid, sig, mine: had ? had.mine : new Set(), loading: true, error: "" };
   NA.reviewed({ course: A.courseFolder, assignment: A.folder }).then(
-    (r) => { S.newApi = true; if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(r.mine || []), loading: false, error: "" }; },
+    (r) => { S.newApi = true; if (mine()) S.reviewed = { aid, sig, mine: new Set(r.mine || []), loading: false, error: "" }; },
     (e) => {
       // a system without /api/new/ is main's, which saves the points of a note but not its `deduct`: no points here
       if (e.status === 404) {
         S.newApi = false;
         if (!S.oldSaid) { S.oldSaid = true; toast("צריך עדכון של המערכת במחשב הזה כדי לשנות נקודות של הערה. בינתיים אפשר לשנות כאן את הטקסט של הערה או למחוק אותה.", ICON.warn); }
       }
-      if (S.reviewed && S.reviewed.aid === aid) S.reviewed = { aid, mine: new Set(), loading: false, error: NA.describeError(e) };
+      if (mine()) S.reviewed = { aid, sig, mine: new Set(), loading: false, error: NA.describeError(e) };
     },
   ).then(() => { if (route() === "review") render(); });
 }

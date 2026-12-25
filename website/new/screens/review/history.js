@@ -1,4 +1,5 @@
 // The history of a work's grade, under its notes.
+import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
 import { esc, when } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
@@ -31,8 +32,8 @@ function histLine(e) {
 }
 export function historyHTML(A, s) {
   // read again when the work was graded again while the page was open (an edit from here forgets it by itself)
-  const key = workKey(A.id, s.id);
-  if (S.logsOf[key] !== s.gradedAt) { delete S.logs[key]; S.logsOf[key] = s.gradedAt; }
+  const key = workKey(A.id, s.id), at = NM.gradedWhen(s);
+  if (S.logsOf[key] !== at) { delete S.logs[key]; S.logsOf[key] = at; }
   const log = gradeLogOf(A, s.id);
   if (log === null) return `<div class="wk-hist"><p class="muted">${ICON.spin}טוען את היסטוריית הציון…</p></div>`;
   if (!Array.isArray(log)) return `<div class="wk-hist"><p class="muted">היסטוריית הציון לא נטענה: ${esc(log.error)}</p></div>`;

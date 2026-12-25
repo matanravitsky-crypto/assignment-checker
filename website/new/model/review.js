@@ -67,6 +67,11 @@ export function pointsAfterEdits(a, sub, edits) {
 // the works of the review page: graded ones, and ones that need a person (also when their grading failed)
 export const reviewable = (a) => subsOf(a).filter((s) => isGraded(s) || flagged(s));
 
+// when Claude graded the work (its grading notes; a person's edit does not move it), and all of the assignment's as one
+// text: what was read of the grading before it changed (a grade's history, who went over what) is read again
+export const gradedWhen = (s) => String(((s && s.gradedWith) || {}).at || "");
+export const gradedSig = (a) => subsOf(a).map(gradedWhen).join("|");
+
 // a mark's box in thousandths of its page. One thinner than 5 is widened around its middle, as
 // grade_edit._move_marks needs (website/app.js wide/sendBox, copied)
 export const BOX = ["x0", "y0", "x1", "y1"], MIN_BOX = 5;

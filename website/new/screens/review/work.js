@@ -139,7 +139,7 @@ async function workDone() {
   W.busy = true; render();
   try {
     const r = await NA.setReviewed({ course: A.courseFolder, assignment: A.folder, numbers: [s.id], seen: true });
-    S.reviewed = { aid: A.id, mine: new Set(r.mine || []), loading: false, error: "" };
+    S.reviewed = { aid: A.id, sig: NM.gradedSig(A), mine: new Set(r.mine || []), loading: false, error: "" };
   } catch (e) {
     W.busy = false; W.error = `"עברתי" לא נרשם: ${NA.describeError(e)}`; render();
     return;

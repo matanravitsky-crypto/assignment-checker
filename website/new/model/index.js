@@ -22,7 +22,7 @@ export { READY_POLL_MS, READY_GIVE_UP_MS, readyStep } from "./ready.js";
 export { runBlock, returnOwner, pullOwner } from "./runs.js";
 export {
   commonMistakes, readyComments, FILTERS, filterWorks, pointsAfterEdits, pointAt, stepDeduct, handedOf, marksShort,
-  resendBody, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody, subSig,
+  resendBody, reviewable, gradedWhen, gradedSig, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody, subSig,
   gradeFor, saveBlock, FIRST_FIRST, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
 } from "./review.js";
 export { shortLabels, normLabel, questionOf } from "./questions.js";

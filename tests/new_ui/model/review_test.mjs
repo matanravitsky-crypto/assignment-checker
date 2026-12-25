@@ -270,4 +270,17 @@ test("commonMistakes: by count, then text, at most the limit", () => {
   assert.deepStrictEqual(NM.commonMistakes({ rubric: [], subs: [] }, 0), []);
 });
 
+test("gradedSig: another text when Claude graded a work again, the same after a person's edit", () => {
+  const at = (id, t) => ({ id, status: "graded", score: 90, gradedWith: { model: "m", at: t } });
+  const a = { subs: [at("0001", "2026-12-25T10:00:00"), at("0002", "2026-12-25T10:05:00"), { id: "0003", status: "pending" }] };
+  assert.strictEqual(NM.gradedWhen(a.subs[0]), "2026-12-25T10:00:00");
+  assert.strictEqual(NM.gradedWhen(a.subs[2]), "");
+  assert.strictEqual(NM.gradedWhen(null), "");
+  const again = { subs: [at("0001", "2026-12-25T11:00:00"), ...a.subs.slice(1)] };
+  assert.notStrictEqual(NM.gradedSig(again), NM.gradedSig(a));
+  const edited = { subs: [{ ...a.subs[0], score: 80, approved: true, reviewedBy: "dana" }, ...a.subs.slice(1)] };
+  assert.strictEqual(NM.gradedSig(edited), NM.gradedSig(a));
+  assert.strictEqual(NM.gradedSig(null), "");
+});
+
 await run();
