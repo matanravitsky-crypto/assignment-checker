@@ -141,7 +141,7 @@ def patch(tmp: Path, claude: str = "none") -> None:
     from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
     import report.suggest
-    from rubric import pdf as rubric_pdf
+    from rubric import pdf as rubric_pdf, tex as rubric_tex
 
     env_file = tmp / ".env"
 
@@ -238,6 +238,7 @@ def patch(tmp: Path, claude: str = "none") -> None:
 
     new_understand.ask = no_understanding
     rubric_pdf.render = fake_render                  # the table editor's save builds its PDF without xelatex
+    rubric_tex.which, rubric_tex.DIRS = (lambda name: None), []   # a computer with no MiKTeX, also where there is one: asking its version starts a process
     from dashboard import new_rubric_jobs, new_rubric_skill
     from tests.new_ui.fake_folder import fake_role
 

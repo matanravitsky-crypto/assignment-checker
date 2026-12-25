@@ -202,7 +202,7 @@ def test_the_fake_claude_of_the_server_answers_by_the_assignments_rubric():
 # The real Handler of a patched process (a child process, so the patches stay there): the routes that skip
 # require_moodle and the one that opens Explorer are refused too.
 _SERVER_CHECK = r"""
-import json, os, sys, threading, urllib.error, urllib.request
+import json, os, sys, threading, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from tests.new_ui import fake_folder, serve
 tmp = Path(sys.argv[1])
@@ -212,6 +212,11 @@ from dashboard import actions, web_server
 from moodle import paths
 opened = []
 os.startfile = lambda *x, **k: opened.append(x)  # stands for Explorer (also where os has none): serve.patch replaces it
+from rubric import tex
+(tmp / "tex").mkdir()
+(tmp / "tex" / tex._EXE).write_bytes(b"x")
+tex.DIRS = [tmp / "tex"]
+assert tex.find()
 serve.patch(tmp)
 root = tmp / "shared" / fake_folder.SYSTEM
 a = root / fake_folder.LA_ID / fake_folder.GRADED
@@ -274,6 +279,9 @@ subprocess.run = counting_run
 out["understand"] = post("/api/new/course-settings/understand", {"course": fake_folder.LA_ID, "text": "only comments, no grade"})
 subprocess.run = real_run
 out["understand started"] = len(runs) + len(started) - popen_before
+# the rubric screen, on a computer that has MiKTeX (a file stands for its xelatex, put there before serve.patch)
+with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/new/rubric?" + urllib.parse.urlencode(where), timeout=30) as r:
+    out["rubric"] = [r.status, json.loads(r.read())["tex"]["found"]]
 httpd.shutdown()
 out["opened"] = len(opened)
 print(json.dumps(out, ensure_ascii=False))
@@ -304,6 +312,7 @@ def test_the_test_server_refuses_the_moodle_scripts_and_opens_nothing(tmp_path):
     status, body = out["understand"]
     assert status == 422 and "שרת בדיקה" in body.get("error", ""), out["understand"]
     assert out["understand started"] == 0, out["understand started"]
+    assert out["rubric"] == [200, False], out["rubric"]    # the rubric screen's state is read, with no MiKTeX, whatever this computer has
 
 
 # The made-up Claude Code of `--claude none`: installing and signing in flip what GET /api/ready says, after two polls in
