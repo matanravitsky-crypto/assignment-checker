@@ -578,3 +578,14 @@ def test_the_report_is_at_most_ten_hebrew_lines(ready, fake_roles, fake_render):
     assert "100 נקודות" in text and "5 עבודות" in text
     assert "כותב איחוד במקום חיתוך" in text                              # the heaviest deduction (20)
     assert "3/5" in text and "⚠" in text and "הבודק החדש" in text
+
+
+def test_a_built_draft_records_the_hashes_of_its_rendered_files(ready, fake_roles, fake_render):
+    # Ruling F2-render-hash: another computer approves only the Rubric.md / Rubric.pdf this build wrote
+    a = ready(6)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    d, state = draft.draft_dir(a), draft.read_state(a)
+    assert state["rendered_md"] == hashlib.sha256((d / "Rubric.md").read_bytes()).hexdigest()
+    assert state["rendered_pdf"] == hashlib.sha256((d / "Rubric.pdf").read_bytes()).hexdigest()
+    (d / "Rubric.md").write_text((d / "Rubric.md").read_text(encoding="utf-8") + "\nשורה ישנה\n", encoding="utf-8")
+    assert edit.rendered(a) is False and edit.syncing(a) is True

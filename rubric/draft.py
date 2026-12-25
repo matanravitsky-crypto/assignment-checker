@@ -242,6 +242,35 @@ def rubric_sha(a_dir: Path) -> str | None:
         return None
 
 
+# Ruling F2-render-hash: State.json records the sha256 of the rendered files the draft holds (`rendered_hashes`), so a computer
+# whose OneDrive brought State.json and rubric.json but not yet the newer Rubric.md / Rubric.pdf does not deliver the older ones
+RENDERED_FILES = {"rendered_md": paths.RUBRIC_MD, "rendered_pdf": paths.RUBRIC_PDF}
+_UNREADABLE = "unreadable"                  # never a sha256: a file that is there but cannot be read now matches nothing
+
+
+def _file_sha(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return _UNREADABLE
+
+
+def rendered_hashes(a_dir: Path) -> dict:
+    """{"rendered_md": sha256 | None, "rendered_pdf": sha256 | None} of the draft's Rubric.md and Rubric.pdf as they are now on
+    this disk (None = no such file). Written into State.json by whoever writes them (`edit._render`, `build`, `open_draft`,
+    `importing`), inside the same `writing`."""
+    return {key: _file_sha(draft_dir(a_dir) / name) for key, name in RENDERED_FILES.items()}
+
+
+def rendered_files_match(a_dir: Path, state: dict | None) -> bool:
+    """True when every hash State.json recorded (`RENDERED_FILES`) is the file on this disk now. A State.json from before the
+    hashes (no such key) has nothing to compare: True, today's rule."""
+    state = state or {}
+    return all(state[key] == _file_sha(draft_dir(a_dir) / name) for key, name in RENDERED_FILES.items() if key in state)
+
+
 def save_rubric(a_dir: Path, r: dict) -> str:
     """שומר את `rubric.json` של הטיוטה ומחזיר את ה-sha256 של מה שנכתב (מה שנבנה ממנו יודע ממה נבנה)."""
     raw = (json.dumps(r, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
@@ -257,7 +286,8 @@ def _copy(src: Path, dst: Path) -> None:
 def open_draft(a_dir: Path, by: str) -> dict:
     """פותח טיוטה שמתחילה מהמחוון המאושר: `rubric.json`, `findings.md`, יומן השינויים, דוחות הסוכנים והקבצים
     שבראש `פדגוגי/`. טיוטה שכבר פתוחה נשארת כמו שהיא ומוחזר המצב שלה. `rendered_from` הוא ה-sha של `rubric.json` כשה-
-    `Rubric.md` שבראש `פדגוגי/` נוצר ממנו (הוא אומר זאת בחמש השורות הראשונות), אחרת None."""
+    `Rubric.md` שבראש `פדגוגי/` נוצר ממנו (הוא אומר זאת בחמש השורות הראשונות), אחרת None; `rendered_md`/`rendered_pdf`
+    הם ה-sha256 של הקבצים שהועתקו (`rendered_hashes`)."""
     notes, pedagogy = notes_dir(a_dir), pedagogy_dir(a_dir)
     with writing(a_dir):
         existing = read_state(a_dir)
@@ -284,7 +314,8 @@ def open_draft(a_dir: Path, by: str) -> dict:
         head = top.read_text(encoding="utf-8-sig", errors="replace").splitlines()[:5] if top.is_file() else []
         from_json = any(paths.RUBRIC_JSON in line for line in head)
         return write_state(a_dir, kind="reopened", step="approve", by=by,
-                           opened_at=datetime.now().isoformat(timespec="seconds"), rendered_from=sha if from_json else None)
+                           opened_at=datetime.now().isoformat(timespec="seconds"), rendered_from=sha if from_json else None,
+                           **rendered_hashes(a_dir))
 
 
 def set_aside(a_dir: Path) -> Path:

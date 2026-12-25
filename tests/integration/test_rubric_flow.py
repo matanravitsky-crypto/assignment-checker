@@ -106,13 +106,6 @@ def no_jpg_in(folder: Path) -> None:
     assert [p for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg")] == []
 
 
-def usage_purposes(data: Path) -> set[str]:
-    path = data / paths.USAGE_LOG
-    if not path.is_file():
-        return set()
-    return {json.loads(line).get("purpose") for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
-
-
 def graded(a: Path) -> dict:
     return grade.read_grades(a)
 
@@ -233,5 +226,5 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
 
     # ---- throughout: the fake Claude was what answered; Claude Code never ran ----
     assert len(roles.calls) > calls_after_build and len(ask.requests) >= 2 * WORKS
-    assert usage_purposes(data) <= {"rubric", "grade"}
+    assert not (data / paths.USAGE_LOG).exists()                                               # no real Claude call was logged
     assert flow["render"].calls >= 4

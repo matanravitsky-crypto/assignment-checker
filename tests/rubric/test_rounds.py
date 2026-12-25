@@ -276,3 +276,67 @@ def test_a_name_from_the_voices_or_a_patch_never_reaches_the_round_file(assignme
     for secret in ("Dana", "Levi", "Noa Bar", ID_NUMBER, EMAIL):
         assert secret not in sent["remarks.md"], secret                                # and not in what the role was given either
     assert "ההורדה גבוהה" in sent["remarks.md"]
+
+
+# ---------- Ruling F3-discard-remarks: discarding a draft brings back what its rounds handled; approving does not ----------
+def test_discarding_a_draft_reopens_every_remark_its_rounds_handled(assignment, built_draft, fake_roles):
+    first = remarks.add(assignment, "דנה", "חסרה שורה", q="קבוצות 11", letter="א")
+    second = remarks.add(assignment, "יוסי", "ועוד אחת", q="קבוצות 12", letter="א")
+    left = remarks.add(assignment, "דנה", "הערה שלא נכנסה לסבב")
+    rounds.run_round(assignment, [first["id"]], JOB(), by="נועה", role=fake_roles)
+    rounds.run_round(assignment, [second["id"]], JOB(), by="נועה", role=fake_roles)
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [left["id"]]
+    noa = remarks.folder(assignment) / "נועה.json"
+    before = hashlib.sha256(noa.read_bytes()).hexdigest()
+    assert rounds.discard(assignment, "דנה") == {"reopened": 2}
+    assert not draft.draft_dir(assignment).exists()
+    assert sorted(x["id"] for x in remarks.open_remarks(assignment)) == sorted([first["id"], second["id"], left["id"]])
+    assert hashlib.sha256(noa.read_bytes()).hexdigest() == before                       # the handler's file is not touched
+    assert rounds.discard(assignment, "דנה") == {"reopened": 0}                         # nothing left: still fine
+
+
+def test_discarding_a_draft_with_no_rounds_reopens_nothing(assignment, built_draft):
+    r = remarks.add(assignment, "דנה", "הערה")
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 1)                              # handled by a round of an EARLIER draft
+    assert rounds.discard(assignment, "דנה") == {"reopened": 0}
+    assert remarks.open_remarks(assignment) == [] and not draft.draft_dir(assignment).exists()
+
+
+def test_a_round_file_that_cannot_be_read_stops_the_discard(assignment, built_draft, fake_roles):
+    r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    (draft.draft_dir(assignment) / "Rounds" / "round-1.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="round-1.json"):
+        rounds.discard(assignment, "דנה")
+    assert draft.draft_dir(assignment).is_dir() and remarks.open_remarks(assignment) == []
+
+
+def test_approving_a_draft_keeps_its_rounds_remarks_handled(assignment, built_draft, fake_roles):
+    from rubric import edit
+    r = remarks.add(assignment, "דנה", "חסרה שורה", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    assert edit.approve(assignment, "מתן")["delivered"]
+    assert not draft.draft_dir(assignment).exists() and remarks.open_remarks(assignment) == []
+
+
+def test_two_accepts_of_one_patch_apply_it_once(assignment, built_draft, fake_roles, monkeypatch):
+    # the second tab read the round before the first accept wrote it: the check that counts is the one inside the write
+    fake_roles.round = {"voices": "v", "questions": [], "patches": [
+        {"q": "קבוצות 11", "letter": "א", "action": "note", "note": "בודקים גם את הסימון"}]}
+    r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11", letter="א")
+    rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
+    path = draft.draft_dir(assignment) / "Rounds" / "round-1.json"
+    seen_by_the_second_tab = rounds._read_round(path)
+    rounds.accept(assignment, 1, [0], "נועה")
+    real, reads = rounds._read_round, []
+
+    def first_read_is_the_older_one(p):
+        reads.append(p)
+        return json.loads(json.dumps(seen_by_the_second_tab)) if len(reads) == 1 else real(p)
+    monkeypatch.setattr(rounds, "_read_round", first_read_is_the_older_one)
+    with pytest.raises(ValueError, match="הבחירה"):
+        rounds.accept(assignment, 1, [0], "נועה")
+    note = draft.read_rubric(assignment)["questions"][0]["sections"][0].get("note", "")
+    assert note.count("בודקים גם את הסימון") == 1, note
+    log = (draft.draft_dir(assignment) / paths.RUBRIC_LOG).read_text(encoding="utf-8")
+    assert log.count("- הערות סבב 1") == 1

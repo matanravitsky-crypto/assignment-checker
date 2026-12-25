@@ -183,6 +183,18 @@ def _counted(a_dir: Path) -> list[str]:
     return sorted(out)
 
 
+def uncounted(a_dir: Path) -> int:
+    """How many graded works have no fingerprint and still do not count (`_counted`): graded before the rubric was delivered from the
+    site, or with no delivery on record. Read only; the panel says in one line why they are not in `eligible`'s count."""
+    a_dir = Path(a_dir)
+    found = _scan(a_dir)
+    bare = [n for n, i in found.items() if i["graded"] and not i["fp"]]
+    if not bare:
+        return 0
+    counted = set(_counted(a_dir))
+    return sum(1 for n in bare if n not in counted)
+
+
 def eligible(a_dir: Path) -> dict:
     """{"graded": works of the current rubric, "needed": how many more works until it may run, "ok"}. ok when graded >= `MIN_GRADED`
     or every submission is graded; `needed` is then 0, else the works still to grade for either of the two. Reads only."""
@@ -320,9 +332,10 @@ def open_count(a_dir: Path) -> int:
 
 
 def view(a_dir: Path) -> dict:
-    """What the approved phase shows: `eligible`, the cost line, whether the rubric is an import, the calibration dilemmas still open and the
-    last round."""
-    return {**eligible(a_dir), "cost": COST, "imported": imported(a_dir), "open": open_count(a_dir), "last": last_run(a_dir)}
+    """What the approved phase shows: `eligible`, the cost line, whether the rubric is an import, the calibration dilemmas still open, the
+    last round and `uncounted` (graded works with no fingerprint that do not count: graded before the site delivered the rubric)."""
+    return {**eligible(a_dir), "cost": COST, "imported": imported(a_dir), "open": open_count(a_dir), "last": last_run(a_dir),
+            "uncounted": uncounted(a_dir)}
 
 
 def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callable[..., dict] = claude_jobs.run_role) -> dict:

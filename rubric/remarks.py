@@ -1,8 +1,14 @@
 """הערות על המחוון: מבדיקה (עריכת ציון שסומנה "זו הערה למחוון"), מעבודות לדוגמה, או שנכתבו במסך המחוון (item 17, Ruling R6).
 
 **קובץ אחד לכל כותב** (כמו `moodle/claims.py`): `פדגוגי/Working notes/Rubric remarks/<claims.file_name(מי)>.json`,
-`{"remarks": [...], "handled": {id: מספר סבב}}`. כל אחד כותב רק את הקובץ שלו, כך ש-OneDrive אף פעם לא ממזג שתי גרסאות של
-קובץ; הקוראים ממזגים את כל הקבצים. "טופלה" נרשמת בקובץ של **המטפל** (מי שכינס את הסבב), לא בקובץ של הכותב.
+`{"remarks": [...], "handled": {id: מספר סבב}, "handled_at": {id: מתי}, "reopened": {id: מתי}}`. כל אחד כותב רק את הקובץ
+שלו, כך ש-OneDrive אף פעם לא ממזג שתי גרסאות של קובץ; הקוראים ממזגים את כל הקבצים. "טופלה" נרשמת בקובץ של **המטפל** (מי
+שכינס את הסבב), לא בקובץ של הכותב.
+
+**פתיחה מחדש** (Ruling F3-discard-remarks): זריקת טיוטה מחזירה את ההערות שסבבים שלה טיפלו בהן (`rubric/rounds.discard`).
+היא נרשמת ב-`reopened` בקובץ של **מי שזורק** (`reopen`), אף פעם לא בקובץ של אדם אחר. מה שקובע הוא **האירוע האחרון של כל
+הערה בכל הקבצים** (`read`): "טופלה" (`handled_at`) או "נפתחה מחדש" (`reopened`), לפי הזמן; בזמן שווה הפתיחה מחדש קובעת.
+"טופלה" מקובץ מלפני הכלל (בלי `handled_at`) ישנה מכל פתיחה מחדש. אישור טיוטה לא פותח מחדש כלום.
 
 הערה: `{"id", "at", "by", "text", "number"?, "q"?, "letter"?, "source": "review" | "sample" | "rubric"}`. הטקסט עד
 `MAX_TEXT` תווים ועובר `privacy.scrub` עם השמות של העבודה שההערה עליה (הטבלה של המפתח), מיילים ומספרי זהות (Ruling C5).
@@ -14,7 +20,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from grading import grade
@@ -38,16 +45,35 @@ def folder(a_dir: Path) -> Path:
     return draft.notes_dir(Path(a_dir)) / FOLDER
 
 
+_MAPS = ("handled", "handled_at", "reopened")   # {id: ...} of a writer's file
+_last_stamp = ""
+_stamp_guard = threading.Lock()
+
+
+def _stamp() -> str:
+    """The time of a handled or reopened event, to the microsecond and never earlier than the last one of this process: a reopen right
+    after a handled mark (or the other way) is always the later event."""
+    global _last_stamp
+    with _stamp_guard:
+        now = datetime.now()
+        if _last_stamp and now.isoformat(timespec="microseconds") <= _last_stamp:
+            now = datetime.fromisoformat(_last_stamp) + timedelta(microseconds=1)
+        _last_stamp = now.isoformat(timespec="microseconds")
+        return _last_stamp
+
+
 def _read_file(path: Path) -> dict:
-    """קובץ של כותב: {"remarks": [...], "handled": {...}}. קובץ שקיים ולא נקרא הוא שגיאה (כתיבה עליו הייתה מוחקת הערות)."""
+    """קובץ של כותב: {"remarks": [...], "handled": {...}, "handled_at": {...}, "reopened": {...}}. קובץ שקיים ולא נקרא הוא
+    שגיאה (כתיבה עליו הייתה מוחקת הערות)."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise ValueError(f"קובץ ההערות {path.name} קיים ולא נקרא עכשיו ({type(e).__name__}). אולי OneDrive עוד מסנכרן אותו: "
                          "חכו לסנכרון ונסו שוב") from e
-    if not isinstance(raw, dict) or not isinstance(raw.get("remarks", []), list) or not isinstance(raw.get("handled", {}), dict):
+    if (not isinstance(raw, dict) or not isinstance(raw.get("remarks", []), list)
+            or not all(isinstance(raw.get(key, {}), dict) for key in _MAPS)):
         raise ValueError(f"קובץ ההערות {path.name} אינו בפורמט הנכון: מישהו צריך לבדוק אותו")
-    return {"remarks": [r for r in raw.get("remarks", []) if isinstance(r, dict)], "handled": dict(raw.get("handled", {}))}
+    return {"remarks": [r for r in raw.get("remarks", []) if isinstance(r, dict)], **{key: dict(raw.get(key, {})) for key in _MAPS}}
 
 
 def _files(a_dir: Path) -> list[Path]:
@@ -62,20 +88,28 @@ def _file_lock(a_dir: Path):
 
 def _mine(a_dir: Path, who: str) -> tuple[Path, dict]:
     path = folder(a_dir) / f"{claims.file_name(who)}.json"
-    return path, (_read_file(path) if path.is_file() else {"remarks": [], "handled": {}})
+    return path, (_read_file(path) if path.is_file() else {"remarks": [], **{key: {} for key in _MAPS}})
 
 
 def read(a_dir: Path) -> tuple[list[dict], dict]:
-    """(כל ההערות של כל הכותבים לפי הזמן, מה שטופל: id -> מספר סבב), ממוזג מכל הקבצים. `ValueError` בעברית כשקובץ לא נקרא."""
+    """(כל ההערות של כל הכותבים לפי הזמן, מה שטופל: id -> מספר סבב), ממוזג מכל הקבצים. הערה טופלה כשהאירוע האחרון שלה בכל
+    הקבצים הוא "טופלה" (ולא "נפתחה מחדש"; בזמן שווה הפתיחה קובעת, ו"טופלה" בלי זמן ישנה מכולם); כמה "טופלה" באותו זמן: הסבב
+    הראשון. `ValueError` בעברית כשקובץ לא נקרא."""
     remarks: list[dict] = []
-    handled: dict = {}
+    latest: dict = {}                   # id -> (when, 0 handled | 1 reopened, round)
     for path in _files(Path(a_dir)):
         got = _read_file(path)
         remarks += got["remarks"]
-        for id, n in got["handled"].items():
-            handled[id] = min(handled[id], n) if id in handled and isinstance(n, int) and isinstance(handled[id], int) else n
+        events = [(id, str(got["handled_at"].get(id) or ""), 0, n) for id, n in got["handled"].items()]
+        events += [(id, str(at or ""), 1, None) for id, at in got["reopened"].items()]
+        for id, at, kind, n in events:
+            old = latest.get(id)
+            if old is None or (at, kind) > old[:2]:
+                latest[id] = (at, kind, n)
+            elif (at, kind) == old[:2] and kind == 0 and isinstance(n, int) and isinstance(old[2], int):
+                latest[id] = (at, kind, min(old[2], n))
     remarks.sort(key=lambda r: (str(r.get("at", "")), str(r.get("id", ""))))
-    return remarks, handled
+    return remarks, {id: n for id, (_, kind, n) in latest.items() if kind == 0}
 
 
 def open_remarks(a_dir: Path) -> list[dict]:
@@ -140,6 +174,30 @@ def mark_handled(a_dir: Path, who: str, ids: list[str], round_no: int) -> None:
         if copies:
             raise draft.Conflict(copies)
         path, mine = _mine(a_dir, who)
+        at = _stamp()
         for id in ids:
             mine["handled"][str(id)] = round_no
+            mine["handled_at"][str(id)] = at
+            mine["reopened"].pop(str(id), None)
+        atomic.write_json_atomic(path, mine)
+
+
+def reopen(a_dir: Path, who: str, ids: list[str]) -> None:
+    """רושמת בקובץ של `who` (מי שזורק את הטיוטה) שההערות `ids` נפתחו מחדש: הן חוזרות ל-`open_remarks` אצל כולם, גם כשקובץ
+    של אדם אחר אומר שטופלו (אירוע מאוחר יותר). קובץ של אדם אחר לא נוגע. תחת `draft.writing` כמו `mark_handled`: `Busy`,
+    `Conflict` (עותק מתנגש בתיקיית ההערות) ו-`ValueError` (הקובץ של `who` לא נקרא): שום דבר לא נכתב."""
+    a_dir = Path(a_dir)
+    ids = [str(i) for i in ids]
+    if not ids:
+        return
+    with draft.writing(a_dir), _file_lock(a_dir):
+        copies = draft.conflict_copies(folder(a_dir))
+        if copies:
+            raise draft.Conflict(copies)
+        path, mine = _mine(a_dir, who)
+        at = _stamp()
+        for id in ids:
+            mine["handled"].pop(id, None)
+            mine["handled_at"].pop(id, None)
+            mine["reopened"][id] = at
         atomic.write_json_atomic(path, mine)

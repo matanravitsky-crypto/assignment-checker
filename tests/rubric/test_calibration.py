@@ -493,3 +493,29 @@ def test_the_round_file_holds_work_numbers_and_never_a_name(six_graded, built_dr
 
 def test_the_cost_line_is_the_briefs():
     assert calibration.COST == "≈ 15–25K טוקנים"
+
+
+# ---------- Ruling F-minors (b): the works that do not count toward the 50, and why ----------
+def test_graded_works_with_no_fingerprint_that_do_not_count_are_counted_apart(assignment):
+    more_submissions(assignment, 60)
+    now = current(assignment)
+    delivered = record(assignment, "rubric_delivered", "מתן", points={}, files=[])["at"]
+    mark = datetime.fromisoformat(delivered).astimezone().replace(tzinfo=None)
+    before, after = (mark - timedelta(hours=1)).isoformat(timespec="seconds"), (mark + timedelta(hours=1)).isoformat(timespec="seconds")
+    put(assignment, "0001", now, at=before)                       # counts
+    put(assignment, "0002", "aaaaaaaaaaaaaaaa", at=after)         # another rubric's: not one of these
+    put(assignment, "0003", "", at=before)                        # no fingerprint, before the delivery: one of these
+    put(assignment, "0004", "", at=after)                         # no fingerprint, after the delivery: counts
+    put(assignment, "0005", "", at=before, approved=True)         # one of these, approved or not
+    assert calibration.eligible(assignment) == {"graded": 2, "needed": 48, "ok": False}
+    assert calibration.uncounted(assignment) == 2
+    got = calibration.view(assignment)
+    assert got["uncounted"] == 2 and got["graded"] == 2
+
+
+def test_with_no_delivery_on_record_every_work_with_no_fingerprint_is_apart(assignment):
+    put(assignment, "0001", "", at="2026-12-20T10:00:00")
+    put(assignment, "0002", "", at="2026-12-20T11:00:00")
+    put(assignment, "0003", current(assignment), at="2026-12-20T12:00:00")
+    assert calibration.uncounted(assignment) == 2 and calibration.eligible(assignment)["graded"] == 1
+    assert calibration.uncounted(assignment.parent / "no such folder") == 0

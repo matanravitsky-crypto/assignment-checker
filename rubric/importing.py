@@ -9,7 +9,8 @@
    ה-Markdown, טבלת הניקוד, כל `[?]` והסך. הכול עובר `privacy.scrub` עם שמות העבודות של המטלה לפני שנכתב. אחר כך Python
    מריץ את `rubric_lint` על תיקייה זמנית (ה-Rubric.md, והפרטים עם `rubric.questions` מהנקודות שהותאמו: ההכרעה P21), ושאלות
    פתוחות, סתירות וסעיפים בלי שורות שלו, ופריטי ה-`unsure` של התמלול, נכנסים לדילמות (`lint`, `import`). הטיוטה מסתיימת ב-step
-   "dilemmas", `rendered_from = "imported"`: `Rubric.md` הוא התמלול, `Rubric.pdf` הוא ה-PDF שהועלה (רק כשהמקור PDF).
+   "dilemmas", `rendered_from = "imported"`: `Rubric.md` הוא התמלול, `Rubric.pdf` הוא ה-PDF שהועלה (רק כשהמקור PDF);
+   `rendered_md`/`rendered_pdf` הם ה-sha256 שלהם (`draft.rendered_hashes`), ושמירת טקסט (`save_text`) מעדכנת את `rendered_md`.
 3. `match_points` מתאימה את תוויות הניקוד של המחוון לתוויות של המטלה בכללים של `deliver.label_matches` (המיפוי היחיד: שם
    מלא, ואחריו סוף התווית אחרי רווח, "8א" של "וקטורים 8א"; תווית שמתאימה ליותר משאלה אחת נדחית). תווית שלא התאימה לכלום, או
    התאימה לשתיים, חוסמת אישור (`refuse_unmatched`, וגם `review`, מיד אחרי הייבוא ואחרי כל שמירה של הטקסט). ערך שונה מהפרטים
@@ -312,7 +313,8 @@ def save_text(a_dir: Path, markdown: str, by: str) -> dict:
         info["total"] = _clean(sum(p["points"] for p in found)) if found else None
         atomic.write_json_atomic(draft.draft_dir(a_dir) / INFO, info)
         got = review(a_dir)
-        draft.write_state(a_dir, edited_by=by, edited_at=datetime.now().isoformat(timespec="seconds"), unmatched=got["unmatched"])
+        draft.write_state(a_dir, edited_by=by, edited_at=datetime.now().isoformat(timespec="seconds"), unmatched=got["unmatched"],
+                          rendered_md=draft.rendered_hashes(a_dir)["rendered_md"])       # the text saved here is the one to deliver
     return got
 
 
@@ -455,6 +457,6 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
             added = dilemmas.add(a_dir, found)
             unmatched = review(a_dir)["unmatched"]
             draft.write_state(a_dir, kind=KIND, step="dilemmas", rendered_from=KIND, unmatched=unmatched,
-                              imported_at=datetime.now().isoformat(timespec="seconds"))
+                              imported_at=datetime.now().isoformat(timespec="seconds"), **draft.rendered_hashes(a_dir))
         job.step("draft", 1, 1, "הטיוטה מוכנה")
         return {"unmatched": unmatched, "unsure": len(unsure), "dilemmas": len(added), "matched": len(matched)}

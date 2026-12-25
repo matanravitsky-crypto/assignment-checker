@@ -1223,9 +1223,13 @@
     material: ["details-save", "details-add-q", "details-del-q", "details-ack-yes", "details-ack-no", "details-reset",
       "material-sheet", "material-solution"],
     admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
-    build: ["rb-build", "rb-resume", "rb-stop"],
+    // every action of the rubric screen whose route is can:rubric (dashboard/permissions.py); moving around the screen is not one
+    build: ["rb-build", "rb-resume", "rb-stop", "rb-approve", "rb-approve-asis", "rb-calibrate", "rb-discard", "rb-import", "rb-open",
+      "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply", "rm-round",
+      "sm-run", "sm-stop", "tex-check", "tex-install"],
     reports: ["report-open"],
-    review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done"],
+    review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done",
+      "rm-add", "sm-remark", "rm-flush"],             // a remark on the rubric: POST api/new/rubric/remark is can:review, like a grade edit
   })) acts.forEach((a) => { ACT_THING[a] = thing; });
   const EDIT_ACTS = ["courses-edit", "course-edit-open", "course-edit-go"];   // their reason is the one of the design, not the general admin line
   // the readiness buttons (install Claude Code, sign in) are the grading page's, and also the rubric page's start panel: a person
@@ -1761,6 +1765,13 @@
     if (st === "waiting") return `כיול מ-${n} עבודות שנבדקו: עוד ${c.needed} עבודות`;
     return `כיול מ-${n} עבודות שנבדקו`;
   }
+  // Ruling F-minors (b): graded works with no fingerprint that do not count (graded before the site delivered the rubric), in one line
+  function calibrationUncounted(c) {
+    const n = Number(c && c.uncounted) || 0;
+    if (!n || c.imported) return "";
+    return n === 1 ? "עבודה אחת נבדקה לפני שהמחוון נמסר מהאתר, ולכן אינה נספרת בכיול"
+      : `${n} עבודות נבדקו לפני שהמחוון נמסר מהאתר, ולכן אינן נספרות בכיול`;
+  }
   // the yes before a run: the cost first, then what is read and that nothing enters the rubric without a yes on the dilemma screen
   const calibrateAsk = (c) => `${CALIBRATE_COST} מהמנוי של Claude שלך, בערך כמה דקות. אפשר לצאת מהעמוד.\nהוועדה קוראת את דוחות הבדיקה של ${Number(c && c.graded) || 0} העבודות שנבדקו במחוון הנוכחי (מספרים בלבד, בלי שמות) ומציעה שורות וניסוחים. שום דבר לא נכנס למחוון בלי "כן" שלך במסך הדילמות, והניקוד לא משתנה.\n\nלכייל את המחוון?`;
   // how many works to give the committee by default: none below 5 (it builds from the solution alone), every one below 50, else 30
@@ -1952,12 +1963,26 @@
     for (const w of [...((data && data.coverage) || []), ...((msg && msg.warnings) || [])]) if (!out.includes(w)) out.push(w);
     return out;
   }
-  // what stands between the draft and its approval: not rendered from the table as it is blocks; open dilemmas and no sample
-  // works only warn (r.dilemmas / r.samples come with their tasks: absent = nothing known, and the samples line shows)
+  // Ruling F2-render-hash: State.json and rubric.json came from another computer, its Rubric.md / Rubric.pdf not yet (draft.syncing)
+  const SYNCING_LINE = "הטיוטה עוד מסתנכרנת ממחשב אחר: יש לחכות שהסנכרון יסתיים ולנסות שוב";
+  // the yes before a discard (Ruling F3-discard-remarks): the remarks its rounds handled come back open; how many, from the state the
+  // screen has (the ids in r.rounds that are not open now; the server counts the same from the files)
+  function discardAsk(r) {
+    const open = new Set((((r && r.remarks) || {}).open || []).map((x) => x && x.id));
+    const back = new Set();
+    for (const round of (r && r.rounds) || []) for (const id of (round && round.remarks) || []) if (!open.has(id)) back.add(id);
+    const n = back.size;
+    const more = n === 1 ? "\nהערה אחת שטופלה בסבבי הטיוטה תחזור להיות פתוחה." : n > 1 ? `\n${n} הערות שטופלו בסבבי הטיוטה יחזרו להיות פתוחות.` : "";
+    return `לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא.${more}`;
+  }
+  // what stands between the draft and its approval: not rendered from the table as it is blocks (or still syncing from another
+  // computer); open dilemmas and no sample works only warn (r.dilemmas / r.samples come with their tasks: absent = nothing known, and
+  // the samples line shows)
   function approveGates(r) {
     r = r || {};
     const gates = [];
-    if (!r.draft || r.draft.rendered !== true) gates.push({ text: "ה-PDF וה-Rubric.md לא נבנו מהטבלה כמו שהיא עכשיו: בונים אותם שוב לפני האישור", blocking: true });
+    if (r.draft && r.draft.syncing === true) gates.push({ text: SYNCING_LINE, blocking: true });     // Ruling F2: the files are not here yet
+    else if (!r.draft || r.draft.rendered !== true) gates.push({ text: "ה-PDF וה-Rubric.md לא נבנו מהטבלה כמו שהיא עכשיו: בונים אותם שוב לפני האישור", blocking: true });
     const imported = !!(r.table && r.table.kind === "imported");
     if (r.table && r.table.problems && r.table.problems.length) {
       if (imported) for (const p of r.table.problems) gates.push({ text: p, blocking: true });           // an import: each line names its label
@@ -2044,7 +2069,7 @@
   const staleKeep = (state, aid) => (state && state.aid === aid ? state.data || null : null);
   const STALE_UNKNOWN = "גם עבודות שלא נרשם איזה מחוון בדק אותן";
 
-  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

@@ -115,3 +115,62 @@ def test_a_file_that_cannot_be_read_is_an_error_and_is_not_overwritten(assignmen
     with pytest.raises(ValueError, match="לא נקרא"):
         remarks.add(assignment, "דנה", "השנייה")
     assert mine.read_text(encoding="utf-8") == "{broken"
+
+
+# ---------- Ruling F3-discard-remarks: a reopen entry in the reopener's own file; the latest event of a remark wins ----------
+def test_a_reopen_in_my_own_file_beats_another_writers_earlier_handled_mark(assignment):
+    r = remarks.add(assignment, "דנה", "ההורדה על סימון גבוהה מדי", q="קבוצות 11", letter="א")
+    other = remarks.add(assignment, "דנה", "הערה שנשארת מטופלת")
+    remarks.mark_handled(assignment, "נועה", [r["id"], other["id"]], 1)
+    assert remarks.open_remarks(assignment) == []
+    folder = remarks.folder(assignment)
+    dana, noa = folder / f"{claims.file_name('דנה')}.json", folder / f"{claims.file_name('נועה')}.json"
+    before = {p.name: _bytes(p) for p in (dana, noa)}
+    remarks.reopen(assignment, "יוסי", [r["id"]])
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]]               # back, for every reader
+    assert {p.name: _bytes(p) for p in (dana, noa)} == before                               # nobody else's file was written
+    mine = json.loads((folder / f"{claims.file_name('יוסי')}.json").read_text(encoding="utf-8"))
+    assert list(mine["reopened"]) == [r["id"]] and mine["remarks"] == [] and mine["handled"] == {}
+    every, handled = remarks.read(assignment)
+    assert handled == {other["id"]: 1} and {x["id"] for x in every} == {r["id"], other["id"]}
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 2)                                 # a later round handles it again: it leaves
+    assert remarks.open_remarks(assignment) == [] and remarks.read(assignment)[1][r["id"]] == 2
+
+
+def test_the_reopener_and_the_handler_can_be_the_same_person(assignment):
+    r = remarks.add(assignment, "דנה", "הערה")
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 1)
+    remarks.reopen(assignment, "נועה", [r["id"]])
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]]
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 1)
+    assert remarks.open_remarks(assignment) == []
+    remarks.reopen(assignment, "נועה", [r["id"]])
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]]
+
+
+def test_a_remark_added_after_a_reopen_keeps_the_reopen_entry(assignment):
+    r = remarks.add(assignment, "דנה", "הערה")
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 1)
+    remarks.reopen(assignment, "דנה", [r["id"]])
+    remarks.add(assignment, "דנה", "הערה נוספת")                                           # add rewrites the same file
+    mine = json.loads((remarks.folder(assignment) / f"{claims.file_name('דנה')}.json").read_text(encoding="utf-8"))
+    assert r["id"] in mine["reopened"] and len(remarks.open_remarks(assignment)) == 2
+
+
+def test_a_handled_mark_from_before_the_times_is_older_than_any_reopen(assignment):
+    r = remarks.add(assignment, "דנה", "הערה")
+    folder = remarks.folder(assignment)
+    (folder / "אורי.json").write_text(json.dumps({"remarks": [], "handled": {r["id"]: 1}}, ensure_ascii=False), encoding="utf-8")
+    assert remarks.open_remarks(assignment) == []                                           # an old file: handled, as before
+    remarks.reopen(assignment, "דנה", [r["id"]])
+    assert [x["id"] for x in remarks.open_remarks(assignment)] == [r["id"]]
+
+
+def test_a_reopen_is_refused_on_a_conflict_copy_and_writes_nothing(assignment):
+    r = remarks.add(assignment, "דנה", "הערה")
+    remarks.mark_handled(assignment, "נועה", [r["id"]], 1)
+    folder = remarks.folder(assignment)
+    (folder / f"{claims.file_name('נועה')}-DESKTOP1.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(draft.Conflict):
+        remarks.reopen(assignment, "יוסי", [r["id"]])
+    assert not (folder / f"{claims.file_name('יוסי')}.json").exists()

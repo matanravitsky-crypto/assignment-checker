@@ -69,17 +69,22 @@ def _log(a_dir: Path, line: str) -> None:
     atomic.write_atomic(log, text.rstrip("\n") + ("\n" if text.strip() else "") + line + "\n")
 
 
-def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", then: Callable[[], None] | None = None) -> list[str]:
+def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", then: Callable[[], None] | None = None,
+                   check: Callable[[], None] | None = None) -> list[str]:
     """מחילה את התיקונים על `rubric.json` של הטיוטה, בונה את ה-PDF מחדש ורושמת שורה ביומן השינויים של הטיוטה (`line`, או
     שורה כללית). מחזירה את שורות הסקריפט (ושורה אחרונה כשהבנייה נכשלה: התיקון נשאר, וה-State אומר שה-PDF לא ממנו).
     `PatchFailed` כשתיקון לא נקלט, `ValueError` כשאין טיוטה או אין בה `rubric.json`, `draft.Busy` / `draft.Conflict`
     כשמישהו אחר מחזיק את הטיוטה: בכל אלה שום דבר לא נכתב. `then` (אופציונלי) רצה בתוך אותה כתיבה, מיד אחרי שהטבלה נשמרה
-    (גם כשאין מה לשמור): כך רישום שתלוי בתיקון נכתב באותה כתיבה קצרה, ורק הבנייה נשארת מחוץ לנעילה."""
+    (גם כשאין מה לשמור): כך רישום שתלוי בתיקון נכתב באותה כתיבה קצרה, ורק הבנייה נשארת מחוץ לנעילה. `check` (אופציונלי) רצה
+    בתוך אותה כתיבה לפני שמשהו נקרא או נכתב: מה שנבדק בה לא משתנה עד ש-`then` רושם (שתי קבלות של אותו תיקון, משתי לשוניות:
+    השנייה נדחית שם, `rounds.accept`); חריגה שלה עוצרת לפני כל כתיבה."""
     a_dir = Path(a_dir)
     items = _checked(items)
     with draft.writing(a_dir):
         if draft.read_state(a_dir) is None:
             raise ValueError(edit.NO_DRAFT)
+        if check is not None:
+            check()
         file = draft.draft_dir(a_dir) / paths.RUBRIC_JSON
         if not file.is_file():
             raise ValueError("בטיוטה אין rubric.json לתקן")

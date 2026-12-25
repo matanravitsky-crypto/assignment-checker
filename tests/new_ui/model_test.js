@@ -2854,6 +2854,60 @@ test("app.js: the stale panel is in the grade view and in the approved phase, an
   assert.ok(/staleConfirm|S\.stale\.confirm/.test(app) && yes.indexOf("regradeGo") >= 0, "the yes button goes to regradeGo");
 });
 
+// ---------- final fix wave (final-review.md): rubric buttons gated, the discard's remarks, a syncing draft, uncounted works ----------
+const RUBRIC_BUILD_ACTS = ["rb-approve", "rb-approve-asis", "rb-build", "rb-calibrate", "rb-discard", "rb-import", "rb-open", "rb-publish",
+  "rb-resume", "rb-step", "rb-stop", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply",
+  "rm-round", "sm-run", "sm-stop", "tex-check", "tex-install"];
+const RUBRIC_REVIEW_ACTS = ["rm-add", "sm-remark", "rm-flush"];      // a remark is POST api/new/rubric/remark: can:review on the server
+test("actDenied: every action button of the rubric screen is gated by what its route needs (Ruling F-minors c)", () => {
+  for (const a of RUBRIC_BUILD_ACTS) assert.strictEqual(NM.ACT_THING[a], "build", a);
+  for (const a of RUBRIC_REVIEW_ACTS) assert.strictEqual(NM.ACT_THING[a], "review", a);
+  const grader = { role: "editor", can: ["grade", "review"] }, builder = { role: "editor", can: ["rubric"] };
+  for (const a of RUBRIC_BUILD_ACTS) {
+    assert.ok(NM.actDenied(grader, a).includes("אין לך הרשאה לבנות מחוון"), a);
+    assert.strictEqual(NM.actDenied(builder, a), "", a);
+  }
+  for (const a of RUBRIC_REVIEW_ACTS) {
+    assert.strictEqual(NM.actDenied(grader, a), "", a);
+    assert.ok(NM.actDenied(builder, a).includes("אין לך הרשאה לשנות ציונים"), a);
+  }
+  for (const a of ["sm-open", "sm-back", "dl-cancel", "dl-mine-on", "dl-mine-off", "rb-y"]) assert.strictEqual(NM.ACT_THING[a], undefined, a);   // moving around the screen
+});
+test("a rubric button the page enables again after a key stays off for a person who may not press it", () => {
+  const handler = NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"'), NEW_APP.indexOf('if (t.dataset && t.dataset.dlOther != null)'));
+  for (const a of ["imp-save", "rb-approve", "sm-remark", "rm-add"]) assert.ok(handler.includes(`NM.actDenied(person(), "${a}")`), a);
+  const paint = NEW_APP.slice(NEW_APP.indexOf("function rbYPaint()"), NEW_APP.indexOf("const rbBuildError = "));
+  assert.ok(paint.includes('NM.actDenied(person(), "rb-build")'), paint);
+});
+test("discardAsk: the yes before a discard says how many remarks its rounds handled come back open (Ruling F3)", () => {
+  const two = NM.discardAsk({ rounds: [{ n: 1, remarks: ["a-1", "b-2"] }, { n: 2, remarks: ["b-2", "c-3"] }], remarks: { open: [{ id: "c-3" }], handled: 2 } });
+  assert.ok(two.startsWith("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא."), two);
+  assert.ok(two.includes("2 הערות שטופלו בסבבי הטיוטה יחזרו להיות פתוחות"), two);
+  const one = NM.discardAsk({ rounds: [{ n: 1, remarks: ["a-1"] }], remarks: { open: [], handled: 1 } });
+  assert.ok(one.includes("הערה אחת שטופלה בסבבי הטיוטה תחזור להיות פתוחה"), one);
+  for (const r of [{ rounds: [], remarks: { open: [], handled: 0 } }, { rounds: [{ n: 1, remarks: ["a-1"] }], remarks: { open: [{ id: "a-1" }] } }, {}, null]) {
+    const ask = NM.discardAsk(r);
+    assert.ok(ask.startsWith("לזרוק את הטיוטה?") && !ask.includes("פתוח"), ask);
+  }
+  const run = NEW_APP.slice(NEW_APP.indexOf("const rbDiscard = "), NEW_APP.indexOf("const rbDiscard = ") + 600);
+  assert.ok(run.includes("confirm(NM.discardAsk(S.rb.data))"), run);
+});
+test("approveGates: a draft whose files are still syncing from another computer blocks with its own line (Ruling F2)", () => {
+  const g = NM.approveGates({ draft: { rendered: false, syncing: true }, dilemmas: { open: 0 }, samples: { count: 5 } });
+  assert.deepStrictEqual(g, [{ text: NM.SYNCING_LINE, blocking: true }]);
+  assert.ok(NM.SYNCING_LINE.includes("מסתנכרנת ממחשב אחר") && NM.SYNCING_LINE.includes("לחכות"), NM.SYNCING_LINE);
+  const stale = NM.approveGates({ draft: { rendered: false, syncing: false }, dilemmas: { open: 0 }, samples: { count: 5 } });
+  assert.strictEqual(stale.length, 1);
+  assert.ok(stale[0].blocking && stale[0].text.includes("לא נבנו מהטבלה"), stale[0].text);       // unchanged when the files are only stale
+});
+test("calibrationUncounted: one line on the works graded before the rubric was delivered from the site (Ruling F-minors b)", () => {
+  assert.strictEqual(NM.calibrationUncounted({ uncounted: 12, graded: 3 }), "12 עבודות נבדקו לפני שהמחוון נמסר מהאתר, ולכן אינן נספרות בכיול");
+  assert.strictEqual(NM.calibrationUncounted({ uncounted: 1 }), "עבודה אחת נבדקה לפני שהמחוון נמסר מהאתר, ולכן אינה נספרת בכיול");
+  for (const c of [{ uncounted: 0 }, {}, null, { uncounted: 4, imported: true }]) assert.strictEqual(NM.calibrationUncounted(c), "", JSON.stringify(c));
+  const html = NEW_APP.slice(NEW_APP.indexOf("function rbCalibrationHTML"), NEW_APP.indexOf("const rbCalibrate = "));
+  assert.ok(html.includes("NM.calibrationUncounted(c)"), html);
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
 

@@ -547,8 +547,12 @@ def test_the_calibration_panel_is_disabled_for_assignment_0_and_enabled_for_assi
         mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
         a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
         a3 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.POLICY)
-    assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}
-    assert a3["calibration"] == {"graded": fake_folder.N_POLICY, "needed": 0, "ok": True, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}
+    # uncounted (Ruling F-minors b): the one work with no rubric_fp (UNKNOWN_FP, graded before notes carried one) and no delivery after it;
+    # the others carry an older rubric's fingerprint, which is not "before the site"
+    assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None,
+                                 "uncounted": 1}
+    assert a3["calibration"] == {"graded": fake_folder.N_POLICY, "needed": 0, "ok": True, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None,
+                                 "uncounted": 0}
     assert _phase(a0) == "approved" and _phase(a3) == "approved" and a3["file"]["approved"] is True
 
 

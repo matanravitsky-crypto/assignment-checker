@@ -808,7 +808,8 @@
     const n = Number((r.materials || {}).submissions) || 0, y = NM.buildY(rbYText(n), n), why = rbBlock(r);
     const cost = $("#rb-cost"), go = $('[data-act="rb-build"]');
     if (cost) cost.textContent = y == null ? "" : NM.buildCostLine(y);
-    if (go) { go.disabled = !!why; go.title = why; }
+    const no = NM.actDenied(person(), "rb-build");                 // a person who may not build: off, whatever the number
+    if (go) { go.disabled = !!why || !!no; go.title = no || why; }
     document.querySelectorAll("[data-rb-chip]").forEach((c) => c.setAttribute("aria-pressed", String(String(c.dataset.rbChip) === String(rbYText(n)).trim())));
   }
   const rbBuildError = (r) => {
@@ -1008,7 +1009,8 @@
       : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
     return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
       <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
-      ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}</div>`;
+      ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}
+      ${NM.calibrationUncounted(c) ? `<p class="hint" id="rb-calibration-uncounted">${esc(NM.calibrationUncounted(c))}</p>` : ""}</div>`;
   }
   const rbCalibrate = () => {
     const c = (S.rb.data || {}).calibration;
@@ -1480,8 +1482,13 @@
   });
   const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמחוון המאושר."); });
   const rbDiscard = () => {
-    if (!confirm("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא.")) return;
-    rbDo("discard", async (A) => { await NA.discard(A); S.rb.tb = null; toast("הטיוטה נזרקה."); });
+    if (!confirm(NM.discardAsk(S.rb.data))) return;      // with how many remarks its rounds handled come back open (Ruling F3)
+    rbDo("discard", async (A) => {
+      const got = await NA.discard(A);
+      S.rb.tb = null;
+      const n = Number(got && got.reopened) || 0;
+      toast(n ? `הטיוטה נזרקה. ${n === 1 ? "הערה אחת חזרה" : `${n} הערות חזרו`} להיות פתוחות.` : "הטיוטה נזרקה.");
+    });
   };
   // Claude Code of this computer (item 1's readiness panel, the same one the grading page shows) where a build may be started
   function rbReadyHTML(A) {
@@ -4997,8 +5004,9 @@
       S.rb.imp.md = t.value;
       const dirty = impDirty(), mark = $("#tb-dirty"), save = $('[data-act="imp-save"]'), ok = $('[data-act="rb-approve"]');
       if (mark) mark.hidden = !dirty;
-      if (save) save.disabled = !dirty || !!S.rb.busy;
-      if (ok) ok.disabled = dirty || !!S.rb.busy || NM.approveGates({ ...S.rb.data, table: S.rb.tb && S.rb.tb.data }).some((g) => g.blocking);
+      if (save) save.disabled = !dirty || !!S.rb.busy || !!NM.actDenied(person(), "imp-save");
+      if (ok) ok.disabled = dirty || !!S.rb.busy || NM.approveGates({ ...S.rb.data, table: S.rb.tb && S.rb.tb.data }).some((g) => g.blocking)
+        || !!NM.actDenied(person(), "rb-approve");
       return;
     }
     if (t.id === "nm-name") S.nameDraft = t.value;
@@ -5025,13 +5033,13 @@
     if (t.id === "ne-rm-text" && S.work && S.work.edit && S.work.edit.rm) { S.work.edit.rm.text = t.value; return; }
     if (t.dataset && t.dataset.smQ != null) {                   // "מה לא נכון כאן?" under a question of a sample work: kept as typed, the button follows
       S.sm.text[t.dataset.smQ] = t.value;
-      const go = document.querySelector(`[data-act="sm-remark"][data-i="${t.dataset.smQ}"]`), why = NM.remarkCheck(t.value);
+      const go = document.querySelector(`[data-act="sm-remark"][data-i="${t.dataset.smQ}"]`), why = NM.remarkCheck(t.value) || NM.actDenied(person(), "sm-remark");
       if (go) { go.disabled = !!why || !!S.rb.busy; go.title = why; }
       return;
     }
     if (t.dataset && t.dataset.rm != null) {                    // the new remark's box: kept as typed; the button follows with no new drawing
       S.rm[t.dataset.rm] = t.value;
-      const go = document.querySelector('[data-act="rm-add"]'), why = NM.remarkCheck(S.rm.text);
+      const go = document.querySelector('[data-act="rm-add"]'), why = NM.remarkCheck(S.rm.text) || NM.actDenied(person(), "rm-add");
       if (go) { go.disabled = !!why || !!S.rb.busy; go.title = why; }
       return;
     }

@@ -1736,13 +1736,27 @@ def _approved(a_dir):
 
 def test_the_state_says_how_many_works_of_the_current_rubric_were_graded(server, a_dir, hw_draft):
     cal = state(server)[1]["calibration"]
-    assert cal == {"graded": 0, "needed": 3, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None}   # 3 works in the folder
+    assert cal == {"graded": 0, "needed": 3, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None,
+                   "uncounted": 0}   # 3 works in the folder
     _graded_by_current(a_dir, 2)
     assert state(server)[1]["calibration"]["graded"] == 2 and state(server)[1]["calibration"]["needed"] == 1
     _graded_by_current(a_dir, 3)
     assert state(server)[1]["calibration"] == {**cal, "graded": 3, "needed": 0, "ok": True}
     _graded_by_current(a_dir, 3, fp="aaaaaaaaaaaaaaaa")                         # graded by another rubric: none counts now
     assert state(server)[1]["calibration"]["graded"] == 0
+    assert state(server)[1]["calibration"]["uncounted"] == 0                     # a fingerprint of another rubric is not "before the site"
+
+
+def test_the_state_counts_the_works_graded_before_the_site_delivered_the_rubric(server, a_dir, hw_draft):
+    # Ruling F-minors (b): no fingerprint and no delivery on record = graded before the site's rubric; the panel says why they do not count
+    from grading import grade as g
+    _graded_by_current(a_dir, 3)
+    for n in ("0001", "0002"):
+        note = g.read_notes(a_dir, n)
+        note.pop("rubric_fp")
+        g.write_notes(a_dir, n, note)
+    cal = state(server)[1]["calibration"]
+    assert cal["graded"] == 1 and cal["uncounted"] == 2 and cal["ok"] is False
 
 
 def test_reading_the_calibration_state_writes_nothing(server, root, a_dir, hw_draft):
@@ -1990,3 +2004,119 @@ def test_an_unfinished_stub_is_400_and_a_rule_another_computer_overrode_is_409_a
     assert st == 409 and "נשארה" in got["error"], got
     assert [x["id"] for x in call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"]] == [p["id"]]
     assert not (root / COURSE / paths.LEARNED_PROPOSALS).exists()
+
+
+# ---------- the final fix wave (final-review.md: Important #1-#3, the approve route's up-front refusals) ----------
+def _skill_packages(root) -> list[str]:
+    folder = root / COURSE / "Grading skills"
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+def test_approving_as_is_while_a_grading_part_runs_keeps_the_approval_and_builds_no_skill(server, root, a_dir, draft_for_hw):
+    # Ruling F1-publish-guard: a delivered rubric with NO draft (the chat's), approved as it is, while grading runs
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")
+    part = a_dir / "Grading part 1 in progress.txt"
+    part.write_text("נועה (OTHER-PC-9) 2026-12-23 09:00", encoding="utf-8")
+    assert state(server)[1]["draft"] is None
+    st, got = act(server, "approve")
+    assert st == 202, got
+    job = finished(server)
+    assert job["error"] == "" and job["result"]["delivered"] == []
+    why = job["result"]["skill"]["error"]
+    assert "בדיקה רצה על המטלה" in why and "לבנות שוב" in why, why                    # the screen shows it with "לבנות שוב"
+    assert "grading_options" not in details_of(a_dir)                                         # the details are not touched mid-run
+    assert _skill_packages(root) == [] and not any(new_rubric.SKILLS_DIR.glob("*"))           # no package was built
+    assert state(server)[1]["file"]["approved"] is True                                        # the approval stands
+    st, got = act(server, "publish")                                                           # the publish route: 409 as before
+    assert st == 409 and "בדיקה רצה על המטלה" in got["error"]
+    part.unlink()
+    assert act(server, "publish")[0] == 202                                                    # after the run: "לבנות שוב" builds it
+    assert finished(server, "publish")["error"] == "" and "grading_options" in details_of(a_dir) and _skill_packages(root)
+
+
+def test_approving_as_is_while_grading_runs_on_this_computer_builds_no_skill(server, root, a_dir, draft_for_hw, monkeypatch):
+    from dashboard import actions
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")
+    monkeypatch.setattr(actions, "grade_status", lambda: {"running": True, "course": COURSE, "assignment": HW})
+    assert act(server, "approve")[0] == 202
+    job = finished(server)
+    assert job["error"] == "" and "רצה עכשיו במחשב הזה" in job["result"]["skill"]["error"]
+    assert "grading_options" not in details_of(a_dir) and _skill_packages(root) == []
+    monkeypatch.setattr(actions, "grade_status", lambda: {"running": True, "course": COURSE, "assignment": "Assignment 9"})
+    assert act(server, "publish")[0] == 202                                                    # grading of another assignment: no reason to wait
+    assert finished(server, "publish")["error"] == "" and "grading_options" in details_of(a_dir)
+
+
+def test_publish_itself_refuses_while_grading_runs_for_any_caller(server, root, a_dir, hw_draft):
+    approve_it(server)
+    options = details_of(a_dir)["grading_options"]
+    packages = _skill_packages(root)
+    md = a_dir / "פדגוגי" / "Rubric.md"
+    md.write_text(md.read_text(encoding="utf-8") + "\nשורה חדשה\n", encoding="utf-8")
+    (a_dir / "Grading part 2 in progress.txt").write_text("נועה (OTHER-PC-9) 2026-12-23 09:00", encoding="utf-8")
+    with pytest.raises(ValueError, match="בדיקה רצה על המטלה"):
+        new_rubric.publish(a_dir, "מתן")
+    assert details_of(a_dir)["grading_options"] == options and _skill_packages(root) == packages
+    assert json.loads((root / COURSE / "Grading skills" / packages[0] / "MANIFEST.json").read_text(encoding="utf-8"))["version"] == 1
+
+
+def _rendered_table(server, a_dir):
+    """The draft's table saved through the site: the render records what it wrote (State.json's hashes)."""
+    st, got = act(server, "table", rubric=rubric_of())
+    assert st == 200 and got["rendered"] is True, got
+    return draft.read_state(a_dir)
+
+
+def test_a_draft_whose_rubric_md_is_not_the_rendered_one_is_refused_at_approve_and_nothing_is_delivered(server, a_dir, hw_draft):
+    # Ruling F2-render-hash: OneDrive brought State.json and rubric.json, but Rubric.md is still the older one
+    s = _rendered_table(server, a_dir)
+    assert s["rendered_md"] and s["rendered_pdf"] and s["rendered_from"] == draft.rubric_sha(a_dir)
+    assert state(server)[1]["draft"]["rendered"] is True and state(server)[1]["draft"]["syncing"] is False
+    md = draft.draft_dir(a_dir) / "Rubric.md"
+    md.write_text(md.read_text(encoding="utf-8").replace("טעות", "טעות ישנה"), encoding="utf-8")
+    now = state(server)[1]["draft"]
+    assert now["rendered"] is False and now["syncing"] is True
+    st, got = act(server, "approve")
+    assert st == 409 and "מסתנכרנת" in got["error"], got
+    assert state(server)[1]["job"] is None and not (draft.pedagogy_dir(a_dir) / "Rubric.md").exists()
+    assert draft.draft_dir(a_dir).is_dir()
+
+
+def test_discarding_a_draft_brings_back_the_remarks_its_rounds_handled(server, a_dir, hw_draft, patch_script, fake_round):
+    # Ruling F3-discard-remarks: the round marked it handled; throwing the draft away must not make it vanish
+    rid = remark_it(server)[1]["remark"]["id"]
+    kept = remark_it(server, text="הערה שלא נכנסה לסבב")[1]["remark"]["id"]
+    assert round_it(server, [rid])[0] == 202 and finished(server, "round")["error"] == ""
+    now = state(server)[1]
+    assert [r["id"] for r in now["remarks"]["open"]] == [kept] and now["rounds"][0]["remarks"] == [rid]
+    st, got = act(server, "discard", yes=True)
+    assert st == 200 and got["draft"] is None and got["reopened"] == 1, got
+    after = state(server)[1]
+    assert sorted(r["id"] for r in after["remarks"]["open"]) == sorted([rid, kept]) and after["remarks"]["handled"] == 0
+    assert after["rounds"] == [] and not draft.draft_dir(a_dir).exists()
+
+
+def test_approving_a_draft_keeps_the_remarks_its_rounds_handled(server, a_dir, hw_draft, patch_script, fake_round):
+    rid = remark_it(server)[1]["remark"]["id"]
+    assert round_it(server, [rid])[0] == 202 and finished(server, "round")["error"] == ""
+    assert approve_it(server)["error"] == ""
+    now = state(server)[1]
+    assert now["draft"] is None and now["remarks"]["open"] == [] and now["remarks"]["handled"] == 1
+
+
+def test_approve_refuses_another_computers_run_up_front_also_without_a_draft(server, a_dir, draft_for_hw):
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")                     # the chat's rubric: no draft, no precheck
+    (notes(a_dir) / paths.RUBRIC_LOCK).write_text(f"נועה (OTHER-PC-9) {datetime.now():%Y-%m-%d %H:%M}", encoding="utf-8")
+    st, got = act(server, "approve")
+    assert st == 409 and got["who"] == "נועה (OTHER-PC-9)" and state(server)[1]["job"] is None
+    assert state(server)[1]["file"]["approved"] is False
+
+
+def test_approve_refuses_a_job_running_here_up_front(server, a_dir, draft_for_hw):
+    deliver.deliver(a_dir, deliver.from_draft(draft_for_hw), by="אורי")
+    go = threading.Event()
+    job = new_jobs.start("samples", new_jobs.key_of(a_dir), lambda j: go.wait(10))
+    st, got = act(server, "approve")
+    assert st == 409 and got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is job
+    go.set()
+    assert state(server)[1]["file"]["approved"] is False

@@ -16,7 +16,8 @@
 4. **הבודק החדש** (Step 4, פעם אחת): `rubric.json` כטקסט ו-`NEW_GRADER_WORKS` העבודות שהוועדה לא ראתה עם הכי הרבה עמודים;
    הניחושים והתיקונים שלו הם דילמות (`dilemmas.add`), לא תיקונים בשקט. אין עבודות כאלה (Y = כל העבודות): לא רץ, והדוח אומר.
 5. **הטיוטה**: הקבצים של `deliver.from_work` ב-`Working notes/Draft/`, שורה ביומן "- נבנה מ-Y עבודות (<מי>)" ו-`State.json`
-   `{kind: "built", step: "dilemmas" | "approve", y, by, at, rendered_from, report}`. ראש `פדגוגי/` לא משתנה עד האישור.
+   `{kind: "built", step: "dilemmas" | "approve", y, by, at, rendered_from, rendered_md, rendered_pdf, report}`
+   (`rendered_md`/`rendered_pdf`: ה-sha256 של הקבצים שנכתבו, `draft.rendered_hashes`). ראש `פדגוגי/` לא משתנה עד האישור.
 
 **פרטיות**: כל טקסט של תפקיד עובר `privacy.scrub` (השמות של העבודות שנקראו, מטבלת המפתח; מספרי זהות; מיילים) לפני שהוא
 נכתב, גם בתיקיית העבודה. **החזקות הן לחוט**: רק החוט של העבודה כותב (תיקיית העבודה, הטיוטה, `dilemmas.add`); חוטי התפקידים
@@ -667,7 +668,7 @@ class _Run:
             sha = draft.save_rubric(self.a_dir, r)
             waiting = dilemmas.counts(dilemmas.read(self.a_dir))["open"]
             draft.write_state(self.a_dir, kind="built", step="dilemmas" if waiting else "approve", y=self.y, by=self.by,
-                              at=_now(), rendered_from=sha if rendered else None, report=lines)
+                              at=_now(), rendered_from=sha if rendered else None, report=lines, **draft.rendered_hashes(self.a_dir))
         self.job.step("draft", 1, 1, "הטיוטה נשמרה")
         return {"report": lines}
 

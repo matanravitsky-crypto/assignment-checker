@@ -11,7 +11,10 @@
 
 **מה הטבלה בנויה ממנו** נקבע בקובץ אחד: ה-PDF וה-`Rubric.md` נבנים מ-`rubric.json` ורק ממנו, ו-`State.json` זוכר ממה
 (`rendered_from` = ה-sha של `rubric.json` שנבנה, או "imported" לטיוטה מיובאת). אישור מסרב כש-`rendered_from` אינו הטבלה
-כמו שהיא עכשיו, כדי שלא יימסר `Rubric.md` שאינו הטבלה שנערכה.
+כמו שהיא עכשיו, כדי שלא יימסר `Rubric.md` שאינו הטבלה שנערכה. מי שכותב את הקבצים רושם גם את ה-sha256 שלהם
+(`rendered_md`, `rendered_pdf`: `draft.rendered_hashes`, Ruling F2-render-hash), ואישור מסרב גם כשהקבצים שבמחשב הזה אינם
+אלה (`SYNCING`: OneDrive הביא את State.json ואת rubric.json ועוד לא את ה-Rubric.md החדש). State.json בלי ה-sha256 האלה
+(מלפני הכלל) נבדק כמו קודם, לפי `rendered_from` בלבד.
 
 **החזקות הן לחוט**: `approve` נקראת מהחוט של עבודת הרקע ולוקחת את `draft.holding` בעצמה.
 """
@@ -39,6 +42,8 @@ CHANGED = "הטבלה השתנתה בזמן שה-PDF נבנה: הבנייה של
 NOTHING_DELIVERED = "אין מחוון שנמסר, ולכן אין מה לאשר: מוסרים טיוטה"
 ALREADY = "המחוון כבר מאושר"
 IMPORTED_TEXT = "מחוון מיובא נערך כטקסט (Rubric.md), לא כטבלה: אין לו rubric.json"
+SYNCING = ("הטיוטה עוד מסתנכרנת ממחשב אחר: ה-Rubric.md או ה-Rubric.pdf שבמחשב הזה אינם אלה שנבנו. "
+           "יש לחכות שהסנכרון יסתיים ולנסות שוב")
 
 
 def _imported_check(a_dir: Path, state: dict | None) -> None:
@@ -158,11 +163,28 @@ def question_matches(a_dir: Path, r: dict) -> list[list[dict]]:
             for q in r.get("questions") or []]
 
 
-def rendered(a_dir: Path, state: dict | None = None) -> bool:
-    """ה-PDF וה-Rubric.md של הטיוטה נבנו מהטבלה כמו שהיא עכשיו (או שהטיוטה מיובאת)."""
-    state = draft.read_state(a_dir) if state is None else state
+def _from_table(a_dir: Path, state: dict | None) -> bool:
     mark = (state or {}).get("rendered_from")
     return mark == IMPORTED or (mark is not None and mark == draft.rubric_sha(a_dir))
+
+
+def rendered(a_dir: Path, state: dict | None = None) -> bool:
+    """ה-PDF וה-Rubric.md של הטיוטה נבנו מהטבלה כמו שהיא עכשיו (או שהטיוטה מיובאת), והקבצים שבמחשב הזה הם אלה שנבנו
+    (`draft.rendered_files_match`; State.json בלי ה-sha256 שלהם: רק הסימן, כמו קודם)."""
+    state = draft.read_state(a_dir) if state is None else state
+    return _from_table(a_dir, state) and draft.rendered_files_match(a_dir, state)
+
+
+def syncing(a_dir: Path, state: dict | None = None) -> bool:
+    """State.json ו-rubric.json אומרים שהקבצים נבנו, אבל ה-Rubric.md או ה-Rubric.pdf שבמחשב הזה אינם אלה ש-State.json רשם:
+    OneDrive עוד מביא אותם ממחשב אחר. אז `rendered` הוא False והסיבה היא `SYNCING`, לא `STALE`."""
+    state = draft.read_state(a_dir) if state is None else state
+    return bool(state) and _from_table(a_dir, state) and not draft.rendered_files_match(a_dir, state)
+
+
+def _refuse_unrendered(a_dir: Path, state: dict) -> None:
+    if not rendered(a_dir, state):
+        raise deliver.NotDelivered(SYNCING if syncing(a_dir, state) else STALE)
 
 
 def _why(e: pdf.RenderFailed) -> str:
@@ -196,6 +218,7 @@ def _render(a_dir: Path, r: dict, sha: str, by: str | None) -> dict:
                     atomic.write_atomic(folder / paths.RUBRIC_PDF, Path(pdf_file).read_bytes())
                     atomic.write_atomic(folder / paths.RUBRIC_MD, Path(md).read_bytes())
                     fields["rendered_from"] = sha
+                    fields.update(draft.rendered_hashes(a_dir))   # what was written here: another computer approves only these bytes
                 elif state.get("rendered_from") != sha:
                     fields["rendered_from"] = None
                 if fields:
@@ -240,14 +263,13 @@ def render_again(a_dir: Path) -> dict:
 
 def precheck(a_dir: Path, *, grading_now: bool = False) -> deliver.Check | None:
     """מה שאפשר לדעת לפני שמתחילים אישור של טיוטה: None כשאין טיוטה (מחוון שנמסר בצ'אט: רק שורה), אחרת
-    `deliver.precheck` של קובצי הטיוטה. `NotDelivered` כשהטיוטה לא נבנתה מהטבלה האחרונה. (ש-`blocking` ריק אינו אומר
-    שהמסירה תעבור: בדיקות המכוון והניקוד רצות רק ב-`deliver`.)"""
+    `deliver.precheck` של קובצי הטיוטה. `NotDelivered` כשהטיוטה לא נבנתה מהטבלה האחרונה (`STALE`) או כשהקבצים שלה עוד
+    מסתנכרנים (`SYNCING`). (ש-`blocking` ריק אינו אומר שהמסירה תעבור: בדיקות המכוון והניקוד רצות רק ב-`deliver`.)"""
     state = draft.read_state(a_dir)
     if state is None:
         return None
     _imported_check(a_dir, state)
-    if not rendered(a_dir, state):
-        raise deliver.NotDelivered(STALE)
+    _refuse_unrendered(a_dir, state)
     return deliver.precheck(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), grading_now=grading_now)
 
 
@@ -279,8 +301,7 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             delivered: list[str] = []
         else:
             _imported_check(a_dir, state)
-            if not rendered(a_dir, state):
-                raise deliver.NotDelivered(STALE)
+            _refuse_unrendered(a_dir, state)
             delivered = deliver.deliver(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), by=by,
                                         confirm_points=confirm_points, line=line, grading_now=grading_now)["delivered"]
         result: dict = {"delivered": delivered, "line": line, "skill": None}

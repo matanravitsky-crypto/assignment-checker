@@ -472,3 +472,17 @@ def test_the_prompt_is_the_factorys_brief_and_fails_loudly_when_it_changes(assig
     (tmp_path / "references" / "brief-rubric-from-pdf.md").write_text("# something else\n", encoding="utf-8")
     with pytest.raises(skill.SkillChanged):
         importing.prompt()
+
+
+def test_an_imported_draft_records_its_files_and_a_text_save_moves_the_hash_along(assignment, fake_roles):
+    # Ruling F2-render-hash: the transcription and the uploaded PDF are what the draft delivers; an older copy is still syncing
+    import hashlib
+    imported(assignment, fake_roles, data=pdf_bytes(2))
+    d = draft.draft_dir(assignment)
+    sha = lambda name: hashlib.sha256((d / name).read_bytes()).hexdigest()
+    state = draft.read_state(assignment)
+    assert state["rendered_md"] == sha("Rubric.md") and state["rendered_pdf"] == sha("Rubric.pdf")
+    importing.save_text(assignment, TABLE + "\nהערה שנוספה\n", "נועה")
+    assert draft.read_state(assignment)["rendered_md"] == sha("Rubric.md") and edit.rendered(assignment) is True
+    (d / "Rubric.md").write_text(TABLE, encoding="utf-8")                          # the text before the save, from another computer
+    assert edit.rendered(assignment) is False and edit.syncing(assignment) is True

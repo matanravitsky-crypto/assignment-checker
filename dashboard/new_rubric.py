@@ -10,8 +10,9 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `file`: actions.rubric_file_state (the delivered rubric: pdf, md, rounds...), whose `approved` is "a מאושר line AFTER the
   last נמסר line" when the changelog has delivery lines (rubric.draft.approved_after_delivery), so a new delivery needs a
   new approval;
-- `draft`: None, or {"kind", "step", "by", "at", "y", "rendered", "report"} of Draft/State.json, or {"error": <text>} when that
-  file exists and cannot be read (the state still answers: the screen shows the text);
+- `draft`: None, or {"kind", "step", "by", "at", "y", "rendered", "syncing", "report"} of Draft/State.json, or {"error": <text>} when
+  that file exists and cannot be read (the state still answers: the screen shows the text). `syncing`: State.json and rubric.json say
+  the files were rendered, but the Rubric.md / Rubric.pdf on this disk are not the ones it recorded (OneDrive still brings them);
 - `lock`: None, or {"who", "since"} of another computer's (or process's) fresh run lock;
 - `job`: None, or the Job view of this computer's job of the assignment (dashboard/new_jobs.py);
 - `work`: {"pages": the page files kept in the local work folder, "deletesOn": when they will be deleted, or None}.
@@ -27,9 +28,10 @@ the same answers: (body, status), errors as {"error": <Hebrew text>}. The course
 - `skill`: skill_state(): {"names": the published packages of the assignment, "published": there is one, "behind": {name: [what changed
   since it was built]} (tools.assignment_skill.stale: hashes the few files of the assignment's folder, so it is computed only when a
   package exists), "approved", "canPublish": a Moodle id, a delivered Rubric.md and an APPROVED rubric, "error"?: why the packages cannot be read}.
-- `calibration`: calibration.view: {graded, needed, ok, cost, imported, last} (rubric/calibration.py): how many works of the CURRENT rubric were graded,
+- `calibration`: calibration.view: {graded, needed, ok, cost, imported, open, last, uncounted} (rubric/calibration.py): how many works of the CURRENT rubric were graded,
   how many more until the round may run (50, or all of them), the cost line, whether the delivered rubric is an import (no calibration)
-  and the last round saved in the draft; `error` when the grading material cannot be read now. Memoised on the notes folder's listing, so
+  the last round saved in the draft, and how many works graded with no fingerprint do not count (graded before the site delivered the
+  rubric); `error` when the grading material cannot be read now. Memoised on the notes folder's listing, so
   a poll reads no note it has read. Later tasks add the rest.
 
 The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
@@ -37,7 +39,8 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - POST /api/new/rubric/table {rubric}: save and render (rubric.edit.save_table; 400 with the lines it refuses, 409 while another
   computer builds); POST .../render builds the PDF again from the saved table; both answer as the engine does;
 - POST /api/new/rubric/open: a draft from the approved rubric ("פתיחה לעריכה"); POST .../step {step}: dilemmas, samples or approve;
-- POST /api/new/rubric/approve {confirmPoints?}: the checks that need no write run in the request (a PDF of an older table, the
+- POST /api/new/rubric/approve {confirmPoints?}: the checks that need no write run in the request (409 first when a job of the
+  assignment runs here or another computer's run holds it; a PDF of an older table or one still syncing, the
   blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
   "approve" (202) that delivers, writes the approval line, deletes the pages and throws the draft away; what only the delivery
   finds (the official key, zero points) is the job's error;
@@ -51,7 +54,8 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   ~/.claude/skills) and answers {skill, version, installed}. The approve job calls the same function after the delivery: a failed build
   keeps the approval and is the result's `skill: {error}`. A FIRST publish writes the standard `grading_options` into the assignment's
   details; an assignment with a published skill keeps its rules (the factory's own rule). The job holds the run lock. 400 before a job when
-  `canPublish` is false (no Moodle id, nothing delivered, a rubric nobody approved); 409 while a grading part runs or grading runs here, as the other jobs;
+  `canPublish` is false (no Moodle id, nothing delivered, a rubric nobody approved); 409 while a grading part runs or grading runs here, as the other jobs.
+  `publish` itself refuses the same (`grading_runs`, Ruling F1-publish-guard), so the approve job never builds mid-grading either;
 - GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
   {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
   while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
@@ -88,8 +92,9 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   and is what GET table shows and approve refuses, naming it and linking the details screen. GET table of an imported draft answers
   {kind: "imported", markdown, noTable, points: [{label, points, match}] (read from the saved Rubric.md), now, unmatched, unsure, problems, warnings, source, file, pdf, rendered}.
   GET state has `imported`: the delivered rubric came from an import, so /open and /round answer 400 (it changes by importing again);
-- POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is); 409 while another
-  computer's run holds it or a job here runs.
+- POST /api/new/rubric/discard {yes: true}: throws the draft away (the delivered rubric stays as it is) and brings back open the
+  remarks its rounds handled (rubric.rounds.discard: a reopen entry in the discarder's own remarks file); answers {draft, reopened};
+  409 while another computer's run holds it or a job here runs.
 
 Five sample works graded by the draft (rubric/samples.py, item 19), both `can:rubric`:
 - POST /api/new/rubric/samples {confirm: true, numbers? (at most samples.N)}: a job of kind "samples" (202 {job}; rubric.samples.run_samples on its own
@@ -187,7 +192,8 @@ def error_of(e: Exception):
 
 def _draft_view(a_dir: Path) -> dict | None:
     """None (no draft), {"orphan": True} (a Draft folder with no State.json: open_draft refuses it and only a discard clears it),
-    {"error"} (State.json cannot be read) or the draft. `rendered`: the PDF and Rubric.md are of the table as it is now."""
+    {"error"} (State.json cannot be read) or the draft. `rendered`: the PDF and Rubric.md are of the table as it is now, and the files on
+    this disk are the ones the render wrote; `syncing`: they are not yet (OneDrive still brings them, Ruling F2-render-hash)."""
     try:
         s = draft.read_state(a_dir)
     except ValueError as e:
@@ -195,7 +201,7 @@ def _draft_view(a_dir: Path) -> dict | None:
     if s is None:
         return {"orphan": True} if draft.draft_dir(a_dir).exists() else None
     return {"kind": s.get("kind"), "step": s.get("step"), "by": s.get("by"), "at": s.get("opened_at"), "y": s.get("y"),
-            "rendered": edit.rendered(a_dir, s), "report": s.get("report")}
+            "rendered": edit.rendered(a_dir, s), "syncing": edit.syncing(a_dir, s), "report": s.get("report")}
 
 
 def _lock_view(a_dir: Path) -> dict | None:
@@ -250,7 +256,7 @@ def _calibration_view(a_dir: Path) -> dict:
         return calibration.view(a_dir)
     except (grading.GradingError, ValueError, OSError) as e:
         return {"graded": 0, "needed": calibration.MIN_GRADED, "ok": False, "cost": calibration.COST, "imported": False, "open": 0, "last": None,
-                "error": str(e) or f"קובץ של חומר הבדיקה לא נקרא כרגע ({type(e).__name__})"}
+                "uncounted": 0, "error": str(e) or f"קובץ של חומר הבדיקה לא נקרא כרגע ({type(e).__name__})"}
 
 
 def _is_approved(a_dir: Path) -> bool:
@@ -364,15 +370,35 @@ def skills_behind(course_dir: Path) -> list[dict]:
     return out
 
 
+def grading_runs(a_dir: Path) -> str:
+    """Why no skill may be built now, "" when nothing stops it: a grading part runs on the assignment (its `Grading part * in
+    progress.txt`, from any computer) or grading of it runs on this computer (actions.grade_status, named as the run was started). A
+    first build writes the standard grading options into the details, and the works graded after that would follow other rules than
+    the works graded before it in the same run (Ruling F1-publish-guard)."""
+    parts = sorted(Path(a_dir).glob("Grading part * in progress.txt"))
+    if parts:
+        return f"בדיקה רצה על המטלה ({parts[0].name})"
+    st = actions.grade_status()
+    if st.get("running") and st.get("assignment") == Path(a_dir).name and paths.is_course(a_dir, str(st.get("course") or "")):
+        return "בדיקה של המטלה רצה עכשיו במחשב הזה"
+    return ""
+
+
 def publish(a_dir: Path, by: str) -> dict:
     """Builds the assignment's grading skill from its delivered rubric and installs it on this computer (SKILLS_DIR), holding the
     assignment's run lock like every rubric job (approve holds it already: the same thread takes it again). The refusals of the factory
-    (SystemExit with a text) and what Windows refuses are ValueErrors here, so the route and the approve job tell them like any other 400."""
+    (SystemExit with a text) and what Windows refuses are ValueErrors here, so the route and the approve job tell them like any other 400.
+    It refuses (ValueError, nothing built or written) while grading runs (`grading_runs`): every caller gets the guard, the publish route
+    and the approve job alike; the approval stands and the screen offers "לבנות שוב"."""
     from tools import assignment_skill
     moodle_id = (grading.read_details(a_dir) or {}).get("id")
     if not moodle_id:
         raise ValueError(NO_ID)
     with draft.holding(a_dir):
+        why = grading_runs(a_dir)
+        if why:
+            raise ValueError(f"{why}: סקיל הבדיקה לא נבנה עכשיו, כי בנייה ראשונה משנה את כללי הבדיקה בפרטי המטלה באמצע הבדיקה. "
+                             "בונים אותו (\"לבנות שוב\") אחרי שהבדיקה מסתיימת")
         try:
             built = assignment_skill.build(str(moodle_id), by=by, install_to=SKILLS_DIR, rename_tries=PUBLISH_TRIES)
         except SystemExit as e:
@@ -386,15 +412,12 @@ def _publish(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     """POST publish: "לבנות שוב". Refused before a job starts when nothing can be built, and (409, as a delivery is) while a grading part
     runs or grading runs here: a first publish writes the standard grading options into the details, which the works graded after it
     would follow."""
-    from . import new_api
     why = can_publish(a_dir)
     if why:
         return _err(why)
-    parts = sorted(Path(a_dir).glob("Grading part * in progress.txt"))
-    if parts:
-        return _err(f"בדיקה רצה על המטלה ({parts[0].name}): מחכים שתסתיים לפני שבונים את הסקיל", CONFLICT)
-    if new_api._grading_here(body.get("course"), body.get("assignment")):
-        return _err("בדיקה של המטלה רצה עכשיו במחשב הזה: מחכים שתסתיים לפני שבונים את הסקיל", CONFLICT)
+    grading_now = grading_runs(a_dir)              # publish() refuses it too (every caller); here it is a 409 before a job starts
+    if grading_now:
+        return _err(f"{grading_now}: מחכים שתסתיים לפני שבונים את הסקיל", CONFLICT)
     key = new_jobs.key_of(a_dir)
     running = new_jobs.get(key)
     if running is not None and running.running:
@@ -709,8 +732,15 @@ def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     confirm = body.get("confirmPoints")
     if confirm is not None and (isinstance(confirm, bool) or not isinstance(confirm, int)):
         return _err("מספר העבודות לאישור לא תקין")
+    key = new_jobs.key_of(a_dir)
+    running = new_jobs.get(key)                                # refused up front like every job route: a job here, another computer's run
+    if running is not None and running.running:
+        raise new_jobs.Running(key)
+    held = draft.busy(a_dir)
+    if held is not None:
+        raise draft.Busy(*held)
     here = new_api._grading_here(body.get("course"), body.get("assignment"))
-    check = edit.precheck(a_dir, grading_now=here)           # NotDelivered when the PDF is of an older table
+    check = edit.precheck(a_dir, grading_now=here)           # NotDelivered when the PDF is of an older table, or still syncing
     if check is not None:
         if check.blocking:
             return _err(check.blocking, CONFLICT)
@@ -723,7 +753,7 @@ def _approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     def run(job):
         job.step("publishing", 0, 0, "מוסרים את המחוון לתיקיית פדגוגי…")
         return edit.approve(a_dir, by, confirm_points=confirm, grading_now=here, publish=lambda d, b: publish(d, b))
-    job = new_jobs.start("approve", new_jobs.key_of(a_dir), run, str(moodle_id) if moodle_id else None)
+    job = new_jobs.start("approve", key, run, str(moodle_id) if moodle_id else None)
     return {"job": job.view()}, ACCEPTED
 
 
@@ -842,8 +872,8 @@ def _discard(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     running = new_jobs.get(new_jobs.key_of(a_dir))
     if running is not None and running.running:
         raise new_jobs.Running(new_jobs.key_of(a_dir))
-    draft.discard(a_dir)
-    return {"draft": _draft_view(a_dir)}, OK
+    done = rounds.discard(a_dir, _name())         # the remarks its rounds handled come back open (Ruling F3-discard-remarks)
+    return {"draft": _draft_view(a_dir), "reopened": done["reopened"]}, OK
 
 
 def _step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:

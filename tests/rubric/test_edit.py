@@ -348,3 +348,54 @@ def test_a_draft_that_cannot_be_removed_after_the_delivery_is_told_and_the_appro
     assert "הטיוטה לא נמחקה" in out["draftError"] and "הקובץ פתוח" in out["draftError"]
     assert draft.approved_after_delivery(assignment) is True and out["delivered"]   # delivered and approved all the same
     assert not (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).exists()
+
+
+# ---------- Ruling F2-render-hash: the rendered files on THIS disk are the ones the render wrote ----------
+def test_the_render_records_the_hashes_of_what_it_wrote(assignment, rubric_json, built_draft):
+    import hashlib
+    assert edit.save_table(assignment, rubric_json, "מתן")["rendered"] is True
+    state = draft.read_state(assignment)
+    for key, name in (("rendered_md", "Rubric.md"), ("rendered_pdf", "Rubric.pdf")):
+        assert state[key] == hashlib.sha256((built_draft / name).read_bytes()).hexdigest(), key
+    assert edit.rendered(assignment) is True and edit.syncing(assignment) is False
+
+
+@pytest.mark.parametrize("name", ["Rubric.md", "Rubric.pdf"])
+def test_a_rendered_file_that_is_not_the_recorded_one_is_still_syncing_and_approve_delivers_nothing(
+        assignment, rubric_json, built_draft, tree_hash, name):
+    assert edit.save_table(assignment, rubric_json, "מתן")["rendered"] is True
+    newer = (built_draft / name).read_bytes()
+    (built_draft / name).write_bytes(newer + b"\n% an older copy that OneDrive has not replaced yet\n")
+    assert draft.read_state(assignment)["rendered_from"] == draft.rubric_sha(assignment)     # State and rubric.json agree
+    assert edit.rendered(assignment) is False and edit.syncing(assignment) is True
+    with pytest.raises(deliver.NotDelivered, match="מסתנכרנת ממחשב אחר"):
+        edit.precheck(assignment)
+    before = tree_hash(assignment)
+    with pytest.raises(deliver.NotDelivered, match="מסתנכרנת ממחשב אחר"):
+        edit.approve(assignment, "מתן")
+    assert tree_hash(assignment) == before and not (draft.pedagogy_dir(assignment) / "Rubric.md").exists()
+    (built_draft / name).write_bytes(newer)                                                  # the sync ends: the same bytes again
+    assert edit.rendered(assignment) is True and edit.syncing(assignment) is False
+    assert edit.approve(assignment, "מתן")["delivered"]
+
+
+def test_a_missing_rendered_file_is_still_syncing(assignment, rubric_json, built_draft):
+    assert edit.save_table(assignment, rubric_json, "מתן")["rendered"] is True
+    (built_draft / "Rubric.pdf").unlink()
+    assert edit.rendered(assignment) is False and edit.syncing(assignment) is True
+
+
+def test_a_state_from_before_the_hashes_keeps_todays_rule(assignment, rubric_json, built_draft):
+    # built_draft writes State.json as the code before this fix did: rendered_from and no hashes
+    assert "rendered_md" not in draft.read_state(assignment) and "rendered_pdf" not in draft.read_state(assignment)
+    (built_draft / "Rubric.md").write_text("# נערך ביד\n", encoding="utf-8")
+    assert edit.rendered(assignment) is True and edit.syncing(assignment) is False
+
+
+def test_a_reopened_draft_records_the_hashes_of_the_files_it_copied(assignment, draft_files):
+    import hashlib
+    deliver.deliver(assignment, deliver.from_draft(draft_files), by="מתן", line="- מאושר (מתן, 2026-12-23)")
+    state = draft.open_draft(assignment, "נועה")
+    folder = draft.draft_dir(assignment)
+    assert state["rendered_md"] == hashlib.sha256((folder / "Rubric.md").read_bytes()).hexdigest()
+    assert state["rendered_pdf"] == hashlib.sha256((folder / "Rubric.pdf").read_bytes()).hexdigest()

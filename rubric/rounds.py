@@ -12,7 +12,9 @@
    לא נשמר כתיקון: הוא עובר לשאלות, שמוצגות כהערות בלבד (הניקוד משתנה רק בעורך הטבלה, Ruling P1).
 
 `accept` מחילה את התיקונים שסומנו דרך `patches.apply_to_draft` (אותה בנייה מחדש של ה-PDF, שורה ביומן, ו"נתקבל" בקובץ הסבב
-באותה כתיבה קצרה).
+באותה כתיבה קצרה; "כבר נקלט" נבדק שוב בתוך אותה כתיבה, כך שתיקון לא נקלט פעמיים).
+
+`discard` זורקת את הטיוטה ומחזירה לפתוחות את ההערות שהסבבים שלה טיפלו בהן (`remarks.reopen`, בקובץ של מי שזורק).
 """
 from __future__ import annotations
 
@@ -336,9 +338,34 @@ def accept(a_dir: Path, n: int, indices: list[int], by: str) -> dict:
         raise ValueError(BAD_PICK)
     line = f"- הערות סבב {n}: {len(picked)} תיקונים ({by}, {datetime.now():%Y-%m-%d})"
 
+    def fresh() -> None:                       # inside the write: the round as it is now, not as it was read before the lock
+        now = _read_round(path)
+        if any(i >= len(now["patches"]) or i in now.get("accepted", []) for i in picked):
+            raise ValueError(BAD_PICK)         # another tab (or computer) accepted it in between: it is never applied twice
+
     def mark() -> None:
         now = _read_round(path)
         now["accepted"] = sorted({*now.get("accepted", []), *picked})
         atomic.write_json_atomic(path, now)
-    lines = patching.apply_to_draft(a_dir, [got["patches"][i] for i in picked], by=by, line=line, then=mark)
+    lines = patching.apply_to_draft(a_dir, [got["patches"][i] for i in picked], by=by, line=line, then=mark, check=fresh)
     return {"lines": lines, "round": _read_round(path)}
+
+
+def discard(a_dir: Path, by: str) -> dict:
+    """זורקת את הטיוטה, ולפני כן מחזירה לפתוחות את ההערות שסבבים של הטיוטה טיפלו בהן (Ruling F3-discard-remarks): ה-ids
+    שבכל `Rounds/round-*.json` שלה שעדיין מטופלים נרשמים כ"נפתחו מחדש" בקובץ ההערות של `by` (מי שזורק; קובץ של אדם אחר לא
+    נוגע, `remarks.reopen`). הכול בכתיבה אחת. מחזירה {"reopened": כמה}. `ValueError` כשקובץ סבב או קובץ הערות לא נקרא:
+    הטיוטה לא נזרקת (אחרת ההערות של אותו סבב היו נשארות מטופלות בלי תיקון), `draft.Busy` / `draft.Conflict`. אישור טיוטה לא
+    קורא לה: ההערות שטופלו נשארות מטופלות."""
+    a_dir = Path(a_dir)
+    with draft.writing(a_dir):
+        try:
+            ids = sorted({str(i) for r in read_all(a_dir) for i in (r.get("remarks") or []) if isinstance(i, str)})
+            handled = remarks.read(a_dir)[1] if ids else {}
+        except ValueError as e:
+            raise ValueError(f"{e}. הטיוטה לא נזרקה, כדי שההערות שהסבבים שלה טיפלו בהן יחזרו להיות פתוחות: "
+                             "נסו שוב אחרי הסנכרון") from e
+        back = [i for i in ids if i in handled]
+        remarks.reopen(a_dir, by, back)
+        draft.discard(a_dir)
+    return {"reopened": len(back)}
