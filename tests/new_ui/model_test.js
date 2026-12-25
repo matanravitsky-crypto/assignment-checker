@@ -2945,6 +2945,12 @@ test("approveGates: a draft whose files are still syncing from another computer 
   assert.strictEqual(stale.length, 1);
   assert.ok(stale[0].blocking && stale[0].text.includes("לא נבנו מהטבלה"), stale[0].text);       // unchanged when the files are only stale
 });
+test("gradeLeft: the time left by the pace, only after 5 works", () => {
+  const job = (n, more) => ({ started_at: "2026-12-25T12:00:00", total: 20, done: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, 1])), ...more });
+  const at = new Date("2026-12-25T12:10:00").getTime();
+  assert.strictEqual(NM.gradeLeft(job(5), at), "נשארו בערך 30 דקות");
+  for (const j of [null, job(0), job(4), job(20), job(5, { stopping: true }), job(5, { started_at: "" })]) assert.strictEqual(NM.gradeLeft(j, at), "");
+});
 test("calibrationUncounted: one line on the works graded before the rubric was delivered from the site (Ruling F-minors b)", () => {
   assert.strictEqual(NM.calibrationUncounted({ uncounted: 12, graded: 3 }), "12 עבודות נבדקו לפני שהמחוון נמסר מהאתר, ולכן אינן נספרות בכיול");
   assert.strictEqual(NM.calibrationUncounted({ uncounted: 1 }), "עבודה אחת נבדקה לפני שהמחוון נמסר מהאתר, ולכן אינה נספרת בכיול");

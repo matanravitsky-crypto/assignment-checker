@@ -1901,16 +1901,20 @@
   const feedbackOnlyOf = (A) => { const cs = settingsOf(A), d = cs && cs.data; return !!d && NM.feedbackOnly(d, d.ownPolicy || S.csOwn[A.courseFolder], A.folder); };
 
   // "כמה לבדוק עכשיו?" (website/app.js gradePickHTML): first my works not graded yet, then free ones, taken by the server
-  function gradePickHTML(A, I) {
+  function gradePlan(I) {
     const max = I.canTake, n = NM.gradeCount(S.grade.count, max), mine = I.myLeft.length;
     const more = Math.max(0, n - mine), others = I.toGrade - max;
     const plan = more
       ? `${mine ? `${plural(mine, "עבודה אחת כבר שלך", "עבודות כבר שלך")}, ו-` : ""}${plural(more, "עבודה פנויה אחת תסומן", "עבודות פנויות ייבחרו באקראי ויסומנו")} עליך כשהבדיקה מתחילה.`
       : `ייבדקו ${n === 1 ? "עבודה אחת" : `${n} עבודות`} מתוך ${mine} שכבר שלך. לא נלקחות עבודות חדשות.`;
+    return `${plan} ${others > 0 ? `${others} עבודות שמישהו אחר לקח לא ייבדקו כאן.` : ""} מי שבודק במחשב אחר רואה את הסימון תוך כמה שניות, ולא יבדוק אותן.`;
+  }
+  function gradePickHTML(A, I) {
+    const max = I.canTake, n = NM.gradeCount(S.grade.count, max);
     return `<div class="grade-pick" role="dialog" aria-label="כמה עבודות לבדוק">
       <label class="team-count">כמה לבדוק עכשיו? <input type="number" id="grade-count" min="1" max="${max}" value="${n}"></label>
       <div class="chips">${NM.gradeChips(max).map((c) => `<button type="button" class="chip" data-grade-chip="${c}" aria-pressed="${c === n}">${c === max ? `הכל (${c})` : c}</button>`).join("")}</div>
-      <p class="hint">${plan} ${others > 0 ? `${others} עבודות שמישהו אחר לקח לא ייבדקו כאן.` : ""} מי שבודק במחשב אחר רואה את הסימון תוך כמה שניות, ולא יבדוק אותן.</p>
+      <p class="hint" id="grade-plan">${gradePlan(I)}</p>
       <div class="gp-act">
         <button class="btn primary small" data-act="grade-go">${ICON.grade}<span id="grade-go-n">בדוק ${n}</span></button>
         <button class="btn ghost small" data-act="grade-pick-close">ביטול</button>
@@ -2052,12 +2056,13 @@
       ["סימון ההערות על ה-PDF", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
       ["שמירת הציונים", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
     ];
+    const left = NM.gradeLeft(job, Date.now());
     const progress = job ? `<section class="panel report send-panel" aria-live="polite">
         <div class="panel-head"><h3>הבדיקה רצה · <span class="num">${p.pct}%</span></h3><span class="meta">התחילה ${esc(when(job.started_at))}</span></div>
         <div class="panel-body">
-          <p class="send-line">${ICON.spin}<b>${esc(p.text)}</b></p>
+          <p class="send-line">${ICON.spin}<b>${esc(p.text)}</b>${left ? ` ${esc(left)}` : ""}</p>
           <div class="send-bar" role="progressbar" aria-label="התקדמות הבדיקה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><i style="width:${p.pct}%"></i></div>
-          <p class="hint">הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
+          <p class="hint">${left ? "" : "בדרך כלל 1–4 דקות לעבודה, וכמה עבודות נבדקות יחד. "}הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
         </div></section>` : "";
     return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
       <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
@@ -5116,7 +5121,10 @@
       S.grade.count = Math.max(1, parseInt(t.value, 10) || 1);
       store.set("gradeCount", S.grade.count);
       const go = $("#grade-go-n");
-      if (go) go.textContent = `בדוק ${Math.min(S.grade.count, Number(t.max) || S.grade.count)}`;
+      const n = Math.min(S.grade.count, Number(t.max) || S.grade.count), A = cur();
+      if (go) go.textContent = `בדוק ${n}`;
+      if (A && $("#grade-plan")) $("#grade-plan").textContent = gradePlan(NM.gradeInfo(A, myName()));       // the words under the box follow the number too
+      document.querySelectorAll("[data-grade-chip]").forEach((c) => c.setAttribute("aria-pressed", Number(c.dataset.gradeChip) === n));
     }
     if (t.id === "rb-y") { S.rb.y = t.value; rbYPaint(); return; }
     if (t.id === "team-count") { S.grade.teamCount = Math.max(1, parseInt(t.value, 10) || 1); store.set("teamCount", S.grade.teamCount); }
