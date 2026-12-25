@@ -899,6 +899,7 @@
   const dlCard = (id) => (S.dl.cards[id] = S.dl.cards[id] || { pick: "", other: "", course: false });
   function dlCardHTML(d) {
     const c = dlCard(d.id), name = `dl-${d.id}`, opts = d.options || [];
+    if (!opts.length) c.pick = "other";                          // nothing to choose from: the answer's box is simply there
     const where = [d.q, d.section ? `סעיף ${d.section.letter}` : ""].filter(Boolean).join(" · ");
     const radios = opts.map((o, i) => `<label class="dl-opt"><input type="radio" name="${esc(name)}" value="${i}" data-dl-pick="${esc(d.id)}" ${String(c.pick) === String(i) ? "checked" : ""}><span dir="auto">${pretty(o)}</span></label>`).join("");
     return `<div class="dl-card" data-dl-card="${esc(d.id)}">
@@ -906,11 +907,11 @@
         ${d.file ? `<a class="link small" href="${esc(NA.fileUrl(d.file))}" target="_blank" rel="noopener" title="פתיחת העבודה בלשונית חדשה">${esc(NM.dilemmaSeen(d))}</a>` : NM.dilemmaSeen(d) ? `<span class="hint">${esc(NM.dilemmaSeen(d))}</span>` : ""}</div>
       <p class="dl-text" dir="auto">${pretty(d.text)}</p>
       <div class="dl-opts" role="radiogroup" aria-label="האפשרויות">${radios}
-        <label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>
-        <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="תשובה אחרת" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
+        ${opts.length ? `<label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>` : ""}
+        <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="${opts.length ? "תשובה אחרת" : "ההכרעה"}" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
       <label class="dl-course"><input type="checkbox" data-dl-course="${esc(d.id)}" ${c.course ? "checked" : ""}><span>נוגע לכל הקורס</span></label>
       <div class="rb-acts"><button class="btn primary small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>${S.rb.busy === `dl:${d.id}` ? `${ICON.spin}שומר…` : "שמור הכרעה"}</button>
-        ${S.dl.editing === d.id ? `<button class="btn ghost small" data-act="dl-cancel">ביטול</button>` : ""}</div></div>`;
+        ${S.dl.editing === d.id ? `<button class="btn ghost small" data-act="dl-cancel">ביטול</button>` : d.source === "manual" ? `<button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="0" ${S.rb.busy ? "disabled" : ""}>מחיקה</button>` : ""}</div></div>`;
   }
   function dlDecidedHTML(d) {
     const x = d.decision, inDraft = x.scope !== "course";
@@ -932,7 +933,7 @@
     const items = D.data.items || [], c = NM.dilemmaCounts(items);
     const cards = items.filter((d) => !d.decision || D.editing === d.id), done = items.filter((d) => d.decision && D.editing !== d.id);
     const mine = D.mine ? `<div class="dl-card" data-dl-form="mine">
-        <label class="tb-note">על איזו שאלה<input class="tb-in" dir="auto" data-dl-mine="q" value="${esc(D.mine.q)}" placeholder="למשל קבוצות 11"></label>
+        <label class="tb-note">על איזו שאלה<select class="tb-in" data-dl-mine="q"><option value="">כל המטלה</option>${NM.keyQuestions(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === D.mine.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select></label>
         <label class="tb-note">השאלה שלכם<textarea class="tb-in" rows="3" dir="auto" data-dl-mine="text">${esc(D.mine.text)}</textarea></label>
         <div class="rb-acts"><button class="btn primary small" data-act="dl-add" ${S.rb.busy ? "disabled" : ""}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`
       : `<div class="rb-acts"><button class="btn secondary small" data-act="dl-mine-on">דילמה משלי</button></div>`;
@@ -957,10 +958,13 @@
     if (!confirm(inDraft ? "למחוק את הרישום של ההכרעה?\nמה שההכרעה שינתה בטיוטה נשאר: לשינוי עורכים את הטבלה." : "למחוק את הדילמה?")) return;
     rbDo("dilemma", async (A) => { dlTake(await NA.removeDilemma(A, id)); toast("הדילמה נמחקה."); });
   };
-  const dlAdd = () => {
+  const dlAdd = async () => {
+    let id = "";
     const m = S.dl.mine || { q: "", text: "" };
     if (!String(m.text).trim()) { toast("כותבים את השאלה", ICON.warn); return; }
-    rbDo("dilemma", async (A) => { dlTake(await NA.addDilemma(A, m.q.trim(), m.text.trim())); S.dl.mine = null; toast("הדילמה נוספה."); });
+    await rbDo("dilemma", async (A) => { const got = await NA.addDilemma(A, m.q.trim(), m.text.trim()); dlTake(got); S.dl.mine = null; id = (got.item || {}).id || ""; toast("הדילמה נוספה."); });
+    const box = id && document.querySelector(`textarea[data-dl-other="${CSS.escape(id)}"]`);   // its card is at the end of the open ones, above the form
+    if (box) { box.closest(".dl-card").scrollIntoView({ block: "center" }); box.focus({ preventScroll: true }); }
   };
 
   // MiKTeX on this computer, in the phases that need a PDF: its one line (NM.texLine), "בדיקה" (a real build of a tiny rubric) and
