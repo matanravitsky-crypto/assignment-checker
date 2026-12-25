@@ -384,6 +384,48 @@ def test_claude_is_asked_once_to_fix_and_the_fixed_answer_is_taken():
     assert g.review == "" and len(g.marks) == 2
 
 
+# ---------- a half-written answer: asked for once more ----------
+def _asks(*answers):
+    asked, left = [], list(answers)
+
+    def ask(req):
+        asked.append(req)
+        return left.pop(0)
+    return ask, asked
+
+
+def test_a_filler_instead_of_a_feedback_is_asked_for_again_and_never_reaches_a_student():
+    good = answer()
+    for filler in ("x", "...", "Test.", "?"):
+        ask, asked = _asks(answer(feedback=filler), good)
+        g, _ = grading.grade_one(_written_pdf(), ctx(), ask)
+        assert g.feedback == "עבודה טובה." and len(asked) == 2
+        assert "חזרה חלקית" in asked[1]["messages"][0]["content"][-1]["text"]
+    ask, asked = _asks(answer(feedback="x"), answer(feedback="x"))
+    with pytest.raises(grading.GradingError, match="חזרה חלקית גם"):
+        grading.grade_one(_written_pdf(), ctx(), ask)
+    assert len(asked) == 2
+    for whole in ("עבודה טובה.", "נכון.", ""):                             # short, or none at all: as before, one request
+        ask, asked = _asks(answer(feedback=whole))
+        assert grading.grade_one(_written_pdf(), ctx(), ask)[0].feedback == whole and len(asked) == 1
+
+
+def test_mistakes_with_no_note_at_all_are_asked_for_again_only_where_every_mistake_gets_a_note():
+    data = json.loads(answer())
+    data["questions"][0]["mistakes"] = ["סימון הכלה"]
+    bare = json.dumps(data, ensure_ascii=False)
+    noted = json.dumps({**data, "annotations": [{"page": 1, "x0": 100, "y0": 200, "x1": 300, "y1": 240, "text": "הערה: ∈ ולא ⊆.",
+                                                 "part": LABELS[0], "deduct": 0}]}, ensure_ascii=False)
+    images, every = _images(), ctx({"note_every_mistake": True})
+    ask, asked = _asks(noted)
+    assert grading.whole_answer(bare, every, images, ask, "m") == noted and len(asked) == 1
+    ask, asked = _asks(bare)
+    assert grading.whole_answer(bare, every, images, ask, "m") == bare and len(asked) == 1    # it stays: the grade is whole
+    ask, asked = _asks()
+    assert grading.whole_answer(bare, ctx(), images, ask, "m") == bare and not asked          # an assignment without the option
+    assert grading.whole_answer(noted, every, images, ask, "m") == noted and not asked
+
+
 def test_a_work_that_is_still_not_explained_goes_to_a_person():
     c, asked = ctx(SYNC), []
     first = answer(LOST_3_IN_2D, marks=TWO_OF_THREE)

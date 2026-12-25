@@ -894,6 +894,55 @@ def _unexplained_text(bad: list[tuple[str, float, float]]) -> str:
     return "; ".join(f"{part_name(label)}: ירדו {_pts(lost)}, הסימונים מסבירים {_pts(marked)}" for label, lost, marked in bad)
 
 
+WORD = re.compile(r"[^\W\d_]{3,}")
+STUBS = {"test", "todo", "tbd", "none", "null", "placeholder", "string", "text", "feedback"}
+HALF_ANSWER = "התשובה של Claude חזרה חלקית גם בבדיקה חוזרת. כדאי לבדוק את העבודה שוב."
+
+
+def stub_feedback(text: str) -> bool:
+    """A feedback that only fills the field ("x", "...", "test"). An empty one is allowed: some works have none."""
+    text = text.strip()
+    return bool(text) and (not WORD.search(text) or text.lower().strip(" .") in STUBS)
+
+
+def half_answer(raw: str, ctx: Context) -> str:
+    """Why the answer is only half written ("" = it is whole): the feedback is a filler, or, where every mistake gets a note
+    (`note_every_mistake`), it lists mistakes and has no note at all. Seen on 2026-12-25 in one work of eight ("x", three
+    mistakes, no note); in the ~7,400 works graded before it no feedback was a filler."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return ""                                                    # parse_answer says it
+    if not isinstance(data, dict) or data.get("typed") is True:
+        return ""
+    if stub_feedback(str(data.get("feedback") or "")):
+        return "במקום משוב נכתב בה רק מילוי"
+    if ctx.options["note_every_mistake"] and not data.get("annotations"):
+        if any(m for a in _answers_by_label(data, ctx) for m in (a.get("mistakes") or [])):
+            return "יש בה טעויות ואין אף סימון על העבודה"
+    return ""
+
+
+def whole_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
+    """An answer that came back half written (`half_answer`) is asked for once more, from the start. A filler feedback in the
+    second one too fails the work: no student gets it. Mistakes with no note stay as they were answered."""
+    why = half_answer(raw, ctx)
+    if not why:
+        return raw
+    req = build_request(ctx, images, model)
+    req["messages"][0]["content"].append({"type": "text", "text": _options.WHOLE_ASK.format(why=why)})
+    try:
+        again = ask(req)
+        parse_answer(again, ctx, len(images))
+    except GradingError as e:
+        if is_limit(str(e)):
+            raise
+        again = raw
+    if stub_feedback(str(json.loads(again).get("feedback") or "")):
+        raise GradingError(HALF_ANSWER)
+    return again
+
+
 def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
     """Under `sync_marks`: when the answer deducts points its marks do not explain, Claude is asked once to fix exactly
     those parts (add the missing mark, or bring the points in line with the marks), and the fixed answer is taken
@@ -3114,7 +3163,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
-    raw = synced_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    raw = whole_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    raw = synced_answer(raw, ctx, images, ask, model)
     raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
