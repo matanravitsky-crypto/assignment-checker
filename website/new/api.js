@@ -178,6 +178,7 @@
     // person's yes, since it spends their Claude subscription; the ticked patches of a round go into the draft ({lines, round, rounds}, 409 when one
     // no longer fits the table)
     addRemark: (body) => post("api/new/rubric/remark", body),
+    removeRemark: (A, id) => post("api/new/rubric/remark-remove", { course: A.courseFolder, assignment: A.folder, id }),
     rubricRound: (A, ids) => post("api/new/rubric/round", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
     acceptPatches: (A, round, accept) => post("api/new/rubric/patches", { course: A.courseFolder, assignment: A.folder, round, accept }),
     // five sample works graded by the draft (rubric/samples.py): GET → {count, numbers, at, by, failed, stopped, older, next, cost, results}

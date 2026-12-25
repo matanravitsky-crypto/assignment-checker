@@ -858,6 +858,7 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/dilemmas", {"action": "add", "q": "דף קבוצות 11", "text": "שאלה של בודק"}),
               ("POST", "/api/new/rubric/build", {"y": 5, "confirm": True}), ("POST", "/api/new/rubric/stop", {}),
               ("POST", "/api/new/rubric/remark", {"text": "ההורדה גבוהה מדי", "q": "דף קבוצות 11"}),
+              ("POST", "/api/new/rubric/remark-remove", {"id": SEEDED_REMARK}),
               ("POST", "/api/new/rubric/round", {"ids": [SEEDED_REMARK], "confirm": True}),
               ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]}),
               ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"}),
@@ -890,6 +891,7 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/rubric/build",               YES, NO, NO, YES),     # can:rubric (the build itself is a fake: see `started`)
                 ("POST", "/api/new/rubric/stop",                YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/remark",              YES, YES, NO, YES),    # can:review: a person who edits a grade may mark the edit
+                ("POST", "/api/new/rubric/remark-remove",       YES, NO, NO, YES),     # can:rubric
                 ("POST", "/api/new/rubric/round",               YES, NO, NO, YES),     # can:rubric (the round itself is a fake: see `started`)
                 ("POST", "/api/new/rubric/patches",            YES, NO, NO, YES),
                 ("POST", "/api/new/rubric/import",             YES, NO, NO, YES),     # can:rubric (the transcription itself is a fake: see `started`)

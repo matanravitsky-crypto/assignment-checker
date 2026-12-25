@@ -75,6 +75,7 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
 - POST /api/new/rubric/remark {text, number?, q?, letter?, source?} (`can:review`, as grading's own edit is): a remark on the rubric,
   written in the writer's own file (400 for an empty or over-long text or an unknown source; 409 with who and since while another
   computer builds, or the names of an OneDrive conflict copy); the text loses the names of its work, emails and ID numbers;
+- POST /api/new/rubric/remark-remove {id} (`can:rubric`): an open remark written by mistake leaves the list (rubric.remarks.remove);
 - POST /api/new/rubric/round {ids, confirm: true} (`can:rubric`): a committee round on those open remarks, as a job of kind "round"
   (202 {job}; rubric/rounds.py `run_round` on its own thread: it opens a draft when the rubric is approved and none is open).
   Only after the person's yes (the cost is shown first, ruling 12). 400 for ids that are not open remarks, 409 while a job runs here
@@ -137,7 +138,7 @@ TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide
 DISCARD_NEEDS_YES = "זריקת הטיוטה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 WRITES = ("/api/new/rubric/table", "/api/new/rubric/render", "/api/new/rubric/open", "/api/new/rubric/step",
           "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas", "/api/new/rubric/build",
-          "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/round",
+          "/api/new/rubric/stop", "/api/new/rubric/remark", "/api/new/rubric/remark-remove", "/api/new/rubric/round",
           "/api/new/rubric/patches", "/api/new/rubric/import", "/api/new/rubric/import-text",
           "/api/new/rubric/samples", "/api/new/rubric/publish", "/api/new/rubric/calibrate")      # the POST addresses of the rubric screen (each a full string, T4-M3)
 LEARNED_ACTIONS = ("accept", "dismiss")
@@ -655,6 +656,15 @@ def _remark(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     return {"remark": got, "remarks": _remarks_view(a_dir)}, OK
 
 
+def _remark_remove(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST remark-remove {id}: the open list as it is now."""
+    id = body.get("id")
+    if not isinstance(id, str) or not id:
+        return _err("id הוא מזהה של הערה פתוחה")
+    remarks.remove(a_dir, _name(), id)
+    return {"remarks": _remarks_view(a_dir)}, OK
+
+
 def _round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     """POST round {ids, confirm: true}: everything that can be refused is refused here, before a job starts; the job then runs
     `rounds.run_round` (it opens a draft when the rubric is approved and none is open)."""
@@ -944,6 +954,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _discard(a_dir, body)
             if path == "/api/new/rubric/remark":
                 return _remark(a_dir, body)
+            if path == "/api/new/rubric/remark-remove":
+                return _remark_remove(a_dir, body)
             if path == "/api/new/rubric/round":
                 return _round(a_dir, body)
             if path == "/api/new/rubric/patches":

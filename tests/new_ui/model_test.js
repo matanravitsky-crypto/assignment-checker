@@ -2907,7 +2907,7 @@ test("app.js: the stale panel is in the grade view and in the approved phase, an
 // ---------- final fix wave (final-review.md): rubric buttons gated, the discard's remarks, a syncing draft, uncounted works ----------
 const RUBRIC_BUILD_ACTS = ["rb-approve", "rb-approve-asis", "rb-build", "rb-calibrate", "rb-discard", "rb-import", "rb-open", "rb-publish",
   "rb-resume", "rb-step", "rb-stop", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply",
-  "rm-round", "sm-run", "sm-stop", "tex-check", "tex-install"];
+  "rm-del", "rm-round", "sm-run", "sm-stop", "tex-check", "tex-install"];
 const RUBRIC_REVIEW_ACTS = ["rm-add", "sm-remark", "rm-flush"];      // a remark is POST api/new/rubric/remark: can:review on the server
 test("actDenied: every action button of the rubric screen is gated by what its route needs (Ruling F-minors c)", () => {
   for (const a of RUBRIC_BUILD_ACTS) assert.strictEqual(NM.ACT_THING[a], "build", a);

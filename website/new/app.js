@@ -1296,6 +1296,7 @@
     const jobError = job && !job.running && job.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(job.limit ? "המכסה של Claude נגמרה. " : "")}${esc(job.error)}</div></div>` : "";
     const list = open.map((x) => `<li class="rm-item"><label><input type="checkbox" data-rm-pick="${esc(x.id)}" ${S.rm.off[x.id] ? "" : "checked"} ${busy ? "disabled" : ""}>
         <span dir="auto">${esc(x.text)}</span></label>
+        <button class="icon-act" data-act="rm-del" data-id="${esc(x.id)}" ${busy ? "disabled" : ""} title="הסרת ההערה" aria-label="הסרת ההערה">${ICON.close}</button>
         <small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></li>`).join("");
     const rounds = (r.rounds || []).slice().reverse().filter((rd, i) => i < 3 || NM.patchesLeft(rd).length).map((rd) => rmRoundHTML(rd, busy)).join("");
     return `<div class="rm-box" role="group" aria-label="הערות על המחוון">
@@ -1460,6 +1461,10 @@
     const body = NM.remarkBody(A, S.rm, "rubric");
     await rbDo("remark", async () => { await NA.addRemark(body); S.rm.text = ""; toast("ההערה נוספה."); });
   }
+  const rmDel = (id) => {
+    if (!confirm("להסיר את ההערה? היא לא תגיע לוועדה.")) return;
+    rbDo("remark", async (A) => { await NA.removeRemark(A, id); toast("ההערה הוסרה."); });
+  };
   const rmRound = () => {
     const ids = rmPicked(S.rb.data || {});
     if (!ids.length || !confirm(NM.roundAsk(ids.length))) return;
@@ -2038,6 +2043,7 @@
     const btn = job
       ? `<button class="btn danger lg" data-act="grade-stop" ${stopping ? "disabled" : ""} title="העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו. השאר יחכו ללחיצה הבאה על 'בדוק'">${stopping ? ICON.spin : ICON.stop}${stopping ? "עוצר…" : "עצור בדיקה"}</button>`
       : `<span class="pick-wrap"><button class="btn ${can ? "primary" : "secondary"} lg" data-act="grade-pick" aria-expanded="${G.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}${off ? ` title="${esc(NM.GRADE_NO_KEY)}"` : ""}>${G.busy ? ICON.spin : ICON.grade}${G.busy ? "מתחיל…" : off && I.canTake ? "צריך מפתח Claude" : I.canTake ? "בדוק עבודות" : I.toGrade ? "הכל אצל אחרים" : "אין מה לבדוק"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && G.pick === A.id ? gradePickHTML(A, I) : ""}</span>`;
+    const toReview = n.graded ? `<a class="btn ${!I.toGrade && !job ? "primary" : "secondary"}" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a>` : "";
     const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
     const otherA = other && asgOf(G.job.course, G.job.assignment);
     const notes = [
@@ -2068,9 +2074,10 @@
         </div></section>` : "";
     return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
       <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
+      ${toReview ? `<div class="row-end">${toReview}</div>` : ""}
       ${runStepsHTML("שלבי הבדיקה", steps)}
       <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
-      ${n.graded ? `<div class="row-end"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a></div>` : ""}</div>`;
+      </div>`;
   }
 
   // s.claim as the server read it from the folder now, without waiting for the next load (website/app.js applyClaims)
@@ -4921,6 +4928,7 @@
       case "dl-mine-off": S.dl.mine = null; render(); return;
       case "dl-add": dlAdd(); return;
       case "rm-add": rmAdd(); return;
+      case "rm-del": rmDel(t.dataset.id); return;
       case "sm-run": smRun(); return;
       case "sm-stop": smStop(); return;
       case "rm-jump": { const b = document.querySelector(".rm-box"); if (b) window.scrollTo({ top: b.getBoundingClientRect().top + window.scrollY - barHeight() - 12, behavior: "smooth" }); return; }

@@ -772,7 +772,10 @@ tr.slot-empty td b { font-weight: 500; }
 /* remarks on the rubric and the remark round (the approve phase) */
 .rm-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .rm-item { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 8px 12px; background: var(--sheet); }
+.rm-item { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
+.rm-item small { grid-column: 1 / -1; }
 .rm-item label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.panel .stale-panel { margin-bottom: 14px; }
 .rm-item input { accent-color: var(--blue); margin-top: 4px; flex: none; }
 .rm-add { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .rm-round { padding: 12px 16px; margin-top: 12px; }

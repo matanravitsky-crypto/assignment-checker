@@ -73,6 +73,7 @@ GET = {
     "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
@@ -147,6 +148,7 @@ POST = {
     "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)

@@ -1246,7 +1246,7 @@
     admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
     // every action of the rubric screen whose route is can:rubric (dashboard/permissions.py); moving around the screen is not one
     build: ["rb-build", "rb-resume", "rb-stop", "rb-approve", "rb-approve-asis", "rb-calibrate", "rb-discard", "rb-import", "rb-open",
-      "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply", "rm-round",
+      "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply", "rm-del", "rm-round",
       "sm-run", "sm-stop", "tex-check", "tex-install"],
     reports: ["report-open"],
     review: ["place", "note-edit", "note-save", "note-del", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done",

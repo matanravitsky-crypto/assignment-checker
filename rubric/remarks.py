@@ -32,6 +32,7 @@ from . import draft, privacy
 FOLDER = "Rubric remarks"                       # בתוך `Working notes`
 SOURCES = ("review", "sample", "rubric")
 MAX_TEXT = 1000
+REMOVED = 0                                     # "סבב" של הערה שאדם הסיר (הסבבים מתחילים ב-1)
 _NUMBER = re.compile(r"\d{1,6}")                # מספר עבודה, לא מספר זהות (8 ספרות ויותר נמחקים בכל טקסט)
 _LABEL_MAX = 100
 
@@ -180,6 +181,16 @@ def mark_handled(a_dir: Path, who: str, ids: list[str], round_no: int) -> None:
             mine["handled_at"][str(id)] = at
             mine["reopened"].pop(str(id), None)
         atomic.write_json_atomic(path, mine)
+
+
+def remove(a_dir: Path, who: str, id: str) -> None:
+    """מסירה הערה פתוחה שנכתבה בטעות: "טופלה" בסבב `REMOVED` בקובץ של `who`. מה שנכתב נשאר בקובץ של הכותב, ואף סבב לא פותח
+    אותה מחדש. הערה שכבר לא פתוחה (מישהו הקדים) נשארת כמו שהיא. `ValueError` כשאין הערה כזו; `Busy` / `Conflict` כמו `mark_handled`."""
+    every, handled = read(a_dir)
+    if id not in {r.get("id") for r in every}:
+        raise ValueError("אין הערה כזו על המחוון")
+    if id not in handled:
+        mark_handled(a_dir, who, [id], REMOVED)
 
 
 def reopen(a_dir: Path, who: str, ids: list[str]) -> None:

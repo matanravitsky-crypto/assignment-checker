@@ -1002,6 +1002,16 @@ def test_a_remark_is_added_in_my_own_file_and_the_state_lists_it(server, a_dir):
     assert remark_it(server, text="עוד אחת")[1]["remark"]["id"] != got["remark"]["id"]
 
 
+def test_a_remark_written_by_mistake_leaves_the_list_and_stays_in_its_writers_file(server, a_dir):
+    first, second = (remark_it(server, text=t)[1]["remark"]["id"] for t in ("בטעות", "אמיתית"))
+    st, got = act(server, "remark-remove", id=first)
+    assert st == 200 and [r["id"] for r in got["remarks"]["open"]] == [second]
+    assert act(server, "remark-remove", id=first)[0] == 200                              # pressed on two computers
+    assert act(server, "remark-remove", id="אין-9")[0] == 400 and act(server, "remark-remove")[0] == 400
+    kept = json.loads((notes(a_dir) / "Rubric remarks" / "מתן.json").read_text(encoding="utf-8"))
+    assert [r["text"] for r in kept["remarks"]] == ["בטעות", "אמיתית"] and kept["handled"] == {first: 0}
+
+
 def test_a_remark_on_a_work_loses_the_name_the_id_number_and_the_email(server, a_dir):
     key_with_name(a_dir)
     st, got = remark_it(server, number="0001", source="review", text=f"אצל {SECRET_NAME} ({SECRET_EMAIL}, {SECRET_ID}) ההורדה גבוהה")
