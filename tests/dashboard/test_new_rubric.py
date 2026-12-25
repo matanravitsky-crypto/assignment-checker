@@ -1083,7 +1083,7 @@ def test_a_round_is_a_job_that_needs_a_yes_and_a_ticked_patch_goes_into_the_draf
     st, got = act(server, "patches", **{"round": 1, "accept": [1]})
     assert st == 200 and got["lines"][0].startswith("*") and got["rounds"][0]["accepted"] == [1]
     after = draft.read_rubric(a_dir)["questions"][0]["sections"][0]
-    assert after["note"].endswith("הערה חדשה מהוועדה") and after["errors"] == before["errors"] and after["points"] == before["points"]
+    assert after["note"].endswith("הערה חדשה מהוועדה.") and after["errors"] == before["errors"] and after["points"] == before["points"]
     assert state(server)[1]["draft"]["rendered"] is True
     assert act(server, "patches", **{"round": 1, "accept": [1]})[0] == 400                 # already in
 
@@ -1817,7 +1817,8 @@ def test_a_calibration_is_a_job_that_needs_a_yes_and_its_patch_applies_only_on_a
     st, got = act(server, "dilemmas", action="decide", id=add["id"], text="להוסיף למחוון", scope="section")
     assert st == 200
     rows = [e["desc"] for e in draft.read_rubric(a_dir)["questions"][0]["sections"][0]["errors"]]
-    assert "שורה חדשה מהוועדה" in rows and state(server)[1]["draft"]["rendered"] is True
+    assert "שורה חדשה מהוועדה" in rows and state(server)[1]["draft"]["rendered"] is False     # built once, when moving on
+    assert act(server, "step", step="approve")[1]["draft"]["rendered"] is True
     log = draft.draft_dir(a_dir) / paths.RUBRIC_LOG
     assert "כיול מ-" not in (log.read_text(encoding="utf-8") if log.is_file() else "")        # two dilemmas are still open
     after_yes, md = draft.read_rubric(a_dir), (draft.draft_dir(a_dir) / paths.RUBRIC_MD).read_bytes()

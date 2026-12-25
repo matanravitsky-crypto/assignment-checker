@@ -41,7 +41,13 @@ def _checked(items: list[dict]) -> list[dict]:
             raise PatchFailed(f"תיקון לא תקין: action לא מוכר {p.get('action')!r} ({', '.join(ACTIONS)})")
         if missing:
             raise PatchFailed(f"תיקון לא תקין: חסר {', '.join(missing)}")
-    return items
+    return [{**p, "note": _sentence(p["note"])} if p["action"] == "note" else p for p in items]
+
+
+def _sentence(text: str) -> str:
+    """הערה מסתיימת בסימן פיסוק: הסקריפט מוסיף אותה אחרי ההערה שכבר בסעיף, ושתי הכרעות ברצף נקראות כמשפט אחד."""
+    text = str(text).strip()
+    return text if text[-1] in ".!?:;" else text + "."
 
 
 def _run(rubric_bytes: bytes, items: list[dict]) -> tuple[dict, list[str]]:

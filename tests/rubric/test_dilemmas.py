@@ -79,7 +79,7 @@ def test_a_section_decision_becomes_a_note_in_the_draft(assignment, built_draft,
     assert done["decision"]["scope"] == "section" and done["decision"]["by"] == "מתן" and done["decision"]["at"]
     assert "סעיף א" in done["applied"] and dilemmas.read(assignment)[0]["decision"]["text"] == "לא מורידים על סימון"
     assert draft.read_state(assignment)["rendered_from"] == draft.rubric_sha(assignment)        # built again from the new table
-    assert fake_render.calls[-1]["questions"][0]["sections"][0]["note"].endswith("לא מורידים על סימון")
+    assert fake_render.calls[-1]["questions"][0]["sections"][0]["note"].endswith("לא מורידים על סימון.")
 
 
 def test_what_the_grader_reads_makes_sense_on_its_own():
@@ -92,6 +92,15 @@ def test_what_the_grader_reads_makes_sense_on_its_own():
 def test_an_item_keeps_the_work_it_came_from(assignment, built_draft):
     got = dilemmas.add(assignment, [{**ITEM, "work": "0002"}, {**ITEM, "text": "ב", "work": "Dana"}])
     assert got[0]["work"] == "0002" and "work" not in got[1]
+
+
+def test_two_decisions_in_one_section_are_two_sentences(assignment, built_draft):
+    guess = {**ITEM, "options": ["חץ חסר: הערה בלבד", "חץ חסר: מורידים 1"]}
+    for text in ("חץ חסר", "סוגריים חסרים"):
+        d = dilemmas.add(assignment, [{**guess, "text": text, "options": [f"{text}: הערה בלבד", f"{text}: מורידים 1"]}])[0]
+        dilemmas.decide(assignment, d["id"], f"{text}: מורידים 1", "section", "מתן", build=False)
+    note = draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"]
+    assert note.endswith("חץ חסר: מורידים 1. סוגריים חסרים: מורידים 1.")
 
 
 def test_an_assignment_decision_is_a_line_for_the_grader(assignment, built_draft, fake_render):
@@ -183,7 +192,7 @@ def test_the_first_option_of_a_dilemma_with_a_patch_applies_the_patch(assignment
     assert sec["errors"][0]["desc"] == "מחסיר איבר מהחיתוך" and not sec.get("note") and "תיקון" in done["applied"]
     d2 = dilemmas.add(assignment, [{**ITEM, "text": "ב", "options": ["תקנו", "השאירו"], "patch": patch}])[0]
     dilemmas.decide(assignment, d2["id"], "השאירו", "section", "מתן")                           # not the first option: a note
-    assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"] == "השאירו"
+    assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"] == "השאירו."
 
 
 def test_a_decision_that_is_in_the_draft_is_not_decided_again_but_a_course_one_is(assignment, built_draft):
@@ -275,7 +284,7 @@ def test_something_arriving_during_the_render_never_leaves_a_patched_draft_with_
     monkeypatch.setattr(edit, "_render", render_then_it_arrives)
     done = dilemmas.decide(assignment, d["id"], "לא מורידים על סימון", "section", "מתן")
     note = draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"]
-    assert note == "שאלה — הוכרע: לא מורידים על סימון" and done["decision"]["text"] == "לא מורידים על סימון"
+    assert note == "שאלה — הוכרע: לא מורידים על סימון." and done["decision"]["text"] == "לא מורידים על סימון"
     assert dilemmas.read(assignment)[0]["decision"] is not None                      # patched and recorded together, never one alone
     if arrives == "conflict copy":
         (draft.notes_dir(assignment) / "Dilemmas-DESKTOP1.json").unlink()
