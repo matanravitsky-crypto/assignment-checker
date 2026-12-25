@@ -60,7 +60,7 @@ The table editor, reopening and approve (rubric/edit.py), all `can:rubric`:
   one pass over each assignment's Dilemmas.json and `grade_edit` log); POST {course, id, action: "accept", text} | {course, id,
   action: "dismiss"} (`permissions.COURSE_MANAGE`: the admin, or a manager of this course) answers {proposals} and, for an accept,
   also {settings: the new course settings, skillsBehind: as the course-settings save} since a rule changes how the course is graded.
-  400 in Hebrew for an empty or too long text, a full list, an id that is not waiting or an unknown action; 404 for a course the site
+  409 when another person's newer settings win (the rule did not take; the proposal waits); 400 in Hebrew for an empty, unfinished or too long text, a full list, an id that is not waiting or an unknown action; 404 for a course the site
   does not show;
 - POST /api/new/rubric/build {y, confirm: true}: a build from y works on this computer, as a job of kind "build" (202 {job}; the
   job calls rubric.build.run on its own thread). 400 when y is not a whole number from 5 to the works pulled or confirm is not
@@ -871,7 +871,10 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
                 return _err(NEEDS_YES)
             return _tex_job("tex-install", TEX_INSTALL_KEY, TEX_CHECK_KEY, lambda job: tex.install(job))
         if path == "/api/new/rubric/learned":
-            return _learned_post(root, body), OK
+            try:
+                return _learned_post(root, body), OK
+            except learned.NotTaken as e:
+                return _err(str(e), CONFLICT)
         if path.startswith("/api/new/rubric/") and path in WRITES:
             a_dir = new_api._assignment(root, body.get("course"), body.get("assignment"))
             if path == "/api/new/rubric/table":

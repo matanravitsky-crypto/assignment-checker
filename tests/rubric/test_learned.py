@@ -58,8 +58,9 @@ def test_a_course_decision_is_a_proposal(assignment, built_draft, course_dir):
     got = learned.proposals(course_dir)
     assert len(got) == 1
     p = got[0]
-    assert p["kind"] == "dilemma" and p["from"] == "Assignment 0" and p["text"] == RULE and isinstance(p["id"], str) and p["id"]
-    assert set(p) <= {"id", "kind", "text", "from", "label", "reasons"}
+    assert p["kind"] == "dilemma" and p["from"] == "Assignment 0" and p["text"] == f"סימון של וקטור: האם להוריד? — {RULE}" and isinstance(p["id"], str) and p["id"]
+    assert p["label"] == LABELS[0] and p["question"] == "סימון של וקטור: האם להוריד?"
+    assert set(p) <= {"id", "kind", "text", "from", "label", "question", "reasons"}
     # a decision for the section or the assignment, or none at all, is not for the course
     _decide(assignment, "דילמה של סעיף", scope="section")
     got2 = dilemmas.add(assignment, [{"source": "new-grader", "q": LABELS[1], "section": None, "seen": 1, "text": "עוד אחת", "options": ["א", "ב"]}])
@@ -83,7 +84,7 @@ def test_a_calibration_decline_is_record_only_but_a_course_answer_is_a_proposal(
     dilemmas.decide(assignment, got[0]["id"], "לא", "course", ME)                  # the decline option, any scope: record only
     assert learned.proposals(course_dir) == []
     dilemmas.decide(assignment, got[1]["id"], "הכול, בלי הפחתה על סימון", "course", ME)
-    assert [p["text"] for p in learned.proposals(course_dir)] == ["הכול, בלי הפחתה על סימון"]
+    assert [p["text"] for p in learned.proposals(course_dir)] == ["כמה נקודות? — הכול, בלי הפחתה על סימון"]
 
 
 def test_three_edits_of_one_question_in_one_direction_are_a_proposal(assignment, course_dir):
@@ -201,8 +202,69 @@ def test_accept_of_an_id_that_is_not_proposed_is_refused(assignment, built_draft
 
 
 def test_a_proposal_whose_text_is_already_a_rule_is_not_proposed(assignment, built_draft, course_dir):
-    course_settings.save(course_dir, "מישהי", {"learned": [{"text": f" {RULE} ", "at": "2026-12-01T10:00:00", "by": "מישהי"}]})
+    course_settings.save(course_dir, "מישהי", {"learned": [{"text": f" סימון של וקטור  —  {RULE} ", "at": "2026-12-01T10:00:00", "by": "מישהי"}]})
     _decide(assignment, "סימון של וקטור")
+    assert learned.proposals(course_dir) == []
+
+
+def test_a_decision_that_is_only_an_options_words_carries_its_question_and_one_rule_does_not_hide_another(assignment, built_draft, course_dir):
+    first = dilemmas.add(assignment, [{"source": "new-grader", "q": LABELS[0], "section": SECTION, "seen": 3, "text": "וקטור שסומן בחץ: מורידים?", "options": ["לקבל", "לא לקבל"]}])
+    second = dilemmas.add(assignment, [{"source": "new-grader", "q": LABELS[1], "section": None, "seen": 2, "text": "פתרון בהצבה ישירה: מקבלים?", "options": ["לקבל", "לא לקבל"]}])
+    dilemmas.decide(assignment, first[0]["id"], "לקבל", "course", ME)
+    got = learned.proposals(course_dir)
+    assert [(p["label"], p["question"], p["text"]) for p in got] == [(LABELS[0], "וקטור שסומן בחץ: מורידים?", "וקטור שסומן בחץ: מורידים? — לקבל")]
+    learned.accept(course_dir, got[0]["id"], got[0]["text"], "מנהלת")
+    dilemmas.decide(assignment, second[0]["id"], "לקבל", "course", ME)            # the same word, another question: still proposed
+    assert [p["text"] for p in learned.proposals(course_dir)] == ["פתרון בהצבה ישירה: מקבלים? — לקבל"]
+
+
+def test_a_long_question_is_cut_so_the_default_text_fits_a_rule(assignment, built_draft, course_dir):
+    dilemmas.add(assignment, [{"source": "new-grader", "q": LABELS[0], "section": SECTION, "seen": 3, "text": "ש" * 900, "options": ["לקבל"]}])
+    dilemmas.decide(assignment, "d1", "לקבל", "course", ME)
+    p = learned.proposals(course_dir)[0]
+    assert len(p["text"]) <= course_settings.MAX_LEARNED_TEXT and p["text"].endswith(" — לקבל")
+    learned.accept(course_dir, p["id"], p["text"], "מנהלת")
+
+
+def test_the_unfinished_stub_of_an_edits_proposal_is_refused(assignment, course_dir):
+    for n in ("0001", "0002", "0003"):
+        _edit(assignment, n)
+    p = learned.proposals(course_dir)[0]
+    for text in (p["text"], p["text"].strip(), "משהו אחר. הכלל:", "  הכלל:  "):
+        with pytest.raises(ValueError, match="הכלל"):
+            learned.accept(course_dir, p["id"], text, "מנהלת")
+    assert not (course_dir / paths.COURSE_SETTINGS).exists() and _done(course_dir) == []
+    assert learned.accept(course_dir, p["id"], p["text"] + "לא מורידים על סימון", "מנהלת")["learned"][-1]["text"].endswith("לא מורידים על סימון")
+
+
+def test_an_accept_that_another_computers_newer_settings_overrode_is_not_marked_done(assignment, built_draft, course_dir):
+    _decide(assignment, "סימון של וקטור")
+    pid = learned.proposals(course_dir)[0]["id"]
+    mine = course_settings.read(course_dir)
+    other = {k: v for k, v in mine.items() if k != "by"} | {"level": "strict", "at": "2099-01-01T00:00:00+00:00", "by": "אחר"}
+    folder = course_dir / paths.COURSE_SETTINGS
+    folder.mkdir(parents=True)
+    (folder / "אחר.json").write_text(json.dumps(other, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(learned.NotTaken, match="נשארה"):
+        learned.accept(course_dir, pid, "כלל", "מנהלת")
+    assert _done(course_dir) == [] and [p["id"] for p in learned.proposals(course_dir)] == [pid]      # still waiting
+
+
+def test_an_edits_id_follows_the_question_position_not_its_label(assignment, course_dir, monkeypatch):
+    from rubric import edit
+    for n in ("0001", "0002", "0003"):
+        _edit(assignment, n, question=1)
+    named = learned.proposals(course_dir)[0]
+    assert named["label"] == LABELS[1]
+    learned.dismiss(course_dir, named["id"], "מנהלת")
+    for failure in (ValueError("no details now"), OSError("OneDrive is syncing it")):
+        def boom(a_dir, failure=failure):
+            raise failure
+        monkeypatch.setattr(edit, "question_points", boom)
+        assert learned.proposals(course_dir) == [], failure          # the dismissed one does not come back, and the read does not fail
+    monkeypatch.undo()
+    _edit(assignment, "0004", question=1)
+    monkeypatch.setattr(edit, "question_points", lambda a: (_ for _ in ()).throw(OSError("x")))
     assert learned.proposals(course_dir) == []
 
 

@@ -3476,7 +3476,6 @@
   };
   function csLoad(folder) {
     S.csEdit[folder] = { loading: true };
-    lrnLoad(folder);
     NA.courseSettings(folder).then((r) => { S.csEdit[folder] = csFresh(r); S.cset[folder] = { data: r }; csKeepOwn(folder, r); },
       (e) => { S.csEdit[folder] = { loadError: NA.describeError(e) }; })
       .then(() => { if (CS_ROUTES.includes(route())) render(); });
@@ -3573,7 +3572,7 @@
               <div class="row"><button class="btn ghost small" data-act="lp-dismiss" data-id="${esc(p.id)}" ${dis}>לא עכשיו</button>
                 <button class="btn primary small" data-act="lp-accept" data-id="${esc(p.id)}" ${dis}>${L.busy === p.id ? ICON.spin : ICON.plus}להוסיף לכללים</button></div></div>`
           : `<div class="lp-wait"><span class="tag warn">${NM.WAITING_FOR_MANAGER}</span> <span class="muted">${esc(text)}</span></div>`;
-        return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${why}${act}</div></li>`;
+        return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${p.question ? `<div class="muted">${esc(p.question)}</div>` : ""}${why}${act}</div></li>`;
       }).join("") || `<li><span class="muted">אין הצעות כרגע.</span></li>`;
     return panel("הצעות לכללים", `<div class="panel-body tight">${err}<ul class="learned proposals">${items}</ul></div>`,
       { lg: "csProposals", cls: "full", meta: L.loading ? "" : `${(L.proposals || []).length} ממתינות` });
@@ -3741,6 +3740,7 @@
     if (!c || !folder) return chooseView();
     const free = route() === "course-free";
     if (!S.csEdit[folder]) csLoad(folder);
+    if (!S.lrn[folder]) lrnLoad(folder);   // also back on a form with unsaved changes (csForget keeps that form and forgets the proposals)
     const E = S.csEdit[folder], ready = !!E.draft;
     const lines = ready ? NM.freeLines(E.draft.free.text).length : 0;
     const savedBy = !ready ? "" : E.base.at

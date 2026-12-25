@@ -33,6 +33,12 @@ REPEATS = 3                 # works edited in one direction on one question, in 
 MAX_REASONS = 5
 NOT_PROPOSED = "ההצעה הזו כבר טופלה, או שהיא כבר לא קיימת"
 NO_TEXT = "צריך לכתוב את הכלל"
+UNFINISHED = "הנוסח עוד לא גמור: צריך להשלים את הכלל אחרי ״הכלל:״"
+NOT_TAKEN = "הכלל לא נכנס לתוקף: מישהו אחר שמר הגדרות לקורס אחרי השמירה הזו, ושמירתו גוברת. ההצעה נשארה, אפשר לנסות שוב"
+
+
+class NotTaken(Exception):
+    """The settings were saved but another person's file is newer, so they are the ones in force: the rule is not (409)."""
 
 
 def _assignments(course_dir: Path) -> list[Path]:
@@ -49,7 +55,7 @@ def _numbers(text) -> list[float] | None:
 def _labels(a_dir: Path, count: int) -> list[str]:
     try:
         labels = list(edit.question_points(a_dir))
-    except ValueError:
+    except (ValueError, OSError):     # no usable details now (or the file is mid-sync): the numbered fallback; the proposal's id never depends on it
         labels = []
     return [labels[i] if i < len(labels) else f"שאלה {i + 1}" for i in range(count)]
 
@@ -87,12 +93,23 @@ def _from_edits(a_dir: Path) -> list[dict]:
     if not wanted:
         return []
     labels = _labels(a_dir, max(i for i, _ in wanted) + 1)
-    return [{"label": labels[i], "direction": direction, "count": len(works), "reasons": _reasons(a_dir, list(works.values()))}
+    return [{"index": i, "label": labels[i], "direction": direction, "count": len(works), "reasons": _reasons(a_dir, list(works.values()))}
             for (i, direction), works in sorted(wanted.items())]
 
 
+STUB_END = "הכלל:"          # the stub of an edits proposal ends here: a text that still ends at it was not completed
+
+
 def _edits_text(label: str, direction: str, count: int) -> str:
-    return f"{label}: בודקים {'הורידו' if direction == 'down' else 'העלו'} נקודות בשאלה הזו שוב ושוב ({count} עבודות). הכלל: "
+    return f"{label}: בודקים {'הורידו' if direction == 'down' else 'העלו'} נקודות בשאלה הזו שוב ושוב ({count} עבודות). {STUB_END} "
+
+
+def _dilemma_text(question: str, decision: str) -> str:
+    """A rule that stands alone: the question the team faced and what it decided (a decision is often only an option's words, "לקבל")."""
+    if not question:
+        return decision
+    room = course_settings.MAX_LEARNED_TEXT - len(decision) - 3
+    return f"{question[:max(room, 0)]} — {decision}" if room > 0 else decision
 
 
 def _all(course_dir: Path) -> list[dict]:
@@ -106,11 +123,15 @@ def _all(course_dir: Path) -> list[dict]:
             decision = item.get("decision") or {}
             if decision.get("scope") != "course" or item.get("applied") == dilemmas.CALIBRATION_DECLINED:
                 continue
-            text = " ".join(privacy.scrub(str(decision.get("text") or ""), _names(a_dir)).split())
-            out.append({"id": f"dilemma:{a_dir.name}:{item.get('id')}", "kind": "dilemma", "text": text, "from": a_dir.name})
+            names = _names(a_dir)
+            clean = lambda value: " ".join(privacy.scrub(str(value or ""), names).split())
+            question = clean(item.get("text"))
+            out.append({"id": f"dilemma:{a_dir.name}:{item.get('id')}", "kind": "dilemma", "from": a_dir.name,
+                        "label": clean(item.get("q")), "question": question, "text": _dilemma_text(question, clean(decision.get("text")))})
         for e in _from_edits(a_dir):
-            out.append({"id": f"edits:{a_dir.name}:{e['label']}:{e['direction']}", "kind": "edits",
-                        "text": _edits_text(e["label"], e["direction"], e["count"]), "from": a_dir.name, **e})
+            out.append({"id": f"edits:{a_dir.name}:{e['index']}:{e['direction']}", "kind": "edits",       # by the question's position: a read error of the details never changes it
+                        "text": _edits_text(e["label"], e["direction"], e["count"]), "from": a_dir.name,
+                        **{k: v for k, v in e.items() if k != "index"}})
     return out
 
 
@@ -159,10 +180,15 @@ def accept(course_dir: Path, id: str, text: str, who: str) -> dict:
     if not text:
         raise ValueError(NO_TEXT)
     _check(course_dir, id)
+    if text.rstrip().endswith(STUB_END):
+        raise ValueError(UNFINISHED)
     now = course_settings.read(course_dir)
     settings = {k: v for k, v in now.items() if k not in ("at", "by")}
-    settings["learned"] = [*settings["learned"], {"text": text, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "by": who}]
+    item = {"text": text, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "by": who}
+    settings["learned"] = [*settings["learned"], item]
     saved = course_settings.save(course_dir, who, settings)
+    if item not in saved["learned"]:     # read() gives the newest file by "at": another computer's later save is the one in force
+        raise NotTaken(NOT_TAKEN)
     _mark(course_dir, who, id)
     return saved
 

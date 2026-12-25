@@ -1048,10 +1048,10 @@ def test_only_a_manager_of_that_course_accepts(semesters, server):
             status, got = accept(course, who)
             assert status == 403 and "הרשאה" in got["error"], (course, who, status, got)
         for spelled in _spellings(course, root):
-            gate = permissions.course_of(LEARNED, {"course": spelled})
             for want_course in (spelled, f"{COURSE}/{UP}/{course}"):
+                gate = permissions.course_of(LEARNED, {"course": want_course})
                 status, got = post(server, LEARNED, {"course": want_course, "id": ids[course], "action": "accept", "text": "כלל"}, MANAGER)
-                assert status in (403, 404), (want_course, gate, status, got)
+                assert status == (404 if gate == LA else 403), (want_course, gate, status, got)     # as the sibling test: the gate's course decides
         assert _course_written(root, course) == [], course
     for who in (EDITOR2, EDITOR, VIEWER):                                  # of the course, but not its manager
         for course in (COURSE, OTHER_LAID):

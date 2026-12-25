@@ -1976,3 +1976,17 @@ def test_a_course_the_site_does_not_show_is_404_and_an_assignment_key_is_400(ser
     assert call(server, "GET", f"{LEARNED}?course={quote(COURSE)}&assignment={quote(HW)}", headers=HDR)[0] == 400
     assert call(server, "POST", LEARNED, {"course": COURSE, "assignment": HW, "id": "x", "action": "dismiss"}, headers=HDR)[0] == 400
     assert _course_files(root) == []
+
+
+def test_an_unfinished_stub_is_400_and_a_rule_another_computer_overrode_is_409_and_waits(server, root, a_dir):
+    _learned_events(a_dir)
+    p = call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"][0]
+    st, got = call(server, "POST", LEARNED, {"course": COURSE, "id": p["id"], "action": "accept", "text": p["text"]}, headers=HDR)
+    assert st == 400 and "הכלל" in got["error"] and _course_files(root) == []
+    folder = root / COURSE / paths.COURSE_SETTINGS
+    folder.mkdir(parents=True)
+    (folder / "אחר.json").write_text(json.dumps({"level": "strict", "at": "2099-01-01T00:00:00+00:00", "by": "אחר"}), encoding="utf-8")
+    st, got = call(server, "POST", LEARNED, {"course": COURSE, "id": p["id"], "action": "accept", "text": "מורידים פחות"}, headers=HDR)
+    assert st == 409 and "נשארה" in got["error"], got
+    assert [x["id"] for x in call(server, "GET", f"{LEARNED}?course={quote(COURSE)}", headers=HDR)[1]["proposals"]] == [p["id"]]
+    assert not (root / COURSE / paths.LEARNED_PROPOSALS).exists()

@@ -2244,7 +2244,8 @@ test("proposalLine: where a proposal came from, from counts and names only; the 
   const edits = { kind: "edits", count: 3, label: "דף קבוצות 11", direction: "down", from: "Assignment 0" };
   assert.strictEqual(NM.proposalLine(edits), "בשאלה דף קבוצות 11 (Assignment 0) הניקוד הורד בבדיקה ב-3 עבודות");
   assert.ok(NM.proposalLine({ ...edits, direction: "up", count: 5 }).includes("הועלה בבדיקה ב-5 עבודות"));
-  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "הוכרע לכל הקורס במטלה Assignment 1");
+  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1", label: "דף וקטורים 3" }), "בשאלה דף וקטורים 3 (Assignment 1) הוכרע לכל הקורס");
+  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "במטלה Assignment 1 הוכרע לכל הקורס");
   assert.ok(!/\d{4}/.test(NM.proposalLine(edits)), "no work number");
 });
 test("learnedMay: the admin, a manager of THIS course, and everyone when there is no permissions list; nobody else", () => {
@@ -2271,7 +2272,9 @@ test("the course settings page: a panel of proposals, with the manager's two but
   assert.ok(act.includes("NA.learnedAct(folder, id, accept ? \"accept\" : \"dismiss\", text)"), "the server decides");
   assert.ok(act.indexOf("csDirtyOf(E)") > -1 && act.indexOf("csDirtyOf(E)") < act.indexOf("NA.learnedAct"), "never over a form with unsaved changes");
   assert.ok(act.includes("r.skillsBehind") && act.includes("csFresh(r.settings)"), "the rules list and the skills-behind line follow an accept");
-  assert.ok(NEW_APP.includes('case "lp-accept": case "lp-dismiss":') && NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"')).slice(0, 700).includes("t.dataset.lpText") && NEW_APP.includes("lrnLoad(folder);"));
+  assert.ok(NEW_APP.includes('case "lp-accept": case "lp-dismiss":') && NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"')).slice(0, 700).includes("t.dataset.lpText") && NEW_APP.includes("p.question ?"));
+  const view = NEW_APP.slice(NEW_APP.indexOf("function courseSettingsView()"), NEW_APP.indexOf("function csRefresh"));
+  assert.ok(view.includes("if (!S.lrn[folder]) lrnLoad(folder);"), "the proposals are loaded by the view too, not only with a fresh form");
 });
 test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with a yes about the standard options; a rebuild asks nothing", () => {
   assert.strictEqual(NM.publishLabel({ published: false }), "פרסום הסקיל");

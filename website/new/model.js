@@ -1627,7 +1627,7 @@
   // the source of one proposal in a line: where it came from, never a work's number (the server sends counts, labels and assignment names)
   const proposalLine = (p) => (p.kind === "edits"
     ? `בשאלה ${p.label} (${p.from}) הניקוד ${p.direction === "up" ? "הועלה" : "הורד"} בבדיקה ב-${p.count} עבודות`
-    : `הוכרע לכל הקורס במטלה ${p.from}`);
+    : `${p.label ? `בשאלה ${p.label} (${p.from})` : `במטלה ${p.from}`} הוכרע לכל הקורס`);
   // may this person accept or dismiss a course's proposals: with no permissions list (me null) everyone; the admin; a course manager OF THIS
   // course (me.manages with no list of courses = all of them). The server is the gate (permissions.COURSE_MANAGE); this only hides the buttons
   const learnedMay = (me, courseFolder) => {
