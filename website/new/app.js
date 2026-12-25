@@ -4270,6 +4270,12 @@
     if (!window.ReportDialog) { toast("חלון הדוח לא נטען. מרעננים את הדף.", ICON.warn); return; }
     window.ReportDialog.open(NA.reportCtx(A));
   }
+  // Back while it is open: it closes with its own key (it has no close of its own to call), unless a summary was typed in it
+  function reportLeft() {
+    const w = document.querySelector(".rp-overlay");
+    if (!w || [...w.querySelectorAll("textarea, input")].some((f) => /^(checkbox|radio)$/.test(f.type) ? false : f.value !== f.defaultValue)) return;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  }
 
   // ---------- "פרטי המטלה" (#details): the questions, rules, max grade and points; the exercise sheet and the official solution ----------
   const DET_WHY = { key: NM.POINTS_KEY, table: NM.POINTS_TABLE };
@@ -5269,6 +5275,7 @@
     S.work = null; S.grade.pick = null; S.pull.pick = null;
     if (!S.up.busy) S.up.open = false;  // the browser's Back: the window of the page that was left does not stay over another one
     if (S.add && !S.add.busy) S.add = null;
+    reportLeft();
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
     if (route() === "rubric" && was !== "rubric") readyReset();  // and each time the rubric page opens: a build needs Claude Code here
     if (route() === "rubric" && was !== "rubric") { refForget(); rbForget(); }  // read again each time the page opens, unless a draft waits
