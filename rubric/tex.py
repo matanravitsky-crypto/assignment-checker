@@ -27,7 +27,7 @@ CACHE = "tex-check.json"
 INSTALL_TIMEOUT_S = 2 * 3600
 TAIL = 1200                    # characters of a failed run's output that are kept
 
-MISSING = "חסר MiKTeX במחשב הזה: התקנה של כ-1 GB, 5–15 דקות"
+MISSING = "חסר MiKTeX במחשב הזה: התקנה של בערך ג'יגה אחד, 5 עד 15 דקות"
 NOT_CHECKED = "MiKTeX נמצא ועוד לא נבדק"
 READY = "MiKTeX מוכן"
 
@@ -126,7 +126,7 @@ def check(timeout: float = 300) -> dict:
         src = folder / "rubric.json"
         src.write_text(json.dumps(TINY_RUBRIC, ensure_ascii=False), encoding="utf-8")
         try:
-            p = skill.run_script("make_pdf.py", str(src), env=env(), timeout=timeout)
+            p = skill.run_script("make_pdf", str(src), env=env(), timeout=timeout)
             ok, message = p.returncode == 0, READY if p.returncode == 0 else "בניית PDF לא הצליחה: " + tail(p.stdout, p.stderr)
         except subprocess.TimeoutExpired:
             ok, message = False, f"בניית PDF לא הסתיימה תוך {int(timeout)} שניות"

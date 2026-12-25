@@ -94,7 +94,7 @@
       "ארבעה שלבים לפי הסדר: <b>משיכה ← מחוון ← בדיקה ← סקירה והעלאה למודל</b>.",
       "שלב מקבל ✓ כשהוא גמור: יש עבודות בתיקייה; יש מחוון (או המכוון של המרצה); כל מה שנמשך נבדק; כל מה שנבדק הוחזר ואף עבודה לא מחכה לאדם.",
       "כל ריבוע הוא עבודה. הממוצע והחציון לפי הציון של המחוון, לא לפי מה שיעלה למודל.",
-      "הכפתור בתחתית כל שלב פותח את העמוד שלו. המשיכה, המחוון (המכוון של המרצה וההנחיות לבדיקה), הבדיקה וההחזרה עובדות כאן כמו באתר הנוכחי. מחוון חדש עדיין בונים כמו היום."]],
+      "הכפתור בתחתית כל שלב פותח את העמוד שלו. המשיכה, המחוון (המכוון של המרצה וההנחיות לבדיקה), הבדיקה וההחזרה עובדות כאן כמו באתר הנוכחי, ומחוון חדש בונים מכאן."]],
     pull: ["משיכת הגשות", [
       `<b>"משוך הגשות"</b> → בוחרים כמה (או הכול), והמערכת במחשב הזה נותנת סקריפט. לחיצה אחת מעתיקה אותו ופותחת את עמוד ההגשות של המטלה במודל, ושם מדביקים אותו ב-Console (F12). כמו "משוך" באתר הנוכחי.`,
       "הסקריפט רק מוריד, בחיבור שלך למודל, בחלקים לתיקיית ההורדות. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.",
@@ -120,7 +120,7 @@
       "<b>המחוון</b> נקרא מהקובץ Assignment details.json שבתיקיית המטלה, כמו בבדיקה עצמה. כאן רק רואים אותו.",
       `<b>המכוון של המרצה</b>: "שמור" כותב אותו לתיקיית המטלה (Official key), וכל הצוות רואה אותו. מאותו רגע כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון. "הוצא את המכוון מהבדיקה" מעביר אותו ל-Earlier official keys: שום קובץ לא נמחק.`,
       `<b>ההנחיות לבדיקה, המודל וכמה במקביל</b> נשמרים בדפדפן הזה בלבד, באותו מקום שהאתר הנוכחי שומר אותם: מה שנכתב כאן נשלח גם מ"בדוק" באתר הנוכחי, ולהפך. הם נשלחים עם כל לחיצה על "בדוק".`,
-      "<b>מחוון חדש</b> עדיין בונים כמו היום, ב-Claude Code (הסקיל rubric-builder), ולא מכאן. כשהוא נבנה, הוא מופיע כאן."]],
+      "<b>מחוון חדש</b> בונים כאן, בחלון הראשון של העמוד: מהעבודות שנמשכו, או מקובץ של מחוון קיים. עד האישור הוא טיוטה, והבדיקה לא קוראת אותו."]],
     upload: ["העלאה למודל", [
       `<b>"הכנת הקבצים"</b> → המערכת בונה במחשב הזה קובצי ZIP של כל ה-PDF המסומנים שחדשים או השתנו מאז ההעלאה האחרונה שלהם, ומראה בדיוק מה יעלה: המטלה, כמה קובצי ZIP וכמה סטודנטים. עוד לא עולה כלום.`,
       `<b>"כן, להעלות"</b> → מקבלים סקריפט. כפתור אחד מעתיק אותו ופותח את עמוד ההגשות במודל, ושם מדביקים אותו ב-Console (F12). הוא מעלה רק את ה-ZIP-ים שאישרת, למטלה הזו בלבד, בחיבור שלך, כמו באתר הנוכחי. Claude לא פותח את מודל.`,
@@ -406,7 +406,7 @@
     if (!A) return "אין עדיין הגשות בקורס";
     const c = NM.countsOf(A), at = `עכשיו ב${esc(shortTitle(A))}: `;
     if (A.empty || !c.pulled) return `${at}עוד לא נמשכו הגשות`;
-    if (A.noRubric && !c.graded) return `${at}נמשכו <b>${c.pulled}</b> · מחכה למחוון`;
+    if ((A.noRubric || NM.pointsOnly(A)) && !c.graded) return `${at}נמשכו <b>${c.pulled}</b> · מחכה למחוון`;
     if (c.graded < c.pulled) return `${at}נבדקו <b>${c.graded}</b> מתוך ${c.pulled}`;
     if (c.review) return `${at}<b>${c.review}</b> מחכות לאדם · הוחזרו ${c.returned} מתוך ${c.graded}`;
     return `${at}הוחזרו <b>${c.returned}</b> מתוך ${c.graded}`;
@@ -456,7 +456,7 @@
       ${courseTable(c, list)}`;
   }
   function courseTable(c, list) {
-    const rbTag = (A) => (A.empty ? `<span class="tag">—</span>` : A.noRubric ? `<span class="tag warn">אין</span>` : `<span class="tag ok">יש</span>`);
+    const rbTag = (A) => (A.empty ? `<span class="tag">—</span>` : A.noRubric ? `<span class="tag warn">אין</span>` : NM.pointsOnly(A) ? `<span class="tag warn" title="${esc(NM.POINTS_ONLY)}">ניקוד בלבד</span>` : `<span class="tag ok">יש</span>`);
     const num = (A, n) => (A.empty ? `<span class="muted">—</span>` : n);
     if (!list.length) return panel("ההגשות", `<div class="empty"><strong>ב${esc(c.name)} עוד אין מטלות בסמסטר הזה</strong>מטלות לקורס נפתחות ב״הקורסים שלי״, בכפתור ״עריכת קורסים״.</div>`);
     return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מחוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
@@ -490,7 +490,7 @@
       pull: `<div class="stage-count num">${n.pulled}<small>הגשות נמשכו</small></div><div class="dots" title="כל ריבוע הוא עבודה שנמשכה">${dots(n.pulled, n.pulled)}</div>`,
       rubric: A.empty ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div>`
         : A.noRubric ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div><p class="stage-note">${esc(A.noRubric)}</p>`
-        : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? `סעיפים · ${total} נקודות` : "המכוון של המרצה"}</small></div>`,
+        : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? `סעיפים · ${total} נקודות` : "המכוון של המרצה"}</small></div>${NM.pointsOnly(A) ? `<p class="stage-note">${esc(NM.POINTS_ONLY)}</p>` : ""}`,
       grade: `<div class="stage-count num">${n.graded}<small>מתוך ${n.pulled} נבדקו</small></div><div class="dots">${dots(n.pulled, n.graded)}</div>`,
       review: `<div class="stage-count num">${n.returned}<small>מתוך ${n.graded} הוחזרו</small></div><div class="dots">${dots(n.graded, n.returned)}</div>
         ${n.review && n.graded > n.returned ? `<p class="stage-warn">${ICON.flag}${plural(n.review, "עבודה אחת מחכה", "מחכות")} לאדם</p>` : ""}`,
@@ -706,7 +706,7 @@
         await sleep(COPY_POLL_MS);
         try { job = await NA.copyingStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
         C.job = job;
-        if (route() === "home") render();
+        if (route() === "home") quietRender();
       }
     } catch (e) {
       toast(`אי אפשר לקבל את מצב בדיקת ההעתקות: ${NA.describeError(e)}`, ICON.warn);
@@ -727,15 +727,17 @@
     if (!A) return chooseView();
     if (S.rb.aid !== A.id) rbLoad(A);
     const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
-    const kind = A.noRubric || (!rubric.length && !k) ? "todo" : "done";
-    const status = A.noRubric ? "אין מחוון" : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
+    const only = NM.pointsOnly(A);
+    const kind = A.noRubric || only || (!rubric.length && !k) ? "todo" : "done";
+    const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${rubric.length} סעיפים, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
     const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
     return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
       ${rbReadyHTML(A)}${rbHTML(A)}
       <div class="split wide-first">
         <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
         <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
-      </div>`;
+      </div>
+      ${kind === "done" ? `<div class="row-end" style="margin-top:16px"><a class="btn primary" href="#grade">${ICON.grade}לשלב הבא: הבדיקה ←</a></div>` : ""}`;
   }
   // ---------- the rubric engine's state: one panel by phase (NM.rubricPhase) ----------
   const RUBRIC_POLL_MS = 3000;
@@ -750,6 +752,7 @@
   }
   // reads the state; while a job runs here, or another computer holds the lock, it asks again in a few seconds
   async function rbRead(A) {
+    const before = S.rb.data && !S.rb.loading ? JSON.stringify([S.rb.data, S.rb.error]) : "";
     try {
       const r = await NA.rubric(A);
       if (S.rb.aid !== A.id) return;
@@ -765,7 +768,9 @@
         const smRun = !!(S.rb.data && S.rb.data.job && S.rb.data.job.running && S.rb.data.job.kind === "samples");
         if (route() === "rubric" && ph === "samples" && (S.sm.aid !== A.id || (S.sm.run && !smRun))) smLoad(A);   // and again when a run ended
         if (S.sm.aid === A.id) S.sm.run = smRun;
-        if (route() === "rubric") { render(); if (["building", "publishing", "elsewhere", "importing"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
+        // the page is drawn again only when something changed: a redraw every few seconds loses a click or a marked text
+        const same = before && before === JSON.stringify([S.rb.data, S.rb.error]);
+        if (route() === "rubric") { if (!same) quietRender(); if (["building", "publishing", "elsewhere", "importing"].includes(ph) || (S.rb.data && (NM.texBusy(S.rb.data.tex) || (S.rb.data.job && S.rb.data.job.running)))) S.rb.timer = setTimeout(() => { const B = cur(); if (route() === "rubric" && B && B.id === A.id) rbRead(A); }, RUBRIC_POLL_MS); }
       }
     }
   }
@@ -828,7 +833,7 @@
       <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`}</p>
       ${form}
       <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
-      <div class="rb-acts"><button class="btn" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
+      <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
         ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
       <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
       ${rbImportZoneHTML(false)}
@@ -860,7 +865,7 @@
   function rbInterruptedHTML(r) {
     const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0, block = rbRunBlock(r);
     return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}${y ? `, שנבנית מ-${esc(y)} עבודות` : ""}.</small></div></div>
-      <div class="rb-acts"><button class="btn" data-act="rb-resume" ${block || !y ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
+      <div class="rb-acts"><button class="btn primary" data-act="rb-resume" ${block || !y ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
       ${block ? `<p class="hint">${esc(block)}</p>` : ""}
       <p class="hint">ההמשך רץ שוב רק את מה שלא הסתיים, באותו מספר עבודות${y ? ` (${esc(y)})` : ""}, מהמנוי שלך. לבנות מחדש ממספר אחר: זורקים את הטיוטה.</p>`;
   }
@@ -894,7 +899,7 @@
         <label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>
         <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="תשובה אחרת" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
       <label class="dl-course"><input type="checkbox" data-dl-course="${esc(d.id)}" ${c.course ? "checked" : ""}><span>נוגע לכל הקורס</span></label>
-      <div class="rb-acts"><button class="btn small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>שמור הכרעה</button>
+      <div class="rb-acts"><button class="btn primary small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>שמור הכרעה</button>
         ${S.dl.editing === d.id ? `<button class="btn ghost small" data-act="dl-cancel">ביטול</button>` : ""}</div></div>`;
   }
   function dlDecidedHTML(d) {
@@ -919,7 +924,7 @@
     const mine = D.mine ? `<div class="dl-card" data-dl-form="mine">
         <label class="tb-note">על איזו שאלה<input class="tb-in" dir="auto" data-dl-mine="q" value="${esc(D.mine.q)}" placeholder="למשל קבוצות 11"></label>
         <label class="tb-note">השאלה שלכם<textarea class="tb-in" rows="3" dir="auto" data-dl-mine="text">${esc(D.mine.text)}</textarea></label>
-        <div class="rb-acts"><button class="btn small" data-act="dl-add" ${S.rb.busy ? "disabled" : ""}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`
+        <div class="rb-acts"><button class="btn primary small" data-act="dl-add" ${S.rb.busy ? "disabled" : ""}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`
       : `<div class="rb-acts"><button class="btn secondary small" data-act="dl-mine-on">דילמה משלי</button></div>`;
     return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}
       <p class="lead-line" style="margin:8px 0">${c.open ? `${esc(c.open)} דילמות פתוחות` : "אין דילמות פתוחות"}${c.decided ? `, ${esc(c.decided)} הוכרעו` : ""}.</p>
@@ -957,10 +962,10 @@
     const busy = NM.texBusy(t) || S.rb.texBusy;
     const line = NM.texLine(t), bad = !busy && (!t.found || (t.checked && !t.ok) || (t.install && t.install.error) || (t.check && t.check.error));
     return `<div class="rb-tex" role="group" aria-label="MiKTeX">
-      <p class="${bad ? "warn-text" : "hint"}" style="margin:0 0 6px" ${busy ? `aria-live="polite"` : ""}>${busy ? ICON.spin : t.ok ? ICON.check : ICON.warn}${esc(line)}</p>
+      <p class="rb-tex-line ${bad ? "warn-text" : "hint"}" ${busy ? `aria-live="polite"` : ""}>${busy ? ICON.spin : t.ok ? ICON.check : ICON.warn}${esc(line)}</p>
       <div class="rb-tex-acts">
         <button class="btn ghost small" data-act="tex-check" ${busy || !t.found ? "disabled" : ""}>בדיקה</button>
-        ${t.found && t.ok ? "" : `<button class="btn small" data-act="tex-install" ${busy ? "disabled" : ""}>התקנה</button>`}
+        ${t.found && t.ok ? "" : `<button class="btn secondary small" data-act="tex-install" ${busy ? "disabled" : ""}>התקנה</button>`}
       </div></div>`;
   }
   async function texAct(kind) {
@@ -1031,7 +1036,7 @@
   // "פתיחה לעריכה" (a draft from the rubric as delivered) for an approved or a delivered rubric; a delivered one can also be approved as it is
   const rbReopenHTML = (r, asIs) => `${rbJobError(r)}<div class="rb-acts">
       <button class="btn secondary" data-act="rb-open" ${S.rb.busy ? "disabled" : ""}>פתיחה לעריכה</button>
-      ${asIs ? `<button class="btn" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
+      ${asIs ? `<button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
     <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למחוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמחוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
   async function tbLoad(A) {
     S.rb.tb = { aid: A.id, data: null, edit: null, base: "", error: "", msg: null, loading: true };
@@ -1128,7 +1133,7 @@
   }
   // an imported rubric has no table to reopen and no round: it changes by importing again (the new file becomes a draft, the delivered one stays until it is approved)
   const rbReimportHTML = (r, asIs) => `${rbJobError(r)}<p class="hint" style="margin:0 0 8px">${esc(NM.REIMPORT_LINE)}</p>
-    ${asIs ? `<div class="rb-acts"><button class="btn" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button></div>` : ""}
+    ${asIs ? `<div class="rb-acts"><button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button></div>` : ""}
     ${rbImportZoneHTML(true, "ייבוא מחדש")}`;
   function rbImportingHTML(r) {
     const j = r.job && r.job.kind === "import" ? r.job : null, d = r.draft || {};
@@ -1202,7 +1207,7 @@
       ${rbJobError(r)}
       <p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>
       <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
-        <button class="btn" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
+        <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
   }
   // ---------- remarks on the rubric and the remark round (rubric/remarks.py, rubric/rounds.py; POST api/new/rubric/remark, round, patches) ----------
   const rmOpen = (r) => ((r.remarks || {}).open || []);
@@ -1222,7 +1227,7 @@
       ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: הם כבר לא במחשב הזה.</p>` : ""}
       <details><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${esc(rd.voices || "")}</p></details>
       ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
-        <div class="rb-acts"><button class="btn small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}</button>
+        <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}</button>
           <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש.</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
       ${asks ? `<h5 style="margin:10px 0 4px">שאלות לאדם (לא תיקונים: הניקוד משתנה רק בעורך הטבלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
   }
@@ -1247,7 +1252,7 @@
         <div class="row-start" style="gap:8px"><input class="tb-in" data-rm="q" value="${esc(S.rm.q)}" placeholder="שאלה (למשל קבוצות 11)" aria-label="שאלה" style="max-width:200px">
           <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
           <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
-      <div class="rb-acts"><button class="btn" data-act="rm-round" ${busy || !picked.length || r.imported ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
+      <div class="rb-acts"><button class="btn primary" data-act="rm-round" ${busy || !picked.length || r.imported ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
         <span class="hint">${r.imported ? esc(NM.REIMPORT_LINE) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.`}</span></div>
       ${rounds}</div>`;
   }
@@ -1519,8 +1524,8 @@
       : rubric.length ? `${rows}<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>`
       : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
     return panel("המחוון", `<div class="panel-body">${body}
-        <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
-        <p class="hint">מחוון חדש בונים למעלה, מ-Y עבודות, או כמו קודם ב-Claude Code (הסקיל rubric-builder). כשהוא נבנה הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
+        <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}</p>
+        <p class="hint">בונים מחוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
         <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, הניקוד והציון המרבי, דף התרגיל והפתרון הרשמי.</p></div>`,
       { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
   }
@@ -1869,6 +1874,7 @@
     const key = A.officialKey, cs = settingsOf(A), saved = savedGrade(), body = NM.gradeBody(A, [], saved);
     const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
     const rubricText = A.noRubric ? `אין: ${esc(A.noRubric)}`
+      : NM.pointsOnly(A) ? `${rubric.length} סעיפים, ${total} נקודות · ${esc(NM.POINTS_ONLY)}`
       : rubric.length ? `${rubric.length} סעיפים, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
     const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
       key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
@@ -1965,6 +1971,7 @@
     const notes = [
       denyBanner(no),
       A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
+      NM.pointsOnly(A) && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>${esc(NM.POINTS_ONLY)}</b> אפשר לבדוק, אבל הבדיקה תחליט לבד כמה כל טעות מורידה. עדיף קודם לבנות מחוון.</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
       other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
       // what the server answered when "בדוק" did not start (its NO_KEY has lines), or the same text before any click
       G.error && G.error.aid === A.id ? `<div class="banner warn" role="alert">${ICON.warn}<div class="pre-line">${ltrHTML(G.error.text)}</div><button class="icon-act" data-act="grade-error-close" aria-label="סגירה">${ICON.close}</button></div>`
@@ -2051,7 +2058,7 @@
         await sleep(GRADE_POLL_MS);
         try { job = await NA.gradeStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
         G.job = job;
-        if (route() === "grade") render();
+        if (route() === "grade") quietRender();
       }
     } catch (e) {
       toast(`אי אפשר לקבל את מצב הבדיקה: ${NA.describeError(e)}`, ICON.warn);
@@ -2317,8 +2324,8 @@
     const v = NM.pullProgress(run.p), known = v.pct != null, s = S.pull.script;
     const paste = run.p.phase === "paste" && s && s.aid === A.id ? `${PASTE_STEPS}
         <div class="gp-act">
-          <button class="btn small" data-act="pull-script-copy">העתק שוב</button>
-          <a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener">פתח שוב את מודל</a>
+          <button class="btn secondary small" data-act="pull-script-copy">העתק שוב</button>
+          <a class="btn secondary small" href="${esc(s.url)}" target="_blank" rel="noopener">פתח שוב את מודל</a>
           <button class="btn ghost small" data-act="pull-script-cancel">ביטול</button>
         </div>` : run.p.phase === "paste" ? `<div class="gp-act"><button class="btn ghost small" data-act="pull-script-cancel">ביטול ההמתנה</button></div>` : "";
     return `<section class="panel report send-panel pull-progress" aria-live="polite">
@@ -2399,7 +2406,8 @@
       ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
       ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
       ${runStepsHTML("שלבי המשיכה", steps)}
-      <div class="split wide-first">${status2}${log}</div></div>`;
+      <div class="split wide-first">${status2}${log}</div>
+      ${n.pulled && !run ? `<div class="row-end"><a class="btn primary" href="#rubric">${ICON.check}לשלב הבא: המחוון ←</a></div>` : ""}</div>`;
   }
 
   // ---------- שלב 4: ההחזרה למודל (חלון מעמוד הסקירה) ----------
@@ -2516,7 +2524,7 @@
         await sleep(SEND_POLL_MS);
         try { job = await NA.uploadStatus(); failures = 0; } catch (e) { if (++failures >= 3) throw e; continue; }
         U.job = job;
-        render();
+        quietRender();
         if (job.done !== shown) { shown = job.done; await loadFresh(); }  // every ZIP that went up marks its works "הוחזרה"
       }
     } catch (e) {
@@ -4252,7 +4260,7 @@
         ${why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : ""}
         ${labels.length ? rows : `<p class="lead-line">${NM.detailsCheck(d) ? "קודם מגדירים סעיפים." : "אין סעיפים."}</p>`}
         <div id="det-sum" class="total-line">${detSumHTML()}</div>
-        <label class="det-confirm"><input type="checkbox" data-det="confirm" ${d.confirm ? "checked" : ""}> הניקוד נכון: מאשר/ת אותו לפי המטלה</label> ${by}</div>`);
+        <label id="det-confirm" class="det-confirm" ${NM.confirmSettled(d, v) ? "hidden" : ""}><input type="checkbox" data-det="confirm" ${d.confirm ? "checked" : ""}> הניקוד נכון: מאשר/ת אותו לפי המטלה</label> ${by}</div>`);
   }
   function detSumHTML() {
     const d = S.det.draft, v = S.det.view;
@@ -4282,6 +4290,7 @@
     if (!D.view || !D.draft) return;
     if (points) { const b = $("#det-points-box"); if (b) b.innerHTML = detPointsHTML(cur()); }
     const sum = $("#det-sum"); if (sum) sum.innerHTML = detSumHTML();
+    const tick = $("#det-confirm"); if (tick) tick.hidden = NM.confirmSettled(D.draft, D.view);
     const bad = NM.detailsCheck(D.draft, D.view), dirty = NM.detailsDirty(D.draft, D.view) || D.draft.confirm;
     const st = $("#det-status");
     if (st) st.innerHTML = bad ? `<p class="hint" role="alert">${ICON.warn} ${esc(bad)}</p>` : "";
@@ -4436,7 +4445,7 @@
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
       ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה", "#grade")}
       <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
-      <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. מחוון חדש עדיין בונים כמו היום, ואת השאר אפשר גם <a href="../">באתר הנוכחי</a>.</p>`;
+      <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../">באתר הנוכחי</a>.</p>`;
   }
   // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
   function menu(open) {
@@ -4461,6 +4470,13 @@
   }
 
   let lastView = "";
+  // a redraw that a timer asks for (a job's progress): never between the press and the release of a click, which the new
+  // page would lose; it waits for the release
+  let pressed = false, waiting = false;
+  const release = () => setTimeout(() => { pressed = false; if (waiting) { waiting = false; render(); } }, 0);
+  addEventListener("pointerdown", () => { pressed = true; }, true);
+  for (const type of ["pointerup", "pointercancel", "blur"]) addEventListener(type, release, true);
+  function quietRender() { if (pressed) waiting = true; else render(); }
   function render() {
     const gate = S.loading ? "loading" : S.error ? "offline" : (S.me && !S.me.set) || S.naming ? "name" : "";
     $("#login").hidden = !gate;

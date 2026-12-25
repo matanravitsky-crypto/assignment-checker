@@ -51,6 +51,27 @@ test("stageOf: a failed, never-graded work keeps review open", () => {
   assert.deepStrictEqual(NM.stageOf(a), { pull: "done", rubric: "done", grade: "now", review: "now" });
 });
 
+test("pointsOnly: points typed in the details are not a rubric yet (the trial run of 2026-12-25)", () => {
+  const q = [{ label: "דף 8", points: 15, criteria: "", deductions: [] }], sub = (graded) => ({ subs: [graded ? { status: "graded", grade: 80 } : { status: "pending" }] });
+  const a = { noRubric: "", officialKey: null, rubricFile: { pdf: false }, rubric: q, ...sub(false) };
+  assert.strictEqual(NM.pointsOnly(a), true);
+  assert.strictEqual(NM.stageOf(a).rubric, "now");
+  assert.strictEqual(NM.pointsOnly({ ...a, rubric: [{ ...q[0], criteria: "שלוש נקודות" }] }), false);
+  assert.strictEqual(NM.pointsOnly({ ...a, rubric: [{ ...q[0], deductions: [{ text: "חסר", points: 2 }] }] }), false);
+  assert.strictEqual(NM.pointsOnly({ ...a, rubricFile: { pdf: true } }), false);
+  assert.strictEqual(NM.pointsOnly({ ...a, officialKey: { files: [] } }), false);
+  assert.strictEqual(NM.pointsOnly({ ...a, noRubric: "אין" }), false);
+  assert.strictEqual(NM.pointsOnly({ ...a, rubric: [] }), false);
+});
+test("confirmSettled: approved points ask for a tick only after a change", () => {
+  const v = { questions: [{ sheet: "דף", numbers: [8, 11] }], rules: [], maxGrade: 100, key: false, pedagogyRubric: false,
+    points: [{ label: "דף 8", points: 15, from: "rubric" }, { label: "דף 11", points: 21, from: "rubric" }], pointsConfirmed: { by: "מתן", at: "2026-12-25T10:57:53" } };
+  const d = NM.detailsDraft(v);
+  assert.strictEqual(NM.confirmSettled(d, v), true);
+  assert.strictEqual(NM.confirmSettled({ ...d, points: [15, 20] }, v), false);
+  assert.strictEqual(NM.confirmSettled({ ...d, confirm: true }, v), false);
+  assert.strictEqual(NM.confirmSettled(d, { ...v, pointsConfirmed: null }), false);
+});
 test("stageOf: rubric before the first pull", () => {
   assert.strictEqual(NM.stageOf({ noRubric: "", subs: [] }).rubric, "done");
   assert.strictEqual(NM.stageOf({ noRubric: "במחוון אין ניקוד...", subs: [] }).rubric, "now");
@@ -2365,7 +2386,7 @@ test("startItems: what the start screen lists, and where each missing one is fix
   assert.strictEqual(NM.startItems(null).ready, false);
 });
 test("texLine: missing, not checked yet, ready, not ready, installing, checking", () => {
-  assert.strictEqual(NM.texLine({ found: false }), "חסר MiKTeX במחשב הזה: התקנה של כ-1 GB, 5–15 דקות");
+  assert.strictEqual(NM.texLine({ found: false }), "חסר MiKTeX במחשב הזה: התקנה של בערך ג'יגה אחד, 5 עד 15 דקות");
   assert.strictEqual(NM.texLine({ found: true, checked: true, ok: true }), "MiKTeX מוכן");
   assert.strictEqual(NM.texLine({ found: true, checked: false, ok: false }), "MiKTeX נמצא ועוד לא נבדק: כדאי ללחוץ על בדיקה");
   assert.strictEqual(NM.texLine({ found: true, checked: true, ok: false, message: "בניית PDF לא הצליחה: x" }), "MiKTeX לא מוכן: בניית PDF לא הצליחה: x");
@@ -2390,7 +2411,7 @@ test("texBusy and the install question", () => {
   assert.strictEqual(NM.texBusy({ check: { running: true } }), true);
   assert.strictEqual(NM.texBusy({ install: { running: false }, check: null }), false);
   assert.strictEqual(NM.texBusy(null), false);
-  for (const part of ["1 GB", "5–15 דקות", "Python 3.12", "pymupdf", "pillow"]) assert.ok(NM.TEX_INSTALL_ASK.includes(part), part);
+  for (const part of ["ג'יגה אחד", "5 עד 15 דקות", "Python 3.12", "pymupdf", "pillow"]) assert.ok(NM.TEX_INSTALL_ASK.includes(part), part);
 });
 
 // ---------- the table editor, reopening and approve (Plan B, Task 6) ----------

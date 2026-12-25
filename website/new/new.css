@@ -85,6 +85,8 @@
 
 /* ---------- יצירת המחוון: השלבים ---------- */
 .rb-tex { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.rb-tex-line { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.rb-tex-line svg { width: 16px; height: 16px; flex: none; }
 .rb-tex-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .rb-steps { list-style: none; margin: 16px 0 18px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .rb-steps button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-md); text-align: start; }
@@ -452,7 +454,7 @@ main { margin-inline: auto; }
 .gate-error { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: 13.5px; color: var(--warn); }
 .gate-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .gate-actions .btn { width: auto; margin-top: 0; }
-.login-card > p.login-note { margin-bottom: 0; }
+.login-card > p.login-note { margin: 14px 0 0; }
 /* ההגשות של הקורס: משבצת שעוד אין לה תיקייה */
 tr.slot-empty td { color: var(--ink-3); }
 tr.slot-empty td b { font-weight: 500; }
@@ -687,10 +689,18 @@ tr.slot-empty td b { font-weight: 500; }
 /* #details */
 .det-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
 .det-row input[type=text] { flex: 1 1 10em; min-width: 6em; }
+.det-row .rq { min-width: 9em; }
+.det-row input, .det-up input:not([type=file]), #det-max { padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet-2); color: var(--ink); font: inherit; }
+.det-row input:focus, .det-up input:focus, #det-max:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); background: var(--sheet); }
+.det-up input[type=file] { font: inherit; font-size: 13.5px; color: var(--ink-2); }
+.det-up input[type=file]::file-selector-button { margin-inline-end: 10px; padding: 7px 14px; border: 1px solid var(--rule-strong); border-radius: var(--r-md); background: var(--sheet); color: var(--ink); font: 600 13px var(--font-ui); cursor: pointer; }
 .det-up { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; align-items: flex-start; }
 .det-confirm { display: inline-flex; gap: 6px; align-items: center; margin: 8px 0; }
+.det-confirm[hidden] { display: none; }
 
 /* the rubric engine's state panel (#rubric): the four steps, the materials list */
+.rb-panel { margin: 20px 0 24px; }
+.rubric-row { grid-template-columns: minmax(70px, max-content) 96px minmax(0, 1fr); }
 .rb-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .rb-steps li { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2, #f3f4f6); color: var(--muted, #6b7280); font-size: 13px; }
 .rb-steps li.now { background: var(--blue-soft); color: var(--blue); font-weight: 600; }

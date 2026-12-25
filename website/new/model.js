@@ -33,13 +33,19 @@
     };
   };
 
+  // the points per question alone ("פרטי המטלה"), with no rubric behind them: no criteria, no deductions, no PDF, no key.
+  // Grading takes them, so the server's noRubric is ""; the rubric stage is not done yet, unless works were graded so
+  const POINTS_ONLY = "יש רק ניקוד לכל סעיף, עוד אין מחוון.";
+  const pointsOnly = (a) => !!a && !a.noRubric && !a.officialKey && !(a.rubricFile && a.rubricFile.pdf) && (a.rubric || []).length > 0
+    && a.rubric.every((q) => !q.criteria && !(q.deductions || []).length);
+
   // each stage: "done" | "now" | "wait"
   const stageOf = (a) => {
     if (!a || a.empty) return { pull: "now", rubric: "wait", grade: "wait", review: "wait" };
     const c = countsOf(a);
     const pull = c.pulled > 0 ? "done" : "now";
     // noRubric is a reason string, "" when the rubric (or the official key) gives the points; it can exist before any pull
-    const rubric = a.noRubric ? "now" : "done";
+    const rubric = a.noRubric || (pointsOnly(a) && !c.graded) ? "now" : "done";
     const grade = c.pulled === 0 || (rubric !== "done" && c.graded === 0) ? "wait" : c.graded === c.pulled ? "done" : "now";
     // works that need a person count even when they were never graded (failed, unreadable)
     const review = c.review > 0 || c.graded > c.returned ? "now" : c.graded > 0 ? "done" : "wait";
@@ -1569,6 +1575,8 @@
     if (sumAck) b.sumAck = true;
     return b;
   }
+  // the points are approved as they are on the screen: nothing to tick
+  const confirmSettled = (d, v) => !!(v && v.pointsConfirmed && !d.confirm && !detailsSendsPoints(d, v) && sameQuestions(d.questions, v.questions || []));
   const detailsDirty = (d, v) => { const b = detailsBody(d, v); return Object.keys(b).length > 2; };
   // "1-3, 7" → [1, 2, 3, 7]; null for anything else (empty, 0, a backwards range, a word)
   function parsePages(text) {
@@ -2022,7 +2030,7 @@
 
   // MiKTeX on this computer (GET api/new/tex: {found, checked, ok, message, install, check}; install and check are the views of
   // the two background jobs): the one line of the tex panel
-  const TEX_INSTALL_ASK = "להתקין MiKTeX במחשב הזה?\nההתקנה היא של התוכנה שבונה את ה-PDF של המחוון: בערך 1 GB, 5–15 דקות. היא עשויה להתקין גם Python 3.12 ושתי חבילות של Python (pymupdf ו-pillow), ואפשר להמשיך לעבוד בינתיים.";
+  const TEX_INSTALL_ASK = "להתקין MiKTeX במחשב הזה?\nההתקנה היא של התוכנה שבונה את ה-PDF של המחוון: בערך ג'יגה אחד, 5 עד 15 דקות. היא עשויה להתקין גם Python 3.12 ושתי חבילות של Python (pymupdf ו-pillow), ואפשר להמשיך לעבוד בינתיים.";
   const texBusy = (t) => !!(t && ((t.install && t.install.running) || (t.check && t.check.running)));
   function texLine(t) {
     if (!t) return "";
@@ -2030,7 +2038,7 @@
     if (t.check && t.check.running) return "בודקים שה-PDF נבנה…";
     if (t.install && t.install.error) return t.install.error;
     if (t.check && t.check.error) return t.check.error;
-    if (!t.found) return "חסר MiKTeX במחשב הזה: התקנה של כ-1 GB, 5–15 דקות";
+    if (!t.found) return "חסר MiKTeX במחשב הזה: התקנה של בערך ג'יגה אחד, 5 עד 15 דקות";
     if (!t.checked) return "MiKTeX נמצא ועוד לא נבדק: כדאי ללחוץ על בדיקה";
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
@@ -2072,7 +2080,7 @@
   const NM = { staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
-    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
+    chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
     uploadNumbers, FEMALE, greeting, freeLines, moodleGrade,
     NO_GRADES_LINE, feedbackOnly, gradedBefore, UND_KIND, understandRows, applySetting, settingIn,
     CS_LEVELS, CS_MODES, CS_MAX, csDraft, csBody, csCheck, csDirty, tableRanges, MOODLE_SAMPLES, moodleSamples, localIso,

@@ -48,7 +48,7 @@ def render(r: dict, out: Path) -> tuple[Path, Path]:
         src = folder / "rubric.json"
         src.write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
         try:
-            p = skill.run_script("make_pdf.py", str(src), env=tex.env(), timeout=TIMEOUT_S)
+            p = skill.run_script("make_pdf", str(src), env=tex.env(), timeout=TIMEOUT_S)
         except subprocess.TimeoutExpired:
             raise RenderFailed("tex", f"בניית ה-PDF לא הסתיימה תוך {TIMEOUT_S // 60} דקות") from None
         built_md, built_pdf = folder / "Rubric.md", folder / "rubric.pdf"

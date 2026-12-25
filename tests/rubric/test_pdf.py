@@ -19,6 +19,7 @@ def fake_make(monkeypatch):
     seen = []
 
     def run_script(name, *args, env=None, timeout=600):
+        assert skill.script(name).is_file()             # the real name, as run_script looks it up
         src = Path(args[0])
         seen.append({"name": name, "src": src, "folder": src.parent, "env": env, "timeout": timeout, "json": src.read_text(encoding="utf-8")})
         (src.parent / "Rubric.md").write_text("# מחוון\n", encoding="utf-8")
@@ -33,7 +34,7 @@ def test_render_runs_make_pdf_outside_onedrive_and_copies_two_files(has_tex, fak
     assert md.name == "Rubric.md" and pdf_.name == "Rubric.pdf" and md.parent == pdf_.parent == tmp_path / "out"
     assert md.read_text(encoding="utf-8") == "# מחוון\n" and pdf_.read_bytes() == b"%PDF-fake"
     run, = fake_make
-    assert run["name"] == "make_pdf.py" and run["src"].name == "rubric.json" and run["timeout"] == 600
+    assert run["name"] == "make_pdf" and run["src"].name == "rubric.json" and run["timeout"] == 600
     assert "OneDrive" not in str(run["folder"]) and not run["folder"].exists()
     assert run["env"] == tex.env() or run["env"]["PATH"] == tex.env()["PATH"]
     import json

@@ -1,7 +1,8 @@
 """rubric/tex.py: finding MiKTeX, the readiness check (cached per xelatex version) and the installer's command. Every
-subprocess is faked: no real xelatex and no installer runs here."""
+subprocess is faked, and no installer runs here; one test builds a real PDF where there is an xelatex."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,7 @@ def fake_build(monkeypatch):
     seen, box = [], [0]
 
     def run_script(name, *args, env=None, timeout=600):
+        assert skill.script(name).is_file()             # the real name, as run_script looks it up
         seen.append({"name": name, "args": args, "env": env, "timeout": timeout, "folder": Path(args[0]).parent})
         return subprocess.CompletedProcess([name, *args], box[0], stdout="", stderr="! LaTeX Error: boom\n" if box[0] else "")
     monkeypatch.setattr(skill, "run_script", run_script)
@@ -89,7 +91,7 @@ def test_check_runs_the_skills_script_and_is_cached(bin_dir, versions, fake_buil
     seen, box = fake_build
     got = tex.check()
     assert got["found"] and got["checked"] and got["ok"] is True
-    assert [s["name"] for s in seen] == ["make_pdf.py"]
+    assert [s["name"] for s in seen] == ["make_pdf"]
     folder = seen[0]["folder"]
     assert "OneDrive" not in str(folder) and not folder.exists()           # outside OneDrive, removed after
     assert seen[0]["env"]["PATH"].split(os.pathsep)[0] == str(bin_dir)     # MiKTeX first on the PATH
@@ -124,6 +126,17 @@ def test_a_build_that_takes_too_long_is_a_failed_check(bin_dir, versions, monkey
     monkeypatch.setattr(skill, "run_script", slow)
     got = tex.check(timeout=5)
     assert got["ok"] is False and got["checked"] is True and got["message"]
+
+
+def test_check_builds_a_real_pdf_where_there_is_mikTeX(monkeypatch):
+    """The one test with a real xelatex (skipped without one): until 2026-12-25 every fake accepted the name "make_pdf.py",
+    and the first real check failed."""
+    monkeypatch.setattr(tex, "which", shutil.which)
+    monkeypatch.setattr(tex, "DIRS", tex._default_dirs())
+    if tex.find() is None:
+        pytest.skip("no xelatex on this computer")
+    got = tex.check()
+    assert got["ok"] is True and got["checked"] is True, got
 
 
 def test_the_made_up_rubric_of_the_check_is_valid():
