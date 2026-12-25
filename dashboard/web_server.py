@@ -29,8 +29,9 @@ import stats
 from datastore import ledger
 from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
+from rubric import importing
 
-from . import actions, auth, folder_view, new_api, new_jobs, new_rubric, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, new_api, new_jobs, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -420,7 +421,7 @@ class Handler(SimpleHTTPRequestHandler):
                            and target.parent.parent.parent.name == paths.RUBRIC_NOTES
                            and target.parent.parent.parent.parent.name in paths.PEDAGOGY)
             if source_file:
-                kinds = new_rubric.importing.ACCEPT
+                kinds = importing.ACCEPT
             if (not target.is_file() or not target.is_relative_to(root.resolve())
                     or target.suffix.lower() not in kinds
                     or (target.parent.name not in allowed and not rubric_pdf and not key_file and not source_file)):

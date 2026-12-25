@@ -12,7 +12,6 @@ export function usageLine(u) {
   return parts.length ? `${parts.join(" · ")} · שווה ערך ל-API, לא חיוב` : "";
 }
 
-// ---------- the grading page ----------
 // The course settings in one line, as the grading reads them (grading/course_rules.text): a value it doesn't know
 // counts as its default (an unknown level is normal, an `ignore` not exactly true is off, a rule needs a non-blank text)
 const LEVEL_NAME = { lenient: "מקלה", normal: "רגילה", strict: "מחמירה" };

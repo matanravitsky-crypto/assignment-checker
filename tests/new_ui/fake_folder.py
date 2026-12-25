@@ -63,7 +63,7 @@ import pymupdf
 from grading import grade as grading
 from copying import check as copying
 from moodle import claims, course_settings, new_folders, paths, upload_log
-from tests.fakes import fake_role          # the build's made-up Claude (rubric/build.py roles): serve.py puts it in dashboard/new_rubric.py
+from tests.fakes import fake_role          # the build's made-up Claude (rubric/build.py roles): serve.py puts it in dashboard/new_rubric_jobs.py
 
 SYSTEM = "Exercise Checking System"
 LA, DM = "Linear Algebra", "Discrete Mathematics"

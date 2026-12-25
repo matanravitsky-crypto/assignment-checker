@@ -9,7 +9,7 @@ import { mayNot } from "../core/session.js";
 import { cur, S } from "../core/state.js";
 import { panel } from "../core/ui.js";
 
-// ---------- המחשב הזה מוכן לבדיקה: Claude Code מותקן ומחובר (GET api/ready, NM.readyStep) ----------
+// GET api/ready, NM.readyStep.
 // Asked when the grading page opens for an assignment, and again every READY_POLL_MS while an install or a sign-in
 // runs; it stops when the page is left, after READY_GIVE_UP_MS, or when nothing runs any more. Never api/ready/check
 export const readyStep = () => NM.readyStep(S.ready.data);

@@ -12,7 +12,9 @@ import { toast } from "../../core/toast.js";
 import { panel } from "../../core/ui.js";
 import { sleep } from "../../core/wait.js";
 
-// ---------- העתקות: לחצן, אף פעם לא אוטומטי (copying/check.py, GET/POST api/copying) ----------
+const COPY_POLL_MS = 2000;
+
+// A button, never by itself (copying/check.py, GET/POST api/copying).
 // a pair's number is a link to its work when that work can be opened on the review page (graded, or waiting for a person)
 export function copyingHTML(A) {
   const C = S.copy, sj = S.state && S.state.copyCheck;
@@ -71,7 +73,5 @@ async function followCopying() {
   await loadFresh();
   if (job && !job.running) toast(job.error || job.summary || "בדיקת ההעתקות הסתיימה", job.error ? ICON.warn : ICON.check);
 }
-
-const COPY_POLL_MS = 2000;
 
 export const hooks = { acts: { "copying-go": () => copyingGo() } };

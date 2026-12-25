@@ -1,9 +1,10 @@
 // The permissions page: the people, the card of one of them, and the bodies of POST api/access.
 import { ROLE_NAMES } from "./people.js";
 
-// ---------- the "הרשאות" page: website/access.js in /new's look, the same calls and bodies (GET/POST api/access,
-// POST api/courses). The server decides everything (dashboard/permissions.py, moodle/access.py); what it refuses,
-// does not happen. data: GET api/access {people, log, courses, roles, full}; me: BodekAuth.me() ----------
+// The same calls and bodies as website/access.js (GET/POST api/access, POST api/courses). The server decides everything
+// (dashboard/permissions.py, moodle/access.py); what it refuses does not happen.
+// data: GET api/access {people, log, courses, roles, full}; me: BodekAuth.me().
+
 // the page, in the menu, only for whom the server lets in (permissions.MANAGE): the admin, a course manager
 export const accManages = (me) => !!me && (me.role === "admin" || me.manages === true);
 export const ACC_OFFERED = ["editor", "manager", "admin"];  // "viewer" stays on the server, and the page does not offer it

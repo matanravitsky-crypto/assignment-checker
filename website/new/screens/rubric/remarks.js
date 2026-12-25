@@ -11,7 +11,7 @@ import { rmFlush, rmWaiting } from "../../parts/remark-queue.js";
 import { rbDo, rbRead } from "./engine.js";
 import { tbDirty, tbLoad } from "./table.js";
 
-// ---------- remarks on the rubric and the remark round (rubric/remarks.py, rubric/rounds.py; POST api/new/rubric/remark, round, patches) ----------
+// POST api/new/rubric/remark, round and patches (rubric/remarks.py, rubric/rounds.py).
 export const rmOpen = (r) => ((r.remarks || {}).open || []);
 const rmPicked = (r) => rmOpen(r).filter((x) => !S.rm.off[x.id]).map((x) => x.id);
 const rmTicks = (n) => (S.rm.ticks[n] = S.rm.ticks[n] || {});

@@ -14,7 +14,7 @@ from dashboard import actions, auth, permissions, web_server
 from moodle import access, paths
 from tests.dashboard import auth_key as K
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
-from tests.dashboard.test_new_rubric import Render, rubric_of, set_points
+from tests.dashboard.new_rubric.helpers import Render, rubric_of, set_points
 from tests.layout import DISCRETE_ID, PERIOD
 from tests.dashboard.test_auth import AUD, jwks, token
 
@@ -939,8 +939,8 @@ def started(monkeypatch):
     from rubric import calibration
     monkeypatch.setattr(calibration, "eligible", lambda a_dir: {"graded": 50, "needed": 0, "ok": True})
     monkeypatch.setattr(calibration, "run_calibration", lambda *a, **k: {"n": 1})
-    from dashboard import new_rubric as rubric_screen
-    monkeypatch.setattr(rubric_screen, "_is_approved", lambda a_dir: True)       # the approval of the rubric is tested in test_new_rubric
+    from dashboard import new_rubric_skill
+    monkeypatch.setattr(new_rubric_skill, "is_approved", lambda a_dir: True)       # the approval of the rubric is tested in new_rubric/test_skill.py
     # an import of this computer: the file is really saved (and a draft set aside), the transcription and the text save are fakes
     from rubric import importing
     monkeypatch.setattr(importing, "run_import", lambda *a, **k: {"unmatched": []})
@@ -948,10 +948,9 @@ def started(monkeypatch):
     # five sample works graded by the draft on this computer: the engine is tested in tests/rubric
     from rubric import samples
     monkeypatch.setattr(samples, "run_samples", lambda *a, **k: {"numbers": [], "failed": {}, "stopped": False})
-    # the grading skill of this computer: a fake build (it is tested in tests/dashboard/test_new_rubric.py) that the screen may start
-    from dashboard import new_rubric
-    monkeypatch.setattr(new_rubric, "can_publish", lambda a_dir: None)
-    monkeypatch.setattr(new_rubric, "publish", lambda a_dir, by: {"skill": "grade-fake", "version": 1, "installed": "installed"})
+    # the grading skill of this computer: a fake build (it is tested in tests/dashboard/new_rubric/test_skill.py) that the screen may start
+    monkeypatch.setattr(new_rubric_skill, "can_publish", lambda a_dir: None)
+    monkeypatch.setattr(new_rubric_skill, "publish", lambda a_dir, by: {"skill": "grade-fake", "version": 1, "installed": "installed"})
     return got
 
 

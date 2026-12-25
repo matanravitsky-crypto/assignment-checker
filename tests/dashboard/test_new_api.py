@@ -240,15 +240,15 @@ def _case_insensitive_disk(monkeypatch, root):
 def test_a_course_id_in_another_case_is_refused_also_where_the_disk_keeps_the_typed_case(root, monkeypatch):
     """macOS: "2026-2027/A/linear algebra" opens the Linear Algebra folder and resolve() gives it back as typed, so a
     check by resolve() alone lets it through. The names are checked against the folder's listing instead."""
-    from dashboard import new_api
+    from dashboard import new_api, new_requests
     year, sem = PERIOD.split("/")
     _case_insensitive_disk(monkeypatch, root)
     assert (root / year / sem / "linear algebra").is_dir()  # the simulated disk opens it, like APFS
-    assert new_api._course_dir(root, COURSE) == root / COURSE
+    assert new_requests.course_dir_of(root, COURSE) == root / COURSE
     for bad in (f"{year}/{sem}/linear algebra", f"{year}/{sem}/LINEAR ALGEBRA", f"{year}/{sem}/Linear algebra",
                 f"{year}/{sem}/discrete mathematics", f"{year}/{sem}/{LINEAR}."):
         try:
-            new_api._course_dir(root, bad)
+            new_requests.course_dir_of(root, bad)
         except FileNotFoundError:
             pass
         else:

@@ -13,7 +13,7 @@ import { rbDo } from "./engine.js";
 import { rbRemarksHTML } from "./remarks.js";
 import { impDirty, rbApproveFoot, tbLoad } from "./table.js";
 
-// ---------- an existing rubric brought in (POST api/new/rubric/import and import-text; rubric/importing.py) ----------
+// POST api/new/rubric/import and import-text (rubric/importing.py).
 // the drop zone: a file is chosen (or dropped), the cost line and the yes come before anything is sent; `restart` sets a stopped draft aside
 export function rbImportZoneHTML(restart, title) {
   const f = S.rb.imp && S.rb.imp.file ? S.rb.imp : null, why = f ? NM.importCheck(f.name, f.size) : "";

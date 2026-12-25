@@ -18,7 +18,6 @@ function coursesView() {
     ${courseCards()}`;
 }
 
-// ---------- ההגשות של קורס ----------
 function courseView() {
   const c = course(), list = courseAsgs();
   if (!c) return chooseView();

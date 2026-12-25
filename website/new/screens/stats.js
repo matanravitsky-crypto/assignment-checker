@@ -1,4 +1,4 @@
-// The statistics of the assignment (#stats).
+// The statistics of the assignment (#stats): its numbers from the statistics database (stats/), never computed here.
 import * as NM from "../model/index.js";
 import { NA } from "../api.js";
 import { lgBox, lgBtn } from "../core/help.js";

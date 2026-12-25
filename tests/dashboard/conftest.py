@@ -57,10 +57,10 @@ def fresh_dashboard_state(monkeypatch, tmp_path):
 def skills_stay_in_tmp(monkeypatch, tmp_path):
     """An approve job or a publish installs the assignment's grading skill: into a temp folder, never into the real
     ~/.claude/skills, and a draft package never into the real ~/.grading-skill-drafts (Plan B P15)."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_skill
     from tools import assignment_skill, extract_skill
     monkeypatch.setattr(extract_skill, "_commit", lambda: "test")      # the skeleton's manifest asks git; no test starts a process
-    monkeypatch.setattr(new_rubric, "SKILLS_DIR", tmp_path / "installed skills")
+    monkeypatch.setattr(new_rubric_skill, "SKILLS_DIR", tmp_path / "installed skills")
     monkeypatch.setattr(assignment_skill, "DRAFTS", tmp_path / "skill drafts")
 
 

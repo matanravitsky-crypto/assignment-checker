@@ -2,7 +2,6 @@
 import * as NM from "../model/index.js";
 import { S } from "../core/state.js";
 
-// ---------- שלב 4: הסקירה, כל העבודות של ההגשה ----------
 // why the grading asked for a person (website/app.js REVIEW_KIND, the titles)
 const REVIEW_KIND = {
   missing_question: "חסר תרגיל או סעיף", missing_page: "חסר עמוד", other_assignment: "הגשה של מטלה אחרת",

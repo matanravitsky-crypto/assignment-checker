@@ -20,6 +20,10 @@
 5. **בדיקות לכל חלק בלי שאר המערכת.** `tests/<חלק>/` לא מייבא חלק שמעליו. בדיקות של איך חלקים מתחברים נמצאות
    ב-`tests/integration/`.
 
+**הממשק החדש (`website/new/`) בנוי באותה דרך, ב-JavaScript:** שכבות (`model` ← `api.js` ← `core` ← `parts` ← `screens` ← `main.js`),
+אין מעגלים, מסך לא מייבא ממסך אחר, וכל כפתור שייך לקובץ אחד. המפה: [`website/new/README.md`](../website/new/README.md). הבדיקה:
+`tests/new_ui/modules_test.mjs`. בצד השרת, כל כתובת `/api/new/*` רשומה בטבלה בראש `dashboard/new_api.py` או `new_rubric.py`.
+
 ## מה היה, ומה תוקן
 
 | בעיה | איפה | התיקון |

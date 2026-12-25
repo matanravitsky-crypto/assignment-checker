@@ -8,7 +8,6 @@ import { toast } from "../../core/toast.js";
 import { rbJobError } from "./common.js";
 import { rbDo } from "./engine.js";
 
-// ---------- the table editor, reopening and approve (rubric/edit.py; GET/POST api/new/rubric/table, open, render, approve, discard) ----------
 // the grading skill of the assignment (state.skill): its line, why the last build left none, and "לבנות שוב"; shown where the rubric is
 // delivered or approved (the approval stands when the build fails)
 export function rbSkillHTML(r, approved) {

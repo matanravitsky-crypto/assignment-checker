@@ -9,7 +9,6 @@ import { course, S } from "../../core/state.js";
 // the course settings page: the two lines it says on both tabs and under "לפי החלק שהוגש" (the plan's Task 10, verbatim)
 export const CS_SCOPE = "ההגדרות חלות על כל עבודה שנבדקת מעכשיו בקורס הזה. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן שוב. הציון במודל לפי ההגדרה נכנס בהעלאה הבאה.";
 
-// ---------- הגדרות הקורס ו"במילים שלי" ----------
 // One form per course folder (S.csEdit), on both tabs, saved whole by "שמור" (POST api/new/course-settings): the
 // server writes it as my file in the course's "Course settings" folder and answers with what is in effect now
 // (moodle/course_settings.read: the newest file wins). Before a save the page asks again, and someone else's save since

@@ -12,7 +12,7 @@ import { rbDiscardBtn } from "./common.js";
 import { rbDo } from "./engine.js";
 import { rbImportZoneHTML } from "./import.js";
 
-// ---------- start, follow, stop and resume a build (POST api/new/rubric/build and stop; rubric/build.py) ----------
+// POST api/new/rubric/build and stop (rubric/build.py).
 // the number of works typed (or the default for this many works pulled), as typed; NM.buildY says whether it is accepted
 const rbYText = (n) => (S.rb.y != null ? S.rb.y : String(NM.buildDefaultY(n)));
 // why a build cannot run here now, in one line: the materials and Claude Code of this computer (start and resume both need them)

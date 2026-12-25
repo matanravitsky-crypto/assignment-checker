@@ -63,7 +63,7 @@ export function pointsAfterEdits(a, sub, edits) {
   });
 }
 
-// ---------- the review of one work: a draft of the person's changes, and the body of POST api/review ----------
+// the review of one work: a draft of the person's changes, and the body of POST api/review.
 // the works of the review page: graded ones, and ones that need a person (also when their grading failed)
 export const reviewable = (a) => subsOf(a).filter((s) => isGraded(s) || flagged(s));
 

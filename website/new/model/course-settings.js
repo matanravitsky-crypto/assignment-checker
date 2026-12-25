@@ -12,7 +12,7 @@ export function freeLines(text) {
   });
 }
 
-// ---------- the course settings page (moodle/course_settings.py: DEFAULT, LEVELS, MODES, save) ----------
+// the course settings page (moodle/course_settings.py: DEFAULT, LEVELS, MODES, save).
 export const CS_LEVELS = ["lenient", "normal", "strict"], CS_MODES = ["grade", "fixed", "share", "table", "none"];
 export const CS_MAX = { learned: 200, learnedText: 500, freeText: 5000 };
 
@@ -87,7 +87,7 @@ export function csCheck(b) {
 // the form differs from what was read (no form: no)
 export const csDirty = (d, read) => !!d && JSON.stringify(csBody(d)) !== JSON.stringify(csBody(csDraft(read)));
 
-// ---------- "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only) ----------
+// "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only).
 // The return draws its grades line from the course's settings, not from the server: no grade goes up, and that is no error
 export const NO_GRADES_LINE = "הקורס מוגדר 'רק הערות': לא עולים ציונים למודל";
 // the course says "only comments" for this assignment: mode none, and the assignment has no Moodle policy of its own

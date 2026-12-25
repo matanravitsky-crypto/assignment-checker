@@ -1,0 +1,52 @@
+// website/new/model/pull.js. Run: node tests/new_ui/model/pull_test.mjs
+import assert from "node:assert";
+import * as NM from "../../../website/new/model/index.js";
+import { run, test } from "../page.mjs";
+
+test("parseMoodleId: a link to the assignment, or only its number (website/app.js)", () => {
+  assert.strictEqual(NM.parseMoodleId("https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading"), "3438636");
+  assert.strictEqual(NM.parseMoodleId(" 3438636 "), "3438636");
+  assert.strictEqual(NM.parseMoodleId("abc"), null);
+  assert.strictEqual(NM.parseMoodleId(""), null);
+  assert.strictEqual(NM.parseMoodleId(undefined), null);
+});
+test("pullBody: the bodies of POST api/pull, as the current site sends them", () => {
+  const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
+  assert.deepStrictEqual(NM.pullBody(A, { script: true }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true });
+  assert.deepStrictEqual(NM.pullBody(A, { byScript: true, limit: 30 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", limit: 30, byScript: true });
+  assert.deepStrictEqual(NM.pullBody(A, { script: true, full: true, limit: 30 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true, full: true });
+  assert.deepStrictEqual(NM.pullBody(A, { byScript: true, moodleId: "3438636" }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", moodleId: "3438636", byScript: true });
+  assert.deepStrictEqual(NM.pullBody(A, { script: true, limit: 0 }), { course: "Linear Algebra", assignment: "Assignment 1 - Vectors", script: true });
+});
+test("pullProgress: the phases of GET api/pull, in words and percent (website/app.js pullPhase, pullView)", () => {
+  const paste = NM.pullProgress({ phase: "paste" });
+  assert.strictEqual(paste.step, 0);
+  assert.strictEqual(paste.pct, null);
+  assert.strictEqual(paste.text, "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל");
+  const parts = NM.pullProgress({ phase: "parts", done: 3, total: 15 });
+  assert.strictEqual(parts.pct, 12);
+  assert.strictEqual(parts.text, "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו");
+  assert.strictEqual(NM.pullProgress({ phase: "parts", done: 3, total: 0 }).text, "מוריד ממודל בחלקים: 3 חלקים הגיעו עד עכשיו");
+  assert.strictEqual(NM.pullProgress({ phase: "check", done: 1, total: 2 }).pct, 65);
+  assert.strictEqual(NM.pullProgress({ phase: "extract", done: 1, total: 2 }).pct, 80);
+  const n = NM.pullProgress({ phase: "number", done: 10, total: 20 });
+  assert.deepStrictEqual([n.step, n.pct, n.text], [3, 95, "ממספר הגשות: 10 מתוך 20"]);
+  assert.strictEqual(NM.pullProgress({}).text, "מתחיל משיכה ממודל…");
+  assert.strictEqual(NM.pullProgress({ phase: "parts", done: 3, total: 15, eta_s: 30 }).text,
+    "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו · נשארה פחות מדקה להורדה, ואחריה עוד כדקה במחשב");
+  assert.strictEqual(NM.pullProgress({ phase: "number", done: 1, total: 20, eta_s: 180 }).text, "ממספר הגשות: 1 מתוך 20 · נשארו בערך 3 דקות");
+});
+test("pullsOf: the pulls of the assignment's log, newest first", () => {
+  const A = { log: [{ at: "2026-12-01T10:00", kind: "pull", text: "נמשכו הגשות ממודל" }, { at: "2026-12-02T10:00", kind: "grade", text: "x" },
+    { at: "2026-12-03T09:00", kind: "pull", text: "נמשכו הגשות ממודל" }] };
+  assert.deepStrictEqual(NM.pullsOf(A).map((l) => l.at), ["2026-12-03T09:00", "2026-12-01T10:00"]);
+  assert.deepStrictEqual(NM.pullsOf({}), []);
+});
+test("pullManualCmd: an empty slot's first ingest names its folders (CLAUDE.md, a new assignment)", () => {
+  assert.strictEqual(NM.pullManualCmd({ moodleId: "3438636", empty: false, courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" }),
+    "python -m moodle ingest 3438636");
+  assert.strictEqual(NM.pullManualCmd({ moodleId: null, empty: true, courseFolder: "Linear Algebra", folder: "Assignment 2", slot: 2 }),
+    'python -m moodle ingest <מזהה> --course "Linear Algebra" --name "Assignment 2"');
+});
+
+await run();

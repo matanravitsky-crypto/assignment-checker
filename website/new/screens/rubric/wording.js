@@ -11,7 +11,7 @@ import { cur, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { denyBanner } from "../../core/ui.js";
 
-// ---------- the team's wording of the questions and solutions (GET/POST api/reference), folded on the rubric page ----------
+// The team's wording: GET/POST api/reference.
 const refKey = (label, field) => `${label}|${field}`;
 const refDirty = () => Object.keys(S.ref.edit).length > 0 || !!S.ref.busy;
 // read again each time the page opens, unless a draft waits

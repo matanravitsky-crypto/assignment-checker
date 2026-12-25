@@ -8,7 +8,6 @@ import { render } from "../core/router.js";
 import { course, courseAsgs, courses, currentOf, isOpen, period, pulledOf, S, sel, setSel, shortTitle } from "../core/state.js";
 import { panel } from "../core/ui.js";
 
-// ---------- הקורסים שלי ----------
 function nowLine(A) {
   if (!A) return "אין עדיין הגשות בקורס";
   const c = NM.countsOf(A), at = `עכשיו ב${esc(shortTitle(A))}: `;

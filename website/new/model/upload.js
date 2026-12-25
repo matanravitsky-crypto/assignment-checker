@@ -7,7 +7,7 @@ export function uploadNumbers(subs, scope, seen, sel) {
     .map((s) => s.id);
 }
 
-// ---------- the return (website/app.js sendPanelHTML, startLocalSend, followSend) ----------
+// the return (website/app.js sendPanelHTML, startLocalSend, followSend).
 // The system uploads every marked work that is new or changed since its last upload (moodle/send.prepare_batch): a
 // part of them ("רק מה שעברתי", "רק מה שסימנתי") waits for a decision about Moodle, and nothing is prepared for it
 export const uploadScopeOk = (scope) => scope === "all";
@@ -28,7 +28,7 @@ export const sendPct = (job) => (job && job.total ? Math.round((100 * (job.done 
 export const RESUMABLE = ["needs_login", "user", "error"];
 // "המשך" on a stopped upload (website/app.js startLocalSend(batch_id)): the same batch. A dry run goes on as a dry run,
 // so "המשך" never turns it into a real upload: that takes the confirm panel's own "כן, להעלות". null: no "המשך"
-// ---------- the upload script asks through this tab (website/app.js, the "message" listener; PR #199) ----------
+// the upload script asks through this tab (website/app.js, the "message" listener; PR #199).
 // Moodle's page may not connect to this computer (its Content-Security-Policy), so the script pasted there asks the
 // tab that opened Moodle, by postMessage. Answered only for Moodle's page (moodleOrigin from /api/health) and only the
 // four addresses of the script upload; the server still checks the run's token in the question.

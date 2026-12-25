@@ -1,4 +1,4 @@
-"""NM.verifyAdvice (website/new/model.js) reads "הציגה רק N מתוך M" out of the text of moodle_verify.summary, so the
+"""NM.verifyAdvice (website/new/model/upload.js) reads "הציגה רק N מתוך M" out of the text of moodle_verify.summary, so the
 server's wording and the advice are pinned together here: the real summary of a partial report goes through Node."""
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ pytestmark = pytest.mark.skipif(not NODE, reason="needs Node.js")
 ROOT = Path(__file__).resolve().parents[2]
 
 _JS = """
-const NM = require(process.argv[1]);
-const message = process.argv[2];
+import * as NM from "./website/new/model/index.js";
+const message = process.argv[1];
 process.stdout.write(JSON.stringify({ advice: NM.verifyAdvice({ phase: "verify", message }) }));
 """
 
@@ -33,7 +33,7 @@ def _report(moodle_rows: int, worksheet_rows: int, not_seen: list[str]) -> dict:
 
 def _advice(message: str) -> str:
     import json
-    r = subprocess.run([NODE, "-e", _JS, str(ROOT / "website" / "new" / "model.js"), message], cwd=ROOT,
+    r = subprocess.run([NODE, "--input-type=module", "-e", _JS, message], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)["advice"]

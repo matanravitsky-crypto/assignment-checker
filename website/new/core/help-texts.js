@@ -1,7 +1,6 @@
-// The words of every "מה קורה כאן" box: LG[key] = [title, [lines]]. At most four lines each (tests/new_ui/test_screens.py).
+// The words of every "מה קורה כאן" box: LG[key] = [title, [lines]]. Short lines: four at most for a new one (tests/new_ui/modules_test.mjs).
 export const CS_SHARE = "עבודות שנבדקו לפני השינוי לא עולות למודל עד שבודקים אותן שוב או עורכים אותן.";
 
-// ---------- "מה קורה כאן": מה כל חלון עושה באמת, במילים ----------
 export const LG = {
   name: ["השם שלך", [
     "<b>השם</b> נשמר במחשב הזה, בהגדרות של המערכת שרצה בו (GRADER_NAME). אין סיסמה.",

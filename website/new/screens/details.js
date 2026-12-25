@@ -13,7 +13,6 @@ import { toast } from "../core/toast.js";
 import { denyBanner, panel } from "../core/ui.js";
 import { chooseView } from "../parts/choose.js";
 
-// ---------- "פרטי המטלה" (#details): the questions, rules, max grade and points; the exercise sheet and the official solution ----------
 const DET_WHY = { key: NM.POINTS_KEY, table: NM.POINTS_TABLE };
 const detDirty = () => !!(S.det.view && S.det.draft && (NM.detailsDirty(S.det.draft, S.det.view) || S.det.draft.confirm)) || !!S.det.busy || !!S.det.matBusy;
 function detForget() { if (!detDirty()) { S.det.aid = null; } }
@@ -175,7 +174,7 @@ async function detSave() {
     render();
   }
 }
-// ----- the exercise sheet and the official solution (POST api/new/material) -----
+// the exercise sheet and the official solution (POST api/new/material).
 function detSheetHTML(A) {
   const D = S.det, m = D.mat || { sheets: [], solution: null, earlier: 0 }, no = mayNot("material");
   const list = m.sheets.length ? m.sheets.map((s) => `<div class="det-row"><span class="rq">דף ${esc(s.sheet)}</span><span dir="auto">${esc(s.topic)}</span><span class="muted" dir="ltr">${esc(s.file)}</span></div>`).join("") : `<p class="lead-line">עוד לא הועלה דף תרגיל.</p>`;

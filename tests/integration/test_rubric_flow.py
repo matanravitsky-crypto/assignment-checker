@@ -75,13 +75,13 @@ class Render:
 @pytest.fixture
 def flow(tmp_path, monkeypatch):
     """The made-up assignment and every fake the flow needs, all in temp folders."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_skill
     from tools import assignment_skill, extract_skill
     data = tmp_path / "data"
     monkeypatch.setenv("ASSIGNMENT_DATA", str(data))
     monkeypatch.setenv("GRADER_NAME", BY)
     monkeypatch.setattr(extract_skill, "_commit", lambda: "test")        # the skeleton's manifest asks git: no process starts
-    monkeypatch.setattr(new_rubric, "SKILLS_DIR", tmp_path / "installed skills")
+    monkeypatch.setattr(new_rubric_skill, "SKILLS_DIR", tmp_path / "installed skills")
     monkeypatch.setattr(assignment_skill, "DRAFTS", tmp_path / "skill drafts")
     render = Render()
     monkeypatch.setattr(pdf, "render", render)
@@ -97,8 +97,8 @@ def flow(tmp_path, monkeypatch):
         "points_confirmed": {"by": BY, "at": "2026-12-20T10:00:00"}}, ensure_ascii=False), encoding="utf-8")
     _text_pdf(a / "פדגוגי" / "Exercise sheet 1.pdf", 2, "sheet")
     _text_pdf(a / "פדגוגי" / "Official solution.pdf", 2, "solution")
-    return {"a": a, "course": course, "data": data, "render": render, "skills": new_rubric.SKILLS_DIR,
-            "roles": FakeRoles(_rubric()), "ask": FakeGrader(LABELS, points=20), "new_rubric": new_rubric}
+    return {"a": a, "course": course, "data": data, "render": render, "skills": new_rubric_skill.SKILLS_DIR,
+            "roles": FakeRoles(_rubric()), "ask": FakeGrader(LABELS, points=20), "skill": new_rubric_skill}
 
 
 def no_jpg_in(folder: Path) -> None:
@@ -111,7 +111,7 @@ def graded(a: Path) -> dict:
 
 
 def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
-    a, data, roles, ask, new_rubric = flow["a"], flow["data"], flow["roles"], flow["ask"], flow["new_rubric"]
+    a, data, roles, ask, skill = flow["a"], flow["data"], flow["roles"], flow["ask"], flow["skill"]
     assert calibration.MIN_GRADED == 50 and len(grade.submission_numbers(a)) == WORKS
 
     # ---- 1. the build: fake roles write the draft, the new grader's guesses become dilemmas ----
@@ -154,7 +154,7 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
     no_jpg_in(data)
 
     # ---- 4. approve: delivery to פדגוגי/, the draft goes, the grading skill is published into the temp skills folder ----
-    done = edit.approve(a, BY, publish=new_rubric.publish)
+    done = edit.approve(a, BY, publish=skill.publish)
     assert {"Rubric.md", "Rubric.pdf"} <= set(done["delivered"]), done["delivered"]
     assert done["skill"].get("version") == 1 and "error" not in done["skill"], done["skill"]
     assert (flow["skills"] / done["skill"]["skill"] / "SKILL.md").is_file()
@@ -184,7 +184,7 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
     assert taken["round"]["accepted"] == [0] and len(taken["lines"]) == 1
     assert "שורה חדשה 0" in json.dumps(draft.read_rubric(a), ensure_ascii=False)
     assert "שורה חדשה 1" not in json.dumps(draft.read_rubric(a), ensure_ascii=False)            # only the one that was ticked
-    edit.approve(a, BY, publish=new_rubric.publish)
+    edit.approve(a, BY, publish=skill.publish)
     assert draft.read_state(a) is None and "שורה חדשה 0" in (draft.pedagogy_dir(a) / "Rubric.md").read_text(encoding="utf-8")
     no_jpg_in(data)
 

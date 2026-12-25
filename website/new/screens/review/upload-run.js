@@ -12,7 +12,8 @@ import { copyText } from "../../parts/by-script.js";
 import { feedbackOnlyOf } from "../../parts/course-policy.js";
 import { runsOf } from "../../parts/runs.js";
 
-// ---------- שלב 4: ההחזרה למודל (חלון מעמוד הסקירה) ----------
+const SEND_POLL_MS = 2000;
+
 // As the current site uploads (website/app.js prepareLocalSend, startLocalSend, followSend, sendPanelHTML): prepare a
 // batch (ZIPs on this computer, nothing goes up), a confirm panel, and only after the person's yes there the server
 // gives the script to paste on Moodle's page. Only "all": a part of the works waits for a decision about Moodle
@@ -184,7 +185,6 @@ async function sendScriptGo() {
   window.open(sc.url, "_blank");  // no noopener: the script on Moodle's page asks the system through this tab
 }
 
-const SEND_POLL_MS = 2000;
 // Moodle's page may not connect to this computer (Content-Security-Policy), so the script there asks through this
 // tab (website/app.js, the same listener): only Moodle's page, only the four addresses of the script upload
 // (NM.relayAsk), and the server checks the run's token

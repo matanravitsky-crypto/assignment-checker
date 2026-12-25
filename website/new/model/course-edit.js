@@ -64,7 +64,7 @@ export function addLanding(state, sel, res) {
   return { ...sel, year: c.year, semester: c.semester, courseId: c.id, assignmentId: first ? first.id : null, picking: !first };
 }
 export const addToast = (res) => (res.createdCourse ? `הקורס נפתח, עם ${res.count} מטלות` : `נוספו ${(res.created || []).length} מטלות`);
-// ---------- "עריכת קורסים": a course in chosen years and semesters, assignments that only grow (Matan, 2026-12-23) ----------
+// "עריכת קורסים": a course in chosen years and semesters, assignments that only grow (Matan, 2026-12-23).
 // The window of "הוספה" grown into a grid: a cell per year × semester, each ticked cell is one POST api/course in the shape
 // addBody gives for one period. form: {course ("" | "__new" | a name), title, name, cells: {"<year>/<sem>": true},
 // count (all ticked cells), over: {"<year>/<sem>": n} (one cell's own count), start ("0" | "1" | null)}

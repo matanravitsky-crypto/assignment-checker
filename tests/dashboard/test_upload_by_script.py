@@ -422,7 +422,7 @@ def test_the_check_alone_reads_and_uploads_nothing(root, server):
 
 def test_with_a_permissions_list_the_script_is_still_let_in_by_its_token_alone(root, server, monkeypatch):
     """With a permissions list on (dashboard/permissions.py), the script's questions still come with no sign-in key: from
-    Moodle's page, or passed on by the site's tab (website/app.js and website/new/app.js, the "message" listener, which
+    Moodle's page, or passed on by the site's tab (website/app.js and website/new/screens/review/upload-run.js, the "message" listener, which
     send no X-Session). The run's token is their key, as for the POSTs worksheet and result that never reach the gate."""
     from dashboard import auth, permissions
     from moodle import access

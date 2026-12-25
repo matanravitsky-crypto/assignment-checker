@@ -15,7 +15,8 @@ import { copyText, healthBlock, PASTE_STEPS } from "../parts/by-script.js";
 import { chooseView } from "../parts/choose.js";
 import { runsOf } from "../parts/runs.js";
 
-// ---------- שלב 1: משיכת הגשות ----------
+const PULL_POLL_MS = 1000;
+
 // "כמה הגשות למשוך" (website/app.js pullPickHTML): the first ones of Moodle's table that have a submission
 const PULL_CHIPS = [10, 25, 50, 100];
 const pullGoLabel = () => (S.pull.limit > 0 ? `משוך ${S.pull.limit}` : "משוך הכול");
@@ -254,7 +255,6 @@ function pullView() {
     ${n.pulled && !run ? `<div class="row-end"><a class="btn primary" href="#rubric">${ICON.check}לשלב הבא: המחוון ←</a></div>` : ""}</div>`;
 }
 
-const PULL_POLL_MS = 1000;
 // "משוך" of the pick: the flow keeps how many, and the pick starts again from "הכול"
 function pullPicked() {
   S.pull.pick = null;

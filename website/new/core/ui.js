@@ -5,7 +5,6 @@ import { esc } from "./html.js";
 import { ICON } from "./icons.js";
 import { S } from "./state.js";
 
-// ---------- תצוגה: עזרים משותפים ----------
 export const STAGES = [
   ["pull", "משיכת הגשות", "pull"],
   ["rubric", "יצירת מחוון", "rubric"],
@@ -36,4 +35,5 @@ export function runStepsHTML(label, steps) {
 export const blockBanner = (why) => (why ? `<div class="banner">${ICON.spin}<div>${esc(why)}</div></div>` : "");
 // an action that is not theirs (mayNot): one line on the page, where its buttons are
 export const denyBanner = (why) => (why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : "");
+// a yes counts only this long after its question was shown: a double click on the button before it is not an answer
 export const YES_WAIT_MS = 600;

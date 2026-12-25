@@ -14,7 +14,7 @@ import { rbDraftHTML, rbStepFoot } from "./common.js";
 import { barHeight, rbDo } from "./engine.js";
 import { rmOpen } from "./remarks.js";
 
-// ---------- five sample works graded by the draft (rubric/samples.py; GET/POST api/new/rubric/samples; item 19) ----------
+// GET/POST api/new/rubric/samples (rubric/samples.py).
 // the results of the last run on this computer (by work number only); read when the phase shows and again when a run ends
 async function smLoad(A) {
   const keep = S.sm.aid === A.id;

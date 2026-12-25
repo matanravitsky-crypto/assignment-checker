@@ -9,7 +9,7 @@ import { person } from "../core/session.js";
 import { courses, period } from "../core/state.js";
 import { toast } from "../core/toast.js";
 
-// ---------- הרשאות: website/access.js in /new's look ----------
+// As website/access.js, in the look of the new interface.
 // The same calls and bodies (NA.access / accessChange / newCourse, built by NM.acc*), the same questions before a
 // change. Every click saves at once: no edit mode, no "save". The server decides (permissions.MANAGE, moodle/access.py):
 // the admin sees everyone, a course manager only the graders of their courses; what the server refuses, does not happen.

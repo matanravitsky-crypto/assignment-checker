@@ -14,7 +14,6 @@ import { folderHTML } from "./folder.js";
 import { hooks as copying } from "./copying.js";
 import { hooks as folder } from "./folder.js";
 
-// ---------- לוח הבקרה של הגשה ----------
 function homeView() {
   const A = cur(), c = course();
   if (!A || !c) return chooseView();

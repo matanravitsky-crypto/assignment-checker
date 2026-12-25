@@ -14,7 +14,7 @@ export const coursesOf = (state) => (state.courses || []).map((c) => ({
   assignments: (state.assignments || []).filter((a) => a.courseId === c.id),
 }));
 
-// ---------- years and semesters (#201), as the current site picks them (website/app.js: periodsList, viewPeriod,
+// years and semesters (#201), as the current site picks them (website/app.js: periodsList, viewPeriod,
 // renderPickers, goToPeriod, chooseHTML and the default of loadLocal). The selection is {courseId, assignmentId,
 // year, semester, picking, memory}: `picking` = after a move to a year or semester without what was open, the
 // pickers ask "יש לבחור…" and nothing is chosen for the person; `memory` = the course name and assignment number

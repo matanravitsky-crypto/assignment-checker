@@ -15,6 +15,5 @@ export const initials = (name) => String(name || "").split(/\s+/).filter(Boolean
 export const dots = (n, on, cap = 300) => Array.from({ length: Math.min(n, cap) }, (_, i) => `<i class="d ${i < on ? "on" : "off"}"></i>`).join("");
 export const num = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? "—" : String(Number(x)));
 
-// ---------- סטטיסטיקה (GET api/stats) והדוח לסגל (website/report.js) ----------
-// The numbers of the viewed assignment from the statistics database (stats/), never computed here; the usage line under them
+// the same, for a text with math in it: drawn by website/plain-math.js when it is there
 export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.mathReady(t), esc) : esc(t));

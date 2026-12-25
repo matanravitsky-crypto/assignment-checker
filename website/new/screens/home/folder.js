@@ -5,7 +5,7 @@ import { cur } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { panel } from "../../core/ui.js";
 
-// ---------- פתיחת התיקייה בסייר הקבצים של המחשב הזה (POST api/open) ----------
+// In the file browser of this computer (POST api/open).
 const FOLDER_SAID = { assignment: "נפתחה תיקיית ההגשה", inbox: "נפתחה תיקיית ההורדות", upload: "נפתחה תיקיית ההעלאה למודל" };
 export function folderHTML(A) {
   if (A.empty) return "";

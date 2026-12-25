@@ -10,7 +10,7 @@ import { toast } from "../../core/toast.js";
 import { rbDraftHTML, rbStepFoot } from "./common.js";
 import { rbDo } from "./engine.js";
 
-// ---------- dilemmas (rubric/dilemmas.py; GET/POST api/new/rubric/dilemmas) ----------
+// GET/POST api/new/rubric/dilemmas (rubric/dilemmas.py).
 async function dlLoad(A) {
   S.dl = { aid: A.id, data: null, error: "", loading: true, cards: {}, editing: null, mine: null };
   const D = S.dl;

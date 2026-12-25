@@ -11,7 +11,7 @@ import { cur, S } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { panel, YES_WAIT_MS } from "../core/ui.js";
 
-// ---------- שלמות הנתונים (GET api/integrity) והתיקון של האדמין (POST api/integrity/fix) ----------
+// GET api/integrity, and the admin's POST api/integrity/fix.
 // The banner shows when this assignment's report has problems (NM.integrityOf). "תיקון" asks the server what it would
 // change (dryRun), lists exactly that, and only "לתקן" changes it. The fix is the admin's: the others see it disabled
 export function integrityHTML(A) {

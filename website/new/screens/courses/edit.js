@@ -11,7 +11,7 @@ import { person } from "../../core/session.js";
 import { period, S, sel, setSel } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 
-// ---------- עריכת קורסים: קורס בשנים ובסמסטרים שנבחרו, ומטלות שרק גדלות (the logic is NM.edit*; it extends NM.add*) ----------
+// A course in chosen years and semesters, and assignments that only grow. The logic is NM.edit*, which extends NM.add*.
 // GET api/course/options and POST api/course are the admin's on the server; the three buttons are disabled for the others
 // (ACT_THING). Names are made on the server (moodle/new_folders.py): here a person picks what exists or types a new course.
 // Every ticked cell is one POST api/course, sent one after another; a cell that fails does not stop the others

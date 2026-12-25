@@ -10,6 +10,9 @@ import { toast } from "../../core/toast.js";
 import { rmQueueAdd } from "../../parts/remark-queue.js";
 import { canPoints, workKey } from "../../parts/works.js";
 
+// The work right now, as the system has it: this page may show an older one (the state reloads every few seconds).
+// A change made on another work (regraded, saved somewhere else) is refused here, and the server refuses a mark that
+// moved since (`was`, website/app.js movedMarks). Returns true when saved.
 export async function saveWork(d, okMsg, remark) {
   const W = S.work, aid = W.aid, id = W.id, key = workKey(aid, id);
   W.busy = true; W.error = ""; W.notice = "";

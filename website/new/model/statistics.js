@@ -10,7 +10,7 @@ export const median = (xs) => {
   const s = [...xs].sort((p, q) => p - q), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-// ---------- the statistics screen and the lecturers' report (H2, H3) ----------
+// the statistics screen and the lecturers' report (H2, H3).
 // GET api/stats gives one entry per assignment of every semester (stats/compute.py: numbers only). An assignment's is the one
 // of its course id and folder: the same folder name in two semesters is two entries
 export const statsOf = (list, a) => ((list || []).find((s) => a && s.course === a.courseFolder && s.folder === a.folder)) || null;

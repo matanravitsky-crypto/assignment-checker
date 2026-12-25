@@ -10,7 +10,6 @@ import { myName, S } from "../core/state.js";
 
 const SETUP = "https://bodek-hacham.vercel.app/";
 
-// ---------- לפני הממשק: השם, או אין חיבור ----------
 const BRAND = `<div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 17l5 5 11-13" /></svg></span>
     <span class="brand-text"><strong>בודק חכם</strong><small>בדיקה אוטומטית של תרגילי בית</small></span></div>`;
 function nameHTML() {

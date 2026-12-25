@@ -10,6 +10,8 @@ import { store } from "../core/store.js";
 import { toast } from "../core/toast.js";
 import { sleep } from "../core/wait.js";
 
+const GRADE_POLL_MS = 2000;
+
 export const savedGrade = () => ({ claude: store.get("claude", null), instr: store.get("instr.grade", null) });
 
 // One run of an assignment at a time (website/app.js stageButton: state.run[A.id]): what runs now for it on this
@@ -20,7 +22,6 @@ export const runsOf = (A) => ({
   upload: !!(S.up.job && S.up.job.running && upJobHere(A)) || (S.up.busy && S.up.aid === A.id),
 });
 
-// ---------- שלב 3: בדיקה וציון ----------
 // The grading run of this computer (GET api/grade; at load, `grading` of api/state): one at a time, of one assignment
 export const gradeRunOf = (A) => { const j = S.grade.job; return j && j.running && A && j.course === A.courseFolder && j.assignment === A.folder ? j : null; };
 export const otherGradeRun = (A) => !!(S.grade.job && S.grade.job.running) && !gradeRunOf(A);
@@ -48,8 +49,6 @@ export async function followGrade() {
   if (job && !job.running) { const end = NM.gradeEnd(job); toast(end.text, end.warn ? ICON.warn : ICON.check); }
 }
 export const upJobHere = (A) => NM.sendFor(S.up.job, A);
-
-const GRADE_POLL_MS = 2000;
 
 export const hooks = {
   // a grading run of this computer that began before this page (or in the current site): follow it

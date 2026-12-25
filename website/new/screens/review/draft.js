@@ -3,7 +3,6 @@ import * as NM from "../../model/index.js";
 import { asg, S } from "../../core/state.js";
 import { workKey } from "../../parts/works.js";
 
-// ---------- עבודה אחת: הדפים עם הסימונים, ההערות ליד כל דף, והציון בצד ----------
 // S.work: {aid, id, ids (the filtered list it was opened from), edit, placing, sel, busy, error, notice, base}
 // edit: the note being edited, {key: "m<i>", i, text, deduct} or a note of my own {key: "new", add: {page, x0..y1}, text, qi, deduct}
 // base: NM.subSig of the work when a change began. A save goes out only while the work is still that work.

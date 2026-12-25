@@ -31,7 +31,7 @@ MAX_LINE, MAX_NOTE = 1000, 300
 
 YES_NO = {True: "כן", False: "לא"}
 # The settings Claude may name, each with the values course_settings.save takes, and the words the page shows for them
-# (website/new/app.js, the settings tab). The Moodle mode alone, never its fixed number or table: those are typed on the page
+# (website/new/screens/course-settings/form.js). The Moodle mode alone, never its fixed number or table: those are typed on the page
 KNOWN: dict[str, tuple[str, dict]] = {
     "level": ("רמת הבדיקה", {"lenient": "מקלה", "normal": "רגילה", "strict": "מחמירה"}),
     "ignore.calc": ("להתעלם מטעויות חישוב", YES_NO),

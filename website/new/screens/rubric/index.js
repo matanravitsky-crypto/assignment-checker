@@ -38,7 +38,6 @@ import { hooks as files } from "./files.js";
 // grading/grade.py RUBRIC_RULE, as the current site says it (website/app.js RUBRIC_RULE)
 const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המחוון של המטלה: לכל שאלה הניקוד שלה במחוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מחוון אין ציונים.";
 
-// ---------- שלב 2: המחוון, המכוון של המרצה וההנחיות לבדיקה (website/app.js gradeInstr) ----------
 // what the grading of this assignment reads: the rubric (read only, from Assignment details.json), its PDF, the
 // lecturer's official key (saved here for the whole team), and the instructions and Claude settings kept in this
 // browser in the current site's keys. Building a rubric stays in the current site's way (the design's part 6)

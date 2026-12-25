@@ -4,47 +4,88 @@
 אומר "להעביר". עד אז מגיעים אליו רק אם מקלידים `/new/` אחרי הכתובת של המערכת במחשב (למשל `http://localhost:8765/new/`).
 האתר הנוכחי לא השתנה.
 
-## מה יש כאן
+הדף הזה הוא המפה: מה נמצא איפה, מי מדבר עם מי, ואיפה מוסיפים דבר חדש. מה כל מסך עושה ומה הכללים שלו: [SCREENS.md](SCREENS.md).
+
+## המפה
+
+העמוד הוא מודולים של JavaScript (ES modules), בלי בנייה ובלי ספריות: `index.html` טוען את `main.js`, והוא את כל השאר.
+כל שכבה משתמשת רק בעצמה ובמה שמתחתיה:
+
+```
+main.js        רושם את כל המסכים ומתחיל. הקובץ היחיד שקורה בו משהו כשטוענים אותו
+  screens/     תיקייה או קובץ לכל עמוד. מסך לא מכיר מסך אחר
+    parts/     מה שיותר ממסך אחד מראה או עושה
+      core/    מה שכל עמוד צריך: המצב, הציור, המאזינים, הרישום, הטעינה מהשרת
+        api.js   כל קריאה לשרת (NA). אין fetch בשום מקום אחר
+          model/ הלוגיקה (NM): חישובים, מילים ובדיקות, בלי דפדפן ובלי שרת
+```
+
+| שלב בעבודה | מסך | קוד | לוגיקה (`model/`) | שרת |
+|---|---|---|---|---|
+| כניסה, שם, "אין חיבור" | לפני הכול | `screens/gate.js` | `people` | `/api/health`, `/api/me` |
+| הקורסים שלי, ההגשות של קורס, עריכת קורסים | `#courses`, `#course` | `screens/courses/`, `parts/choose.js` | `courses`, `course-edit` | `/api/state`, `/api/course` |
+| לוח הבקרה של הגשה | `#home` | `screens/home/`, `parts/integrity.js` | `assignments`, `activity`, `copying`, `integrity` | `/api/copying`, `/api/open`, `/api/integrity` |
+| פרטי המטלה, הדף והפתרון | `#details` | `screens/details.js` | `details` | `/api/new/details` (`new_details.py`), `/api/new/material` (`new_material.py`) |
+| **1** משיכה | `#pull` | `screens/pull.js`, `parts/by-script.js` | `pull` | `/api/pull`, `/api/tasks` |
+| **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב) | `rubric/` (אותם שמות), `official-key`, `wording` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key`, `/api/reference` |
+| **3** בדיקה | `#grade` | `screens/grade/`, `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
+| **4** סקירה והעלאה | `#review` | `screens/review/` (עבודה: `work`, `note`, `first`, `save`; העלאה: `upload-*`) | `review`, `first-grade`, `questions`, `upload` | `/api/review`, `/api/new/reviewed`, `/api/pages`, `/api/upload*`, `/api/grades*` |
+| הגדרות הקורס, "במילים שלי" | `#course-settings`, `#course-free` | `screens/course-settings/`, `parts/course-policy.js` | `course-settings`, `moodle-grade`, `understand`, `rubric/learned` | `/api/new/course-settings*` (`new_api.py`, `new_understand.py`), `/api/new/rubric/learned` |
+| סטטיסטיקה והדוח לסגל | `#stats` | `screens/stats.js`, `parts/report.js` | `statistics` | `/api/stats`, `/api/report` |
+| הרשאות | `#access` | `screens/access.js` | `access`, `permissions` | `/api/access` |
+| סנכרון | הסרגל העליון | `screens/sync.js` | `sync` | `/api/refresh` |
+
+הקבצים שב-`dashboard/` רשומים ב-[`dashboard/README.md`](../../dashboard/README.md), וההרשאה של כל כתובת ב-`dashboard/permissions.py`.
+שלושה קבצים של האתר הנוכחי נטענים לפני המודולים ונשארים שלו: `/auth.js` (הכניסה, `window.BodekAuth`), `/plain-math.js` ו-`/report.js`.
+
+### `core/`: מה שכל עמוד צריך
 
 | קובץ | מה הוא עושה |
 |---|---|
-| `index.html`, `new.css` | המסגרת והמראה |
-| `app.js` | המסכים. אובייקט מצב אחד (`S`) ומאזין אחד, ומסלולים לפי ה-hash: `#courses` (הקורסים שלי, ברירת המחדל), `#course` (ההגשות של הקורס), `#home` (לוח בקרה), `#pull` (משיכה), `#rubric` (מחוון), `#grade` (בדיקה), `#review` (בדיקה ידנית), `#course-settings` ו-`#course-free` (הגדרות הקורס) |
-| `model.js` | לוגיקה טהורה בלי דפדפן (`window.NM`). נבדקת ב-Node ב-`tests/new_ui/model_test.js` |
-| `api.js` | המקום היחיד שמדבר עם השרת (`window.NA`). נבדק ב-Node ב-`tests/new_ui/api_test.js` |
+| `state.js` | `S`, אובייקט המצב האחד של העמוד. **כל** מה שהעמוד זוכר רשום שם, לפי מסך, וגם מה פתוח עכשיו (`cur()`, `course()`) |
+| `registry.js` | איך הליבה מגיעה למסכים בלי להכיר אותם: כל קובץ עם כפתורים נותן `hooks`, והליבה שואלת אותם. **רשימת ה-hooks וההסבר לכל אחד בראש הקובץ** |
+| `router.js` | `render()`: מצייר את הכול מחדש מתוך `S`, ושומר על הסמן ועל מקום הגלילה. קוראים לו אחרי כל שינוי ב-`S` |
+| `events.js` | מאזין אחד לכל סוג אירוע, על כל הדף. לחיצה על `data-act="x"` מגיעה ל-`acts.x` של מי שרשם אותו |
+| `loading.js`, `health.js` | המצב מהשרת, הכניסה שלפניו, והשאלה "משהו השתנה?" כל 5 שניות |
+| `session.js` | מי מחובר ומה מותר לו (`mayNot`, `gate`) |
+| `nav.js`, `topbar.js` | המסגרת: תפריט, בוררי השנה, הסמסטר, הקורס והמטלה |
+| `ui.js`, `html.js`, `icons.js`, `toast.js`, `help.js`, `help-texts.js` | אבני הבניין של המסכים; `esc` לכל טקסט מבחוץ; והטקסטים של "מה קורה כאן" |
+| `store.js`, `wait.js` | מה שנשמר בדפדפן הזה (אותם מפתחות של האתר הנוכחי), והמתנה בלולאות |
+
+### מה קורה בלחיצה
+
+`<button data-act="grade-go">` ← `core/events.js` ← `acts["grade-go"]` של `screens/grade/index.js` ← `gradeGo` ב-`run.js`: `NM.gradeBody(...)` מכין את הבקשה ← `NA.grade(...)` שולח ← `S` משתנה ← `render()`.
+
+## איך מוסיפים
+
+- **כפתור**: `data-act="שם"` ב-HTML ו-`acts: { "שם"() {...} }` ב-`hooks` של אותו קובץ. אם הוא משנה משהו בשרת, גם שורה ב-`ACT_THING` (`model/permissions.js`), כדי שיהיה כבוי עם הסבר למי שאין לו הרשאה.
+- **עמוד**: קובץ או תיקייה ב-`screens/`, `hooks.views`, ושורה ב-`main.js` (וב-`core/nav.js`, אם הוא בתפריט).
+- **קריאה לשרת**: פונקציה ב-`api.js`, ובשרת שורה ב-`dashboard/new_api.py` או `new_rubric.py` ובשתי הטבלאות של `permissions.py`.
+- **חישוב, מילים, בדיקת טופס**: פונקציה ב-`model/`, שמה ב-`model/index.js`, ובדיקה בקובץ עם אותו שם ב-`tests/new_ui/model/`.
+- **משהו ששני מסכים צריכים**: `parts/`. מסך לא מייבא ממסך אחר.
+- **דבר שהעמוד זוכר**: שורה ב-`core/state.js`, אצל המסך שלו.
+
+`tests/new_ui/modules_test.mjs` נכשל כשאחד הכללים נשבר: ייבוא כלפי מעלה, בין מסכים או במעגל; כפתור בלי מי שעונה לו או עם שניים;
+`NM.x`, `NA.x` או `S.x` שלא קיימים; `fetch` מחוץ ל-`api.js`; דפדפן בתוך `model/`; קובץ שאיש לא משתמש בו; או קובץ של יותר מ-330 שורות.
+
+## בדיקות
+
+| | |
+|---|---|
+| `tests/new_ui/model/x_test.mjs` | הלוגיקה של `model/x.js`. להריץ אחת: `node tests/new_ui/model/review_test.mjs` |
+| `tests/new_ui/api_test.mjs` | מה בדיוק נשלח לשרת ומה חוזר |
+| `tests/new_ui/screens_test.mjs`, `modules_test.mjs` | מה חייב להיות כתוב במסכים, ומבנה הקבצים |
+| `tests/new_ui/test_model.py` | מריץ את כולן ב-pytest |
+| `tests/new_ui/serve.py`, `fake_folder.py` | שרת ותיקייה מומצאים, לראות את העמוד בלי נתונים אמיתיים (למטה) |
+| `tests/dashboard/new_rubric/`, `test_new_*.py` | צד השרת |
 
 ## ממשק
 
 | | |
 |---|---|
-| **נכנס** | נקודות הקצה הקיימות של השרת המקומי, ובנוסף `/api/new/reviewed`, `/api/new/course-settings`, `/api/new/course-settings/understand`, `/api/new/regrade`, `/api/new/details`, `/api/new/material` (`dashboard/new_api.py`) ו-`/api/new/rubric*`, `/api/new/tex*` (`dashboard/new_rubric.py`; המסלולים והתפקיד של כל אחד: `dashboard/README.md`, "ה-API של השרת") |
+| **נכנס** | נקודות הקצה הקיימות של השרת המקומי, ובנוסף `/api/new/reviewed`, `/api/new/course-settings`, `/api/new/course-settings/understand`, `/api/new/regrade`, `/api/new/details`, `/api/new/material` (`dashboard/new_api.py`) ו-`/api/new/rubric*`, `/api/new/tex*` (`dashboard/new_rubric*.py`; המסלולים והתפקיד של כל אחד: `dashboard/README.md`, "ה-API של השרת") |
 | **יוצא** | הכול דרך השרת: עריכת ציונים ב-`/api/review`; מי עבר על מה (`Who reviewed what/<name>.json` בתיקיית המטלה); הגדרות הקורס (`<year>/<semester>/<course>/Course settings/<name>.json`, של הסמסטר); תפיסת עבודות (claims); הרצות בדיקה; מחוון: טיוטה (`פדגוגי/Working notes/Draft/`), `Dilemmas.json`, הערות על המחוון (`Rubric remarks/<name>.json`), מסירה ל-`פדגוגי/`, חבילת סקיל בתיקיית הקורס, הצעות לכללי הקורס (`<קורס>/Learned rule proposals/<name>.json`), וכלל חדש בהגדרות הקורס; עמודי הסטודנטים של בנייה ועבודות לדוגמה נשארים במחשב הזה (`~/.rubric-work/`), לא בתיקייה המשותפת; משיכה והחזרה למודל בסקריפט שהאדם מדביק במודל אחרי ה"כן" שלו |
-| **שנים וסמסטרים** | כמו באתר הנוכחי (#201): בסרגל העליון שנה, סמסטר, קורס ומטלה (`NM.pickers`). השנים מהישנה לחדשה, בסמסטר תמיד א׳/ב׳/קיץ, והדף נפתח במטלה של המשיכה האחרונה (`NM.settle`). מעבר לשנה או לסמסטר נשאר באותו קורס ובאותו מספר מטלה אם הם שם, ואם לא הבוררים כותבים "יש לבחור…" (`NM.goToPeriod`). קורס נקרא בכל מקום במזהה שלו, `2026-2027/A/Linear Algebra` (`folder` ב-`/api/state`), וגם ב-`/api/new/*`: השרת מקבל רק מזהה כפי שהמצב כותב אותו, של תיקיית קורס שקיימת. ההרשאות לפי שם הקורס, בכל הסמסטרים (`NM.courseName`) |
-| **בדיקה חוזרת** | `/api/new/regrade` (`can:grade`; GET: תור הבדיקה הידנית, POST: בדיקה חדשה של עבודות מסוימות, 202). בעבודה שנפתחה בסקירה, "לבדוק שוב עם Claude" (`NM.regradable`); בראש הסקירה, "בדוק שוב את כל התור (N)" אחרי אישור, וגם עבודות שבודקים אחרים לקחו נשארות רשומות עליהם. עבודה שאושרה לא נבדקת שוב, ועבודה שבודק אחר לקח נבדקת שוב רק מהתור. אחרי ההפעלה עוקבים כמו ב"בדוק" |
-| **פרטי המטלה (השרת)** | `/api/new/details` (`dashboard/new_details.py`; קריאה לכל מי שנכנס, שמירה `can:rubric`): השאלות, כללי ההגשה, הציון המרבי והניקוד לכל סעיף, ב-`Assignment details.json` שהבדיקה קוראת. השמירה נדחית כשבדיקה של המטלה רצה במחשב הזה (409, לפני הכול). ניקוד נכתב (`rubric.questions`) רק כשאין מכוון ואין מחוון בתיקייה הפדגוגית (`key`, `pedagogyRubric`): עם אחד מהם הוא לקריאה בלבד, ו-`points[i].from` אומר מאיפה הבדיקה לוקחת כל מספר; כשגם בפרטי המטלה יש `rubric.questions`, גם הסעיפים משתנים שם ולא כאן. סעיף שיש לו במחוון קריטריונים או הורדות לא נמחק בשקט (400 עם שמות הסעיפים). אחרי שעבודות נבדקו הסעיפים לא משתנים, וניקוד או ציון מרבי משתנים רק כשמאשרים את מספר העבודות שנבדקו (`ack`; שום עבודה לא נבדקת מחדש). כששינוי של ניקוד או של ציון מרבי משאיר סכום ששונה מהציון המרבי, הציון מחושב באופן יחסי (נקודות שהתקבלו חלקי הסכום, כפול המרבי), ולכן נשמר רק עם `sumAck`. המסך `#details` נבנה עליו |
-| **דף תרגילים ופתרון רשמי (השרת)** | `/api/new/material` (`dashboard/new_material.py`; קריאה לכל מי שנכנס, העלאה `can:rubric`): `kind: "sheet"` שומר `Exercise sheet N - נושא.pdf` בתיקייה הפדגוגית (הבדיקה לא קוראת אותו, ולכן מותר גם בזמן בדיקה), `kind: "solution"` שומר את `Official solution.pdf` שהבדיקה כן קוראת, אופציונלית חתוך לעמודים (`pages`), ונדחה ב-409 כשבדיקה של המטלה רצה כאן. רק PDF (קובץ `.md`/`.txt` נדחה: הוא היה נשלח ל-Claude עם כל עבודה). קובץ שהוחלף עובר ל-`Earlier material/<תאריך ושעה>/` ושום דבר לא נמחק |
-| **פרטי המטלה (המסך)** | `#details`, מקושר מלוח הבקרה ומעמוד המחוון: הסעיפים (דף ומספרים), כללי ההגשה, הציון המרבי, הניקוד לכל סעיף (לקריאה בלבד כשיש מכוון או מחוון בפדגוגי, עם הסיבה של השרת), והעלאת דף התרגיל והפתרון הרשמי (עמודים כמו `1-3, 7`). `NM.detailsBody` שולח רק מה ששונה, ו-`sumAck` רק אחרי שהאדם סימן את הודעת הציון היחסי; 409 `needsAck` נשאל ונשלח שוב עם `ack`. `NM.materialsReady` נותן ל-Plan B מה עוד חסר. מי שאין לו `can:rubric` רואה את הכפתורים כבויים (`MAY.material`) |
-| **מצב המחוון** | בעמוד המחוון (`#rubric`), פאנל לפי שלב (`NA.rubric` = `GET /api/new/rubric`, `NM.rubricPhase`: `start`, `importing`, `building`, `interrupted`, `elsewhere`, `dilemmas`, `samples`, `approve`, `publishing`, `delivered`, `approved`; `RUBRIC_PHASES` ב-`app.js`) עם ארבעת השלבים (`NM.rubricSteps`) ו"מה קורה כאן" (`LG`) לכל שלב. `start`: רשימת החומרים (`NM.startItems`; מה שחסר מקושר ל-`#details` או ל-`#pull`), כמה עבודות לתת לוועדה (`NM.buildDefaultY`: 30, וכולן כשיש פחות מ-50), העלות לפני ה"כן", ויבוא מחוון קיים. `building` ו-`importing`: התקדמות ועצירה; `interrupted`: "נעצר" עם "להמשיך מאיפה שנעצר" או זריקת הטיוטה (השרת הופעל מחדש באמצע); `elsewhere`: מי בונה ומאז מתי (`NM.lockLine`). `dilemmas`: כרטיסים עם הכרעה (בסעיף, בכל המטלה או "נוגע לכל הקורס"), הכרעות קודמות ודילמה משלי. `samples`: 5 עבודות לדוגמה לפי הטיוטה, עם העלות לפני ה"כן" ו"הערה למחוון" מכל עבודה. `approve`: עורך הטבלה (`NA.rubricTable`; סך שאלה שהשתנה מראה כמה עבודות נבדקו בניקוד הישן), פאנל הערות על המחוון וכינוס הוועדה (סבב, ואז סימון התיקונים שמקבלים), פאנל MiKTeX (`NA.tex`: מצב, בדיקה, התקנה אחרי "כן"), ו"אישור המחוון ובניית סקיל הבדיקה" (חסום כשהטיוטה עוד מסתנכרנת ממחשב אחר: `draft.syncing`, `NM.SYNCING_LINE`); "זריקת הטיוטה" שואלת קודם ואומרת כמה הערות שטופלו בסבבים שלה יחזרו להיות פתוחות (`NM.discardAsk`; השרת עונה `reopened`). כל כפתור פעולה של המסך כבוי למי שאין לו ההרשאה של הנתיב שלו (`NM.ACT_THING`: `build` = `can:rubric`, הערה על המחוון = `review`). `publishing`/`delivered`/`approved`: מסירה, הסקיל (גרסה, "מאחור" מול המחוון, "לבנות שוב"), "פתיחה לעריכה", וכיול מעבודות שנבדקו (`NA.rubricCalibrate`: אחרי 50 עבודות של המחוון הנוכחי, או כולן; ההצעות מגיעות לדילמות; שורה אחת על עבודות שנבדקו לפני שהמחוון נמסר מהאתר ולכן אינן נספרות, `NM.calibrationUncounted`). **בעמוד הבדיקה** (`#grade`): "N עבודות לא מאושרות נבדקו במחוון קודם" (`NA.rubricStale`, `NM`), עם "לבדוק שוב N" רק לעבודות שלי והפנויות ורק אחרי "כן" (`/api/new/regrade`), ואלה שבלי טביעה בנפרד. **בהגדרות הקורס** (`#course-settings`): "הצעות לכללים" (`csLearnedHTML`, `NA.learned`): "להוסיף לכללים" או "לא עכשיו" רק למנהל הקורס (`manage:course`), לאחרים מוסתר עם הסבר (`NM.denied`) |
-| **העתקות** | בלוח הבקרה של מטלה, הלחצן "בדוק העתקות" (`/api/copying`, `can:grade`, בלי Claude ובלי טוקנים, אף פעם לא אוטומטי): הזוגות החשודים (`NM.copyingView`, `NM.COPY_KIND`), ובמטלה שהציון במודל שלה לפי מה שהוגש, אזהרה שאף עבודה לא מאופסת בגלל העתקה עד שהבדיקה רצה |
-| **סנכרון, פתיחת התיקייה ושלמות הנתונים** | בסרגל העליון "סנכרון" (`/api/refresh`: מה השתנה בכל הגשה ומה OneDrive אומר, `NM.syncLines`); בלוח של מטלה "פתיחת התיקייה" (`/api/open`, צוות) ובאנר שלמות הנתונים (`/api/integrity`, ⚠ גם בטבלת הקורס) עם "תיקון" של האדמין בלבד: קודם מה ישתנה (`dryRun`), ורק אחרי "לתקן" הוא משתנה (`/api/integrity/fix`, `NM.admin`) |
-| **עריכת קורסים** | בעמוד "הקורסים שלי", לחצן "עריכת קורסים" / "סיום עריכה" (אדמין בשרת; לאחרים מושבת עם הסיבה): כרטיס "+ הוספת קורס" ועט "עריכה" בכל כרטיס פותחים חלון קורס: קורס קיים או חדש, טבלת שנים × סמסטרים (`NM.editCheck`, `NM.editBodies`), ומספר מטלות שרק גדל; כל תא מסומן הוא קריאה אחת של `POST api/course` (`GET api/course/options` בונה את החלון), בזו אחר זו, והתוצאה לכל תא. "קורס חדש" במסך ההרשאות נפתח בשנה ובסמסטר שרואים (`NM.accCourseBody(c, period)`) |
-| **עלות, הערות מוכנות ויומן פעילות** | בבית ובבדיקה שורת העלות (`state.usage`, `NM.usageLine`; שווה ערך ל-API, לא חיוב); בטופס הוספת הערה בעבודה, הערות מוכנות לסעיף (`NM.readyComments`, כמו באתר הנוכחי: המחוון, הנפוצות, של Claude), ובבית "יומן פעילות" (`NM.activity`, 10 אחרונות ו"הכול") |
-| **סטטיסטיקה והדוח לסגל** | `#stats`: המספרים של ההגשה (`GET api/stats`, `NM.statsOf/statsTiles/histBars/topMistakes`) ושורת העלות, ו"הפקת דוח לסגל" (גם בבית) שפותחת את חלון הדוח של האתר הנוכחי (`report.js`, `NA.reportCtx`); בלי `can:reports` הכפתור כבוי עם הסבר |
-| **נוסח השאלות והפתרונות** | בעמוד המחוון, לוח מקופל (`GET/POST api/reference`, `NA.reference/saveReference`, `NM.refRows/refField`): נוסח השאלה, התשובה הסופית והפתרון של כל סעיף כפי שהבדיקה הידנית מציגה, עם עריכה של הצוות ו"חזרה לנוסח המרצה" (טקסט ריק); בלי `can:rubric` הכפתורים כבויים עם הסבר |
-| **בדיקה מול מודל והעברת המשיכה** | בחלון ההעלאה, "בדיקה מול מודל" (`NA.verifyStart`, `/api/upload/verify/start`, `can:return`): סקריפט שמדביקים בעמוד ההגשות של מודל קורא ממודל מה יש אצל כל סטודנט ומשווה למה שנשלח, בלי להעלות ובלי Claude; תוצאה "N מתוך M" אומרת לנקות את הסינון בטבלה במודל ולהריץ שוב (`NM.verifyAdvice`). בעמוד המשיכה, ליד "אחראי/ת על המשיכה": "העבר אליי" / "שחרר" (`NA.task`, `stage: "pull"`, `NM.pullOwner`) |
-| **רק הערות, בלי ציון** | הכרטיס האחרון ב"הציון שמתפרסם במודל" (`none` ב-`moodle/course_settings.py`): שום ציון לא עולה למודל (`grades.to_moodle` מרוקן כל שורה, והטבלה לא מדווחת עליהן כשגיאה), וה-PDF של עבודה שנבדקת אחרי השמירה יוצא בלי ציון ובלי נקודות (`grading/README.md`). מטלה עם `moodle_grade` משלה לא בכלל זה. לפני השמירה הדף אומר כמה עבודות שכבר נבדקו שומרות את דף הסיכום עם הציון (`NM.gradedBefore`): אין ציור מחדש של דף הסיכום לבד, הן משתנות כשבודקים אותן שוב. בחלון ההעלאה ובשורת הסיום, "הקורס מוגדר 'רק הערות': לא עולים ציונים למודל" (`NM.NO_GRADES_LINE`, `NM.feedbackOnly`), מההגדרות של הקורס ולא מהשרת |
-| **Claude, מה הבנת?** | ב"במילים שלי": `POST /api/new/course-settings/understand` (`dashboard/new_understand.py`, ההנחיה ב-`new_understand.md`; `can:rubric` כמו שמירת ההגדרות) שולח את הטקסט שבתיבה, גם לא שמור, ל-Claude Code של המחשב הזה (בלי כלים, בתיקייה זמנית ריקה, Sonnet). Claude רואה רק את הטקסט ואת ההגדרות שבדף והערכים שלהן, ואומר על כל שורה "כלל לבדיקה", "הגדרה" (הגדרה ← ערך, עם "להחיל" שמסמן אותה בטופס, `NM.applySetting`; בתוקף רק אחרי "שמור") או "לא ברור" עם הסבר (`NM.understandRows`). הגדרה שאינה בדיוק אחת מהדף, ואף פעם לא ניקוד או מחוון, חוזרת כ"לא ברור". שום דבר לא נשמר מהשאלה. כש-Claude Code לא מותקן או לא מחובר (`GET api/ready` של מטלה בקורס), הכפתור כבוי ואומר למה, עם קישור ללוח "המחשב הזה מוכן לבדיקה". בשרת הבדיקה התשובה היא "שרת בדיקה: ..." |
-| **מה הוגש** | בעבודה בדוקה של מטלה שהציון במודל שלה לפי מה שהוגש (`coursePolicy`): בלחצנים של כל שאלה (`NM.reviewHanded`) ובשורת "הציון שיעלה למודל", ונשמר ב"שמור מה הוגש" דרך `POST /api/review` הקיים (`submitted`), בלי נתיב חדש |
-| **כניסה והרשאות** | אותה כניסה ואותן הרשאות של האתר הנוכחי (`website/auth.js`, `dashboard/permissions.py`): מסך הכניסה לפני הכול, מפתח הכניסה בכל קריאה, ומה שאין עליו הרשאה מוסתר עם שורה שאומרת למה (`NM.denied`). צופה שלא רואה עבודות וציונים (`NM.sees`, כמו `access.allows`) מקבל בסקירה שורה אחת, ו-/new לא שואל בשבילו את `/api/new/reviewed`. ב-`permissions.py`: `/api/new/reviewed` (קריאה `sees:works`, "עברתי" `can:review`) ו-`/api/new/course-settings` (קריאה לכל מי שנכנס, שמירה `can:rubric`), כל אחד בקורסים שלו בלבד. להגדרות הקורס שולחים רק `course`: בקשה שיש בה `assignment` נדחית (400), כי השער קובע את הקורס לפי הקורס והמטלה יחד. מסך "הרשאות" (`#access`) כמו של האתר הנוכחי, רק לאדמין ולמנהל קורס |
-| **הסקריפט במודל** | הדף של מודל לא יכול לפנות למחשב הזה (Content-Security-Policy), אז סקריפט ההעלאה שואל דרך הלשונית של /new שפתחה את מודל (`postMessage`, כמו האתר הנוכחי מאז #199). לכן לשונית ההעלאה נפתחת בלי `noopener`. התשובה רק לעמוד של מודל (`moodleOrigin` מ-`/api/health`) ורק ל-`next|zip|result|worksheet` (`NM.relayAsk`), דרך `NA.scriptRelay` בלי מפתח כניסה: האסימון של הריצה הוא המפתח. כשכל העבודות כבר במודל ורק ציונים מחכים, חלון ההעלאה מציע "העלה N ציונים" (`/api/grades/start`) |
 | **תלוי ב** | `NA` → השרת על המחשב הזה. `BASE` מגיע מ-`baseFor`: `http://127.0.0.1:8765/` רק מהאתר הציבורי (`bodek-hacham.vercel.app`, המקור היחיד שהשרת מכניס), ו-`/` בכל מקום אחר (localhost, שרת הבדיקות, כתובת ברשת, תצוגה מקדימה של Vercel) |
-
-## מה ההגדרות של הקורס עושות מחוץ למסך
-
-- הבדיקה קוראת אותן (`grading/course_rules.py`); חבילת הסקיל של מחוון מקפיאה אותן.
-- הציון שעולה למודל נקבע לפי המצב של הקורס (`moodle/course_settings.moodle_grade`, דרך `grades.to_moodle`).
-- "רק הערות, בלי ציון" (`none`): שום ציון לא עולה למודל, והבדיקה מציירת את ה-PDF בלי ציון ובלי נקודות (`grades.feedback_only`).
-- קורס בלי הגדרות נבדק ונשלח בדיוק כמו קודם.
 
 ## לנסות בלי נתונים אמיתיים
 

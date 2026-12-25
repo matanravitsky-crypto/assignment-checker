@@ -11,7 +11,7 @@ import { maxOf, workKey } from "../../parts/works.js";
 import { curSub } from "./draft.js";
 import { saved } from "./save.js";
 
-// ---------- ציון ראשון: עבודה שעוד אין לה ניקוד לכל סעיף (website/app.js: הבדיקה הידנית, saveReview) ----------
+// A work with no points per question yet (website/app.js: the manual check, saveReview).
 // the form of a work, kept in S.first until saved: made from the work as it is (NM.firstDraft); one made on an older
 // version of the work and never touched is made again
 function firstOf(A, s) {

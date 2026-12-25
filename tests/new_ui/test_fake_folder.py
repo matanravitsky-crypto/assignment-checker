@@ -413,7 +413,8 @@ def test_copy_kinds_are_the_checks_kinds():
 
     node = shutil.which("node")
     assert node, "node is needed for the model tests"
-    r = subprocess.run([node, "-e", 'console.log(JSON.stringify(Object.keys(require("./website/new/model.js").COPY_KIND)))'],
+    r = subprocess.run([node, "--input-type=module", "-e",
+                        'import * as NM from "./website/new/model/index.js"; console.log(JSON.stringify(Object.keys(NM.COPY_KIND)))'],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == list(check.KIND_TEXT)
@@ -463,7 +464,8 @@ def test_reference_fields_are_reports():
 
     node = shutil.which("node")
     assert node, "node is needed for the model tests"
-    r = subprocess.run([node, "-e", 'console.log(JSON.stringify(require("./website/new/model.js").REF_FIELDS))'],
+    r = subprocess.run([node, "--input-type=module", "-e",
+                        'import * as NM from "./website/new/model/index.js"; console.log(JSON.stringify(NM.REF_FIELDS))'],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == list(report.REFERENCE_FIELDS)
@@ -507,26 +509,26 @@ def test_slot_0_has_a_sheet_and_a_solution(built, state):
 
 
 def _phase(r: dict) -> str:
-    """What website/new/model.js says the rubric screen shows for this state (the real NM.rubricPhase, in Node)."""
+    """What website/new/model/ says the rubric screen shows for this state (the real NM.rubricPhase, in Node)."""
     import shutil
     import subprocess
     node = shutil.which("node")
     if not node:
         pytest.skip("needs Node.js")
-    script = ("const NM = require(process.argv[1]); process.stdout.write(NM.rubricPhase(JSON.parse(process.argv[2])));")
-    out = subprocess.run([node, "-e", script, str(ROOT / "website" / "new" / "model.js"), json.dumps(r)],
+    script = 'import * as NM from "./website/new/model/index.js"; process.stdout.write(NM.rubricPhase(JSON.parse(process.argv[1])));'
+    out = subprocess.run([node, "--input-type=module", "-e", script, json.dumps(r)], cwd=ROOT,
                          capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     return out.stdout
 
 
 def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_start(built):
     """Plan B, Task 4: the made-up folder holds an approved rubric for Assignment 0 and none for Assignment 1."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_state
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("ASSIGNMENT_DATA", str(built))
         mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
-        a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
-        a1 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.PULLED)
+        a0 = new_rubric_state.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
+        a1 = new_rubric_state.state(built, built / fake_folder.LA_ID / fake_folder.PULLED)
     assert a0["file"]["md"] == "rendered" and a0["file"]["pdf"] is True and a0["file"]["approved"] is True
     assert a0["draft"] is None and a0["lock"] is None and a0["job"] is None and _phase(a0) == "approved"
     assert a0["materials"]["sheet"] == ["Exercise sheet 1 - Sets.pdf"] and a0["materials"]["solution"] == "Official solution.pdf"
@@ -541,12 +543,12 @@ def test_the_rubric_screen_shows_assignment_0_approved_and_assignment_1_as_a_sta
 def test_the_calibration_panel_is_disabled_for_assignment_0_and_enabled_for_assignment_3(built):
     """Plan B, Task 15: Assignment 0's works were graded before its rubric was delivered (none counts: "עוד 24 עבודות"); Assignment 3's
     rubric was approved first, so its 8 works, every submission it has, count and the panel's button is on."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_state
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("ASSIGNMENT_DATA", str(built))
         mp.setenv("RUBRIC_WORK", str(built.parent.parent / "rubric-work"))
-        a0 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
-        a3 = new_rubric.state(built, built / fake_folder.LA_ID / fake_folder.POLICY)
+        a0 = new_rubric_state.state(built, built / fake_folder.LA_ID / fake_folder.GRADED)
+        a3 = new_rubric_state.state(built, built / fake_folder.LA_ID / fake_folder.POLICY)
     # uncounted (Ruling F-minors b): the one work with no rubric_fp (UNKNOWN_FP, graded before notes carried one) and no delivery after it;
     # the others carry an older rubric's fingerprint, which is not "before the site"
     assert a0["calibration"] == {"graded": 0, "needed": fake_folder.N_GRADED, "ok": False, "cost": "≈ 15–25K טוקנים", "imported": False, "open": 0, "last": None,
@@ -584,7 +586,7 @@ def test_fake_role_answers_by_the_schema_and_the_merge_is_a_rubric_for_the_label
     assert [g["number"] for g in new["guesses"]] == ["0007", "0007"] and new["guesses"][0]["q"] == fake_folder.RUBRIC1[0]["label"]
     assert new["fixes"]
     assert fake_folder.fake_role("p", [], schemas.TEXT, model="m")["text"].strip()
-    assert "new_rubric.role = slow_role" in Path(serve.__file__).read_text(encoding="utf-8")
+    assert "new_rubric_jobs.role = slow_role" in Path(serve.__file__).read_text(encoding="utf-8")
 
 
 def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built):
@@ -602,7 +604,7 @@ def test_the_approved_rubric_of_assignment_0_is_the_one_the_skill_renders(built)
 def test_assignment_1_has_a_built_draft_the_table_editor_can_read_and_save(built, tmp_path, monkeypatch):
     """The made-up draft of Assignment 1 is a valid rubric.json for its own questions (the same points grading uses), rendered
     from it, and the test server's fake render writes the two files the real one does."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_draft
     from rubric import draft, edit
     a1 = built / fake_folder.LA_ID / fake_folder.PULLED
     monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
@@ -614,7 +616,7 @@ def test_assignment_1_has_a_built_draft_the_table_editor_can_read_and_save(built
     md = (draft.draft_dir(a1) / paths.RUBRIC_MD).read_text(encoding="utf-8")
     assert md == skill.load("render_md").render(r) and "rubric.json" in md[:600]
     assert not (draft.pedagogy_dir(a1) / paths.RUBRIC_MD).exists()                       # nothing delivered
-    assert new_rubric._table(built, a1)["rendered"] is True
+    assert new_rubric_draft.table(built, a1)["rendered"] is True
     md_file, pdf_file = serve.fake_render(r, tmp_path / "out")
     assert md_file.read_text(encoding="utf-8") == md and pdf_file.read_bytes().startswith(b"%PDF")
     assert "rubric_pdf.render = fake_render" in Path(serve.__file__).read_text(encoding="utf-8")
@@ -683,10 +685,10 @@ def test_assignment_1_has_two_sample_works_graded_by_its_draft(built, monkeypatc
 def test_assignment_0_has_a_published_skill_that_is_behind_its_rubric(built, monkeypatch):
     """The screen's "הסקיל מאחור": the package is in the made-up folder's own Grading skills, the skill in the temp tree (never
     ~/.claude/skills), and Rubric.md changed after the build."""
-    from dashboard import new_rubric
+    from dashboard import new_rubric_skill
     monkeypatch.setenv("ASSIGNMENT_DATA", str(built))
     a0 = built / fake_folder.LA_ID / fake_folder.GRADED
-    s = new_rubric.skill_state(a0)
+    s = new_rubric_skill.skill_state(a0)
     assert s["published"] is True and s["canPublish"] is True and "error" not in s
     (name,) = s["names"]
     assert s["behind"] == {name: ["פדגוגי/Rubric.md"]}
@@ -694,7 +696,7 @@ def test_assignment_0_has_a_published_skill_that_is_behind_its_rubric(built, mon
     installed = built.parent / "installed skills" / name
     assert (installed / "SKILL.md").is_file() and Path.home() / ".claude" not in installed.parents and built.parent in installed.parents
     # the other assignments have none, and a rebuild (what "לבנות שוב" does) catches the skill up
-    assert new_rubric.skill_state(built / fake_folder.LA_ID / fake_folder.PULLED)["published"] is False
+    assert new_rubric_skill.skill_state(built / fake_folder.LA_ID / fake_folder.PULLED)["published"] is False
     assert (a0 / paths.INFO).read_text(encoding="utf-8").count("grading_options") == 1
 
 
