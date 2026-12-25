@@ -135,7 +135,8 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
         q = json.loads(rubric.read_text(encoding="utf-8"))["questions"][0]["n"] if rubric else ""
         return {"guesses": [{"number": first, "q": q, "letter": "א", "text": "תשובה נכונה בלי נימוק: לא ברור כמה מורידים"},
                             {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?"}],
-                "fixes": ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]}
+                "fixes": [{"q": "", "letter": "", "text": "להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)",
+                           "options": ["חיתוך ריק בלי נימוק: מורידים 2 (נימוק חסר)", "חיתוך ריק בלי נימוק: הערה בלבד"]}]}
     return {"text": "# דוח\n- טעות נפוצה בסעיף א (0002)\n"}
 
 

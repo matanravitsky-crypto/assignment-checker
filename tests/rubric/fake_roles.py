@@ -94,7 +94,7 @@ class FakeRoles:
         self.findings = "# ממצאים\n- קבוצות 11 א: מחסיר איבר משותף, 3 מתוך 5\n"
         self.methods = "# דרכי פתרון\n- קבוצות 11 א: לפי ההגדרה\n"
         self.guesses: list[dict] | None = None
-        self.fixes = ["להוסיף שורת טעות: חיתוך ריק בלי נימוק (נימוק חסר, 2/3)"]
+        self.fixes: list | None = None
         self.round: dict | None = None
         self.imported: dict | None = None
         self.calibration: dict | None = None
@@ -152,5 +152,8 @@ class FakeRoles:
                  "options": ["תשובה נכונה בלי נימוק: מורידים 2", "תשובה נכונה בלי נימוק: הערה בלבד"]},
                 {"number": first, "q": q, "letter": "א", "text": "סימון של חיתוך במקום איחוד: טעות סימון או הבנה?",
                  "options": ["חיתוך במקום איחוד: מורידים 1 (סימון)", "חיתוך במקום איחוד: מורידים 3 (הבנה)", ""]}]
-            return {"guesses": copy.deepcopy(guesses), "fixes": list(self.fixes)}
+            fixes = self.fixes if self.fixes is not None else [
+                {"q": self.rubric["questions"][-1]["n"], "letter": "א", "text": "להוסיף שורת טעות: חיתוך ריק בלי נימוק",
+                 "options": ["חיתוך ריק בלי נימוק: מורידים 2 (נימוק חסר)", "חיתוך ריק בלי נימוק: הערה בלבד"]}]
+            return {"guesses": copy.deepcopy(guesses), "fixes": copy.deepcopy(fixes)}
         return {"text": self.texts.get(call.role, f"# {call.role}\n- טעות נפוצה בסעיף א (0002)\n")}

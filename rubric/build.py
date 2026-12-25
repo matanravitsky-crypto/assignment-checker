@@ -267,8 +267,9 @@ def _new_grader_answer(k: int) -> str:
             "whole instruction to a grader that stands on its own: what the student did and what it costs, such as "
             "\"בדיקה על וקטורי מיקום במקום על הפרשים: מורידים 2 (הבנה)\" and \"בדיקה על וקטורי מיקום במקום על הפרשים: הערה בלבד\"). "
             "The same question in several submissions is one item. `fixes`: the list \"תיקונים מוצעים למחוון\", only edits that no "
-            "guess of yours already asks about, one concrete edit per item, in Hebrew, at most 5. Both lists empty when you could grade every submission without guessing. Never write a "
-            "name, ID number or email.\n")
+            "guess of yours already asks about, at most 5, each with `q`, `letter`, `text` (one concrete edit, in Hebrew) and "
+            "`options` as above (what the grader would then do, the edit's own answer first). Both lists empty when you could "
+            "grade every submission without guessing. Never write a name, ID number or email.\n")
 
 
 # ---------- the run ----------
@@ -633,8 +634,12 @@ class _Run:
                                 "q": privacy.scrub(str(g.get("q") or ""), self.names).strip(),
                                 "letter": privacy.scrub(str(g.get("letter") or ""), self.names).strip(), "text": text,
                                 "options": self._options(g.get("options"))})
-        fixes = [t for t in (privacy.scrub(str(f), self.names).strip() for f in raw.get("fixes") or []
-                             if isinstance(f, str)) if t]
+        fixes = []
+        for f in raw.get("fixes") or []:
+            f = {"text": f} if isinstance(f, str) else f if isinstance(f, dict) else {}      # a string: an answer saved before 2026-12-25
+            q, letter, text = (privacy.scrub(str(f.get(k) or ""), self.names).strip() for k in ("q", "letter", "text"))
+            if text:
+                fixes.append({"q": q, "letter": letter, "text": text, "options": self._options(f.get("options"))})
         return {"guesses": guesses, "fixes": fixes}
 
     def _options(self, raw) -> list[str]:
@@ -662,13 +667,18 @@ class _Run:
 
     def _dilemmas(self, answer: dict, r: dict) -> list[dict]:
         """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף, `work` = העבודה שבה הוא עלה), עם ההכרעות
-        המוכנות שלו; כל תיקון מוצע הוא דילמה של כל המטלה."""
+        המוכנות שלו. תיקון מוצע בסעיף שיש בו ניחוש הוא אותה שאלה שוב: הוא נשאר בדוח של הבודק החדש ולא נשאל פעמיים."""
         placed = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
         seen = Counter(where for where, _ in placed)
         items = [{"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
                   "seen": seen[(q, letter)], "text": g["text"], "options": g.get("options") or [],
                   "work": g.get("number") or ""} for (q, letter), g in placed]
-        return items + [{"source": "new-grader", "text": fix} for fix in answer.get("fixes") or []]
+        for fix in answer.get("fixes") or []:
+            q, letter = self._place(r, fix.get("q") or "", fix.get("letter") or "")
+            if not (q and (q, letter) in seen):
+                items.append({"source": "new-grader", "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
+                              "text": fix["text"], "options": fix.get("options") or []})
+        return items
 
     # --- the draft
     def _to_draft(self, r: dict, rendered: bool) -> dict:
@@ -701,7 +711,8 @@ def _new_grader_md(chosen: list[str], answer: dict) -> str:
     if not guesses and not fixes:
         return "\n".join(out + ["בדק את כל העבודות בלי לנחש"]) + "\n"
     out += ["## ניחושים"] + [f"- {' '.join(x for x in (g['number'], g['q'], g['letter']) if x)}: {g['text']}"
-                             for g in guesses] + ["", "## תיקונים מוצעים למחוון"] + [f"- {f}" for f in fixes]
+                             for g in guesses] + ["", "## תיקונים מוצעים למחוון"] + [
+        f"- {' '.join(x for x in (f['q'], f['letter']) if x)}: {f['text']}" if f["q"] else f"- {f['text']}" for f in fixes]
     return "\n".join(out) + "\n"
 
 
@@ -774,7 +785,7 @@ def report(work: Path, r: dict) -> list[str]:
     listed = manifest.get("pages") or {}
     if isinstance(saved, dict):
         g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
-        lines.append(f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, הם עכשיו דילמות" if g or f
+        lines.append(f"הבודק החדש: {g} ניחושים ו-{f} תיקונים מוצעים, השאלות שעלו מהם הן עכשיו דילמות" if g or f
                      else "הבודק החדש בדק את המחוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
         lines.append(NO_NEW_GRADER)

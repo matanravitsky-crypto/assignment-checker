@@ -272,9 +272,11 @@ def test_a_build_with_a_fake_claude(ready, fake_roles, fake_render):
     assert "קבוצות 11: 50, קבוצות 12: 50" in by["solver"].prompt                       # the points line
     # the new grader's two guesses on one section are one section's dilemmas, each seen twice; its fix is one more
     items = dilemmas.read(a)
-    guesses = [i for i in items if i["section"]]
+    guesses = [i for i in items if i.get("work")]
     assert [i["section"] for i in guesses] == [{"q": LABELS[0], "letter": "א"}] * 2 and {i["seen"] for i in guesses} == {2}
     assert {i["source"] for i in items} == {"new-grader"} and len(items) == 3
+    [fix] = [i for i in items if i not in guesses]
+    assert fix["section"] == {"q": LABELS[1], "letter": "א"} and len(fix["options"]) == 2 and "work" not in fix
     assert all(len(i["options"]) == 2 and i["work"] in fresh for i in guesses) and "`options`" in ng.prompt      # each comes with decisions to choose from
     # the local work folder has what the skill's own run would have
     w = work.folder(MOODLE_ID)
@@ -317,6 +319,21 @@ def test_a_build_resumes_after_the_quota_ran_out(ready, fake_roles, fake_render,
                                         "merge", "new-grader"}
     assert len(sampled) == 1                                            # the sample is reused, not drawn again
     assert draft.read_state(a)["step"] == "dilemmas" and draft.read_state(a)["y"] == 12
+
+
+def test_a_fix_on_a_section_with_a_guess_is_not_asked_again(ready, fake_roles, fake_render):
+    fake_roles.guesses = [{"number": "0001", "q": LABELS[0], "letter": "א", "text": "בלי נימוק: כמה מורידים?", "options": ["מורידים 2", " ", "מורידים 2"]}]
+    fake_roles.fixes = [{"q": LABELS[0], "letter": "א", "text": "להוסיף שורה: בלי נימוק", "options": []},
+                        {"q": LABELS[1], "letter": "ת", "text": "להבהיר את שאלה 12", "options": ["כך", "אחרת", "שלישית", "רביעית"]},
+                        "תיקון מתשובה ישנה"]
+    a = ready(8)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    one, two, three = dilemmas.read(a)
+    assert one["text"] == "בלי נימוק: כמה מורידים?" and one["options"] == []         # one decision, twice, is not a choice
+    assert (two["q"], two["section"], two["options"]) == (LABELS[1], None, ["כך", "אחרת", "שלישית"])      # no such section
+    assert (three["q"], three["text"], three["options"]) == ("", "תיקון מתשובה ישנה", [])
+    report = (work.folder(MOODLE_ID) / "agents" / "new-grader.md").read_text(encoding="utf-8")
+    assert f"- {LABELS[0]} א: להוסיף שורה: בלי נימוק" in report                      # what is not asked again is still in the report
 
 
 def test_a_resume_with_another_y_is_refused(ready, fake_roles, fake_render, sampled):
@@ -493,7 +510,7 @@ def test_a_name_from_a_page_never_reaches_the_draft(ready, fake_roles, fake_rend
     fake_roles.findings = f"# ממצאים\n- {leak}\n"
     fake_roles.methods = f"# דרכי פתרון\n- כמו Dana Levi\n"
     fake_roles.guesses = [{"number": "0001", "q": LABELS[0], "letter": "א", "text": f"Dana Levi כתבה {ID_NUMBER}"}]
-    fake_roles.fixes = [f"לשאול את {EMAIL}"]
+    fake_roles.fixes = [{"q": "", "letter": "", "text": f"לשאול את {EMAIL}", "options": [f"כמו {EMAIL}", "Dana Levi"]}]
     build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
     d = draft.draft_dir(a)
     grader = (d / "Agents" / "grader-1.md").read_text(encoding="utf-8")

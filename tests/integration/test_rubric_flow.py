@@ -131,8 +131,8 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
     # ---- 2. decide one dilemma in its section (a note patch), the other for the whole course (a proposal) ----
     items = dilemmas.read(a)
     assert len(items) == 3 and all(i["source"] == "new-grader" and not i.get("decision") for i in items)
-    whole = next(i for i in items if not i.get("section"))
-    section, other = [i for i in items if i.get("section")][:2]
+    whole = next(i for i in items if not i.get("work"))             # a fix the new grader proposed, not a guess
+    section, other = [i for i in items if i.get("work")][:2]
     first = dilemmas.decide(a, section["id"], "מורידים 2 נקודות", "section", BY)
     assert first["decision"]["scope"] == "section" and first["applied"].startswith("הערה בסעיף")
     assert "מורידים 2 נקודות" in json.dumps(draft.read_rubric(a), ensure_ascii=False)         # a note patch on the section

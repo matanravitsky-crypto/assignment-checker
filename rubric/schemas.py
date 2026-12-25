@@ -45,7 +45,7 @@ RUBRIC = _object({"course": _STR, "code": _STR, "term": _STR, "date": _STR, "lec
 MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR})
 
 NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, "q": _STR, "letter": _STR, "text": _STR, "options": _list(_STR)})),
-                      "fixes": _list(_STR)})
+                      "fixes": _list(_object({"q": _STR, "letter": _STR, "text": _STR, "options": _list(_STR)}))})
 
 # a patch of a remark round: the shapes of scripts/apply_patches.py (rubric/patches.py ACTIONS); the fields of one action are the
 # ones it needs, so only q, letter and action are required here and `patches.apply_to_draft` checks the rest
