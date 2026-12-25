@@ -5,6 +5,7 @@ import csv
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -256,13 +257,20 @@ def test_the_quota_stops_the_run(assignment, built_draft, fake_ask):
     assert job.limit is True and samples.results(assignment) == []
 
 
-def test_the_samples_run_together_and_what_ended_before_the_quota_is_kept(assignment, built_draft, fake_ask):
-    together, calls = threading.Barrier(samples.N, timeout=20), []
+def test_the_first_sample_is_alone_and_the_rest_run_together(assignment, built_draft, fake_ask):
+    """The first call writes the assignment's material to Claude's cache; a call that leaves with it would write it again.
+    What ended before the quota is kept."""
+    together, calls = threading.Barrier(samples.N - 1, timeout=20), []
 
     def ask(req):
-        together.wait()                                                  # passes only when all of them are being graded at once
         calls.append(1)
-        if len(calls) == 2:
+        me = len(calls)
+        if me == 1:
+            time.sleep(0.3)
+            assert len(calls) == 1                                       # nobody started while the first one runs
+        else:
+            together.wait()                                              # passes only when all the rest are being graded at once
+        if me == 3:
             raise grade.GradingError("You've hit your usage limit")
         return fake_ask(req)
     job = Job("samples", "k")
@@ -270,6 +278,17 @@ def test_the_samples_run_together_and_what_ended_before_the_quota_is_kept(assign
         samples.run_samples(assignment, job, by="מתן", ask=ask, model="m")
     got = [r["number"] for r in samples.results(assignment)]
     assert job.limit is True and len(got) == 4 and got == sorted(got) == samples._run_of(assignment)["done"]
+
+
+def test_a_quota_that_ended_already_costs_one_call(assignment, built_draft):
+    calls = []
+
+    def ask(req):
+        calls.append(1)
+        raise grade.GradingError("You've hit your usage limit")
+    with pytest.raises(grade.ClaudeLimit):
+        samples.run_samples(assignment, Job("samples", "k"), by="מתן", ask=ask, model="m")
+    assert len(calls) == 1
 
 
 def test_a_stop_ends_the_run_after_the_work_that_runs(assignment, built_draft, fake_ask):

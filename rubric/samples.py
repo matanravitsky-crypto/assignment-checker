@@ -20,7 +20,9 @@
   הבדיקה של העבודות האלה בזמן הריצה.
 
 הריצה היא עבודת רקע משלה (`new_jobs`, סוג "samples"), בחוט שלה; היא לא כותבת לטיוטה ולא לוקחת את הנעילה שלה (רק קוראת),
-ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). העבודות נבדקות במקביל (`PARALLEL`). `job.stop` לא מתחיל
+ומסרבת כשמחשב אחר מחזיק את המטלה (`draft.Busy`). העבודה הראשונה נבדקת לבד והשאר אחריה ביחד
+(`PARALLEL`): היא כותבת את חומר המטלה למטמון של Claude, וכל עבודה שיוצאת יחד איתה הייתה כותבת אותו שוב
+(כמו `grade.first_alone` בבדיקה הרגילה). `job.stop` לא מתחיל
 עבודות חדשות, ומה שכבר רץ מסתיים ונשמר; המכסה של Claude עוצרת עם
 `grade.ClaudeLimit` (ו-`job.limit`), ומה שכבר נבדק נשאר.
 """
@@ -230,14 +232,32 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
     failure: Exception | None = None
     halt = threading.Event()                                       # the quota or a missing key: the works not started yet are not
 
+    alone, warmed = threading.Lock(), threading.Event()
+
     def one(n: str):
+        if not warmed.is_set():
+            with alone:
+                if not warmed.is_set():
+                    try:
+                        return graded(n)
+                    finally:
+                        warmed.set()
+        return graded(n)
+
+    def graded(n: str):
         if job.stop.is_set() or halt.is_set():
             return None
-        return grade.grade_offline(a_dir, n, ctx, ask=ask, model=model)
+        try:
+            return grade.grade_offline(a_dir, n, ctx, ask=ask, model=model)
+        except Exception as e:
+            if isinstance(e, grade.NoApiKey) or grade.is_limit(str(e)):
+                halt.set()                                         # here, before the works that waited for the first one start
+            raise
 
     def told() -> None:
         ready = len(run["done"]) + len(run["failed"])
-        job.step("grading", ready, total, f"בודקים {total} עבודות לפי הטיוטה, ביחד: {ready} מוכנות" if total > 1
+        job.step("grading", ready, total, (f"בודקים {total} עבודות לפי הטיוטה: {ready} מוכנות" + ("" if ready else ". הראשונה לבד, והשאר אחריה ביחד"))
+                 if total > 1
                  else f"בודקים את עבודה {numbers[0]} לפי הטיוטה")
     told()
     with ThreadPoolExecutor(max_workers=max(1, min(parallel, total))) as pool:
@@ -254,11 +274,9 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
                 atomic.write_atomic(out / f"{n}.pdf", marked)
                 run["done"] = [x for x in numbers if x in run["done"] or x == n]
             except grade.NoApiKey as e:
-                halt.set()
                 failure = failure or e
             except Exception as e:  # noqa: BLE001 - one work that failed does not stop the others (as in grade_assignment)
                 if grade.is_limit(str(e)):
-                    halt.set()
                     job.limit, failure = True, failure or e
                 else:
                     run["failed"][n] = privacy.scrub(str(e) or type(e).__name__, every.get(n, []))
