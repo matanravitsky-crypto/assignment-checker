@@ -181,7 +181,13 @@
   // ---------- the cost line, ready-made comments, the activity log (F8, G6, H4) ----------
   // dashboard/usage.summary as the state carries it ({costUsd, runs, ...}) or null: one line, said once on the home and grade pages.
   // The figure is an API equivalent: grading runs on the person's own subscription and is not billed
-  const usageLine = (u) => (u ? `עלות הבדיקה עד עכשיו: $${u.costUsd} · ${u.runs} ריצות · שווה ערך ל-API, לא חיוב` : "");
+  function usageLine(u) {
+    if (!u) return "";
+    const parts = [];
+    if (u.runs) parts.push(`עלות הבדיקה עד עכשיו: $${u.costUsd} · ${u.runs} ריצות`);
+    if (u.rubric && u.rubric.runs) parts.push(`${parts.length ? "בניית מחוונים" : "עלות בניית המחוונים עד עכשיו"}: $${u.rubric.costUsd}`);
+    return parts.length ? `${parts.join(" · ")} · שווה ערך ל-API, לא חיוב` : "";
+  }
   // ---------- the statistics screen and the lecturers' report (H2, H3) ----------
   // GET api/stats gives one entry per assignment of every semester (stats/compute.py: numbers only). An assignment's is the one
   // of its course id and folder: the same folder name in two semesters is two entries

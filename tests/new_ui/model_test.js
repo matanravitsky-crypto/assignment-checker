@@ -1787,6 +1787,8 @@ test("commonMistakes: by count, then text, at most the limit", () => {
 });
 test("usageLine: empty without usage, else the cost, the runs and that it is an API equivalent", () => {
   assert.strictEqual(NM.usageLine(null), "");
+  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120, rubric: { runs: 8, costUsd: 3.55 } }), "עלות הבדיקה עד עכשיו: $12.3 · 120 ריצות · בניית מחוונים: $3.55 · שווה ערך ל-API, לא חיוב");
+  assert.strictEqual(NM.usageLine({ costUsd: 0, runs: 0, rubric: { runs: 8, costUsd: 3.55 } }), "עלות בניית המחוונים עד עכשיו: $3.55 · שווה ערך ל-API, לא חיוב");   // a rubric was built, nothing graded
   assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120 }), "עלות הבדיקה עד עכשיו: $12.3 · 120 ריצות · שווה ערך ל-API, לא חיוב");
 });
 test("activity: newest first, at most the limit, every entry has an actor", () => {

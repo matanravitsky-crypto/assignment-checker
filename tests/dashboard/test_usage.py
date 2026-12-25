@@ -73,3 +73,17 @@ def test_average_of_one_model(tmp_path):
     assert usage.average(tmp_path, "grade", "claude-sonnet-5-5") == 0.16
     assert usage.average(tmp_path, "grade", "claude-haiku-5-5") is None
     assert usage.average(tmp_path, "grade") == round((1.0 + 0.9 + 0.16) / 3, 4)      # no model: every model, as before
+
+
+def test_building_a_rubric_is_not_counted_as_grading(tmp_path):
+    grade = {"at": "2026-12-25T10:00:00", "model": "m", "purpose": "grade", "cost_usd": 0.5, "input": 1, "cache_read": 1, "cache_write": 0}
+    build = [{**grade, "purpose": p, "cost_usd": 1.5, "at": f"2026-12-25T1{i}:00:00"} for i, p in enumerate(("rubric", "rubric-round"), 1)]
+    log = tmp_path / "Grading usage.jsonl"
+    log.write_text("\n".join(json.dumps(r) for r in build) + "\n", encoding="utf-8")
+    only = usage.summary(tmp_path)
+    assert (only["runs"], only["costUsd"], only["avgUsd"], only["rubric"]) == (0, 0, 0, {"runs": 2, "costUsd": 3.0})
+    log.write_text("\n".join(json.dumps(r) for r in [grade, *build]) + "\n", encoding="utf-8")
+    both = usage.summary(tmp_path)
+    assert (both["runs"], both["costUsd"], both["avgUsd"], both["rubric"]) == (1, 0.5, 0.5, {"runs": 2, "costUsd": 3.0})
+    log.write_text(json.dumps(grade) + "\n", encoding="utf-8")
+    assert "rubric" not in usage.summary(tmp_path)              # a folder with no rubric run: exactly what the site got until now
