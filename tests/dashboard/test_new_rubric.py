@@ -730,6 +730,22 @@ def test_a_section_decision_through_the_site_changes_the_draft_and_the_state_say
     assert state(server)[1]["draft"]["rendered"] is True and state(server)[1]["dilemmas"] == {"open": 0, "decided": 1}
 
 
+def test_while_deciding_the_pdf_waits_and_is_built_once_when_the_person_moves_on(server, a_dir, hw_draft, patch_script, monkeypatch):
+    from rubric import dilemmas, edit
+    built, real = [], edit._render
+    monkeypatch.setattr(edit, "_render", lambda *a, **k: built.append(1) or real(*a, **k))
+    draft.write_state(a_dir, step="dilemmas")
+    one, two = dilemmas.add(a_dir, [D_ITEM, {**D_ITEM, "text": "עוד שאלה"}])
+    for d in (one, two):
+        assert act(server, "dilemmas", action="decide", id=d["id"], text=f"הכרעה {d['id']}", scope="section")[0] == 200
+    assert built == [] and state(server)[1]["draft"]["rendered"] is False                 # saved at once, the PDF is known to be behind
+    st, got = act(server, "step", step="samples")
+    assert st == 200 and got["error"] == "" and got["draft"]["rendered"] is True and built == [1]
+    md = (draft.draft_dir(a_dir) / "Rubric.md").read_text(encoding="utf-8")
+    assert "הכרעה d1" in md and "הכרעה d2" in md                                          # what grades the samples has both
+    assert act(server, "step", step="approve")[1]["draft"]["rendered"] is True and built == [1]
+
+
 def test_a_stale_patch_decision_is_a_409_and_the_dilemma_stays_open(server, a_dir, hw_draft, patch_script):
     from rubric import dilemmas
     stale = {"q": LABELS5[0], "letter": "א", "action": "reword", "old_desc": "אין כזו", "desc": "x"}

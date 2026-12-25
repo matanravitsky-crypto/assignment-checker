@@ -229,10 +229,10 @@ def _calibration_record_only(item: dict, text: str) -> str:
     return CALIBRATION_DECLINED if options and text == options[-1] else ""
 
 
-def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
+def decide(a_dir: Path, id: str, text: str, scope: str, by: str, *, build: bool = True) -> dict:
     """מכריעה בדילמה (ראו את ראש הקובץ ללאן ההכרעה הולכת) ומחזירה את הפריט. שום דבר לא נכתב כשמשהו נכשל:
     `ValueError` (דילמה שאין, הכרעה שכבר בטיוטה, אין סעיף, אין טיוטה), `patches.PatchFailed` (התיקון לא נקלט),
-    `draft.Busy` / `draft.Conflict`."""
+    `draft.Busy` / `draft.Conflict`. `build=False`: ה-PDF של הטיוטה לא נבנה עכשיו (`patches.apply_to_draft`)."""
     a_dir = Path(a_dir)
     text = _text(text, "נוסח ההכרעה")
     if scope not in SCOPES:
@@ -257,7 +257,7 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str) -> dict:
         applied = f"{'תיקון' if own else 'הערה'} בסעיף {patch['letter']} של {patch['q']}"
         done: list[dict] = []
         # the record is written inside the patch's own short write: a patched draft never has its dilemma still open
-        patches.apply_to_draft(a_dir, [patch], by=by, line=f"- דילמה {id}: {applied} ({by}, {decision['at'][:10]})",
+        patches.apply_to_draft(a_dir, [patch], by=by, line=f"- דילמה {id}: {applied} ({by}, {decision['at'][:10]})", build=build,
                                then=lambda: done.append(_record_locked(a_dir, id, decision, applied, None)))
         return done[0]
     if scope == "course":

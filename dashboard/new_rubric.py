@@ -622,7 +622,9 @@ def _dilemma_action(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     if action != "remove" and not isinstance(text, str):
         return _err("חסר טקסט")
     if action == "decide":
-        item = dilemmas.decide(a_dir, body["id"], text, body.get("scope"), _name())
+        # while the dilemmas are being decided the PDF waits: it is built once, when the person moves on (`_step`)
+        later = (draft.read_state(a_dir) or {}).get("step") == "dilemmas"
+        item = dilemmas.decide(a_dir, body["id"], text, body.get("scope"), _name(), build=not later)
     elif action == "add":
         item = dilemmas.add_manual(a_dir, str(body.get("q") or ""), text, _name())
     else:
@@ -893,7 +895,8 @@ def _step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     if draft.read_state(a_dir) is None:
         return _err(edit.NO_DRAFT)
     draft.write_state(a_dir, step=step)
-    return {"draft": _draft_view(a_dir)}, OK
+    built = edit.render_if_stale(a_dir) if step != "dilemmas" else {"error": ""}      # the decisions since the last build
+    return {"draft": _draft_view(a_dir), "error": built["error"]}, OK
 
 
 def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:

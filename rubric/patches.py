@@ -70,14 +70,15 @@ def _log(a_dir: Path, line: str) -> None:
 
 
 def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", then: Callable[[], None] | None = None,
-                   check: Callable[[], None] | None = None) -> list[str]:
+                   check: Callable[[], None] | None = None, build: bool = True) -> list[str]:
     """מחילה את התיקונים על `rubric.json` של הטיוטה, בונה את ה-PDF מחדש ורושמת שורה ביומן השינויים של הטיוטה (`line`, או
     שורה כללית). מחזירה את שורות הסקריפט (ושורה אחרונה כשהבנייה נכשלה: התיקון נשאר, וה-State אומר שה-PDF לא ממנו).
     `PatchFailed` כשתיקון לא נקלט, `ValueError` כשאין טיוטה או אין בה `rubric.json`, `draft.Busy` / `draft.Conflict`
     כשמישהו אחר מחזיק את הטיוטה: בכל אלה שום דבר לא נכתב. `then` (אופציונלי) רצה בתוך אותה כתיבה, מיד אחרי שהטבלה נשמרה
     (גם כשאין מה לשמור): כך רישום שתלוי בתיקון נכתב באותה כתיבה קצרה, ורק הבנייה נשארת מחוץ לנעילה. `check` (אופציונלי) רצה
     בתוך אותה כתיבה לפני שמשהו נקרא או נכתב: מה שנבדק בה לא משתנה עד ש-`then` רושם (שתי קבלות של אותו תיקון, משתי לשוניות:
-    השנייה נדחית שם, `rounds.accept`); חריגה שלה עוצרת לפני כל כתיבה."""
+    השנייה נדחית שם, `rounds.accept`); חריגה שלה עוצרת לפני כל כתיבה. `build=False`: ה-PDF לא נבנה עכשיו (כמה הכרעות ברצף),
+    וה-State אומר שהוא לא מהטבלה; `edit.render_if_stale` בונה אותו פעם אחת אחר כך."""
     a_dir = Path(a_dir)
     items = _checked(items)
     with draft.writing(a_dir):
@@ -95,10 +96,13 @@ def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", t
                 then()
             return lines                                         # every row was there already: nothing to write or build
         sha = draft.save_rubric(a_dir, after)
-        draft.write_state(a_dir, rendered_from=None)             # in the same lock: a half-patched draft is never "rendered"
+        draft.write_state(a_dir, rendered_from=None, edited_by=by,   # in the same lock: a half-patched draft is never "rendered"
+                          edited_at=datetime.now().isoformat(timespec="seconds"))
         _log(a_dir, line or f"- דילמות: {len(items)} תיקונים בטיוטה ({by}, {datetime.now():%Y-%m-%d})")
         if then is not None:
             then()
+    if not build:
+        return lines
     built = edit._render(a_dir, after, sha, by)
     if not built["rendered"]:
         lines.append(f"ה-PDF לא נבנה: {built['error']}")

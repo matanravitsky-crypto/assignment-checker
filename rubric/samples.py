@@ -34,7 +34,7 @@ from pathlib import Path
 from grading import grade
 from moodle import atomic, claims, grades, paths
 
-from . import deliver, draft, privacy, work
+from . import deliver, draft, edit, privacy, work
 
 N = 5                                       # כמה עבודות לדוגמה
 COST = "≈ $0.6–1.1 לעבודה"                  # מה בדיקה של עבודה אחת עולה (Opus, docs/grading cost): נאמר לפני הכן (ruling 12)
@@ -42,6 +42,7 @@ FOLDER = "samples"                          # בתוך תיקיית העבודה
 RUN = "run.json"
 NO_DRAFT = "אין טיוטה של מחוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
 NONE_LEFT = "אין עבודות לבדוק: עוד לא נמשכו עבודות"
+NOT_FRESH = "המחוון שהבדיקה קוראת לא נבנה מהטבלה האחרונה, ולכן לא בודקים לפיו עבודות לדוגמה. "
 TOUCHED = ("בזמן שהעבודות לדוגמה נבדקו השתנו קבצי הבדיקה של אחת מהן (ציון, הערות, קובץ מסומן או \"לקחתי\"; אולי בדיקה "
            "אמיתית שלה, כאן או במחשב אחר). התוצאות נשמרו, אבל כדאי לבדוק מה השתנה")
 _KEEP = ("grade", "points", "comments", "marks", "unsure", "mistakes", "review", "review_kind", "feedback", "submitted",
@@ -206,6 +207,10 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
         raise ValueError(NONE_LEFT)
     total = len(numbers)
     job.step("prepare", 0, total, "מכינים את הטיוטה לבדיקה…")
+    if draft.read_rubric(a_dir) is not None:                       # the works are graded by Rubric.md: never by one older than the table
+        built = edit.render_if_stale(a_dir)
+        if not built["rendered"]:
+            raise ValueError(f"{NOT_FRESH}{built['error']}")
     sha = _draft_sha(a_dir)                                        # before it is read: a save in between makes the results "older"
     ctx = _context(a_dir)
     grade.require_rubric(ctx)

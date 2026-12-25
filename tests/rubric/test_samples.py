@@ -11,7 +11,7 @@ import pytest
 from grading import grade
 from grading.claude_jobs import Job
 from moodle import claims, claude_code, grades, paths
-from rubric import draft, samples, work
+from rubric import draft, pdf, samples, work
 from tests.fakes import FakeGrader
 
 ID = "99000001"
@@ -55,6 +55,21 @@ def test_the_samples_are_graded_by_the_draft(assignment, built_draft, fake_ask):
         assert set(r) >= {"number", "grade", "points", "comments", "marks", "unsure"} and len(r["points"]) == 2
         assert r["grade"] == grade.compute_grade(r["points"], grade.load_context(assignment))
         assert [q["label"] for q in r["questions"]] == list(LABELS)
+
+
+def test_the_samples_are_never_graded_by_a_rubric_older_than_the_table(assignment, built_draft, rubric_json, fake_render, fake_ask):
+    newer = copy.deepcopy(rubric_json)
+    newer["questions"][0]["sections"][0]["note"] = "הערה חדשה מההכרעה"
+    draft.save_rubric(assignment, newer)
+    draft.write_state(assignment, rendered_from=None)
+    fake_render.fail = pdf.RenderFailed("tex", "TeX נפל")
+    with pytest.raises(ValueError, match="TeX נפל"):
+        run(assignment, fake_ask)
+    assert fake_ask.requests == []
+    fake_render.fail = None
+    run(assignment, fake_ask)
+    assert "הערה חדשה מההכרעה" in (built_draft / "Rubric.md").read_text(encoding="utf-8")
+    assert fake_ask.requests and "הערה חדשה מההכרעה" in str(fake_ask.requests[0])
 
 
 def test_the_samples_take_the_drafts_points(assignment, rubric_json, fake_render, fake_ask):

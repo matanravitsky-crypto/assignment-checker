@@ -319,6 +319,7 @@
     dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },  // the dilemmas of the draft (GET api/new/rubric/dilemmas): the answer typed in each card, the decision being edited, my own dilemma's form
     sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },  // the sample works of the draft (GET api/new/rubric/samples): the work open read only, the remark typed under each question, a run seen running
     rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },  // remarks on the rubric: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
+    rbReport: {},  // assignment id -> did the person open or fold the build's summary (else the page decides)
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
@@ -878,7 +879,7 @@
   // what the build has to say to a person (rubric/build.py `report`): open where the draft is first met, folded at the approval
   function rbReportHTML(r, open) {
     const lines = ((r.draft || {}).report || []).filter((l) => typeof l === "string" && l.trim());
-    return lines.length ? `<details class="rb-report" ${open ? "open" : ""}><summary>סיכום הבנייה</summary><ul>${lines.map((l) => `<li dir="auto">${pretty(l)}</li>`).join("")}</ul></details>` : "";
+    return lines.length ? `<details class="rb-report" ${(S.rbReport[(cur() || {}).id] ?? open) ? "open" : ""}><summary>סיכום הבנייה</summary><ul>${lines.map((l) => `<li dir="auto">${pretty(l)}</li>`).join("")}</ul></details>` : "";
   }
   function rbDraftHTML(r, text) {
     const d = r.draft || {};
@@ -908,7 +909,7 @@
         <label class="dl-opt"><input type="radio" name="${esc(name)}" value="other" data-dl-pick="${esc(d.id)}" ${c.pick === "other" ? "checked" : ""}><span>תשובה אחרת</span></label>
         <textarea class="tb-in" rows="2" dir="auto" data-dl-other="${esc(d.id)}" aria-label="תשובה אחרת" placeholder="כותבים את ההכרעה במילים שלכם" ${c.pick === "other" ? "" : "hidden"}>${esc(c.other)}</textarea></div>
       <label class="dl-course"><input type="checkbox" data-dl-course="${esc(d.id)}" ${c.course ? "checked" : ""}><span>נוגע לכל הקורס</span></label>
-      <div class="rb-acts"><button class="btn primary small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>שמור הכרעה</button>
+      <div class="rb-acts"><button class="btn primary small" data-act="dl-save" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>${S.rb.busy === `dl:${d.id}` ? `${ICON.spin}שומר…` : "שמור הכרעה"}</button>
         ${S.dl.editing === d.id ? `<button class="btn ghost small" data-act="dl-cancel">ביטול</button>` : ""}</div></div>`;
   }
   function dlDecidedHTML(d) {
@@ -921,7 +922,7 @@
       <div class="rb-acts">${inDraft ? "" : `<button class="btn ghost small" data-act="dl-edit" data-id="${esc(d.id)}" ${S.rb.busy ? "disabled" : ""}>עריכה</button>`}
         <button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="${inDraft ? 1 : 0}" ${S.rb.busy ? "disabled" : ""}>מחיקה</button></div></li>`;
   }
-  const rbStepFoot = (buttons) => `<div class="rb-foot"><span></span><div class="rb-acts" style="margin:0">${buttons.map(([step, label, primary]) =>
+  const rbStepFoot = (buttons) => `<div class="rb-foot"><span class="hint" role="status">${S.rb.busy === "step" && !(((S.rb.data || {}).draft || {}).rendered) ? `${ICON.spin}בונים את ה-PDF עם ההכרעות (כ-10 שניות)…` : ""}</span><div class="rb-acts" style="margin:0">${buttons.map(([step, label, primary]) =>
     `<button class="btn ${primary ? "primary" : "ghost"}" data-act="rb-step" data-step="${step}" ${S.rb.busy ? "disabled" : ""}>${esc(label)}</button>`).join("")}</div></div>`;
   function rbDilemmasHTML(r) {
     const D = S.dl, head = rbDraftHTML(r, "אלה שאלות על המחוון שהבנייה (או אדם) העלו. מכריעים כאן, או מדלגים והבדיקה תכריע לפי הכללים.");
@@ -946,7 +947,7 @@
     const D = S.dl, item = ((D.data && D.data.items) || []).find((d) => d.id === id), got = NM.dilemmaDecision(D.cards[id], item);
     if (!item) return;
     if (!got) { toast("בוחרים אפשרות או כותבים תשובה", ICON.warn); return; }
-    rbDo("dilemma", async (A) => {
+    rbDo(`dl:${id}`, async (A) => {
       const sent = await NA.decideDilemma(A, id, got.text, got.scope);
       dlTake(sent); delete D.cards[id]; if (D.editing === id) D.editing = null;
       toast(got.scope === "course" ? "ההכרעה נשמרה כהצעה לכל הקורס." : "ההכרעה נכנסה לטיוטה.");
@@ -4534,7 +4535,8 @@
     $("#logic-all").setAttribute("aria-pressed", S.logicAll);
     const ae = document.activeElement;
     const cell = ae && ae.dataset && ae.dataset.tb;              // a field of the rubric table has a path, not an id
-    const keep = ae && (ae.id || cell) ? { id: ae.id, cell, s: ae.selectionStart, e: ae.selectionEnd } : null;
+    const field = ae && !ae.id && !cell ? NM.fieldSelector(ae) : "";   // any other field a person is in (a dilemma's answer, a remark) is known by its data
+    const keep = ae && (ae.id || cell || field) ? { id: ae.id, cell, field, s: ae.selectionStart, e: ae.selectionEnd } : null;
     if (gate) {
       menu(false);
       $("#modal").hidden = true;
@@ -4556,7 +4558,7 @@
       $("#folder-badge").hidden = !(S.state && S.state.root);
     }
     if (keep && keep.cell) { const show = document.querySelector(`[data-tb-show="${CSS.escape(keep.cell)}"]`); if (show) tbOpen(show); }
-    if (keep) { const el = keep.cell ? document.querySelector(`[data-tb="${CSS.escape(keep.cell)}"]`) : document.getElementById(keep.id); if (el && (keep.cell || el !== document.activeElement)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
+    if (keep) { const el = keep.cell ? document.querySelector(`[data-tb="${CSS.escape(keep.cell)}"]`) : keep.field ? document.querySelector(keep.field) : document.getElementById(keep.id); if (el && (keep.cell || el !== document.activeElement)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
   }
 
   // ---------- המערכת: טעינה, ועדכון לבד כשהתיקייה משתנה ----------
@@ -4695,6 +4697,8 @@
       if (S.ref.open) { const A = cur(); if (A) refLoad(A); }
       render(); return;
     }
+    const rep = t.closest("details.rb-report > summary");
+    if (rep) { S.rbReport[(cur() || {}).id] = !rep.parentElement.open; return; }  // the browser folds it; the next drawing keeps it so
     const lg = t.closest("[data-logic]");
     if (lg) { e.preventDefault(); const k = lg.dataset.logic; S.logicOpen[k] = !lgOpen(k); if (S.logicAll && !S.logicOpen[k]) { S.logicAll = false; Object.keys(LG).forEach((x) => (S.logicOpen[x] = x !== k)); } render(); return; }
     if (t.closest("#logic-all")) { S.logicAll = !S.logicAll; if (!S.logicAll) S.logicOpen = {}; render(); return; }
@@ -4898,7 +4902,7 @@
       case "rb-build": { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); return; }
       case "rb-resume": if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null, true); return;
       case "rb-stop": rbStop(); return;
-      case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", (A) => NA.setStep(A, step)); return; }
+      case "rb-step": { const step = btn.dataset.step; if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; } rbDo("step", async (A) => { const got = await NA.setStep(A, step); if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn); }); return; }
       case "tb-save": tbSave(); return;
       case "tb-revert": tbRevert(); return;
       case "rb-import": rbImport(btn.dataset.restart === "1"); return;

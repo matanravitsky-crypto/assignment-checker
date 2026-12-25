@@ -3037,3 +3037,9 @@ test("dilemmaSeen: the work it came up in, else how many", () => {
   assert.strictEqual(NM.dilemmaSeen({ work: "0002", seen: 3 }), "עלתה בעבודה 0002");
   assert.deepStrictEqual([NM.dilemmaSeen({ seen: 1 }), NM.dilemmaSeen({ seen: 4 }), NM.dilemmaSeen({ seen: 0 }), NM.dilemmaSeen(null)], ["נראה בעבודה אחת", "נראה ב-4 עבודות", "", ""]);
 });
+test("fieldSelector: a field without an id is found again by its data", () => {
+  assert.strictEqual(NM.fieldSelector({ tagName: "TEXTAREA", dataset: { dlOther: "d4" } }), 'textarea[data-dl-other="d4"]');
+  assert.strictEqual(NM.fieldSelector({ tagName: "INPUT", type: "radio", value: "1", dataset: { dlPick: "d4" } }), 'input[data-dl-pick="d4"][value="1"]');
+  assert.strictEqual(NM.fieldSelector({ tagName: "INPUT", dataset: { k: 'a"b\\c' } }), 'input[data-k="a\\"b\\\\c"]');
+  assert.deepStrictEqual([NM.fieldSelector({ tagName: "BUTTON", dataset: { act: "x" } }), NM.fieldSelector({ tagName: "INPUT", dataset: {} }), NM.fieldSelector(null)], ["", "", ""]);
+});

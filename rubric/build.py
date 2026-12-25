@@ -789,8 +789,9 @@ def report(work: Path, r: dict) -> list[str]:
                      else "הבודק החדש בדק את המחוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
         lines.append(NO_NEW_GRADER)
-    lines += [_clip(_bare(l)) for l in findings if "⚠" in l][:2]
     council = _read_text(work / "inputs" / COUNCIL)
+    if council:                                      # ⚠ is a difference from the council's Rubric.md: without one there is none to tell
+        lines += [_clip(_bare(l)) for l in findings if "⚠" in l][:2]
     if council and any(_read_text(work / "inputs" / f"council-{role}" / COUNCIL) == council for role in COUNCIL_FOR):
         lines.append(COUNCIL_WHOLE)
     if not (work / "rubric.pdf").is_file():

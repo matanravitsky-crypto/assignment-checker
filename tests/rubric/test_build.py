@@ -12,7 +12,7 @@ import pytest
 
 from grading import claude_jobs, grade, sample
 from grading.claude_jobs import Job, RoleFailed
-from moodle import paths
+from moodle import atomic, paths
 from rubric import build, dilemmas, draft, edit, pdf, schemas, skill, work
 from rubric import materials as rule
 from tests.rubric.conftest import LABELS
@@ -608,7 +608,10 @@ def test_the_report_is_at_most_ten_hebrew_lines(ready, fake_roles, fake_render):
     text = "\n".join(lines)
     assert "100 נקודות" in text and "5 עבודות" in text
     assert "כותב איחוד במקום חיתוך" in text                              # the heaviest deduction (20)
-    assert "3/5" in text and "⚠" in text and "הבודק החדש" in text
+    assert "3/5" in text and "הבודק החדש" in text
+    assert "⚠" not in text                                               # no council's Rubric.md: nothing to differ from
+    atomic.write_atomic(work.folder(MOODLE_ID) / "inputs" / build.COUNCIL, "# מחוון\n")
+    assert any("⚠" in l for l in build.report(work.folder(MOODLE_ID), draft.read_rubric(a)))
 
 
 def test_a_built_draft_records_the_hashes_of_its_rendered_files(ready, fake_roles, fake_render):

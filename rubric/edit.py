@@ -261,6 +261,19 @@ def render_again(a_dir: Path) -> dict:
     return _render(a_dir, r, sha, None)
 
 
+def render_if_stale(a_dir: Path) -> dict:
+    """בונה את ה-PDF וה-Rubric.md רק כשהם לא מהטבלה כמו שהיא עכשיו (הכרעות שנשמרו בלי בנייה, בנייה שנכשלה): {"rendered", "error"}.
+    טיוטה בלי טבלה (מחוון מיובא), וקבצים ש-OneDrive עוד מביא ממחשב אחר, לא נבנים כאן."""
+    state = draft.read_state(a_dir)
+    if state is None:
+        raise ValueError(NO_DRAFT)
+    if rendered(a_dir, state) or draft.read_rubric(a_dir) is None:
+        return {"rendered": rendered(a_dir, state), "error": ""}
+    if syncing(a_dir, state):
+        return {"rendered": False, "error": SYNCING}
+    return render_again(a_dir)
+
+
 def precheck(a_dir: Path, *, grading_now: bool = False) -> deliver.Check | None:
     """מה שאפשר לדעת לפני שמתחילים אישור של טיוטה: None כשאין טיוטה (מחוון שנמסר בצ'אט: רק שורה), אחרת
     `deliver.precheck` של קובצי הטיוטה. `NotDelivered` כשהטיוטה לא נבנתה מהטבלה האחרונה (`STALE`) או כשהקבצים שלה עוד

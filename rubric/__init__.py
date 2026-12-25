@@ -12,7 +12,7 @@ INTERFACE = {
     "materials": ["materials", "files"],
     "tex": ["DIRS", "MISSING", "find", "env", "ready", "check", "install_command", "install"],
     "pdf": ["RenderFailed", "problems", "warnings", "render"],
-    "edit": ["APPROVED_LINE", "STEPS", "NO_DRAFT", "question_points", "question_matches", "coverage", "check_table", "rendered", "save_table", "render_again", "precheck",
+    "edit": ["APPROVED_LINE", "STEPS", "NO_DRAFT", "question_points", "question_matches", "coverage", "check_table", "rendered", "save_table", "render_again", "render_if_stale", "precheck",
              "approve", "SYNCING", "syncing"],
     "dilemmas": ["SOURCES", "SCOPES", "read", "counts", "add", "add_manual", "remove", "decide"],
     "patches": ["PatchFailed", "apply_to_draft"],
