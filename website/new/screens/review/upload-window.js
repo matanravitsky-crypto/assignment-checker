@@ -61,19 +61,19 @@ function uploadBody(A) {
   }
   const b = U.batch && U.batch.aid === A.id ? U.batch : null;
   if (b) {
-    const notes = NM.batchNotes(b), noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    const notes = NM.batchNotes(b, seenSet(A)), noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
     if (!(b.zips || []).length) {
       return { body: `<p class="send-line"><b>אין עבודות חדשות להעלאה</b></p>${noteList}`, foot: `<button class="btn secondary" data-act="send-cancel">סגור</button>` };
     }
     return { title: "אישור העלאה למודל", body: `${locked}
-        <p class="send-line"><b>${esc(b.summary)}</b></p>
+        <p class="send-line"><b>${esc(NM.batchLine(b))}</b></p>
         <div class="up-what"><dl class="kv">
           <div><dt>המטלה</dt><dd>${esc(b.title || A.title)}${b.assignment_id ? ` · מודל <span dir="ltr">${esc(b.assignment_id)}</span>` : ""}</dd></div>
           <div><dt>קובצי ZIP</dt><dd class="num">${b.zips.length}</dd></div>
           <div><dt>סטודנטים</dt><dd class="num">${esc(b.students)}</dd></div>
           <div><dt>קבצים</dt><dd class="num">${esc(b.files)}</dd></div>
         </dl></div>
-        <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span>${esc(z.count)} files, ${esc(z.mb)} MB</span></li>`).join("")}</ul>
+        <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span dir="rtl">${esc(NM.zipLine(z))}</span></li>`).join("")}</ul>
         ${noteList}
         ${feedbackOnlyOf(A) ? `<p class="send-line">${esc(NM.NO_GRADES_LINE)}</p>` : ""}
         ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך, ואחריהם את הציונים. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}

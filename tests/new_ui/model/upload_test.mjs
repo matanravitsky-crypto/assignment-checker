@@ -20,11 +20,19 @@ test("uploadScopeOk: the system uploads all that is new or changed; part of the 
 test("batchNotes: what the confirm panel says under the ZIPs (website/app.js sendPanelHTML)", () => {
   const many = Array.from({ length: 23 }, (_, i) => String(i + 1).padStart(4, "0"));
   assert.deepStrictEqual(NM.batchNotes({ not_approved: ["0001", "0002"], too_big: ["0009"], resubmitted: many }), [
-    "לידיעה: 2 מהן עוד לא סומנו כמאושרות בקובצי הציונים.",
+    "לידיעה: על 2 עבודות מהן עוד אף אחד לא עבר.",
     "גדולות מדי ולא ייכללו: 0009",
     `הוגשו מחדש אחרי הבדיקה ולא ייכללו: ${many.slice(0, 20).join(", ")} ועוד 3`,
   ]);
   assert.deepStrictEqual(NM.batchNotes({ zips: [] }), []);
+  assert.deepStrictEqual(NM.batchNotes({ not_approved: ["0001", "0002"] }, new Set(["0002"])), ["לידיעה: על עבודה אחת מהן עוד אף אחד לא עבר."]);
+  assert.deepStrictEqual(NM.batchNotes({ not_approved: ["0001"] }, new Set(["0001"])), []);        // "עברתי" is a person's look too
+});
+test("batchLine, zipLine: the prepared batch in words, one and many", () => {
+  assert.strictEqual(NM.batchLine({ files: 3, students: 3, zips: [{}], grades: 3 }), "3 קבצים של 3 סטודנטים, בקובץ ZIP אחד, ואחריהם 3 ציונים.");
+  assert.strictEqual(NM.batchLine({ files: 1, students: 1, zips: [{}, {}], grades: 0 }), "קובץ אחד של סטודנט אחד, ב-2 קובצי ZIP.");
+  assert.strictEqual(NM.zipLine({ count: 3, mb: 2.9 }), "3 קבצים, 2.9 MB");
+  assert.strictEqual(NM.zipLine({ count: 1, mb: 0.4 }), "קובץ אחד, 0.4 MB");
 });
 test("sendFor, sendText, sendPct and RESUMABLE (website/app.js sendHere, sendProgressText)", () => {
   const A = { courseFolder: "Linear Algebra", folder: "Assignment 0" };

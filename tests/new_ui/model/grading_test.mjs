@@ -132,9 +132,9 @@ test("gradeIds: my works first, then free ones at random; nothing is claimed bef
 });
 test("usageLine: empty without usage, else the cost, the runs and that it is an API equivalent", () => {
   assert.strictEqual(NM.usageLine(null), "");
-  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120, rubric: { runs: 8, costUsd: 3.55 } }), "עלות הבדיקה עד עכשיו: $12.3 · 120 ריצות · בניית מחוונים: $3.55 · שווה ערך ל-API, לא חיוב");
+  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120, rubric: { runs: 8, costUsd: 3.55 } }), "עלות הבדיקה עד עכשיו, בכל המטלות: $12.3 · 120 ריצות · בניית מחוונים: $3.55 · שווה ערך ל-API, לא חיוב");
   assert.strictEqual(NM.usageLine({ costUsd: 0, runs: 0, rubric: { runs: 8, costUsd: 3.55 } }), "עלות בניית המחוונים עד עכשיו: $3.55 · שווה ערך ל-API, לא חיוב");   // a rubric was built, nothing graded
-  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120 }), "עלות הבדיקה עד עכשיו: $12.3 · 120 ריצות · שווה ערך ל-API, לא חיוב");
+  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120 }), "עלות הבדיקה עד עכשיו, בכל המטלות: $12.3 · 120 ריצות · שווה ערך ל-API, לא חיוב");
 });
 test("gradeLeft: the time left by the pace, only after 5 works", () => {
   const job = (n, more) => ({ started_at: "2026-12-25T12:00:00", total: 20, done: Object.fromEntries(Array.from({ length: n }, (_, i) => [i, 1])), ...more });

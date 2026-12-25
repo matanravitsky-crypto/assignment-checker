@@ -7,7 +7,7 @@ import { etaText } from "./pull.js";
 export function usageLine(u) {
   if (!u) return "";
   const parts = [];
-  if (u.runs) parts.push(`עלות הבדיקה עד עכשיו: $${u.costUsd} · ${u.runs} ריצות`);
+  if (u.runs) parts.push(`עלות הבדיקה עד עכשיו, בכל המטלות: $${u.costUsd} · ${u.runs} ריצות`);
   if (u.rubric && u.rubric.runs) parts.push(`${parts.length ? "בניית מחוונים" : "עלות בניית המחוונים עד עכשיו"}: $${u.rubric.costUsd}`);
   return parts.length ? `${parts.join(" · ")} · שווה ערך ל-API, לא חיוב` : "";
 }

@@ -31,7 +31,7 @@ export {
   reviewHanded, courseOf,
 } from "./first-grade.js";
 export {
-  uploadNumbers, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE, sendResume, verifyAdvice,
+  uploadNumbers, uploadScopeOk, numList, batchLine, zipLine, batchNotes, sendFor, sendText, sendPct, RESUMABLE, sendResume, verifyAdvice,
   MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
 } from "./upload.js";
 export { statsOf, statsTiles, histBars, topMistakes, gradesOf, mean, median } from "./statistics.js";

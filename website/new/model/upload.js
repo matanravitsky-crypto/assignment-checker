@@ -1,4 +1,5 @@
 // The return to Moodle: the scope, the prepared batch in words, the progress, and what Moodle's page may ask for.
+import { plural } from "./text.js";
 
 export function uploadNumbers(subs, scope, seen, sel) {
   seen = seen || new Set(); sel = sel || new Set();
@@ -12,9 +13,14 @@ export function uploadNumbers(subs, scope, seen, sel) {
 // part of them ("רק מה שעברתי", "רק מה שסימנתי") waits for a decision about Moodle, and nothing is prepared for it
 export const uploadScopeOk = (scope) => scope === "all";
 export const numList = (items, max = 20) => (items.length > max ? `${items.slice(0, max).join(", ")} ועוד ${items.length - max}` : items.join(", "));
-export function batchNotes(b) {
-  const out = [];
-  if (b && b.not_approved && b.not_approved.length) out.push(`לידיעה: ${b.not_approved.length} מהן עוד לא סומנו כמאושרות בקובצי הציונים.`);
+// the prepared batch in one line, and each ZIP's size
+export const batchLine = (b) => `${plural(b.files, "קובץ אחד", "קבצים")} של ${plural(b.students, "סטודנט אחד", "סטודנטים")}, ${b.zips.length === 1 ? "בקובץ ZIP אחד" : `ב-${b.zips.length} קובצי ZIP`}`
+  + (b.grades ? `, ואחריהם ${plural(b.grades, "ציון אחד", "ציונים")}.` : ".");
+export const zipLine = (z) => `${plural(z.count, "קובץ אחד", "קבצים")}, ${z.mb} MB`;
+// what the person should know before the yes; `seen`: the works marked "עברתי" (a person looked at them, also when nothing was changed)
+export function batchNotes(b, seen = new Set()) {
+  const out = [], unseen = ((b && b.not_approved) || []).filter((id) => !seen.has(id)).length;
+  if (unseen) out.push(`לידיעה: על ${plural(unseen, "עבודה אחת", "עבודות")} מהן עוד אף אחד לא עבר.`);
   if (b && b.too_big && b.too_big.length) out.push(`גדולות מדי ולא ייכללו: ${numList(b.too_big)}`);
   if (b && b.resubmitted && b.resubmitted.length) out.push(`הוגשו מחדש אחרי הבדיקה ולא ייכללו: ${numList(b.resubmitted)}`);
   return out;
