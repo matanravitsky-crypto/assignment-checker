@@ -774,6 +774,11 @@ test("gradeOff: grading waits for Claude only when the check finished and said n
   assert.strictEqual(NM.gradeOff({ claude: false }, { checking: true }), false);  // still checking: the server decides
   assert.strictEqual(NM.gradeOff({ claude: false }, null), false);                // health not asked yet
   assert.strictEqual(NM.gradeOff({ claude: true }, { checking: false }), false);
+  // the page was opened while the system was still starting: its state says no, and the finished check says yes
+  assert.strictEqual(NM.gradeOff({ claude: false, claudeVia: null }, { checking: false, claude: true, claudeVia: "code" }), false);
+  assert.strictEqual(NM.claudeVia({ claudeVia: null }, { claudeVia: "code" }), "code");
+  assert.strictEqual(NM.claudeVia({ claudeVia: "api" }, null), "api");
+  assert.strictEqual(NM.claudeVia(null, { claudeVia: null }), null);
   assert.strictEqual(NM.gradeOff(null, { checking: false }), false);
   assert.ok(NM.GRADE_NO_KEY.includes("claude auth login") && NM.GRADE_NO_KEY.includes("\n"));
 });

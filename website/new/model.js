@@ -901,8 +901,11 @@
     };
   }
   // "בדוק" without Claude (website/app.js stageButton: "צריך מפתח Claude"): only when the check on this computer finished
-  // and said no. While it still checks (or health was not asked yet) the server decides, and says what is missing
-  const gradeOff = (state, health) => !!state && state.claude === false && !!health && health.checking === false;
+  // and said no. While it still checks (or health was not asked yet) the server decides, and says what is missing.
+  // The state is read once and says "no" while the system that just started still checks; health is asked again until it
+  // knows, so a "yes" of either one counts
+  const claudeVia = (state, health) => (health && health.claudeVia) || (state && state.claudeVia) || null;
+  const gradeOff = (state, health) => !!state && state.claude === false && !!health && health.checking === false && !health.claude;
   // what the server answers then (grading/grade.py NO_KEY), shown on the page as it is, with its lines
   const GRADE_NO_KEY = "אין חיבור ל-Claude, ולכן אי אפשר לבדוק. אחת משתי הדרכים:\n"
     + "1. Claude Code מחובר במחשב (כמו להעלאה למודל): מריצים פעם אחת claude auth login.\n"
@@ -2149,7 +2152,7 @@
     gNum, moodleTry, ownMoodlePolicy, csConflict,
     settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody, regradable, regradeBody, gradeProgress, gradeEnd,
     parseMoodleId, pullBody, pullPhase, pullProgress, pullsOf, uploadScopeOk, numList, batchNotes, sendFor, sendText, sendPct, RESUMABLE,
-    gradeOff, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullOwner, verifyAdvice, pullManualCmd,
+    gradeOff, claudeVia, GRADE_NO_KEY, gradeIds, sendResume, runBlock, returnOwner, pullOwner, verifyAdvice, pullManualCmd,
     needsPerson: hasKind, flagged: kindSet, normLabel, pointAt, stepDeduct, handedOf, marksShort, resendBody, questionOf, reviewable, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody,
     subSig, gradeFor, saveBlock, FIRST_FIRST, firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero,
     courseGroups, handedSet, reviewHanded, courseOf, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,

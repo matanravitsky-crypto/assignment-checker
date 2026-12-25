@@ -1794,22 +1794,24 @@
   let healthP = null, healthTimer = null;
   function healthOf() {
     if (S.health || S.healthErr || healthP) return S.health;
-    healthP = NA.health().then((h) => { S.health = h; S.healthErr = null; if (h.checking) followHealth(); }, (e) => { S.healthErr = e; })
+    healthP = NA.health().then((h) => { S.health = h; S.healthErr = null; if (h.checking || !h.claude) followHealth(); }, (e) => { S.healthErr = e; })
       .finally(() => { healthP = null; render(); });
     return null;
   }
   // while the system still checks Claude Code (checking: true), it is asked again every 2.5 seconds, and "בדוק" waits
-  // for the answer only when it says no (website/app.js followHealth)
+  // for the answer only when it says no (website/app.js followHealth). After a "no" every 15 seconds: someone who signs
+  // in to Claude Code now can go on without loading the page again
   function followHealth() {
     if (healthTimer) return;
     healthTimer = setTimeout(async () => {
       healthTimer = null;
       const h = await NA.health().catch(() => null);
       if (!h) return;
+      const was = S.health, same = was && was.checking === h.checking && was.claudeVia === h.claudeVia;
       S.health = h;
-      render();
-      if (h.checking) followHealth();
-    }, 2500);
+      if (!same) render();
+      if (h.checking || !h.claude) followHealth();
+    }, S.health && S.health.checking ? 2500 : 15000);
   }
 
   // One run of an assignment at a time (website/app.js stageButton: state.run[A.id]): what runs now for it on this
@@ -4515,7 +4517,7 @@
     const s = S.state || {};
     const conn = (ok, label, text, href = "../") => `<a class="conn ${ok ? "ok" : ""}" href="${href}"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
     $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
-      ${conn(!!s.claudeVia, "Claude", s.claudeVia ? "מחובר" : "לא מחובר במחשב הזה", "#grade")}
+      ${conn(!!NM.claudeVia(s, S.health), "Claude", NM.claudeVia(s, S.health) ? "מחובר" : S.health && !S.health.checking ? "לא מחובר במחשב הזה" : "בודק…", "#grade")}
       <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
       <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../">באתר הנוכחי</a>.</p>`;
   }
