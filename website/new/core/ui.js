@@ -1,0 +1,39 @@
+// The pieces every screen is built from: a panel, the head of a stage, a list of steps, a banner.
+import * as NM from "../model/index.js";
+import { lgBox, lgBtn } from "./help.js";
+import { esc } from "./html.js";
+import { ICON } from "./icons.js";
+import { S } from "./state.js";
+
+// ---------- תצוגה: עזרים משותפים ----------
+export const STAGES = [
+  ["pull", "משיכת הגשות", "pull"],
+  ["rubric", "יצירת מחוון", "rubric"],
+  ["grade", "בדיקה וציון", "grade"],
+  ["review", "סקירה והעלאה למודל", "review"],
+];
+export const KIND = { done: "done", now: "todo", wait: "" };  // NM.stageOf → the data-state of the site's stage card
+export const panel = (title, body, { lg, meta = "", end = "", cls = "" } = {}) => `<section class="panel ${cls}">
+    <div class="panel-head"><h3>${title}</h3>${meta ? `<span class="meta">${meta}</span>` : ""}<span class="end" style="display:flex;gap:8px;align-items:center">${end}${lg ? lgBtn(lg) : ""}</span></div>
+    ${lg ? lgBox(lg) : ""}${body}</section>`;
+
+// the cost of grading so far (state.usage = dashboard/usage.summary): one line, an API equivalent and not a bill
+export const usageHTML = () => { const t = NM.usageLine(S.state && S.state.usage); return t ? `<p class="usage-line">${ICON.chart}<span>${esc(t)}</span></p>` : ""; };
+
+// the prototype's stage head (heroHTML), and the steps under it
+export function heroHTML(no, title, desc, kind, side, lg) {
+  return `<section class="stage-hero" data-state="${kind}">
+      <span class="stage-mark lg ${kind === "done" ? "done" : ""}">${kind === "done" ? ICON.check : no}</span>
+      <div class="sh-text"><p class="sh-kicker">שלב ${no} מתוך 4 &nbsp;${lgBtn(lg)}</p><h1>${title}</h1><p>${desc}</p></div>
+      <div class="sh-side">${side}</div>
+    </section>${lgBox(lg, true)}`;
+}
+export function runStepsHTML(label, steps) {
+  return `<ol class="run-steps" aria-label="${label}">${steps.map(([t, st, note], i) => `<li class="${st}">
+      <span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>
+      <span class="rs-text"><b>${t}</b><small>${esc(note || (st === "done" ? "הושלם" : st === "running" ? "רץ עכשיו…" : "ממתין"))}</small></span></li>`).join("")}</ol>`;
+}
+export const blockBanner = (why) => (why ? `<div class="banner">${ICON.spin}<div>${esc(why)}</div></div>` : "");
+// an action that is not theirs (mayNot): one line on the page, where its buttons are
+export const denyBanner = (why) => (why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : "");
+export const YES_WAIT_MS = 600;

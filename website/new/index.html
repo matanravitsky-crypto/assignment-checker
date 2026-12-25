@@ -96,10 +96,22 @@
   <!-- the sign-in of the current site (window.BodekAuth): on a system with a permissions list, the sign-in screen and the
        session key that /new/api.js adds to every call. Without a list it does nothing -->
   <script src="/auth.js"></script>
-  <script src="/new/model.js"></script>
-  <script src="/new/api.js"></script>
+  <!-- shared with the current site too: the math in a text (window.PlainMath) and the lecturers' report (window.ReportDialog) -->
   <script src="/plain-math.js"></script>
   <script src="/report.js"></script>
-  <script src="/new/app.js"></script>
+  <!-- everything else: main.js imports core/, parts/, screens/ and model/ (the map is in README.md). One file of them that
+       did not arrive stops them all and leaves the page empty: it is loaded again, twice, and then the person is told -->
+  <script>
+    function pageNotLoaded() {
+      const now = Date.now(), last = JSON.parse(sessionStorage.getItem("ac:new-reload") || "[]").filter((t) => now - t < 30000);
+      sessionStorage.setItem("ac:new-reload", JSON.stringify([...last, now]));
+      if (last.length < 2) { setTimeout(() => location.reload(), 400); return; }
+      const box = document.getElementById("login");
+      box.hidden = false;
+      box.innerHTML = '<div class="login-card"><h1>הדף לא נטען עד הסוף</h1><p>חלק מקובצי האתר לא הגיעו מהמערכת במחשב הזה. שום דבר לא אבד.</p>'
+        + '<div class="gate-actions"><button class="btn primary" onclick="location.reload()">לטעון שוב</button></div></div>';
+    }
+  </script>
+  <script type="module" src="/new/main.js" onerror="pageNotLoaded()"></script>
 </body>
 </html>

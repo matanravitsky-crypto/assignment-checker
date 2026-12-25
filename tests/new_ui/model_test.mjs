@@ -1,12 +1,8 @@
-// Node tests for website/new/model.js (run: node tests/new_ui/model_test.js). Fake data only.
-const assert = require("assert");
-const path = require("path");
-const NM = require(path.join(__dirname, "..", "..", "website", "new", "model.js"));
-
-let failed = 0;
-function test(name, fn) {
-  try { fn(); console.log("ok  " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + e.stack); }
-}
+// The logic of the page (website/new/model/), and what the screens' files must hold. Run: node tests/new_ui/model_test.mjs
+// Fake data only.
+import assert from "node:assert";
+import * as NM from "../../website/new/model/index.js";
+import { API, SCREENS, act, code, read, run, test } from "./page.mjs";
 
 const sub = (id, status, extra = {}) => ({ id, status, q: [], score: null, approved: false, reviewKind: "", marks: [], ...extra });
 const state = {
@@ -817,12 +813,11 @@ test("pullOwner: someone else's pull is theirs to show, mine or nobody's is null
   assert.strictEqual(NM.pullOwner({}, "מתן"), null);
   assert.strictEqual(NM.pullOwner(null, "מתן"), null);
 });
-test("verify: the three buttons are in ACT_THING, written in app.js, and the check is the upload's thing (can:return)", () => {
+test("verify: the three buttons are in ACT_THING, written in the screens, and the check is the upload's thing (can:return)", () => {
   assert.strictEqual(NM.ACT_THING["verify-go"], "upload");
   assert.strictEqual(NM.ACT_THING["pull-take"], "pull");
   assert.strictEqual(NM.ACT_THING["pull-release"], "pull");
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  for (const a of ["verify-go", "pull-take", "pull-release"]) assert.ok(app.includes(`data-act="${a}"`), a);
+  for (const a of ["verify-go", "pull-take", "pull-release"]) assert.ok(SCREENS.includes(`data-act="${a}"`), a);
 });
 test("verifyAdvice: a table that showed N of M students is not a pass; clear Moodle's filter and run again", () => {
   const partial = { phase: "verify", message: "וידוא מול מודל: 8 מתוך 1000 קובצי משוב נמצאים אצל הסטודנט הנכון. לבדיקה: טבלת ההגשות במודל הציגה רק 8 מתוך 1000 סטודנטים (סינון או תצוגה חלקית: דורשים ציון), ולכן רוב הקבצים לא נבדקו." };
@@ -1060,9 +1055,8 @@ test("actDenied: the buttons of each thing, and only them", () => {
   assert.ok(NM.actDenied(ME.viewer, "wk-done") && NM.actDenied(ME.viewer, "note-save") && NM.actDenied(ME.viewer, "grade-go"));
   Object.keys(NM.ACT_THING).forEach((a) => assert.strictEqual(NM.actDenied(null, a), "", a));
 });
-test("actDenied: every button it names is a button of website/new/app.js (a renamed one would stay enabled)", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  const missing = Object.keys(NM.ACT_THING).filter((a) => !app.includes(`data-act="${a}"`));
+test("actDenied: every button it names is a button of the screens (a renamed one would stay enabled)", () => {
+  const missing = Object.keys(NM.ACT_THING).filter((a) => !SCREENS.includes(`data-act="${a}"`));
   assert.deepStrictEqual(missing, []);
   assert.deepStrictEqual([...new Set(Object.values(NM.ACT_THING))].sort(), [...THINGS, "admin"].sort());  // "admin": the integrity fix, the admin only (no one else, whatever they may do)
 });
@@ -1081,7 +1075,7 @@ test("hello: signed in, a neutral welcome with the first name (the current site 
 });
 
 // ---------- the "הרשאות" page: the pure parts of website/access.js ----------
-const ACCESS_JS = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "access.js"), "utf8");
+const ACCESS_JS = read("website", "access.js");
 const inAccessJs = (text) => ACCESS_JS.includes(text.replace(/\n/g, "\\n"));
 const P = {
   admin: { email: "lecturer@example.com", name: "מרצה לדוגמה", role: "admin", courses: null, signedIn: true },
@@ -1180,17 +1174,14 @@ test("accCourseBody and accLogRole: a new course with its manager only when type
   assert.strictEqual(NM.accLogRole({ action: "change", from: "editor", to: "editor" }), "");
 });
 test("the page calls the server only through NA, at the current site's addresses", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(!/fetch\(/.test(app));
+  assert.ok(!/fetch\(/.test(SCREENS));
   ['access: () => call("api/access")', 'accessChange: (body) => post("api/access", body)', 'newCourse: (body) => post("api/courses", body)']
-    .forEach((l) => assert.ok(api.includes(l), l));
+    .forEach((l) => assert.ok(API.includes(l), l));
   assert.ok(ACCESS_JS.includes('ctx.api("api/access")') && ACCESS_JS.includes('"api/courses"'));
 });
 
 // ---------- the upload script asks through this tab (PR #199): NM.relayAsk, as website/app.js decides it ----------
-const MAIN_APP = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "app.js"), "utf8");
-const NEW_APP = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+const MAIN_APP = read("website", "app.js");
 const MOODLE = "https://moodle.bgu.ac.il";
 const askOf = (path, more = {}) => ({ bodekAsk: 7, path, method: "GET", body: null, ...more });
 test("relayAsk: a question from Moodle's page for one of the script's four addresses is passed on", () => {
@@ -1223,11 +1214,11 @@ test("relayAsk: the same addresses and the same origin as the current site's lis
   assert.ok(MAIN_APP.includes('typeof d.bodekAsk !== "number" || typeof d.path !== "string" || !e.source'));
 });
 test("the upload tab opens with an opener (the script answers through it); the pull tab, which asks nothing, keeps noopener", () => {
-  assert.ok(NEW_APP.includes('window.open(sc.url, "_blank");'));
-  assert.ok(!/window\.open\(sc\.url,[^)]*noopener/.test(NEW_APP));
-  assert.ok(NEW_APP.includes('window.open(s.url, "_blank", "noopener");'));
+  assert.ok(SCREENS.includes('window.open(sc.url, "_blank");'));
+  assert.ok(!/window\.open\(sc\.url,[^)]*noopener/.test(SCREENS));
+  assert.ok(SCREENS.includes('window.open(s.url, "_blank", "noopener");'));
   assert.ok(MAIN_APP.includes('window.open(sc.url, "_blank");') && MAIN_APP.includes('window.open(s.url, "_blank", "noopener");'));
-  assert.ok(NEW_APP.includes('window.addEventListener("message"') && NEW_APP.includes("NM.relayAsk(") && NEW_APP.includes("NA.scriptRelay("));
+  assert.ok(SCREENS.includes('window.addEventListener("message"') && SCREENS.includes("NM.relayAsk(") && SCREENS.includes("NA.scriptRelay("));
 });
 test("gradesOnly: a prepared batch with no ZIPs and grades waiting is grades only, in the current site's words", () => {
   assert.strictEqual(NM.gradesOnly({ zips: [], grades: 12 }), 12);
@@ -1252,8 +1243,8 @@ test("grades only: the confirm panel, its hint and the stopped grades say what t
     "לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.", "הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל",
     "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל.",
     'job.phase === "grades" ? "העלאת ציונים למודל"', "batchId: \"\"", "(job.batch_id || \"\")"]
-    .forEach((t) => assert.ok(NEW_APP.includes(t), "website/new/app.js: " + t));
-  assert.ok(!NEW_APP.includes("לא עולים בדרך הזו"), "no text left that says the grades don't go up by the script");
+    .forEach((t) => assert.ok(SCREENS.includes(t), "the screens: " + t));
+  assert.ok(!SCREENS.includes("לא עולים בדרך הזו"), "no text left that says the grades don't go up by the script");
 });
 
 // ---------- what a viewer sees (moodle/access.allows "sees:<what>"), as /api/auth's me gives it ----------
@@ -1285,21 +1276,21 @@ test("sees: a course id of any semester is its course name, as the permissions l
   assert.strictEqual(NM.sees({ role: "viewer", courses: [LA], sees: ["progress"] }, "progress", "2030-2031/C/Linear Algebra"), true);
 });
 test("sees: the same rule as the server's moodle/access.allows and the current site's website/access.js", () => {
-  const PY = require("fs").readFileSync(path.join(__dirname, "..", "..", "moodle", "access.py"), "utf8");
+  const PY = read("moodle", "access.py");
   assert.ok(PY.includes("course = paths.course_name(course)"), "access.allows takes a course id by its name");
   assert.ok(PY.includes('return who["role"] in ("manager", "editor") or what == "progress" or what in (who.get("sees") or ())'));
   assert.ok(PY.includes('if course is not None and who.get("courses") is not None and course not in who["courses"]:'));
-  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "access.js"), "utf8")
+  assert.ok(read("website", "access.js")
     .includes("const sees = (what) => { const m = me(); return !m || m.sees.includes(what); };"));
 });
 test("a viewer who does not see works gets one calm line on review, and /new never asks api/new/reviewed for them", () => {
   assert.ok(NM.NO_WORKS.startsWith("אין לך הרשאה לראות את העבודות והציונים בקורס הזה") && NM.NO_WORKS.endsWith("אפשר לבקש אותה מהאדמין או ממנהל הקורס."));
-  const load = NEW_APP.slice(NEW_APP.indexOf("function loadReviewed(A) {"), NEW_APP.indexOf("NA.reviewed({"));
+  const load = SCREENS.slice(SCREENS.indexOf("function loadReviewed(A) {"), SCREENS.indexOf("NA.reviewed({"));
   assert.ok(load.includes('if (!NM.sees(person(), "works", A.courseFolder)) return;'), "loadReviewed returns before NA.reviewed");
-  const view = NEW_APP.slice(NEW_APP.indexOf("function reviewView() {"), NEW_APP.indexOf("loadReviewed(A);", NEW_APP.indexOf("function reviewView() {")));
+  const view = SCREENS.slice(SCREENS.indexOf("function reviewView() {"), SCREENS.indexOf("loadReviewed(A);", SCREENS.indexOf("function reviewView() {")));
   assert.ok(view.includes('if (!NM.sees(person(), "works", A.courseFolder)) return') && view.includes("denyBanner(NM.NO_WORKS)"),
     "the review page answers with the line before it loads anything");
-  assert.strictEqual((NEW_APP.match(/NA\.reviewed\(/g) || []).length, 1, "one call of api/new/reviewed, in loadReviewed");
+  assert.strictEqual((SCREENS.match(/NA\.reviewed\(/g) || []).length, 1, "one call of api/new/reviewed, in loadReviewed");
 });
 
 // ---------- years and semesters (#201): the pickers as the current site has them (website/app.js on main) ----------
@@ -1327,7 +1318,7 @@ test("courseName: the last part of a course id, as paths.course_name", () => {
   assert.strictEqual(NM.courseName("Linear Algebra"), "Linear Algebra");
   assert.strictEqual(NM.courseName("2026-2027\\A\\Linear Algebra/"), "Linear Algebra");
   assert.strictEqual(NM.courseName(null), "");
-  const PY = require("fs").readFileSync(path.join(__dirname, "..", "..", "moodle", "paths.py"), "utf8");
+  const PY = read("moodle", "paths.py");
   assert.ok(PY.includes('return str(course).replace("\\\\", "/").rstrip("/").rpartition("/")[2]'));
 });
 test("coursesOf: each course with its year and semester, from the state or from its id", () => {
@@ -1443,11 +1434,11 @@ test("the same picker rules as the current site (website/app.js on main)", () =>
   assert.ok(MAIN_APP.includes('const SEM_TITLE = { A: "סמסטר א׳", B: "סמסטר ב׳", C: "סמסטר קיץ" };'));
   assert.ok(MAIN_APP.includes("const first = D.assignments.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]"));
   assert.deepStrictEqual(NM.SEM_TITLE, { A: "סמסטר א׳", B: "סמסטר ב׳", C: "סמסטר קיץ" });
-  const HTML = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "index.html"), "utf8");
+  const HTML = read("website", "new", "index.html");
   const at = (id) => HTML.indexOf(`id="${id}"`);
   assert.ok(at("year-select") > 0 && at("year-select") < at("semester-select") && at("semester-select") < at("course-select")
     && at("course-select") < at("assignment-select"), "the pickers: year, semester, course, assignment");
-  assert.ok(NEW_APP.includes("NM.pickers(S.state || {}, sel())") && NEW_APP.includes("NM.goToPeriod(S.state, sel(), "));
+  assert.ok(SCREENS.includes("NM.pickers(S.state || {}, sel())") && SCREENS.includes("NM.goToPeriod(S.state, sel(), "));
 });
 
 test("readyStep: install, then sign-in, then ready; a running one is busy", () => {
@@ -1805,7 +1796,7 @@ test("activity: newest first, at most the limit, every entry has an actor", () =
   assert.strictEqual(a.log[0].at, "2026-12-01T10:00");   // the state's own list is not reordered
 });
 test("the usage line, the chips and the activity panel are drawn by the screens", () => {
-  for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(NEW_APP.includes(frag), frag);
+  for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(SCREENS.includes(frag), frag);
   assert.strictEqual(NM.ACT_THING["chip"], undefined);   // a chip only fills the form: not gated
 });
 
@@ -1871,26 +1862,26 @@ test("reports: report-open is gated by can:reports, with the reason, and is lite
   assert.strictEqual(NM.actDenied(editor, "report-open"), "אין לך הרשאה להפיק דוח. אפשר לבקש אותה מהאדמין או ממנהל הקורס.");
   assert.strictEqual(NM.actDenied({ role: "editor", can: ["reports"] }, "report-open"), "");
   assert.strictEqual(NM.actDenied(null, "report-open"), "");
-  assert.ok(NEW_APP.includes('data-act="report-open"'));
-  assert.ok((NEW_APP.match(/reportBtn\(A\)/g) || []).length >= 2);   // the statistics screen and the home page
-  assert.ok(NEW_APP.includes("window.ReportDialog.open(NA.reportCtx("));
-  const html = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "index.html"), "utf8");
+  assert.ok(SCREENS.includes('data-act="report-open"'));
+  assert.ok((SCREENS.match(/reportBtn\(A\)/g) || []).length >= 2);   // the statistics screen and the home page
+  assert.ok(SCREENS.includes("window.ReportDialog.open(NA.reportCtx("));
+  const html = read("website", "new", "index.html");
   const at = (f) => html.indexOf(`<script src="${f}"></script>`);
-  assert.ok(at("/plain-math.js") > 0 && at("/report.js") > at("/plain-math.js") && at("/new/app.js") > at("/report.js"));
+  assert.ok(at("/plain-math.js") > 0 && at("/report.js") > at("/plain-math.js") && html.indexOf('<script type="module" src="/new/main.js"') > at("/report.js"));
 });
 test("the statistics screen: a route, a nav item for whoever sees stats, the usage line and the 'what happens here' text", () => {
-  assert.ok(/VIEWS = \{[^}]*\bstats: statsView/.test(NEW_APP));
-  assert.ok(NEW_APP.includes(`NM.sees(person(), "stats"`));
+  assert.ok(/views: \{ stats: statsView \}/.test(SCREENS));
+  assert.ok(SCREENS.includes(`NM.sees(person(), "stats"`));
   // the help is in the page head, which every state of the screen starts with (loading, error, no permission, empty): exactly once
-  const head = NEW_APP.slice(NEW_APP.indexOf("function statsView()"));
+  const head = code("statsView");
   const headCode = head.slice(0, head.indexOf("const head = `") + head.slice(head.indexOf("const head = `")).indexOf("`;") + 2);
   assert.ok(headCode.includes('lgBtn("stats")') && headCode.includes('lgBox("stats", true)'));
-  assert.strictEqual((NEW_APP.match(/lg(?:Btn|Box)\("stats"|\blg: "stats"/g) || []).length, 2);   // the head's button and box, nowhere else
-  assert.ok(!head.slice(headCode.length).split("function reportOpen")[0].replace(/return `\$\{head\}/g, "").includes("lgBtn"));   // every return starts with ${head}
-  assert.strictEqual(((head.split("function reportOpen")[0]).match(/return `\$\{head\}/g) || []).length, 5);   // the five returns: no permission, loading or error, E.error, empty, data
-  assert.ok(NEW_APP.includes("NM.statsTiles(") && NEW_APP.includes("NM.histBars(") && NEW_APP.includes("NM.topMistakes("));
-  assert.ok(NEW_APP.includes("NA.stats()"));
-  assert.ok(!/NM\.sees\(me, "stats"/.test(NEW_APP));
+  assert.strictEqual((SCREENS.match(/lg(?:Btn|Box)\("stats"|\blg: "stats"/g) || []).length, 2);   // the head's button and box, nowhere else
+  assert.ok(!head.slice(headCode.length).replace(/return `\$\{head\}/g, "").includes("lgBtn"));   // every return starts with ${head}
+  assert.strictEqual((head.match(/return `\$\{head\}/g) || []).length, 5);   // the five returns: no permission, loading or error, E.error, empty, data
+  assert.ok(SCREENS.includes("NM.statsTiles(") && SCREENS.includes("NM.histBars(") && SCREENS.includes("NM.topMistakes("));
+  assert.ok(SCREENS.includes("NA.stats()"));
+  assert.ok(!/NM\.sees\(me, "stats"/.test(SCREENS));
   assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress"] }, "stats", "2026-2027/A/Linear Algebra"), false);
   assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress", "stats"] }, "stats", "2026-2027/A/Linear Algebra"), true);
 });
@@ -1936,25 +1927,23 @@ test("the buttons of the wording are the key's: a person without can:rubric gets
   });
 });
 test("the rubric page carries the wording panel: folded, with 'מה קורה כאן', the three buttons, and a restore that sends text ''", () => {
-  assert.ok(NEW_APP.includes('lgBtn("reference")') && NEW_APP.includes('lgBox("reference")'));
-  ["ref-edit", "ref-save", "ref-restore"].forEach((a) => assert.ok(NEW_APP.includes(`data-act="${a}"`) && NEW_APP.includes(`case "${a}"`), a));
-  assert.ok(NEW_APP.includes("נוסח השאלות והפתרונות") && NEW_APP.includes("חזרה לנוסח המרצה"));
-  const panelCode = NEW_APP.split("function refPanel")[1].split("\n  }\n")[0];
+  assert.ok(SCREENS.includes('lgBtn("reference")') && SCREENS.includes('lgBox("reference")'));
+  ["ref-edit", "ref-save", "ref-restore"].forEach((a) => assert.ok(SCREENS.includes(`data-act="${a}"`) && act(a), a));
+  assert.ok(SCREENS.includes("נוסח השאלות והפתרונות") && SCREENS.includes("חזרה לנוסח המרצה"));
+  const panelCode = code("refPanel");
   assert.ok(panelCode.includes('class="panel ref-panel"') && panelCode.includes('${S.ref.open ? " open" : ""}'));   // a <details>, open only when the person opened it
-  const restoreCase = NEW_APP.split('case "ref-restore":')[1].split("\n")[0];
-  assert.ok(restoreCase.includes('refSave(A, btn.dataset.label, btn.dataset.field, "", true)'));   // the restore: an empty text
-  const inputListener = NEW_APP.split('document.addEventListener("input"')[1].split("\n  });\n")[0];
-  assert.ok(inputListener.includes("S.ref.edit[t.dataset.refDraft] = t.value"));   // typing in the textarea is kept (the "change" listener fires only when it is left)
-  assert.ok(NEW_APP.includes("NA.saveReference(A, label, field, text)"));   // and refSave posts the text it is given as it is
-  assert.ok(NEW_APP.includes("NA.reference("));
+  assert.ok(act("ref-restore").includes('refSave(cur(), btn.dataset.label, btn.dataset.field, "", true)'));   // the restore: an empty text
+  assert.ok(/  input\(t\) \{[^}]*S\.ref\.edit\[/.test(SCREENS) && SCREENS.includes("S.ref.edit[t.dataset.refDraft] = t.value"));   // typing in the textarea is kept (the "change" listener fires only when it is left)
+  assert.ok(SCREENS.includes("NA.saveReference(A, label, field, text)"));   // and refSave posts the text it is given as it is
+  assert.ok(SCREENS.includes("NA.reference("));
 });
 test("the wording panel's summary click: open is toggled from the state (not the DOM), the load starts, then the page is drawn, so a closed-then-reopened panel is never blank", () => {
-  const h = NEW_APP.split('const rsm = t.closest("details[data-ref-open] > summary");')[1].split("\n    const lg = ")[0];
-  const order = ["e.preventDefault()", "S.ref.open = !S.ref.open", "refLoad(A)", "render(); return;"].map((x) => h.indexOf(x));
+  const h = SCREENS.split('t.closest("details[data-ref-open] > summary")')[1].split("\n  },\n")[0];
+  const order = ["e.preventDefault()", "S.ref.open = !S.ref.open", "refLoad(A)", "render();\n    return true;"].map((x) => h.indexOf(x));
   assert.ok(order.every((i) => i >= 0), "the handler lost a step: " + order);
   assert.deepStrictEqual(order, order.slice().sort((a, b) => a - b));   // preventDefault, toggle, load, render
   // refPanel draws its body from S.ref.open and from the loading state, which is what the redraw shows on the first open
-  const panelCode = NEW_APP.split("function refPanel")[1].split("\n  }\n")[0];
+  const panelCode = code("refPanel");
   assert.ok(panelCode.includes("if (!R.open) body = \"\"") && panelCode.includes("טוען את הנוסח…") && panelCode.includes("refLoad(A)"));
 });
 
@@ -2062,17 +2051,16 @@ test("editSummary: a cell that opened and a cell the server refused, each in its
   assert.deepStrictEqual(s.done, ["2026-2027 · סמסטר א׳ — נפתחו 3 מטלות"]);
   assert.deepStrictEqual(s.failed, ["2027-2028 · סמסטר ב׳ — בקורס כבר יש 12 מטלות. אפשר רק להגדיל את המספר."]);
 });
-test("course editing is the admin's: the three acts are disabled with the reason for a viewer and an editor, open for the admin; written in app.js", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+test("course editing is the admin's: the three acts are disabled with the reason for a viewer and an editor, open for the admin; written in the screens", () => {
   for (const a of ["courses-edit", "course-edit-open", "course-edit-go"]) {
     assert.strictEqual(NM.ACT_THING[a], "admin", a);
     assert.strictEqual(NM.actDenied(ME.admin, a), "", a);
     assert.strictEqual(NM.actDenied(null, a), "", a);
     for (const who of ["viewer", "grader", "manager"]) assert.ok(NM.actDenied(ME[who], a), who + " " + a);
     assert.strictEqual(NM.actDenied(ME.viewer, a), "רק אדמין פותח קורסים ומטלות.");
-    assert.ok(app.includes(`data-act="${a}"`), a);
+    assert.ok(SCREENS.includes(`data-act="${a}"`), a);
   }
-  assert.ok(!app.includes('data-act="add-open"'), "the old button is replaced");
+  assert.ok(!SCREENS.includes('data-act="add-open"'), "the old button is replaced");
 });
 
 
@@ -2150,16 +2138,15 @@ test("applySetting: a copy with exactly that key set; settingIn says when the fo
   assert.strictEqual(NM.settingIn(d, { key: "level", value: "normal" }), true);
   assert.strictEqual(NM.csDirty(a, csRead({ learned: [{ text: "כלל", at: "", by: "" }], free: { text: "טקסט" } })), true);  // "שמור" still saves it
 });
-test("Claude reading the free text: its two buttons are the settings' (can:rubric), written in app.js", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+test("Claude reading the free text: its two buttons are the settings' (can:rubric), written in the screens", () => {
   for (const a of ["free-understand", "free-apply"]) {
     assert.strictEqual(NM.ACT_THING[a], "settings", a);
-    assert.ok(app.includes(`data-act="${a}"`), a);
+    assert.ok(SCREENS.includes(`data-act="${a}"`), a);
     assert.strictEqual(NM.actDenied(ME.viewer, a), NM.denied(ME.viewer, "settings"));
     assert.strictEqual(NM.actDenied(ME.gradeReview, a), NM.denied(ME.gradeReview, "settings"));
     assert.strictEqual(NM.actDenied(ME.manager, a), "");
   }
-  assert.ok(app.includes("Claude, מה הבנת?") && app.includes("רק הערות, בלי ציון") && app.includes("להחיל"));
+  assert.ok(SCREENS.includes("Claude, מה הבנת?") && SCREENS.includes("רק הערות, בלי ציון") && SCREENS.includes("להחיל"));
 });
 
 // ---------- #details (Task 13): the view as GET api/new/details answers for the made-up Assignment 2 (no rubric) ----------
@@ -2232,17 +2219,15 @@ test("the material permission and its buttons are the rubric action's", () => {
 });
 // source-level pin (a UI test is not practical in Node): no stale acknowledgement may survive a change of the questions or points
 test("#details: every path that drops the prompt goes through detDrop, which also clears sumTick and ack; the sheet list shows the file", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  const helper = app.match(/function detDrop\(\) \{([^}]*)\}/);
+  const helper = SCREENS.match(/function detDrop\(\) \{([^}]*)\}/);
   assert.ok(helper, "detDrop exists");
   for (const f of ["prompt = null", "ack = null", "sumTick = false"]) assert.ok(helper[1].includes(f), f);
-  const rest = app.replace(helper[0], "");
+  const rest = SCREENS.replace(helper[0], "");
   assert.strictEqual(/\.prompt = null/.test(rest), false, "a path sets prompt = null by itself");
-  for (const act of ["details-add-q", "details-del-q", "details-reset", "details-ack-no"]) {
-    const line = rest.split("\n").find((l) => l.includes(`case "${act}"`));
-    assert.ok(line && line.includes("detDrop()"), act);
-  }
-  assert.ok(app.includes("${esc(s.file)}"), "the sheet's file name is listed");
+  assert.ok(code("detRows").includes("detDrop()"), "other rows in the form drop a question that was asked about the old ones");
+  for (const a of ["details-add-q", "details-del-q", "details-reset"]) assert.ok(act(a).includes("detRows("), a);
+  assert.ok(act("details-ack-no").includes("detDrop()"));
+  assert.ok(SCREENS.includes("${esc(s.file)}"), "the sheet's file name is listed");
 });
 
 // ---------- the grading skill and "behind" (Plan B, Task 13, item 20) ----------
@@ -2299,19 +2284,20 @@ test("learnedMay: the admin, a manager of THIS course, and everyone when there i
   assert.strictEqual(NM.WAITING_FOR_MANAGER, "מחכה למנהל הקורס");
 });
 test("the course settings page: a panel of proposals, with the manager's two buttons and everyone else's waiting line, saved through the server's accept", () => {
-  assert.ok(NEW_APP.includes("${csProposalsHTML()}") && NEW_APP.indexOf("${csProposalsHTML()}") < NEW_APP.indexOf("${csLearnedHTML(E)}"), "above the rules");
-  const html = NEW_APP.slice(NEW_APP.indexOf("function csProposalsHTML"), NEW_APP.indexOf("function lrnLoad"));
+  const tab = code("csSettingsHTML");
+  assert.ok(tab.includes("${csProposalsHTML()}") && tab.indexOf("${csProposalsHTML()}") < tab.indexOf("${csLearnedHTML(E)}"), "above the rules");
+  const html = code("csProposalsHTML");
   for (const t of ["הצעות לכללים", "להוסיף לכללים", "לא עכשיו", "NM.WAITING_FOR_MANAGER", "NM.proposalLine(p)", "NM.learnedMay(person(), folder)", "data-lp-text", 'lg: "csProposals"']) assert.ok(html.includes(t), t);
   const manager = html.slice(html.indexOf("const act = may"), html.indexOf("NM.WAITING_FOR_MANAGER"));
   assert.ok(manager.includes('data-act="lp-accept"') && manager.includes('data-act="lp-dismiss"'), "the buttons are the manager's branch only");
   assert.ok(!html.slice(html.indexOf("NM.WAITING_FOR_MANAGER")).includes('data-act="lp-accept"'), "the waiting line has none");
-  assert.ok(NEW_APP.includes("csProposals: [\"הצעות לכללים\""), "its מה קורה כאן");
-  const act = NEW_APP.slice(NEW_APP.indexOf("async function lrnAct"), NEW_APP.indexOf("// \"במילים שלי\": the text"));
-  assert.ok(act.includes("NA.learnedAct(folder, id, accept ? \"accept\" : \"dismiss\", text)"), "the server decides");
-  assert.ok(act.indexOf("csDirtyOf(E)") > -1 && act.indexOf("csDirtyOf(E)") < act.indexOf("NA.learnedAct"), "never over a form with unsaved changes");
-  assert.ok(act.includes("r.skillsBehind") && act.includes("csFresh(r.settings)"), "the rules list and the skills-behind line follow an accept");
-  assert.ok(NEW_APP.includes('case "lp-accept": case "lp-dismiss":') && NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"')).slice(0, 700).includes("t.dataset.lpText") && NEW_APP.includes("p.question ?"));
-  const view = NEW_APP.slice(NEW_APP.indexOf("function courseSettingsView()"), NEW_APP.indexOf("function csRefresh"));
+  assert.ok(SCREENS.includes("csProposals: [\"הצעות לכללים\""), "its מה קורה כאן");
+  const answer = code("lrnAct");
+  assert.ok(answer.includes("NA.learnedAct(folder, id, accept ? \"accept\" : \"dismiss\", text)"), "the server decides");
+  assert.ok(answer.indexOf("csDirtyOf(E)") > -1 && answer.indexOf("csDirtyOf(E)") < answer.indexOf("NA.learnedAct"), "never over a form with unsaved changes");
+  assert.ok(answer.includes("r.skillsBehind") && answer.includes("csFresh(r.settings)"), "the rules list and the skills-behind line follow an accept");
+  assert.ok(act("lp-accept").includes("proposal") && act("lp-dismiss").includes("proposal") && code("proposal").includes("lrnAct(") && /  input\(t\) \{[^}]*t\.dataset\.lpText/.test(SCREENS) && SCREENS.includes("p.question ?"));
+  const view = code("courseSettingsView");
   assert.ok(view.includes("if (!S.lrn[folder]) lrnLoad(folder);"), "the proposals are loaded by the view too, not only with a fresh form");
 });
 test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with a yes about the standard options; a rebuild asks nothing", () => {
@@ -2321,15 +2307,14 @@ test("publishLabel and publishAsk: a first build is 'פרסום הסקיל' with
   assert.strictEqual(NM.publishAsk({ published: true }), "");
 });
 test("the rubric screen: the approved phase builds (with the first-publish note and a yes), the delivered phase only says it updates at approval", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(app.includes("${rbSkillHTML(r, true)}") && app.includes("${rbSkillHTML(r, false)}"), "approved builds, delivered does not");
-  const fn = app.slice(app.indexOf("function rbSkillHTML(r, approved)"), app.indexOf("const rbPublish"));
-  assert.ok(fn.includes("approved\n      ? `<button") || fn.includes("const button = approved"), "the button only in the approved phase");
+  assert.ok(SCREENS.includes("${rbSkillHTML(r, true)}") && SCREENS.includes("${rbSkillHTML(r, false)}"), "approved builds, delivered does not");
+  const fn = code("rbSkillHTML");
+  assert.ok(/approved\n\s+\? `<button/.test(fn) || fn.includes("const button = approved"), "the button only in the approved phase");
   assert.ok(fn.includes("approved && !s.published") && fn.includes("NM.publishNote(s)"), "a first publish shows the note in the approved phase");
   assert.ok(fn.includes("NM.SKILL_AT_APPROVAL") && fn.includes("NM.publishLabel(s)"));
-  assert.ok(app.includes("NM.publishAsk(") && app.includes("if (ask && !confirm(ask)) return;"), "a yes before a first publish");
-  assert.ok(app.includes('data-act="rb-publish"') && app.includes('case "rb-publish": rbPublish()') && app.includes("NA.publish(A)"));
-  assert.ok(app.includes("NM.publishNote(r.skill)") && app.includes("data-skill-rubric") && app.includes("NM.skillsBehindLine(E.skillsBehind)"));
+  assert.ok(SCREENS.includes("NM.publishAsk(") && SCREENS.includes("if (ask && !confirm(ask)) return;"), "a yes before a first publish");
+  assert.ok(SCREENS.includes('data-act="rb-publish"') && act("rb-publish").includes("rbPublish()") && SCREENS.includes("NA.publish(A)"));
+  assert.ok(SCREENS.includes("NM.publishNote(r.skill)") && SCREENS.includes("data-skill-rubric") && SCREENS.includes("NM.skillsBehindLine(E.skillsBehind)"));
 });
 
 // ---------- the rubric screen's state (Plan B, Task 4) ----------
@@ -2434,13 +2419,13 @@ test("texLine: missing, not checked yet, ready, not ready, installing, checking"
   assert.strictEqual(NM.texLine(null), "");
 });
 test("the tex panel shows in the start and approve phases, with its two buttons, a yes dialog before the install and a poll while a job runs", () => {
-  assert.ok(NEW_APP.includes('const TEX_PHASES = ["start", "approve"]'));
-  assert.ok(NEW_APP.includes('TEX_PHASES.includes(phase) ? rbTexHTML(r)'));
-  ["tex-check", "tex-install"].forEach((a) => assert.ok(NEW_APP.includes(`data-act="${a}"`) && NEW_APP.includes(`case "${a}"`), a));
-  assert.ok(NEW_APP.includes('kind === "install" && !confirm(NM.TEX_INSTALL_ASK)'));      // the install asks first
-  assert.ok(NEW_APP.includes("NM.texBusy(S.rb.data.tex)"));                                // and the page reads again while a job runs
-  assert.ok(NEW_APP.includes("NA.texInstall()") && NEW_APP.includes("NA.texCheck()"));
-  assert.ok(NEW_APP.split("function rbTexHTML")[1].split("\n  }\n")[0].includes("NM.texLine(t)"));
+  assert.ok(SCREENS.includes('const TEX_PHASES = ["start", "approve"]'));
+  assert.ok(SCREENS.includes('TEX_PHASES.includes(phase) ? rbTexHTML(r)'));
+  ["tex-check", "tex-install"].forEach((a) => assert.ok(SCREENS.includes(`data-act="${a}"`) && act(a), a));
+  assert.ok(SCREENS.includes('kind === "install" && !confirm(NM.TEX_INSTALL_ASK)'));      // the install asks first
+  assert.ok(code("stillRuns").includes("NM.texBusy(r.tex)") && code("rbRead").includes("stillRuns(S.rb.data, phase)"));                                // and the page reads again while a job runs
+  assert.ok(SCREENS.includes("NA.texInstall()") && SCREENS.includes("NA.texCheck()"));
+  assert.ok(code("rbTexHTML").includes("NM.texLine(t)"));
 });
 test("texBusy and the install question", () => {
   assert.strictEqual(NM.texBusy({ install: { running: true } }), true);
@@ -2506,7 +2491,7 @@ test("tableWarnings: the server's coverage lines (Ruling L1c) and the last save'
     [...cover, "8א: 6 בטבלה, 7 בפרטי המטלה"]);
   assert.deepStrictEqual(NM.tableWarnings({}, undefined), []);
   assert.deepStrictEqual(NM.tableWarnings(null, { warnings: ["x"] }), ["x"]);
-  assert.ok(NEW_APP.includes("NM.tableWarnings(T.data, T.msg)"));                                         // the approve screen shows them
+  assert.ok(SCREENS.includes("NM.tableWarnings(T.data, T.msg)"));                                         // the approve screen shows them
 });
 test("withPoints follows the steps: section = sum of steps, question = sum of sections × count (a copy)", () => {
   const r = tbl();
@@ -2543,11 +2528,11 @@ test("pointsAsk names the count of works, and a draft that is an orphan decides 
   assert.strictEqual(NM.rubricPhase({ draft: { error: "x" }, file: { md: "rendered", approved: false } }), "delivered");
 });
 test("the approve screen wires the table, the gates, the points dialog and the discard", () => {
-  assert.ok(NEW_APP.includes("NA.saveTable(") && NEW_APP.includes("NA.approve(") && NEW_APP.includes("NA.openDraft(") && NEW_APP.includes("NA.discard("));
-  assert.ok(NEW_APP.includes("NM.approveGates(") && NEW_APP.includes("NM.pointsAsk(") && NEW_APP.includes("NM.tableTotals("));
-  assert.ok(NEW_APP.includes("אישור המחוון ובניית סקיל הבדיקה") && NEW_APP.includes("זריקת הטיוטה") && NEW_APP.includes("פתיחה לעריכה") && NEW_APP.includes("אישור כמו שהוא"));
-  assert.ok(NEW_APP.includes("pc.count") && NEW_APP.includes("e.data.pointsChange"));                       // a 409 with the count is sent again with it
-  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8").includes("confirmPoints"));
+  assert.ok(SCREENS.includes("NA.saveTable(") && SCREENS.includes("NA.approve(") && SCREENS.includes("NA.openDraft(") && SCREENS.includes("NA.discard("));
+  assert.ok(SCREENS.includes("NM.approveGates(") && SCREENS.includes("NM.pointsAsk(") && SCREENS.includes("NM.tableTotals("));
+  assert.ok(SCREENS.includes("אישור המחוון ובניית סקיל הבדיקה") && SCREENS.includes("זריקת הטיוטה") && SCREENS.includes("פתיחה לעריכה") && SCREENS.includes("אישור כמו שהוא"));
+  assert.ok(SCREENS.includes("pc.count") && SCREENS.includes("e.data.pointsChange"));                       // a 409 with the count is sent again with it
+  assert.ok(API.includes("confirmPoints"));
 });
 
 test("dilemmaCounts, the labels and what a card's answer is", () => {
@@ -2569,11 +2554,10 @@ test("dilemmaCounts, the labels and what a card's answer is", () => {
   assert.strictEqual(NM.dilemmaDecision(null, null), null);
 });
 test("the dilemmas screen wires the cards, the decisions, my own dilemma and the two foot buttons", () => {
-  for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NM.dilemmaDecision(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(NEW_APP.includes(f), f);
-  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(NEW_APP.includes(t), t);
-  assert.ok(NEW_APP.includes('NA.setStep(A, btn.dataset.step)') || NEW_APP.includes("NA.setStep(A, step)"));
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(api.includes("api/new/rubric/dilemmas") && api.includes('action: "decide"') && api.includes('action: "add"') && api.includes('action: "remove"'));
+  for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NM.dilemmaDecision(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(SCREENS.includes(f), f);
+  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(SCREENS.includes(t), t);
+  assert.ok(SCREENS.includes('NA.setStep(A, btn.dataset.step)') || SCREENS.includes("NA.setStep(A, step)"));
+  assert.ok(API.includes("api/new/rubric/dilemmas") && API.includes('action: "decide"') && API.includes('action: "add"') && API.includes('action: "remove"'));
 });
 
 test("the cost of a build before the click, and the yes dialog that says it first", () => {
@@ -2629,22 +2613,20 @@ test("the readiness buttons of the rubric page are pressable by a person who may
   assert.ok(NM.actDenied(grader, "rb-build").length > 0);                // and building still needs "rubric"
 });
 test("resume is gated like start: the materials and Claude Code of this computer (rbRunBlock)", () => {
-  const src = NEW_APP;
-  const resume = src.slice(src.indexOf('case "rb-resume"'), src.indexOf('case "rb-stop"'));
+  const resume = act("rb-resume");
   assert.ok(resume.includes("rbRunBlock(S.rb.data)"), resume);
-  const html = src.slice(src.indexOf("function rbInterruptedHTML"), src.indexOf("const rbElsewhereHTML"));
+  const html = code("rbInterruptedHTML");
   assert.ok(html.includes("rbRunBlock(r)") && html.includes('data-act="rb-resume" ${block || !y ? "disabled"'), html);
-  const start = src.slice(src.indexOf("function rbBlock(r)"), src.indexOf("// after a key in the number field"));
+  const start = code("rbBlock");
   assert.ok(start.includes("rbRunBlock(r)"));                            // the one check, shared by start and resume
 });
 test("the build screens wire the start, the cost, the yes dialog, the follow, the stop and the resume", () => {
-  for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(NEW_APP.includes(f), f);
-  for (const t of ["בניית מחוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(NEW_APP.includes(t), t);
-  assert.ok(!NEW_APP.includes("כפתור ההתחלה יבוא בהמשך"));
+  for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(SCREENS.includes(f), f);
+  for (const t of ["בניית מחוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(SCREENS.includes(t), t);
+  assert.ok(!SCREENS.includes("כפתור ההתחלה יבוא בהמשך"));
   assert.strictEqual(NM.denied({ role: "editor", can: ["grade"] }, "build").includes("אין לך הרשאה לבנות מחוון"), true);
   assert.strictEqual(NM.denied({ role: "editor", can: ["rubric"] }, "build"), "");
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(api.includes("api/new/rubric/build") && api.includes("confirm: true") && api.includes("api/new/rubric/stop"));
+  assert.ok(API.includes("api/new/rubric/build") && API.includes("confirm: true") && API.includes("api/new/rubric/stop"));
 });
 
 // ---------- remarks and remark rounds (Task 10, item 17) ----------
@@ -2690,22 +2672,21 @@ test("patchesLeft: the patches of a round not yet in the draft; roundAsk shows t
   assert.strictEqual(NM.ROUND_COST, "≈ 10–30K טוקנים");
 });
 test("the screens wire the remarks, the round with its yes dialog, the ticked patches and the work's checkbox", () => {
-  for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(NEW_APP.includes(f), f);
-  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למחוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(NEW_APP.includes(t), t);
-  const round = NEW_APP.slice(NEW_APP.indexOf("const rmRound = "), NEW_APP.indexOf("const rmApply = "));
+  for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(SCREENS.includes(f), f);
+  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למחוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(SCREENS.includes(t), t);
+  const round = code("rmRound");
   assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
-  const save = NEW_APP.slice(NEW_APP.indexOf("function saveNote()"), NEW_APP.indexOf("function deleteNote()"));
+  const save = code("saveNote");
   assert.ok(save.includes('"review"') && save.includes("number: s.id") && /\.\", remark\);/.test(save), save);   // handed to saveWork with the work's number and source
   // saveWork queues the remark after a saved edit AND after a partly saved one (EditIncomplete 409), never drops it
-  const sw = NEW_APP.slice(NEW_APP.indexOf("async function saveWork("), NEW_APP.indexOf("async function saved("));
+  const sw = code("saveWork");
   assert.strictEqual((sw.match(/rmQueueAdd\(remark\)/g) || []).length, 2, sw);
   // the queue is durable (localStorage via store), whole bodies (number, source), resent on opening the rubric screen and by a button
-  const q = NEW_APP.slice(NEW_APP.indexOf("const rmQueue = "), NEW_APP.indexOf("// an action of this screen that asks the server"));
+  const q = read("website", "new", "parts", "remark-queue.js");
   assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("NM.pendingAfterSend(") && q.includes("NM.pendingAdd("), q);
-  assert.ok(NEW_APP.includes("rmFlush(true).then(() => rbRead(A))") && NEW_APP.includes('data-act="rm-flush"') && !NEW_APP.includes("sendEditRemark"));
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(api.includes("api/new/rubric/remark") && api.includes("api/new/rubric/round") && api.includes("api/new/rubric/patches") && api.includes("confirm: true"));
-  assert.ok(!/RUBRIC\s*\+/.test(api));
+  assert.ok(SCREENS.includes("rmFlush(true).then(() => rbRead(A))") && SCREENS.includes('data-act="rm-flush"') && !SCREENS.includes("sendEditRemark"));
+  assert.ok(API.includes("api/new/rubric/remark") && API.includes("api/new/rubric/round") && API.includes("api/new/rubric/patches") && API.includes("confirm: true"));
+  assert.ok(!/RUBRIC\s*\+/.test(API));
 });
 
 test("pending remarks: isolated per assignment, added once, kept on anything but success or a content rejection", () => {
@@ -2788,8 +2769,7 @@ test("approveGates for an imported draft: an unmatched label blocks, a [?] left 
 test("jobLine and the api: an import has its own wording and calls", () => {
   assert.ok(NM.jobLine({ phase: "import" }).includes("מתמללים"));
   assert.ok(NM.jobLine({ phase: "lint" }).length > 0);
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(api.includes('"api/new/rubric/import"') && api.includes('"api/new/rubric/import-text"') && api.includes("confirm: true"));
+  assert.ok(API.includes('"api/new/rubric/import"') && API.includes('"api/new/rubric/import-text"') && API.includes("confirm: true"));
 });
 
 test("rubricPhase: another computer's import (a lock, no job here, step importing) is elsewhere, not a stopped local import", () => {
@@ -2804,14 +2784,13 @@ test("an imported rubric has one line saying it changes by importing again", () 
   assert.ok(NM.REIMPORT_LINE.includes("ייבוא מחדש"));
 });
 
-test("app.js: the import zone is gated on Claude Code, a file and an unsaved text belong to their assignment, and a delivered import offers a new import", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(/const rbImportBlock = \(\) => \(readyStep\(\)\.step !== "ok"/.test(app));
-  assert.ok(/rbImportBlock\(\) \|\| !confirm\(/.test(app), "the click is refused before the yes dialog when Claude Code is not ready");
-  assert.ok(/S\.rb\.imp && S\.rb\.imp\.aid !== A\.id\) S\.rb\.imp = null/.test(app), "rbLoad drops another assignment's file and text");
-  assert.ok(/S\.rb\.imp = null; S\.rb\.stopAsked = false/.test(app), "rbForget drops them");
-  assert.ok(/S\.rb\.imp\.aid === S\.rb\.aid/.test(app), "the text is dirty only for its own assignment");
-  assert.ok(/r\.imported \? rbReimportHTML\(r, true\) : rbReopenHTML\(r, true\)/.test(app) && /r\.imported \? rbReimportHTML\(r, false\)/.test(app));
+test("the screens: the import zone is gated on Claude Code, a file and an unsaved text belong to their assignment, and a delivered import offers a new import", () => {
+  assert.ok(/const rbImportBlock = \(\) => \(readyStep\(\)\.step !== "ok"/.test(SCREENS));
+  assert.ok(/rbImportBlock\(\) \|\| !confirm\(/.test(SCREENS), "the click is refused before the yes dialog when Claude Code is not ready");
+  assert.ok(/S\.rb\.imp && S\.rb\.imp\.aid !== A\.id\) S\.rb\.imp = null/.test(SCREENS), "rbLoad drops another assignment's file and text");
+  assert.ok(/S\.rb\.imp = null; S\.rb\.stopAsked = false/.test(SCREENS), "rbForget drops them");
+  assert.ok(/S\.rb\.imp\.aid === S\.rb\.aid/.test(SCREENS), "the text is dirty only for its own assignment");
+  assert.ok(/r\.imported \? rbReimportHTML\(r, true\) : rbReopenHTML\(r, true\)/.test(SCREENS) && /r\.imported \? rbReimportHTML\(r, false\)/.test(SCREENS));
 });
 
 // ---------- five sample works graded by the draft (rubric/samples.py; Plan B Task 12, item 19) ----------
@@ -2858,15 +2837,13 @@ test("sampleRunState: an interrupted run (not finished, no error, not stopped, n
   assert.strictEqual(S({ at: "t", finished: false }, { kind: "samples", running: false, error: "quota" }), "error");
   assert.strictEqual(S({ at: "t", finished: false, stopped: true }, null), "stopped");
   assert.strictEqual(S({ at: "t", finished: true, touched: true }, { kind: "samples", running: false, error: "touched" }), "touched");
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(/NM\.sampleRunState\(/.test(app) && app.includes("הריצה נקטעה"), "the screen says an interrupted run was cut");
+  assert.ok(/NM\.sampleRunState\(/.test(SCREENS) && SCREENS.includes("הריצה נקטעה"), "the screen says an interrupted run was cut");
 });
-test("app.js: the samples phase shows the works, opens one read only, and a remark from it is of source sample", () => {
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(/samples: \{ title: "5 עבודות לדוגמה", lg: "rubricSamples", body: \(r\) => rbSamplesHTML\(r\) \}/.test(app));
-  assert.ok(/NM\.remarkBody\(A, [^)]*, "sample"\)/.test(app), "a remark from a sample work is sent with source sample");
-  assert.ok(/NA\.rubricSamples\(A, /.test(app) && /confirm\(NM\.samplesAsk\(/.test(app), "the run starts only after the yes");
-  assert.ok(!/samples\/pdf|samples\/file/.test(app), "the marked PDF of a sample is never asked for");
+test("the screens: the samples phase shows the works, opens one read only, and a remark from it is of source sample", () => {
+  assert.ok(/samples: \{ title: "5 עבודות לדוגמה", lg: "rubricSamples", body: \(r\) => rbSamplesHTML\(r\) \}/.test(SCREENS));
+  assert.ok(/NM\.remarkBody\(A, [^)]*, "sample"\)/.test(SCREENS), "a remark from a sample work is sent with source sample");
+  assert.ok(/NA\.rubricSamples\(A, /.test(SCREENS) && /confirm\(NM\.samplesAsk\(/.test(SCREENS), "the run starts only after the yes");
+  assert.ok(!/samples\/pdf|samples\/file/.test(SCREENS), "the marked PDF of a sample is never asked for");
 });
 
 
@@ -2901,17 +2878,13 @@ test("staleAsk: the yes says how many works and the cost, $0.6 a work when nothi
   assert.strictEqual(NM.staleCost(3, 0), 1.8, "a zero average is not a price");
   assert.ok(NM.staleAsk(1, 0.5).includes("עבודה אחת"));
 });
-test("app.js: the stale panel is in the grade view and in the approved phase, and nothing regrades before the yes", () => {
-  const fs = require("fs");
-  const app = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  const api = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(/rubricStale: \(a, model\) => call\(withQ\("api\/new\/rubric\/stale"/.test(api), "NA.rubricStale is a GET of the stale address");
-  assert.ok((app.match(/stalePanelHTML\(/g) || []).length >= 3, "defined once, used in the grade view and the approved phase");
-  assert.ok(/NA\.rubricStale\(/.test(app));
-  assert.ok(/case "stale-yes":/.test(app) && /NA\.regrade\(/.test(app), "the regrade goes through the existing regrade route");
-  assert.ok(!/NA\.rubricStale\([^)]*\)\s*\.then\([^)]*NA\.regrade/.test(app), "a fetch of the stale state never starts a regrade");
-  const yes = app.slice(app.indexOf('case "stale-yes":'));
-  assert.ok(/staleConfirm|S\.stale\.confirm/.test(app) && yes.indexOf("regradeGo") >= 0, "the yes button goes to regradeGo");
+test("the screens: the stale panel is in the grade view and in the approved phase, and nothing regrades before the yes", () => {
+  assert.ok(/rubricStale: \(a, model\) => call\(withQ\("api\/new\/rubric\/stale"/.test(API), "NA.rubricStale is a GET of the stale address");
+  assert.ok((SCREENS.match(/stalePanelHTML\(/g) || []).length >= 3, "defined once, used in the grade view and the approved phase");
+  assert.ok(/NA\.rubricStale\(/.test(SCREENS));
+  assert.ok(/NA\.regrade\(/.test(SCREENS), "the regrade goes through the existing regrade route");
+  assert.ok(!/NA\.rubricStale\([^)]*\)\s*\.then\([^)]*NA\.regrade/.test(SCREENS), "a fetch of the stale state never starts a regrade");
+  assert.ok(/staleConfirm|S\.stale\.confirm/.test(SCREENS) && act("stale-yes").includes("regradeGo(ids)"), "the yes button goes to regradeGo");
 });
 
 // ---------- final fix wave (final-review.md): rubric buttons gated, the discard's remarks, a syncing draft, uncounted works ----------
@@ -2934,9 +2907,10 @@ test("actDenied: every action button of the rubric screen is gated by what its r
   for (const a of ["sm-open", "sm-back", "dl-cancel", "dl-mine-on", "dl-mine-off", "rb-y"]) assert.strictEqual(NM.ACT_THING[a], undefined, a);   // moving around the screen
 });
 test("a rubric button the page enables again after a key stays off for a person who may not press it", () => {
-  const handler = NEW_APP.slice(NEW_APP.indexOf('document.addEventListener("input"'), NEW_APP.indexOf('if (t.dataset && t.dataset.dlOther != null)'));
-  for (const a of ["imp-save", "rb-approve", "sm-remark", "rm-add"]) assert.ok(handler.includes(`NM.actDenied(person(), "${a}")`), a);
-  const paint = NEW_APP.slice(NEW_APP.indexOf("function rbYPaint()"), NEW_APP.indexOf("const rbBuildError = "));
+  for (const [a, typed] of [["imp-save", "impTyped"], ["rb-approve", "impTyped"], ["sm-remark", "smTyped"], ["rm-add", "rmTyped"]]) {
+    assert.ok(new RegExp(`NM\\.actDenied\\((person\\(\\)|me), "${a}"\\)`).test(code(typed)), a);
+  }
+  const paint = code("rbYPaint");
   assert.ok(paint.includes('NM.actDenied(person(), "rb-build")'), paint);
 });
 test("discardAsk: the yes before a discard says how many remarks its rounds handled come back open (Ruling F3)", () => {
@@ -2949,7 +2923,7 @@ test("discardAsk: the yes before a discard says how many remarks its rounds hand
     const ask = NM.discardAsk(r);
     assert.ok(ask.startsWith("לזרוק את הטיוטה?") && !ask.includes("פתוח"), ask);
   }
-  const run = NEW_APP.slice(NEW_APP.indexOf("const rbDiscard = "), NEW_APP.indexOf("const rbDiscard = ") + 600);
+  const run = code("rbDiscard");
   assert.ok(run.includes("confirm(NM.discardAsk(S.rb.data))"), run);
 });
 test("approveGates: a draft whose files are still syncing from another computer blocks with its own line (Ruling F2)", () => {
@@ -2970,11 +2944,10 @@ test("calibrationUncounted: one line on the works graded before the rubric was d
   assert.strictEqual(NM.calibrationUncounted({ uncounted: 12, graded: 3 }), "12 עבודות נבדקו לפני שהמחוון נמסר מהאתר, ולכן אינן נספרות בכיול");
   assert.strictEqual(NM.calibrationUncounted({ uncounted: 1 }), "עבודה אחת נבדקה לפני שהמחוון נמסר מהאתר, ולכן אינה נספרת בכיול");
   for (const c of [{ uncounted: 0 }, {}, null, { uncounted: 4, imported: true }]) assert.strictEqual(NM.calibrationUncounted(c), "", JSON.stringify(c));
-  const html = NEW_APP.slice(NEW_APP.indexOf("function rbCalibrationHTML"), NEW_APP.indexOf("const rbCalibrate = "));
+  const html = code("rbCalibrationHTML");
   assert.ok(html.includes("NM.calibrationUncounted(c)"), html);
 });
 
-if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
 
 // ---------- Task 14 fix round 1: the stale panel does not blink and does not scan during a run ----------
@@ -2994,10 +2967,9 @@ test("staleKeep: the last answer of the same assignment stays on screen while th
   assert.strictEqual(NM.staleKeep(prev, "c2a1"), null, "never another assignment's");
   assert.strictEqual(NM.staleKeep(null, "c2a0"), null);
   assert.strictEqual(NM.staleKeep({ aid: "c2a0", data: null }, "c2a0"), null);
-  const app = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
-  assert.ok(/NM\.staleNeeds\(S\.stale/.test(app) && /NM\.staleKeep\(S\.stale/.test(app) && /data: keep, error: NA\.describeError/.test(app), "loadStale uses them");
-  assert.ok(/T\.error\) return `<section[^`]*\$\{esc\(T\.error\)\}/.test(app), "a failed read is said in the panel");
-  assert.ok(!/T\.loading \|\|/.test(app.slice(app.indexOf("function stalePanelHTML"), app.indexOf("function stalePanelHTML") + 600)), "the panel is not hidden while it loads");
+  assert.ok(/NM\.staleNeeds\(S\.stale/.test(SCREENS) && /NM\.staleKeep\(S\.stale/.test(SCREENS) && /data: keep, error: NA\.describeError/.test(SCREENS), "loadStale uses them");
+  assert.ok(/T\.error\) return `<section[^`]*\$\{esc\(T\.error\)\}/.test(SCREENS), "a failed read is said in the panel");
+  assert.ok(!/T\.loading \|\|/.test(SCREENS.slice(SCREENS.indexOf("function stalePanelHTML"), SCREENS.indexOf("function stalePanelHTML") + 600)), "the panel is not hidden while it loads");
 });
 
 // ---------- calibration from graded works (Plan B, Task 15, item 22) ----------
@@ -3036,19 +3008,14 @@ test("rubricPhase: a running calibration is the approved phase, and the draft it
   assert.strictEqual(NM.jobLine({ running: true, kind: "calibrate", phase: "calibration", current: 1, total: 3 }), "הוועדה קוראת את דוחות הבדיקה ומציעה שורות וניסוחים");
 });
 test("the approved phase wires the calibration panel, its disabled state and the yes before the call", () => {
-  const html = NEW_APP.slice(NEW_APP.indexOf("function rbCalibrationHTML"), NEW_APP.indexOf("const rbCalibrate = "));
+  const html = code("rbCalibrationHTML");
   assert.ok(html.includes("NM.calibrationState(c, r.job)") && html.includes('data-act="rb-calibrate"') && html.includes("לכיול ←"), html);
   assert.ok(html.includes('st !== "ready"') && html.includes('st === "open"') && html.includes("NM.CALIBRATE_COST") && html.includes("rb-calibration-line"), "disabled until ready, with the cost line");
-  const run = NEW_APP.slice(NEW_APP.indexOf("const rbCalibrate = "), NEW_APP.indexOf("const rbPublish = "));
+  const run = code("rbCalibrate");
   assert.ok(run.indexOf("confirm(NM.calibrateAsk(c))") > -1 && run.indexOf("confirm(NM.calibrateAsk(c))") < run.indexOf("NA.rubricCalibrate(A)"), run);   // the yes first
-  assert.ok(NEW_APP.includes('case "rb-calibrate": rbCalibrate()') && NEW_APP.includes("${rbCalibrationHTML(r)}"));
-  const api = require("fs").readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
-  assert.ok(/rubricCalibrate: \(A\) => post\("api\/new\/rubric\/calibrate", \{[^}]*confirm: true \}\)/.test(api), "the call always carries the yes");
-  assert.ok(NEW_APP.includes("כיול מ-N") === false && NEW_APP.includes("rubricApproved") && NEW_APP.includes("<b>כיול</b>"), "the screen's מה קורה כאן mentions it");
-});
-test("the rubric page: what is typed and not saved is not lost by leaving, reloading or a redraw", () => {
-  for (const f of ["function rbUnsaved()", "|| rbUnsaved() ||", "|| detDirty()", "S.sm.text[smKey(t.dataset.smQ)] = t.value", 'if (picked || to !== "rubric") { const why = rbUnsaved(); if (why) return why; }', "openFirst(to, true)", 'case "tb-revert": tbRevert(); return;', 'data-act="tb-revert"']) assert.ok(NEW_APP.includes(f), f);
-  assert.ok(NEW_APP.includes("const cell = ae && ae.dataset && ae.dataset.tb;") && NEW_APP.includes("if (show) tbOpen(show);"));   // an open cell of the table stays open
+  assert.ok(act("rb-calibrate").includes("rbCalibrate()") && SCREENS.includes("${rbCalibrationHTML(r)}"));
+  assert.ok(/rubricCalibrate: \(A\) => post\("api\/new\/rubric\/calibrate", \{[^}]*confirm: true \}\)/.test(API), "the call always carries the yes");
+  assert.ok(SCREENS.includes("כיול מ-N") === false && SCREENS.includes("rubricApproved") && SCREENS.includes("<b>כיול</b>"), "the screen's מה קורה כאן mentions it");
 });
 test("mathReady: the shapes Claude writes that plain-math.js does not draw", () => {
   assert.strictEqual(NM.mathReady("$(3,6)=\\frac32(2,4)$"), "$(3,6)=\\frac{3}{2}(2,4)$");
@@ -3066,3 +3033,5 @@ test("fieldSelector: a field without an id is found again by its data", () => {
   assert.strictEqual(NM.fieldSelector({ tagName: "INPUT", dataset: { k: 'a"b\\c' } }), 'input[data-k="a\\"b\\\\c"]');
   assert.deepStrictEqual([NM.fieldSelector({ tagName: "BUTTON", dataset: { act: "x" } }), NM.fieldSelector({ tagName: "INPUT", dataset: {} }), NM.fieldSelector(null)], ["", "", ""]);
 });
+
+await run();

@@ -72,8 +72,16 @@ _LOCKED_STEPS = {
 }
 
 
+class SiteServer(ThreadingHTTPServer):
+    # ברירת המחדל היא 5 חיבורים בתור, וב-Windows השישי נדחה. הממשק החדש הוא כמאה קבצים, ודפדפן שאחד מהם נדחה לו מציג דף ריק
+    request_queue_size = 128
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "AssignmentChecker"
+    # הסוג של קובצי האתר לא תלוי במחשב: ב-Windows תוכנה אחרת יכולה לרשום ש-.js הוא טקסט, והדפדפן לא מריץ מודול כזה (website/new/)
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css",
+                      ".html": "text/html", ".svg": "image/svg+xml", ".json": "application/json"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEBSITE), **kwargs)
@@ -937,7 +945,7 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     else:
         print(err)
         print("\nהאתר יעלה בכל זאת, ויציג את ההסבר הזה עד שהתיקייה תסתנכרן.")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = SiteServer(("127.0.0.1", port), Handler)
     scheduler.start(_lock)  # משיכה מתוזמנת ביום שההגשה נגמרת (dashboard/scheduler.py)
     # מתעדכנת לבד מ-GitHub כשאף אחד לא עובד עליה (dashboard/updater.py): נעצרת, ו-autostart.vbs מעלה אותה מעודכנת
     updater.start(port, httpd.shutdown, _lock, _busy_jobs)

@@ -335,8 +335,6 @@ def main(argv: list[str] | None = None) -> int:
 def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none") -> int:
     isolate(tmp, name)
 
-    from http.server import ThreadingHTTPServer
-
     from dashboard import actions, web_server
     from moodle import paths, shared_folder
     from tests.new_ui import fake_folder
@@ -358,7 +356,7 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, cla
         key, until, email = open_access(root, *who)
         handler = handler_with_sign_in(key, until)
         print(f"הרשאות: {email} ({who[0]}). כניסה בלי Google: http://localhost:{port}{SIGN_IN_PATH}", flush=True)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = web_server.SiteServer(("127.0.0.1", port), handler)
     print(f"http://localhost:{port}/new/", flush=True)
     print(f"(האתר הנוכחי: http://localhost:{port}/ · pid {os.getpid()} · Ctrl+C לעצירה)", flush=True)
     try:

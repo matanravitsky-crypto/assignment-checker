@@ -130,7 +130,7 @@ def test_everything_the_server_starts_works_in_the_synced_folder(synced, monkeyp
     monkeypatch.setattr(web_server.actions, "refresh_status_soon", record("refresh_status_soon"))
     monkeypatch.setattr(web_server.new_jobs, "start_sweep", record("new_jobs.start_sweep"))   # the rubric work folder's sweep
     monkeypatch.setattr(web_server, "connect_stores", lambda: None)
-    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    monkeypatch.setattr(web_server, "SiteServer", _NoServer)
     web_server.serve(port=0, open_browser=False)
     assert len(seen) == 6
     assert set(seen.values()) == {paths.root_of(synced)}, seen
@@ -178,7 +178,7 @@ def test_the_server_starts_the_sweep_and_it_stays_in_the_home_folder(synced, mon
     started = []
     monkeypatch.setattr(web_server.new_jobs, "start_sweep", lambda *a, **k: started.append(work.root()))
     monkeypatch.setattr(web_server, "connect_stores", lambda: None)
-    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    monkeypatch.setattr(web_server, "SiteServer", _NoServer)
     web_server.serve(port=0, open_browser=False)
     assert started == [Path(os.environ["RUBRIC_WORK"])] and started[0] != poison and not poison.exists()
 
@@ -205,6 +205,6 @@ def test_the_self_update_waits_for_a_rubric_job(synced, monkeypatch):
     monkeypatch.setattr(web_server.actions, "refresh_status_soon", lambda: None)
     monkeypatch.setattr(web_server.new_jobs, "start_sweep", lambda *a, **k: None)
     monkeypatch.setattr(web_server, "connect_stores", lambda: None)
-    monkeypatch.setattr(web_server, "ThreadingHTTPServer", _NoServer)
+    monkeypatch.setattr(web_server, "SiteServer", _NoServer)
     web_server.serve(port=0, open_browser=False)
     assert given == [web_server._busy_jobs]
