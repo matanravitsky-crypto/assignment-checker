@@ -46,6 +46,12 @@ function draftMoodleId(A) {
     setTimeout(() => $("#moodle-id")?.focus(), 50);
     return undefined;
   }
+  const taken = A.empty && NM.moodleIdTaken((S.state || {}).assignments, A, moodleId);
+  if (taken) {
+    toast(`המספר ${moodleId} כבר שייך ל${taken.title}. מעתיקים את הקישור מהעמוד של ${A.title} במודל.`, ICON.warn);
+    setTimeout(() => $("#moodle-id")?.focus(), 50);
+    return undefined;
+  }
   return moodleId;
 }
 // "משוך" (website/app.js startPullFlow): the server gives the script and the grading page; nothing starts yet

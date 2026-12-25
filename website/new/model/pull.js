@@ -2,6 +2,8 @@
 
 // "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading" or "3438636" → "3438636"
 export const parseMoodleId = (text) => ((text || "").match(/[?&]id=(\d+)/) || (text || "").trim().match(/^(\d+)$/) || [])[1] || null;
+// the assignment that already has this Moodle number, in any semester (the server refuses it too, but only after Moodle was opened)
+export const moodleIdTaken = (assignments, a, id) => (assignments || []).find((o) => o && o.id !== (a || {}).id && String(o.moodleId || "") === String(id || "?")) || null;
 // POST api/pull: {script} asks for the script and the page, {byScript} waits for the parts in Downloads and takes them
 export const pullBody = (a, { moodleId, full, limit, script, byScript } = {}) => ({
   course: a.courseFolder, assignment: a.folder, ...(script && { script: true }), ...(moodleId && { moodleId }),

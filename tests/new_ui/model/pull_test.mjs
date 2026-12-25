@@ -3,6 +3,16 @@ import assert from "node:assert";
 import * as NM from "../../../website/new/model/index.js";
 import { run, test } from "../page.mjs";
 
+test("moodleIdTaken: a link of another assignment is told before Moodle is opened", () => {
+  const list = [{ id: "a/1", moodleId: "3438638" }, { id: "a/2", moodleId: null }, { id: "b/1", moodleId: 77 }, null];
+  assert.strictEqual(NM.moodleIdTaken(list, list[1], "3438638").id, "a/1");
+  assert.strictEqual(NM.moodleIdTaken(list, list[1], "77").id, "b/1");
+  assert.strictEqual(NM.moodleIdTaken(list, list[0], "3438638"), null);
+  assert.strictEqual(NM.moodleIdTaken(list, list[1], "5"), null);
+  assert.strictEqual(NM.moodleIdTaken(list, list[1], null), null);
+  assert.strictEqual(NM.moodleIdTaken(undefined, null, "5"), null);
+});
+
 test("parseMoodleId: a link to the assignment, or only its number (website/app.js)", () => {
   assert.strictEqual(NM.parseMoodleId("https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading"), "3438636");
   assert.strictEqual(NM.parseMoodleId(" 3438636 "), "3438636");
