@@ -10,7 +10,7 @@ export {
 } from "./courses.js";
 export { FEMALE, greeting, ROLE_NAMES, roleName, firstName, hello } from "./people.js";
 export { admin, MAY, denied, sees, NO_WORKS, ACT_THING, actDenied } from "./permissions.js";
-export { localIso, ltrParts } from "./text.js";
+export { localIso, ltrParts, mathParts, mathIsolated } from "./text.js";
 export { mathReady, lowered, fieldSelector } from "./page.js";
 export { parseMoodleId, moodleIdTaken, pullBody, pullPhase, pullProgress, pullsOf, pullManualCmd } from "./pull.js";
 export {
@@ -40,7 +40,7 @@ export { syncLines, syncWarn } from "./sync.js";
 export { integrityOf, INTEGRITY_LEVEL } from "./integrity.js";
 export { COPY_KIND, copyingView } from "./copying.js";
 export {
-  KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
+  KEY_ACCEPT, KEY_REMOVE_CONFIRM, keyQuestions, questionsToPick, keyDraft, keyMissing, keyHint, b64, keyPoints, keyBody, keyDirty,
 } from "./official-key.js";
 export { REF_FIELDS, REF_TITLES, refRows, refField } from "./wording.js";
 export {
@@ -67,7 +67,7 @@ export {
   resumeAsk,
 } from "./rubric/build.js";
 export {
-  IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows,
+  IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, noRound, importCheck, importTokens, importCostLine, importAsk, importRows, importWritesLine,
 } from "./rubric/import.js";
 export { dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, dilemmaSeen } from "./rubric/dilemmas.js";
 export { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, samplesSeenLine } from "./rubric/samples.js";

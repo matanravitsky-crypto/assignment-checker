@@ -2,7 +2,7 @@
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
 import { lgBox, lgBtn } from "../../core/help.js";
-import { esc, num, plural } from "../../core/html.js";
+import { esc, noteHTML, num, plural } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
 import { openFirst } from "../../core/registry.js";
 import { render } from "../../core/router.js";
@@ -43,14 +43,14 @@ export function workView() {
   const canEdit = !block && !first && !W.busy && !R && !noRv;
   const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
   const qName = (part) => { const i = NM.questionOf(A, part); return i >= 0 ? rubric[i].label : (part || "בלי סעיף"); };
-  const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
+  const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(NM.mathIsolated(x.m.text))}"><b>${x.n}</b></div>`;
   const noteCard = (x) => {
     const editing = W.edit && W.edit.key === x.key, ded = Number(x.m.deduct) || 0;
     return `<div class="note ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-note="${x.key}">
       <div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>${x.mine ? `<span class="note-who">שלך</span>` : ""}
         <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span>
         ${editing || !canEdit || W.edit ? "" : `<button type="button" class="plus" data-act="note-edit" data-key="${x.key}" title="שינוי ההערה: טקסט ונקודות" aria-label="שינוי הערה ${x.n}">${ICON.plus}</button>`}</div>
-      ${editing ? noteEditHTML(A, s, x) : `<p>${esc(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p>`}</div>`;
+      ${editing ? noteEditHTML(A, s, x) : `<p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p>`}</div>`;
   };
   const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, s.id), page: p, v: pg.v });
   const onPage = (p) => notes.filter((x) => x.page === p);

@@ -139,6 +139,8 @@ def start_round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return err(f"ההערות האלה לא פתוחות (אולי כבר טופלו): {', '.join(gone)}")
     if draft.read_state(a_dir) is None and importing.delivered_import(a_dir):
         return err(importing.REIMPORT)
+    if (draft.read_state(a_dir) or {}).get("kind") == importing.KIND and draft.read_rubric(a_dir) is None:
+        return err(importing.NO_ROUND)
     if draft.read_state(a_dir) is None and not (draft.notes_dir(a_dir) / paths.RUBRIC_JSON).is_file():
         return err(rounds.NO_TABLE)
     nothing_runs(a_dir)

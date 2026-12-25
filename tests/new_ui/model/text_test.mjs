@@ -30,3 +30,29 @@ test("ltrParts: a folder's name in quotes inside a Hebrew line is marked, Hebrew
 });
 
 await run();
+
+test("mathParts: a formula in a grader's note keeps its direction, the words and the punctuation around it stay in the line", () => {
+  const ltr = (t) => NM.mathParts(t).filter((p) => p.ltr).map((p) => p.t);
+  const same = (t) => assert.strictEqual(NM.mathParts(t).map((p) => p.t).join(""), t);
+  const cases = [                                            // as real gradings wrote them, 2026-12-25
+    ["נבדק ש-(1,-1) שייכת ל-L2 עם אותו t בשני הרכיבים, ולכן מתלכדים.", ["(1,-1)"]],
+    ["ובלעדיה לא נובע A=B.", ["A=B"]],
+    ["y=3 ו-x=2, ונקודת החיתוך (2,3).", ["y=3", "x=2", "(2,3)"]],
+    ["והפרשים (2,6,4) ו-(0,7,9), שמקיימים", ["(2,6,4)", "(0,7,9)"]],
+    ["ונקודת החיתוך (-3,3,-2).", ["(-3,3,-2)"]],
+    ["שגוי: \"הישרים מתלכדים\". צריך L∩H=L, כלומר", ["L∩H=L"]],
+    ["שכל מעבר הוא שקילות (⟺), כדי", ["(⟺)"]],
+    ["2(I)-(II) נותן y=5+3z, אחריו x=-6-5t, וכתוב", ["2(I)-(II)", "y=5+3z", "x=-6-5t"]],
+    ["יש לכתוב P=(2,2,-3), לא A=(2,2,-3).", ["P=(2,2,-3)", "A=(2,2,-3)"]],
+    ["s=3 ו-t=-2, בדיקה", ["s=3", "t=-2"]],
+    ["(הנקודה (1,-1)) והקטע [0,1) פתוח", ["(1,-1)", "[0,1)"]],
+    ["x=2, y=-3. לכן", ["x=2", "y=-3"]],
+    ["(1, -2, 3) ולא -2", ["(1, -2, 3)", "-2"]],
+    ["- 8א: מורידים 2 ב-3 עבודות, 14ג ו-15", []],
+    ["הערה בלבד", []], ["", []],
+  ];
+  for (const [t, want] of cases) { assert.deepStrictEqual(ltr(t), want, t); same(t); }
+  same("שורה\n- 8ב: A=B. גרירה\n"); same(")=( ((");
+  assert.deepStrictEqual(NM.mathParts(null), []);
+  assert.strictEqual(NM.mathIsolated("ש-(1,-1) כאן"), "ש-\u2066(1,-1)\u2069 כאן");
+});

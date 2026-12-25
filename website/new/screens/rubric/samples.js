@@ -1,7 +1,7 @@
 // The step "5 עבודות לדוגמה": works graded by the draft, to see it at work before it is approved.
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
-import { esc, num, when } from "../../core/html.js";
+import { esc, noteHTML, num, when } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
 import { route } from "../../core/registry.js";
 import { render } from "../../core/router.js";
@@ -90,11 +90,11 @@ function smWorkHTML(A, r, res) {
   const M = S.sm, pg = smPages(A, res.number), qs = res.questions || [], pts = res.points || [];
   const marks = NM.sampleMarks(res), labels = qs.map((q) => q.label);
   const qName = (part) => (part && labels.includes(part) ? part : part || "בלי סעיף");
-  const markHTML = (x) => `<div class="mk" style="${boxStyle(x.m)}" title="${esc(x.m.text)}"><b>${x.n}</b></div>`;
+  const markHTML = (x) => `<div class="mk" style="${boxStyle(x.m)}" title="${esc(NM.mathIsolated(x.m.text))}"><b>${x.n}</b></div>`;
   const noteCard = (x) => {
     const ded = Number(x.m.deduct) || 0;
     return `<div class="note"><div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>
-      <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span></div><p>${esc(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p></div>`;
+      <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span></div><p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p></div>`;
   };
   const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, res.number), page: p, v: pg.v });
   const onPage = (p) => marks.filter((x) => x.page === p);
@@ -115,8 +115,8 @@ function smWorkHTML(A, r, res) {
     const comment = (res.comments || [])[i], unsure = (res.unsure || [])[i];
     return `<div class="note" style="border-inline-start-color:${lost ? "var(--red)" : "var(--ok)"}">
       <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span><span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
-      ${comment ? `<p>${esc(comment)}</p>` : ""}
-      ${rmOpen(S.rb.data || {}).filter((x) => x.source === "sample" && x.number === res.number && x.q === q.label).map((x) => `<p class="hint" dir="auto">${ICON.check} ההערה שלכם: ${esc(x.text)}</p>`).join("")}
+      ${comment ? `<p>${noteHTML(comment)}</p>` : ""}
+      ${rmOpen(S.rb.data || {}).filter((x) => x.source === "sample" && x.number === res.number && x.q === q.label).map((x) => `<p class="hint" dir="auto">${ICON.check} ההערה שלכם: ${noteHTML(x.text)}</p>`).join("")}
       <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במחוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
       <div class="rb-acts" style="margin-top:6px"><button class="btn secondary small" data-act="sm-remark" data-i="${i}" ${why || S.rb.busy ? "disabled" : ""} title="${esc(why)}">הוספה להערות על המחוון</button></div></div>`;
   }).join("");
@@ -127,7 +127,7 @@ function smWorkHTML(A, r, res) {
     </div>
     <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. הציון לא נשמר בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המחוון שבשלב האישור.</p>
     ${res.review || res.not_graded ? `<div class="rv-issue" style="margin-bottom:10px"><span class="rv-kind">⚑ הבדיקה הייתה שולחת אותה לאדם</span><p>${esc(res.not_graded || res.review)}</p></div>` : ""}
-    ${res.feedback ? `<p class="hint" style="margin:0 0 10px"><b>משוב:</b> ${esc(res.feedback)}</p>` : ""}
+    ${res.feedback ? `<p class="hint fb-text"><b>המשוב לסטודנט:</b>\n${noteHTML(res.feedback.trim())}</p>` : ""}
     <div class="notes" style="margin-bottom:12px">${qCards}</div>
     <div class="wk-pages">${pagesHTML}${stray.length ? `<div class="notes"><div class="page-no">הערות בלי מקום בעמודים</div>${stray.map(noteCard).join("")}</div>` : ""}</div>
     ${rbStepFoot([["approve", "המשך לאישור", true]])}`;

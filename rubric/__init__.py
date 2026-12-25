@@ -19,7 +19,7 @@ INTERFACE = {
     "deliver": ["from_work", "from_draft", "Check", "precheck", "NotDelivered", "PointsChange", "PartlyDelivered", "section_rows", "label_matches", "question_labels", "rubric_points", "deliver"],
     "schemas": ["ERROR_TYPES", "TEXT", "RUBRIC", "MERGE", "NEW_GRADER", "ROUND", "CALIBRATION", "IMPORT"],
     "importing": ["KIND", "ACCEPT", "MAX_BYTES", "MAX_TEXT", "check_upload", "save_source", "match_points", "review", "refuse_unmatched",
-                  "save_text", "run_import", "prompt", "lint_dilemmas", "delivered_import", "REIMPORT", "table_rows"],
+                  "save_text", "run_import", "prompt", "lint_dilemmas", "delivered_import", "REIMPORT", "NO_ROUND", "table_rows"],
     "remarks": ["Rejected", "FOLDER", "SOURCES", "MAX_TEXT", "add", "read", "open_remarks", "mark_handled", "remove", "reopen"],
     "stale": ["stale_works"],
     "samples": ["N", "COST", "NO_DRAFT", "NONE_LEFT", "SamplesTouched", "folder", "pick", "run_samples", "results", "view"],

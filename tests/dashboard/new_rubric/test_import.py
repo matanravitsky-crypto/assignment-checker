@@ -148,6 +148,14 @@ def test_a_delivered_imported_rubric_says_so_and_cannot_be_reopened_or_run_in_a_
     assert state(server)[1]["draft"]["kind"] == "imported"
 
 
+def test_an_imported_draft_has_no_round_and_the_answer_says_to_change_the_text(server, importable, fake_claude):
+    import_it(server)
+    finished(server, "import")
+    rid = remark_it(server)[1]["remarks"]["open"][0]["id"]
+    st, answer = round_it(server, [rid])
+    assert st == 400 and "מתקנים את הטקסט" in answer["error"] and new_jobs.get(new_jobs.key_of(importable)).kind == "import"
+
+
 def test_a_transcription_with_no_table_is_kept_and_the_review_says_what_approve_needs(server, importable, fake_claude):
     assert import_it(server, "# מחוון בלי טבלה\n\nרק טקסט\n")[0] == 202
     assert finished(server, "import")["error"] == ""

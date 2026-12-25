@@ -318,6 +318,44 @@ def section_rows(a_dir: Path, r: dict | None) -> list[dict] | None:
     return out
 
 
+WHOLE = "כל המטלה"                          # התווית היחידה של מטלה שאין לה שאלות בפרטים (grade.load_context)
+
+
+def assignment_labels(a_dir: Path) -> list[str]:
+    """תוויות השאלות שבפרטי המטלה (`rubric.questions`, ובלעדיהן `questions`); ריקה כשעוד לא הוגדרו שאלות."""
+    details = grade.read_details(a_dir) or {}
+    rubric = details.get("rubric")
+    own = [q for q in rubric.get("questions") or [] if isinstance(q, dict)] if isinstance(rubric, dict) else []
+    return [str(q.get("label") or f"שאלה {i}") for i, q in enumerate(own, start=1)] or grade.question_labels(details)
+
+
+def first_rows(a_dir: Path, r: dict) -> list[dict] | None:
+    """השורות של `rubric.questions` כשבפרטי המטלה עוד אין ניקוד משלהם, לפי הניקוד `r` של מחוון מיובא: לשאלות שהוגדרו שם, או,
+    כשלא הוגדרו שאלות, כל שאלה וסעיף של המחוון ("8א", "8ב", "16"; כך כתובות מטלות 1-6 של הצוות). None כשיש כבר ניקוד בפרטים
+    או במכוון, כשנבדקו עבודות, או כשהניקוד לא שלם או לא בחצאים."""
+    rubric = (grade.read_details(a_dir) or {}).get("rubric")
+    key = grade.official_key(a_dir)
+    if (isinstance(rubric, dict) and rubric.get("questions")) or (key and key.points) or grade.read_grades(a_dir):
+        return None
+    labels = assignment_labels(a_dir)
+    if labels:
+        found = rubric_points(r, labels)
+        rows = [{"label": label, "points": _clean(found.get(label, 0))} for label in labels]
+    else:
+        rows = [{"label": f"{q['n']}{letter}", "points": _clean(_num(part.get("points")))}
+                for q in r.get("questions") or [] for part in (q.get("sections") or [q]) for letter in (_letters(part) or [""])]
+    whole = rows and len({row["label"] for row in rows}) == len(rows) and all(row["label"] for row in rows)
+    return rows if whole and all(row["points"] > 0 and row["points"] * 2 % 1 == 0 for row in rows) else None
+
+
+def new_rows(a_dir: Path, rubric: dict | None, points: dict | None) -> list[dict] | None:
+    """השאלות והניקוד שהמסירה תכתוב בפרטי המטלה, או None כשהשאלות שם נשארות כמו שהן: לפי הסעיפים של rubric.json, או של
+    `points` (הניקוד של מחוון מיובא, `importing.as_rubric`), שגם ממלא פרטים שעוד אין בהם ניקוד."""
+    if rubric is not None or points is None:
+        return section_rows(a_dir, rubric)
+    return section_rows(a_dir, points) or first_rows(a_dir, points)
+
+
 def _read_rubric(files: dict[str, Path]) -> dict | None:
     if paths.RUBRIC_JSON not in files:
         return None
@@ -347,7 +385,8 @@ def _staging(a_dir: Path, files: dict[str, Path]):
         yield st
 
 
-def _build(a_dir: Path, files: dict[str, Path], staging: Path, grading_now: bool, by_section: bool = False) -> Check:
+def _build(a_dir: Path, files: dict[str, Path], staging: Path, grading_now: bool, by_section: bool = False,
+           points: dict | None = None) -> Check:
     check = Check()
     check.conflicts = sorted(set(draft.conflict_copies(draft.pedagogy_dir(a_dir)) + draft.conflict_copies(draft.notes_dir(a_dir))
                                  + draft.conflict_copies(draft.draft_dir(a_dir))))
@@ -366,18 +405,22 @@ def _build(a_dir: Path, files: dict[str, Path], staging: Path, grading_now: bool
         found = rubric_points(rubric, labels)
     else:                                                          # בלי rubric.json: הטבלה שבקובצי ה-.md שיהיו
         found = grade.pedagogy_points(grade.pedagogy_text(grade.pedagogy_files(a_dir, folder=staging)), labels)
+        found.update(rubric_points(points, labels) if points else {})
     check.points_new = {label: _clean(found.get(label, check.points_now[label])) for label in labels}
     check.graded = len(grade.read_grades(a_dir))
-    check.rows = section_rows(a_dir, rubric) if by_section else None
+    check.rows = new_rows(a_dir, rubric, points) if by_section else None
+    if check.rows and not assignment_labels(a_dir):                # שאלות ראשונות, מהמחוון המיובא: אין ניקוד קודם להשוות אליו
+        check.points_now = {}
+        check.points_new = {row["label"]: row["points"] for row in check.rows}
     return check
 
 
-def precheck(a_dir: Path, files: dict[str, Path], *, grading_now: bool = False) -> Check:
-    """מה חוסם מסירה ומה קורה לניקוד, בלי לכתוב כלום. `grading_now`: האתר יודע שבדיקה רצה עכשיו."""
+def precheck(a_dir: Path, files: dict[str, Path], *, grading_now: bool = False, points: dict | None = None) -> Check:
+    """מה חוסם מסירה ומה קורה לניקוד, בלי לכתוב כלום. `grading_now`: האתר יודע שבדיקה רצה עכשיו. `points`: ראו `deliver`."""
     files = _normalize(files)
     try:
         with _staging(a_dir, files) as st:
-            return _build(a_dir, files, st, grading_now)
+            return _build(a_dir, files, st, grading_now, points is not None, points)
     except grade.GradingError as e:
         raise NotDelivered(str(e)) from e
 
@@ -397,7 +440,7 @@ def _check_the_result(a_dir: Path, files: dict[str, Path], staging: Path, check:
     if unset:
         raise NotDelivered(f"אחרי המסירה אין ניקוד ל{', '.join(unset)}: הבדיקה לא תוכל לתת ציונים")
     details = grade.read_details(a_dir)
-    if not isinstance(details.get("rubric"), dict) or not details["rubric"].get("questions"):
+    if not check.rows and (not isinstance(details.get("rubric"), dict) or not details["rubric"].get("questions")):
         ctx = grade.load_context(a_dir, send_solution=False, pedagogy_dir=staging)
         if ctx.no_rubric:
             raise NotDelivered(ctx.no_rubric)
@@ -483,12 +526,12 @@ def _write_details_points(a_dir: Path, check: Check, by: str) -> None:
                                  indent=2 if b"\n" in raw.strip() else None)
 
 
-def _write_details_rows(a_dir: Path, r: dict, check: Check, by: str) -> None:
+def _write_details_rows(a_dir: Path, r: dict | None, points: dict | None, check: Check, by: str) -> None:
     """`rubric.questions` של פרטי המטלה לפי סעיף (`check.rows`), ו-`points_confirmed`; כל שאר המפתחות כמו שהיו. נעילה אחת עם
     מסך הפרטים של האתר, ומה שהשתנה מאז הבדיקה המקדימה (בפרטים, או עבודה שנבדקה) עוצר."""
     path = a_dir / paths.INFO
     with atomic.process_lock(str(path.resolve())):
-        if section_rows(a_dir, r) != check.rows:
+        if new_rows(a_dir, r, points) != check.rows:
             raise NotDelivered(f"השאלות ב-{paths.INFO} או הציונים השתנו בינתיים: מאשרים שוב")
         details = grade.read_details(a_dir)
         rubric = details.get("rubric")
@@ -502,15 +545,16 @@ def _write_details_rows(a_dir: Path, r: dict, check: Check, by: str) -> None:
 
 
 def deliver(a_dir: Path, files: dict[str, Path], *, by: str, confirm_points: int | None = None, line: str = "",
-            grading_now: bool = False, by_section: bool = False) -> dict:
+            grading_now: bool = False, by_section: bool = False, points: dict | None = None) -> dict:
     """מוסר את הקבצים לתיקייה הפדגוגית של המטלה. `confirm_points`: מספר העבודות שכבר נבדקו, כשאדם אישר שהמחוון משנה את
     הניקוד שלהן (`PointsChange` אומרת את המספר). `line`: שורה שמתווספת ליומן השינויים. `grading_now`: האתר יודע שבדיקה
-    רצה עכשיו. `by_section`: השאלות בפרטי המטלה נכתבות לפי הסעיפים של המחוון (`section_rows`; האתר). מחזיר {"delivered": [...], "archived": [...], "points": {שאלה: ניקוד}}; `NotDelivered` ושום דבר לא נכתב."""
+    רצה עכשיו. `by_section`: השאלות בפרטי המטלה נכתבות לפי הסעיפים של המחוון (`section_rows`; האתר). `points`: הניקוד של מחוון
+    מיובא, שאין לו rubric.json (`importing.as_rubric`). מחזיר {"delivered": [...], "archived": [...], "points": {שאלה: ניקוד}}; `NotDelivered` ושום דבר לא נכתב."""
     a_dir = Path(a_dir)
     files = _normalize(files)
     try:
         with _staging(a_dir, files) as st:
-            check = _build(a_dir, files, st, grading_now, by_section)
+            check = _build(a_dir, files, st, grading_now, by_section, points)
             if check.blocking:
                 raise NotDelivered(check.blocking)
             _official_key_decides(a_dir, check)
@@ -521,12 +565,12 @@ def deliver(a_dir: Path, files: dict[str, Path], *, by: str, confirm_points: int
         raise NotDelivered(str(e)) from e
     try:
         with draft.writing(a_dir):
-            return _write(a_dir, files, by=by, line=line, check=check)
+            return _write(a_dir, files, by=by, line=line, check=check, points=points)
     except (draft.Busy, draft.Conflict) as e:
         raise NotDelivered(str(e)) from e
 
 
-def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Check) -> dict:
+def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Check, points: dict | None = None) -> dict:
     """קודם כל מה שהבדיקה לא קוראת (`Working notes`, הדוחות, Rubric.pdf, יומן השינויים), ואז מה שהיא קוראת בקבוצה צפופה:
     קובצי ה-.md שבראש `פדגוגי/`, הניקוד בפרטי המטלה ו-Rubric.md אחרון. כתיבה שנכשלה באמצע = `PartlyDelivered`."""
     ped, notes = draft.pedagogy_dir(a_dir), draft.notes_dir(a_dir)
@@ -559,10 +603,10 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
     rules = skill.SKILL / "assets" / "manual-review-rules.md"
     if not (ped / RULES).exists() and rules.is_file():
         steps.append((RULES, lambda: atomic.write_atomic(ped / RULES, rules.read_bytes())))
-    differ = [label for label, p in check.points_new.items() if p != check.points_now[label]]
+    differ = [label for label, p in check.points_new.items() if p != check.points_now.get(label, p)]
     if check.rows:
         rubric = _read_rubric(files)
-        steps.append((paths.INFO, lambda: _write_details_rows(a_dir, rubric, check, by)))
+        steps.append((paths.INFO, lambda: _write_details_rows(a_dir, rubric, points, check, by)))
     elif differ:
         steps.append((paths.INFO, lambda: _write_details_points(a_dir, check, by)))
     if "Rubric.md" in files:
@@ -582,10 +626,10 @@ def _write(a_dir: Path, files: dict[str, Path], *, by: str, line: str, check: Ch
             delivered.append(name)
     details = {"points_from": {label: check.points_now[label] for label in differ},
                "points_to": {label: check.points_new[label] for label in differ}} if differ else {}
-    points = {row["label"]: row["points"] for row in check.rows} if check.rows else dict(check.points_new)
-    result = {"delivered": delivered, "archived": archived, "points": points}
+    after = {row["label"]: row["points"] for row in check.rows} if check.rows else dict(check.points_new)
+    result = {"delivered": delivered, "archived": archived, "points": after}
     try:
-        activity_log.record(a_dir, "rubric_delivered", by, points=points, files=delivered,
+        activity_log.record(a_dir, "rubric_delivered", by, points=after, files=delivered,
                             archived=archived, graded=check.graded, **details)
     except OSError:
         result["log_failed"] = True                    # המחוון נמסר; היומן לא נכתב

@@ -15,5 +15,7 @@ export const initials = (name) => String(name || "").split(/\s+/).filter(Boolean
 export const dots = (n, on, cap = 300) => Array.from({ length: Math.min(n, cap) }, (_, i) => `<i class="d ${i < on ? "on" : "off"}"></i>`).join("");
 export const num = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? "—" : String(Number(x)));
 
-// the same, for a text with math in it: drawn by website/plain-math.js when it is there
-export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.lowered(NM.mathReady(t)), esc) : esc(t));
+// a grader's note: plain text whose formulas keep their direction inside a Hebrew line
+export const noteHTML = (text) => NM.mathParts(text).map((p) => (p.ltr ? `<bdi dir="ltr">${esc(p.t)}</bdi>` : esc(p.t))).join("");
+// a text with LaTeX in it ($...$): drawn by website/plain-math.js when it is there
+export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.lowered(NM.mathReady(t)), noteHTML) : noteHTML(t));

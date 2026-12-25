@@ -35,8 +35,25 @@ test("importRows: the import's points against what grading uses now", () => {
   assert.deepStrictEqual(NM.importRows({ points: [] }, {}), []);
   assert.deepStrictEqual(NM.importRows(null, null), []);
 });
+test("an assignment with no questions yet: the approve writes them from the rubric, and the screen says so", () => {
+  const writes = [{ label: "8א", points: 7 }, { label: "8ב", points: 8 }, { label: "16", points: 8.5 }], points = writes.map((p) => ({ ...p, match: p.label }));
+  assert.deepStrictEqual(NM.importRows({ points, writes }, {}).map((r) => [r.label, r.got, r.expected, r.ok, r.kind]),
+    [["8א", 7, null, true, "new"], ["8ב", 8, null, true, "new"], ["16", 8.5, null, true, "new"]]);
+  const line = NM.importWritesLine({ now: {}, writes });
+  assert.ok(line.includes("3 סעיפים") && line.includes("23.5 נקודות") && line.includes("עוד אין שאלות"), line);
+  assert.ok(!NM.importWritesLine({ now: { "דף 8": 15 }, writes }).includes("עוד אין שאלות"));
+  assert.strictEqual(NM.importWritesLine({ now: {}, writes: null }), "");
+  assert.strictEqual(NM.importWritesLine(null), "");
+  assert.deepStrictEqual(NM.questionsToPick({}), []);                                   // no second "כל המטלה" in the select
+  assert.deepStrictEqual(NM.questionsToPick({ rubric: [{ label: "8", points: 15 }] }).map((q) => q.label), ["8"]);
+});
 test("an imported rubric has one line saying it changes by importing again", () => {
   assert.ok(NM.REIMPORT_LINE.includes("ייבוא מחדש"));
+  assert.strictEqual(NM.noRound({ imported: true, draft: null }), NM.REIMPORT_LINE);
+  assert.ok(NM.noRound({ imported: false, draft: { kind: "imported" } }).includes("מתקנים את הטקסט"));      // a draft that was imported: no round either
+  assert.strictEqual(NM.noRound({ imported: false, draft: { kind: "built" } }), "");
+  assert.strictEqual(NM.noRound({ imported: false, draft: null }), "");
+  assert.strictEqual(NM.noRound(null), "");
 });
 
 await run();

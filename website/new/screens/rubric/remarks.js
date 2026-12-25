@@ -1,7 +1,7 @@
 // Remarks on the rubric, and a round of the committee on them.
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
-import { esc, plural, pretty, when } from "../../core/html.js";
+import { esc, noteHTML, plural, pretty, when } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
 import { render } from "../../core/router.js";
 import { person } from "../../core/session.js";
@@ -35,10 +35,10 @@ function rmRoundHTML(rd, busy) {
 }
 export function rbRemarksHTML(r) {
   const R = r.remarks || {}, open = rmOpen(r), job = rmRoundJob(r), running = !!(job && job.running), busy = !!S.rb.busy || running;
-  const picked = rmPicked(r), why = NM.remarkCheck(S.rm.text);
+  const picked = rmPicked(r), why = NM.remarkCheck(S.rm.text), none = NM.noRound(r);
   const jobError = job && !job.running && job.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(job.limit ? "המכסה של Claude נגמרה. " : "")}${esc(job.error)}</div></div>` : "";
   const list = open.map((x) => `<li class="rm-item"><label><input type="checkbox" data-rm-pick="${esc(x.id)}" ${S.rm.off[x.id] ? "" : "checked"} ${busy ? "disabled" : ""}>
-      <span dir="auto">${esc(x.text)}</span></label>
+      <span dir="auto">${noteHTML(x.text)}</span></label>
       <button class="icon-act" data-act="rm-del" data-id="${esc(x.id)}" ${busy ? "disabled" : ""} title="הסרת ההערה" aria-label="הסרת ההערה">${ICON.close}</button>
       <small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></li>`).join("");
   const rounds = (r.rounds || []).slice().reverse().filter((rd, i) => i < 3 || NM.patchesLeft(rd).length).map((rd) => rmRoundHTML(rd, busy)).join("");
@@ -52,11 +52,11 @@ export function rbRemarksHTML(r) {
     ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למחוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
     <div class="rm-add">
       <label class="tb-note">הערה חדשה על המחוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במחוון, ולמה">${esc(S.rm.text)}</textarea></label>
-      <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.keyQuestions(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
+      <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
         <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
         <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
-    <div class="rb-acts"><button class="btn primary" data-act="rm-round" ${busy || !picked.length || r.imported ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
-      <span class="hint">${r.imported ? esc(NM.REIMPORT_LINE) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.`}</span></div>
+    <div class="rb-acts"><button class="btn primary" data-act="rm-round" ${busy || !picked.length || none ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
+      <span class="hint">${none ? esc(none) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך. לפני הסבב תתבקשו לאשר.`}</span></div>
     ${rounds}</div>`;
 }
 async function rmAdd() {
@@ -68,7 +68,7 @@ async function rmAdd() {
   await rbDo("remark", async () => { await NA.addRemark(body); S.rm.text = ""; toast("ההערה נוספה."); });
 }
 const rmDel = (id) => {
-  if (!confirm("להסיר את ההערה? היא לא תגיע לוועדה.")) return;
+  if (!confirm(NM.noRound(S.rb.data) ? "להסיר את ההערה?" : "להסיר את ההערה? היא לא תגיע לוועדה.")) return;
   rbDo("remark", async (A) => { await NA.removeRemark(A, id); toast("ההערה הוסרה."); });
 };
 const rmRound = () => {

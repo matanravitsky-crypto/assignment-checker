@@ -54,6 +54,12 @@ def _imported_check(a_dir: Path, state: dict | None) -> None:
         importing.refuse_unmatched(a_dir)
 
 
+def _imported_points(a_dir: Path) -> dict | None:
+    """הניקוד של טיוטה מיובאת בצורת rubric.json, למסירה (`deliver.deliver(points=...)`); None לטיוטה שנבנתה. ייבוא מעגלי כנ"ל."""
+    from . import importing
+    return importing.as_rubric(a_dir)
+
+
 def _clean(x: float) -> int | float:
     return int(x) if float(x).is_integer() else float(x)
 
@@ -283,7 +289,7 @@ def precheck(a_dir: Path, *, grading_now: bool = False) -> deliver.Check | None:
         return None
     _imported_check(a_dir, state)
     _refuse_unrendered(a_dir, state)
-    return deliver.precheck(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), grading_now=grading_now)
+    return deliver.precheck(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), grading_now=grading_now, points=_imported_points(a_dir))
 
 
 def _append_line(a_dir: Path, line: str) -> None:
@@ -317,7 +323,7 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             _refuse_unrendered(a_dir, state)
             delivered = deliver.deliver(a_dir, deliver.from_draft(draft.draft_dir(a_dir)), by=by,
                                         confirm_points=confirm_points, line=line, grading_now=grading_now,
-                                        by_section=True)["delivered"]
+                                        by_section=True, points=_imported_points(a_dir))["delivered"]
         result: dict = {"delivered": delivered, "line": line, "skill": None}
         moodle_id = (grade.read_details(a_dir) or {}).get("id")
         if moodle_id:

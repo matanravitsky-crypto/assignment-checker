@@ -39,7 +39,7 @@ from pathlib import Path
 from grading import grade
 from moodle import atomic, claims, grades, paths
 
-from . import deliver, draft, edit, privacy, work
+from . import deliver, draft, edit, importing, privacy, work
 
 N = 5                                       # כמה עבודות לדוגמה
 COST = "≈ $0.6–1.1 לעבודה"                  # מה בדיקה של עבודה אחת עולה (Opus, docs/grading cost): נאמר לפני הכן (ruling 12)
@@ -159,12 +159,14 @@ def _context(a_dir: Path):
     if "Rubric.md" not in files:
         raise ValueError(NO_DRAFT + " (בטיוטה אין Rubric.md)")
     rubric = draft.read_rubric(a_dir)
+    points = None if rubric is not None else importing.as_rubric(a_dir)
     with deliver._staging(a_dir, files) as staged:                 # the same folder the delivery checks against
         ctx = grade.load_context(a_dir, pedagogy_dir=staged)
         labels = [q.label for q in ctx.questions]
         found = (deliver.rubric_points(rubric, labels) if rubric is not None
-                 else grade.pedagogy_points(grade.pedagogy_text(grade.pedagogy_files(a_dir, folder=staged)), labels))
-    rows = deliver.section_rows(a_dir, rubric)                     # an approval writes the questions by section: so do the samples
+                 else {**grade.pedagogy_points(grade.pedagogy_text(grade.pedagogy_files(a_dir, folder=staged)), labels),
+                       **(deliver.rubric_points(points, labels) if points else {})})
+    rows = deliver.new_rows(a_dir, rubric, points)                 # an approval writes the questions by section: so do the samples
     if rows:
         ctx.questions = [grade.Question(row["label"], row["points"], str(row.get("criteria") or ""), row.get("deductions") or [])
                          for row in rows]

@@ -10,6 +10,8 @@ export const keyDraft = (a) => {
   const k = a && a.officialKey;
   return { file: null, text: (k && k.text) || "", points: { ...((k && k.points) || {}) } };
 };
+// the questions a remark or a dilemma can be about; "כל המטלה" is not one of them (the select offers it by itself)
+export const questionsToPick = (a) => keyQuestions(a).filter((q) => q.label !== "כל המטלה");
 // the questions with points from neither the key nor the rubric: no grades without them
 export const keyMissing = (a, d) => keyQuestions(a).filter((q) => !(Number(d.points[q.label]) > 0) && !(q.points > 0));
 export const keyHint = (a, d) => {

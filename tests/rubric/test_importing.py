@@ -16,7 +16,7 @@ import pytest
 
 from grading import grade
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, importing, schemas, skill
+from rubric import build, deliver, dilemmas, draft, edit, import_points, importing, samples, schemas, skill
 from grading.claude_jobs import Job
 from tests.rubric.conftest import LABELS
 
@@ -347,10 +347,119 @@ def test_the_table_is_found_under_any_header_and_a_save_clears_stale_points(assi
     assert importing._info(assignment)["points"] == [{"label": "קבוצות 11", "points": 50}, {"label": "קבוצות 12", "points": 50}]
 
 
-def test_a_row_grading_would_not_read_the_way_we_do_is_a_problem(assignment, fake_roles):
-    # a label in backticks: our table reader strips them and matches, grading's `pedagogy_points` does not, so it would keep today's value
-    text = "| שאלה | נק' |\n|---|---|\n| `קבוצות 11` | 45 |\n| קבוצות 12 | 50 |\n"
-    imported(assignment, fake_roles, markdown=text, points=[{"label": "קבוצות 11", "points": 45}, {"label": "קבוצות 12", "points": 50}])
+def _details(a, **change):
+    """the assignment's details with `change` applied; None removes a key"""
+    info = a / paths.INFO
+    d = json.loads(info.read_text(encoding="utf-8-sig"))
+    for k, v in change.items():
+        d.pop(k, None) if v is None else d.__setitem__(k, v)
+    info.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
+def _rows(a):
+    rubric = grade.read_details(a).get("rubric") or {}
+    return [(q["label"], q["points"]) for q in rubric.get("questions") or []]
+
+
+# a rubric as people write one: the table by question, the sections with their points in the body (the team's rubric of LA1)
+BY_QUESTION = "# מחוון\n\n| שאלה | נק' |\n|---|---|\n| 11 | 60 |\n| 12 | 40 |\n| סה\"כ | 100 |\n\n#### 11א (25 נק')\n#### 11ב (35 נק')\n"
+SECTIONS = [{"label": "11א", "points": 25}, {"label": "11ב", "points": 35}, {"label": "12", "points": 40}]
+
+
+def test_a_rubric_fills_the_details_of_an_assignment_with_no_questions(assignment, fake_roles):
+    _details(assignment, questions=None, rubric=None)
+    imported(assignment, fake_roles, markdown=BY_QUESTION, points=SECTIONS)
+    review = importing.review(assignment)
+    rows = [("11א", 25), ("11ב", 35), ("12", 40)]
+    assert review["problems"] == [] and review["warnings"] == [] and review["unmatched"] == [] and review["now"] == {}
+    assert [(r["label"], r["points"]) for r in review["writes"]] == rows == [(r["label"], r["points"]) for r in review["points"]]
+    assert _rows(assignment) == []                                                    # nothing in the details before a person approves
+    assert [(q.label, q.points) for q in samples._context(assignment).questions] == rows    # the 5 sample works are graded by them already
+    assert edit.precheck(assignment).points_new == dict(rows)
+    edit.approve(assignment, "מתן")
+    assert _rows(assignment) == rows and grade.read_details(assignment)["points_confirmed"]["by"] == "מתן"
+    ctx = grade.load_context(assignment)
+    assert ctx.no_rubric == "" and [(q.label, q.points) for q in ctx.questions] == rows
+
+
+def test_a_rubric_gives_its_sections_and_points_to_the_questions_of_the_details(assignment, fake_roles):
+    for rubric in (None, {"questions": [{"label": "קבוצות 11", "points": 60}, {"label": "קבוצות 12", "points": 40}]}):
+        _details(assignment, questions=[{"sheet": "קבוצות", "numbers": [11, 12]}], rubric=rubric)
+        source = importing.save_source(assignment, "rubric.pdf", pdf_bytes(), "מתן", restart=True)
+        fake_roles.imported = {"markdown": BY_QUESTION, "points": SECTIONS, "unsure": [], "total": 100}
+        importing.run_import(assignment, source, Job("import", "k"), by="מתן", role=fake_roles)
+        review = importing.review(assignment)
+        assert review["problems"] == [] and [(p["label"], p["points"], p["match"]) for p in review["points"]] == [
+            ("11", 60, "קבוצות 11"), ("12", 40, "קבוצות 12")]
+        edit.approve(assignment, "מתן")
+        assert _rows(assignment) == [("קבוצות 11א", 25), ("קבוצות 11ב", 35), ("קבוצות 12", 40)]
+
+
+def test_a_table_by_question_meets_details_written_by_section(assignment, fake_roles):
+    # as assignments 1-6 of the team are written: "11א", "11ב", "12", with no sheet and no `questions`
+    own = {"questions": [{"label": "11א", "points": 30}, {"label": "11ב", "points": 30}, {"label": "12", "points": 40}]}
+    _details(assignment, questions=None, rubric=own)
+    imported(assignment, fake_roles, markdown=BY_QUESTION, points=SECTIONS)
+    review = importing.review(assignment)
+    assert review["problems"] == [] and review["writes"] is None
+    assert [(p["label"], p["points"], p["match"]) for p in review["points"]] == [("11א", 25, "11א"), ("11ב", 35, "11ב"), ("12", 40, "12")]
+    edit.approve(assignment, "מתן", confirm_points=0)
+    assert _rows(assignment) == [("11א", 25), ("11ב", 35), ("12", 40)]
+
+
+def test_the_details_are_filled_only_when_nothing_was_graded_and_the_points_are_whole(assignment, fake_roles):
+    from moodle import grades
+    _details(assignment, questions=None, rubric=None)
+    imported(assignment, fake_roles, markdown=BY_QUESTION.replace("| 12 | 40 |", "| 12 | 0 |"), points=[*SECTIONS[:2], {"label": "12", "points": 0}])
+    assert importing.review(assignment)["writes"] is None and importing.review(assignment)["problems"]
+    importing.save_text(assignment, BY_QUESTION, "נועה")
+    assert importing.review(assignment)["writes"]
+    grades.write_file(assignment / "Grades.csv", {"0001": {"grade": "80", "feedback": "x"}})
+    assert importing.review(assignment)["writes"] is None                             # grades are written by the labels there were
+    with pytest.raises(deliver.NotDelivered, match="#details"):
+        edit.approve(assignment, "מתן")
+
+
+def test_the_sections_stay_after_a_save_of_the_text_that_keeps_the_points(assignment, fake_roles):
+    _details(assignment, questions=None, rubric=None)
+    imported(assignment, fake_roles, markdown=BY_QUESTION, points=SECTIONS)
+    got = importing.save_text(assignment, BY_QUESTION + "\nעוד שורה\n", "נועה")
+    assert got["problems"] == [] and [r["label"] for r in got["writes"]] == ["11א", "11ב", "12"]
+    got = importing.save_text(assignment, BY_QUESTION.replace("| 11 | 60 |", "| 11 | 50 |").replace("| 12 | 40 |", "| 12 | 50 |"), "נועה")
+    assert got["problems"] == [] and [(r["label"], r["points"]) for r in got["writes"]] == [("11", 50), ("12", 50)]    # the table decides
+
+
+def test_points_that_disagree_are_named_question_by_question():
+    said = [{"label": "11א", "points": 25}, {"label": "11ב", "points": 35}, {"label": "12", "points": 40}]
+    assert import_points.differ([{"label": "11", "points": 60}, {"label": "שאלה 12", "points": 40}], said) == []
+    assert import_points.differ([{"label": "11", "points": 55}, {"label": "13", "points": 45}], said) == [
+        "11: 60 בתמלול, 55 בטבלה", "13: אין בתמלול, 45 בטבלה", "12: 40 בתמלול, אין בטבלה"]
+    assert import_points.differ([{"label": "11א", "points": 30}, {"label": "11ב", "points": 30}, {"label": "12", "points": 40}], said) == [
+        "11: הסעיפים מחולקים אחרת בתמלול ובטבלה"]
+    assert import_points.questions([{"label": "11", "points": 50}, {"label": "11א", "points": 25}, {"label": "11ב", "points": 35}])[1] == [
+        "11: בשורה של השאלה 50 נק', וסכום הסעיפים שלה 60"]
+    assert import_points.questions([{"label": "11", "points": 5}, {"label": "11", "points": 6}])[1] == ["11 מופיע פעמיים בטבלת הניקוד"]
+
+
+def test_the_ways_people_write_a_section():
+    for text in ("8א", "8 א", "8(א)", "8.א", "8א'", "8 סעיף א"):
+        assert import_points.split(text) == ("8", "א"), text
+    assert import_points.split("שאלה 8 סעיף א") == ("שאלה 8", "א") and import_points.split("דף וקטורים 8א") == ("דף וקטורים 8", "א")
+    for text in ("8", "קבוצות 11", "א", "", "8.1"):
+        assert import_points.split(text) == (text, "")
+    got, unmatched = importing.match_points([{"label": "שאלה 8", "points": 15}, {"label": "שאלה 9 סעיף א", "points": 5}], ["וקטורים 8", "9א"])
+    assert got == {"וקטורים 8": 15, "9א": 5} and unmatched == []
+
+
+def test_a_row_grading_would_not_read_the_way_we_do_is_a_problem_when_only_the_table_has_the_points(assignment, fake_roles):
+    # a label in backticks: our table reader strips them and matches, grading's `pedagogy_points` does not
+    from moodle import grades
+    text = "| שאלה | נק' |\n|---|---|\n| `קבוצות 11` | 45 |\n| קבוצות 12 | 55 |\n"
+    points = [{"label": "קבוצות 11", "points": 45}, {"label": "קבוצות 12", "points": 55}]
+    imported(assignment, fake_roles, markdown=text, points=points)
+    assert importing.review(assignment)["problems"] == []                             # the approval writes the details, and grading reads them
+    _details(assignment, rubric=None)
+    grades.write_file(assignment / "Grades.csv", {"0001": {"grade": "80", "feedback": "x"}})     # graded: the details stay as they are
     problems = importing.review(assignment)["problems"]
     assert len(problems) == 1 and "תקרא כלום" in problems[0] and "קבוצות 11" in problems[0]
     with pytest.raises(deliver.NotDelivered, match="תקרא כלום"):

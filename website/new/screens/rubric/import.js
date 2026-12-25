@@ -68,19 +68,20 @@ const impSave = () => rbDo("save", async (A) => {
 export function rbImportedHTML(r, T, head) {
   const D = T.data, rows = NM.importRows(D, D.now), imp = S.rb.imp && S.rb.imp.aid === S.rb.aid ? S.rb.imp : (S.rb.imp = { aid: S.rb.aid, md: null });
   const text = imp.md != null ? imp.md : D.markdown;
-  const kindText = { same: "זהה", differs: "ניקוד שונה", unmatched: "לא מתאים לשאלה במטלה", missing: "אין במחוון" };
-  const tr = rows.map((x) => `<tr class="${x.kind === "same" ? "" : x.kind === "differs" ? "" : "bad"}"><td dir="auto">${esc(x.label)}${x.match && x.match !== x.label ? ` <small class="muted">← ${esc(x.match)}</small>` : ""}</td>
+  const kindText = { same: "זהה", differs: "ניקוד שונה", unmatched: "לא מתאים לשאלה במטלה", missing: "אין במחוון", new: "ייכתב באישור" };
+  const tr = rows.map((x) => `<tr class="${["same", "differs", "new"].includes(x.kind) ? "" : "bad"}"><td dir="auto">${esc(x.label)}${x.match && x.match !== x.label ? ` <small class="muted">← ${esc(x.match)}</small>` : ""}</td>
       <td class="num">${x.got == null ? "-" : esc(x.got)}</td><td class="num">${x.expected == null ? "-" : esc(x.expected)}</td>
       <td class="${x.ok ? "" : "warn-text"}">${esc(kindText[x.kind])}</td></tr>`).join("");
   const unsure = (D.unsure || []).length ? `<h5 style="margin:12px 0 4px">מה לא היה ברור ([?])</h5><ul class="rm-asks">${D.unsure.map((u) => `<li dir="auto">${esc(u)}</li>`).join("")}</ul>` : "";
   const problems = (D.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${D.problems.map(esc).join("\n")}</div></div>` : "";
   const warns = (D.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${D.warnings.map(esc).join("<br>")}</div></div>` : "";
+  const writes = NM.importWritesLine(D), writesLine = writes ? `<div class="banner" role="status">${ICON.check}<div>${esc(writes)}</div></div>` : "";
   const diff = rows.filter((x) => x.kind === "differs");
   const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>ניקוד שונה מהפרטים (${diff.map((x) => `${esc(x.label)}: ${esc(x.got)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
   const orig = D.file ? `<a class="link" href="${esc(NA.fileUrl(D.file))}" target="_blank" rel="noopener">הקובץ המקורי (${esc(D.source || "")})</a>` : "";
   const pdf = D.pdf ? `<a class="link" href="${esc(NA.fileUrl(D.pdf) + "&v=" + (D.pdfAt || ""))}" target="_blank" rel="noopener">ה-PDF של המחוון</a>`
     : `<span class="hint">המחוון לא היה PDF: אחרי האישור אין PDF לאנשים (ה-PDF הקודם, אם יש, עובר לארכיון)</span>`;
-  return `${head}${problems}${warns}${diffLine}
+  return `${head}${problems}${warns}${writesLine}${diffLine}
     <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span></div>
     <h4 style="margin:12px 0 6px">הניקוד במחוון מול פרטי המטלה</h4>
     <table class="tb-q" style="width:100%"><thead><tr><th>שאלה</th><th>במחוון</th><th>היום</th><th></th></tr></thead><tbody>${tr}</tbody></table>

@@ -55,7 +55,7 @@ export function rbDilemmasHTML(r) {
   const items = D.data.items || [], c = NM.dilemmaCounts(items);
   const cards = items.filter((d) => !d.decision || D.editing === d.id), done = items.filter((d) => d.decision && D.editing !== d.id);
   const mine = D.mine ? `<div class="dl-card" data-dl-form="mine">
-      <label class="tb-note">על איזו שאלה<select class="tb-in" data-dl-mine="q"><option value="">כל המטלה</option>${NM.keyQuestions(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === D.mine.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select></label>
+      <label class="tb-note">על איזו שאלה<select class="tb-in" data-dl-mine="q"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === D.mine.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select></label>
       <label class="tb-note">השאלה שלכם<textarea class="tb-in" rows="3" dir="auto" data-dl-mine="text">${esc(D.mine.text)}</textarea></label>
       <div class="rb-acts"><button class="btn primary small" data-act="dl-add" ${S.rb.busy ? "disabled" : ""}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`
     : `<div class="rb-acts"><button class="btn secondary small" data-act="dl-mine-on">דילמה משלי</button></div>`;
