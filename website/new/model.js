@@ -272,6 +272,11 @@
   const deductOf = (m) => Number(m && m.deduct) || 0;
   // a mark's part is its question's label; spaces don't count (the current site's normLabel)
   const normLabel = (t) => String(t ?? "").replace(/\s+/g, "");
+  // the sections' names in a narrow place: "8א" for "דף וקטורים 8א" when every one of them is of the same sheet; else as they are
+  function shortLabels(labels) {
+    const m = (labels || []).map((l) => /^(.*\S)\s+(\d+\s*[א-ת]?)$/.exec(String(l)));
+    return m.length && m.every((x) => x && x[1] === m[0][1]) ? m.map((x) => x[2]) : [...(labels || [])];
+  }
   const questionOf = (a, part) => {
     const want = normLabel(part);
     return want ? ((a && a.rubric) || []).findIndex((q) => normLabel(q.label) === want) : -1;
@@ -1653,9 +1658,10 @@
   }
   // ---------- learned-rule proposals (rubric/learned.py, item 23): course-wide decisions and edits repeated on one question ----------
   // the source of one proposal in a line: where it came from, never a work's number (the server sends counts, labels and assignment names)
+  const hwOf = (folder) => String(folder || "").replace(/^Assignment (\d+).*$/, "הגשה $1");
   const proposalLine = (p) => (p.kind === "edits"
-    ? `בשאלה ${p.label} (${p.from}) הניקוד ${p.direction === "up" ? "הועלה" : "הורד"} בבדיקה ב-${p.count} עבודות`
-    : `${p.label ? `בשאלה ${p.label} (${p.from})` : `במטלה ${p.from}`} הוכרע לכל הקורס`);
+    ? `בשאלה ${p.label} (${hwOf(p.from)}) הניקוד ${p.direction === "up" ? "הועלה" : "הורד"} בבדיקה ב-${p.count} עבודות`
+    : `${p.label ? `בשאלה ${p.label} (${hwOf(p.from)})` : `ב${hwOf(p.from)}`} הוכרע לכל הקורס`);
   // may this person accept or dismiss a course's proposals: with no permissions list (me null) everyone; the admin; a course manager OF THIS
   // course (me.manages with no list of courses = all of them). The server is the gate (permissions.COURSE_MANAGE); this only hides the buttons
   const learnedMay = (me, courseFolder) => {
@@ -2143,7 +2149,7 @@
   const staleKeep = (state, aid) => (state && state.aid === aid ? state.data || null : null);
   const STALE_UNKNOWN = "גם עבודות שלא נרשם איזה מחוון בדק אותן";
 
-  const NM = { gradeLeft, staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  const NM = { shortLabels, gradeLeft, staleIds, staleNeeds, staleKeep, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, proposalLine, learnedMay, WAITING_FOR_MANAGER, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, SYNCING_LINE, discardAsk, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, mathReady, dilemmaSeen, fieldSelector, buildLeftLine, samplesSeenLine, resumeAsk, pointsOnly, POINTS_ONLY, confirmSettled, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,

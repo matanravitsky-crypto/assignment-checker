@@ -2880,7 +2880,7 @@
     const counts = Object.fromEntries(NM.FILTERS.map((k) => [k, NM.filterWorks(W, { filter: k, query: "", seen, sel }).length]));
     const list = visibleWorks(A), shown = list.slice(0, V.show), seenN = W.filter((s) => seen.has(s.id)).length;
     const allSel = shown.length > 0 && shown.every((s) => V.sel[s.id]);
-    const rubric = A.rubric || [];
+    const rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label));
     return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${lgBtn("rvStats")}</span></header>
       ${uploadBanner(A)}
       ${regradeQueueHTML(A)}
@@ -2910,7 +2910,7 @@
           <th class="cb"><input type="checkbox" data-sel-all ${allSel ? "checked" : ""} aria-label="סמן את כל העבודות שמוצגות"></th>
           <th>עבודה</th><th>ציון</th><th>סעיפים שירדו בהם נקודות</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>
           ${shown.map((s) => {
-            const lost = rubric.filter((q, i) => s.q && Number(s.q[i]) < Number(q.points)).map((q) => q.label);
+            const lost = rubric.map((q, i) => (s.q && Number(s.q[i]) < Number(q.points) ? short[i] : "")).filter(Boolean);
             const low = s.score != null && Number(s.score) < 0.6 * max;
             return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="פתיחת עבודה ${esc(s.id)}">
               <td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></td>
@@ -3095,7 +3095,7 @@
   }
 
   function workView() {
-    const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], max = maxOf(A);
+    const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A);
     const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
     const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s), pg = pagesFor(A, s.id);
     const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
@@ -3152,7 +3152,7 @@
         : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
       ${rubric.length ? `<div class="rv-map" style="margin-bottom:10px"><span class="rv-map-t">סעיפים</span>${rubric.map((r, i) => {
         const c = notes.filter((x) => NM.questionOf(A, x.m.part) === i).length, lost = q[i] != null && Number(q[i]) < Number(r.points);
-        return `<span class="qm ${lost ? "lost" : "full"}"><b>${esc(r.label)}</b><span class="num">${num(q[i])}/${num(r.points)}</span>${c ? `<em>${c}</em>` : ""}</span>`;
+        return `<span class="qm ${lost ? "lost" : "full"}" title="${esc(r.label)}"><b>${esc(short[i])}</b><span class="num">${num(q[i])}/${num(r.points)}</span>${c ? `<em>${c}</em>` : ""}</span>`;
       }).join("")}</div>` : ""}
       <div class="wk-cols">
         <section class="rv-col wk-main">
@@ -3656,6 +3656,8 @@
 
   // "הצעות לכללים": what the team decided for the whole course or edited again and again (rubric/learned.py). A course manager adds one
   // to the rules in her own wording, or sets it aside; anyone else sees it wait. Hidden for a person the server does not let read it
+  // a rule is read by people and by the grading as words: "s=0", not the "$s=0$" the rubric's builder wrote
+  const lpText = (L, p) => (p.id in L.texts ? L.texts[p.id] : window.PlainMath ? window.PlainMath.plain(NM.mathReady(p.text)) : p.text);
   function csProposalsHTML() {
     const folder = courseFolder(), L = S.lrn[folder];
     if (!L || L.hidden) return "";
@@ -3663,7 +3665,7 @@
     const err = L.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(L.error)}</div></div>` : "";
     const items = L.loading ? `<li><span class="muted">${ICON.spin} טוען…</span></li>`
       : (L.proposals || []).map((p, i) => {
-        const text = p.id in L.texts ? L.texts[p.id] : p.text;
+        const text = lpText(L, p);
         const why = (p.reasons || []).length ? `<ul class="lp-reasons">${p.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : "";
         const act = may
           ? `<div class="add-form" style="margin:8px 0 0"><label for="lp-text-${i}">הנוסח של הכלל</label>
@@ -3671,10 +3673,10 @@
               <div class="row"><button class="btn ghost small" data-act="lp-dismiss" data-id="${esc(p.id)}" ${dis}>לא עכשיו</button>
                 <button class="btn primary small" data-act="lp-accept" data-id="${esc(p.id)}" ${dis}>${L.busy === p.id ? ICON.spin : ICON.plus}להוסיף לכללים</button></div></div>`
           : `<div class="lp-wait"><span class="tag warn">${NM.WAITING_FOR_MANAGER}</span> <span class="muted">${esc(text)}</span></div>`;
-        return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${p.question ? `<div class="muted">${esc(p.question)}</div>` : ""}${why}${act}</div></li>`;
+        return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${p.question ? `<div class="muted">${pretty(p.question)}</div>` : ""}${why}${act}</div></li>`;
       }).join("") || `<li><span class="muted">אין הצעות כרגע.</span></li>`;
     return panel("הצעות לכללים", `<div class="panel-body tight">${err}<ul class="learned proposals">${items}</ul></div>`,
-      { lg: "csProposals", cls: "full", meta: L.loading ? "" : `${(L.proposals || []).length} ממתינות` });
+      { lg: "csProposals", cls: "full", meta: L.loading ? "" : (L.proposals || []).length ? plural(L.proposals.length, "אחת ממתינה", "ממתינות") : "" });
   }
   function lrnLoad(folder) {
     S.lrn[folder] = { loading: true, hidden: false, proposals: [], texts: {}, busy: "", error: "" };
@@ -3689,7 +3691,7 @@
     if (!L || L.busy || L.loading || !E || !E.draft) return;
     const p = (L.proposals || []).find((x) => x.id === id);
     if (!p) return;
-    const accept = act === "lp-accept", text = (id in L.texts ? L.texts[id] : p.text).trim();
+    const accept = act === "lp-accept", text = lpText(L, p).trim();
     if (accept) {
       if (!text) { toast("כתבו את הכלל.", ICON.warn); return; }
       if ([...text].length > NM.CS_MAX.learnedText) { toast(`הכלל ארוך מדי: ${[...text].length} תווים, עד ${NM.CS_MAX.learnedText}.`, ICON.warn); return; }
@@ -5265,6 +5267,8 @@
     const was = lastHash.replace(/^#/, "");
     lastHash = location.hash;
     S.work = null; S.grade.pick = null; S.pull.pick = null;
+    if (!S.up.busy) S.up.open = false;  // the browser's Back: the window of the page that was left does not stay over another one
+    if (S.add && !S.add.busy) S.add = null;
     if (route() === "grade") { S.cset = {}; readyReset(); }  // asked again each time the grading page opens
     if (route() === "rubric" && was !== "rubric") readyReset();  // and each time the rubric page opens: a build needs Claude Code here
     if (route() === "rubric" && was !== "rubric") { refForget(); rbForget(); }  // read again each time the page opens, unless a draft waits

@@ -2203,6 +2203,12 @@ test("detailsCheck: the server's rules, in Hebrew", () => {
   assert.strictEqual(NM.detailsCheck(d), "");
   assert.strictEqual(NM.detailsCheck({ ...d, points: [20, 20, 20, 20, 20] }, view5), "");
 });
+test("shortLabels: the sheet's name is left out only when every section is of the same sheet", () => {
+  assert.deepStrictEqual(NM.shortLabels(["דף וקטורים 8א", "דף וקטורים 8ב", "דף וקטורים 16"]), ["8א", "8ב", "16"]);
+  assert.deepStrictEqual(NM.shortLabels(["קבוצות 11", "מרוכבים 6א"]), ["קבוצות 11", "מרוכבים 6א"]);
+  assert.deepStrictEqual(NM.shortLabels(["8א", "דף 9"]), ["8א", "דף 9"]);
+  assert.deepStrictEqual([NM.shortLabels(["8א"]), NM.shortLabels([]), NM.shortLabels(undefined)], [["8א"], [], []]);
+});
 test("labelsOf is grading.question_labels; relabelling keeps the points of a label that stays", () => {
   assert.deepStrictEqual(NM.labelsOf(view5.questions), view5.labels);
   const d = { ...NM.detailsDraft(view5), points: [10, 20, 30, 40, 50] };
@@ -2274,10 +2280,10 @@ test("skillsBehindLine: one assignment or several", () => {
 });
 test("proposalLine: where a proposal came from, from counts and names only; the direction, and the course decision", () => {
   const edits = { kind: "edits", count: 3, label: "דף קבוצות 11", direction: "down", from: "Assignment 0" };
-  assert.strictEqual(NM.proposalLine(edits), "בשאלה דף קבוצות 11 (Assignment 0) הניקוד הורד בבדיקה ב-3 עבודות");
+  assert.strictEqual(NM.proposalLine(edits), "בשאלה דף קבוצות 11 (הגשה 0) הניקוד הורד בבדיקה ב-3 עבודות");
   assert.ok(NM.proposalLine({ ...edits, direction: "up", count: 5 }).includes("הועלה בבדיקה ב-5 עבודות"));
-  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1", label: "דף וקטורים 3" }), "בשאלה דף וקטורים 3 (Assignment 1) הוכרע לכל הקורס");
-  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "במטלה Assignment 1 הוכרע לכל הקורס");
+  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1", label: "דף וקטורים 3" }), "בשאלה דף וקטורים 3 (הגשה 1) הוכרע לכל הקורס");
+  assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "בהגשה 1 הוכרע לכל הקורס");
   assert.ok(!/\d{4}/.test(NM.proposalLine(edits)), "no work number");
 });
 test("learnedMay: the admin, a manager of THIS course, and everyone when there is no permissions list; nobody else", () => {
