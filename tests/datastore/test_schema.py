@@ -163,3 +163,11 @@ def test_fuzz_validators_never_raise_and_never_echo_the_planted_name():
         text = json.dumps([p.as_dict() for p in ps], ensure_ascii=False)
         assert NAME not in text
         assert all(p.level in (REJECT, WARN, INFO) for p in ps)
+
+
+def test_the_schema_accepts_the_rubric_fingerprint_of_a_note():
+    note = {"points": [20.0, 30.0], "mistakes": [[], []], "unsure": [False, False], "marks": []}
+    assert not schema.check_notes({**note, "rubric_fp": "ab12cd34ab12cd34"}, number="0001")
+    assert not schema.check_notes({**note, "rubric_fp": "ab"}, number="0001")
+    assert not schema.check_notes(note, number="0001")
+    assert codes(schema.check_notes({**note, "rubric_fp": 12}, number="0001"), WARN) == ["notes_rubric_fp"]

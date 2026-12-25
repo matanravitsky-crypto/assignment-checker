@@ -77,6 +77,7 @@ GET = {
     "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
     "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
+    "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",
@@ -148,6 +149,7 @@ POST = {
     "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
     "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
+    "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
     "/api/new/tex": "can:rubric",
     "/api/new/tex/check": "can:rubric",
     "/api/new/tex/install": "can:rubric",

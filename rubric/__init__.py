@@ -21,6 +21,7 @@ INTERFACE = {
     "importing": ["KIND", "ACCEPT", "MAX_BYTES", "MAX_TEXT", "check_upload", "save_source", "match_points", "review", "refuse_unmatched",
                   "save_text", "run_import", "prompt", "lint_dilemmas", "delivered_import", "REIMPORT", "table_rows"],
     "remarks": ["Rejected", "FOLDER", "SOURCES", "MAX_TEXT", "add", "read", "open_remarks", "mark_handled"],
+    "stale": ["stale_works"],
     "samples": ["N", "COST", "NO_DRAFT", "NONE_LEFT", "SamplesTouched", "folder", "pick", "run_samples", "results", "view"],
     "rounds": ["relevant", "named", "agent_paragraphs", "run_round", "accept", "read_all", "ROUND_COST", "NO_TABLE"],
     "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",

@@ -98,9 +98,9 @@ from pathlib import Path
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, tex, work
+from rubric import build, deliver, dilemmas, draft, edit, importing, materials, patches, pdf, remarks, rounds, samples, stale, tex, work
 
-from . import actions, new_jobs
+from . import actions, new_jobs, usage
 
 OK, BAD, NOT_FOUND, CONFLICT = HTTPStatus.OK, HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT
 ACCEPTED = HTTPStatus.ACCEPTED
@@ -438,12 +438,25 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
             return _dilemmas(new_api._assignment(root, first("course"), first("assignment"))), OK
         if path == "/api/new/rubric/samples":
             return samples.view(new_api._assignment(root, first("course"), first("assignment"))), OK
+        if path == "/api/new/rubric/stale":
+            return _stale(root, new_api._assignment(root, first("course"), first("assignment"))), OK
     except Exception as e:
         told = error_of(e)
         if told is None:
             raise
         return told
     return _err(NOT_HERE, NOT_FOUND)
+
+
+def _stale(root: Path, a_dir: Path) -> dict:
+    """The unapproved works graded with an older rubric (rubric/stale.py) and `perWorkUsd`, what one grading run of a work cost
+    on average here (usage.average of "grade"; None before any run): the screen shows the price before its yes (item 21).
+    Reads only: a regrade is started only by POST /api/new/regrade, after a person's yes."""
+    try:
+        found = stale.stale_works(a_dir)
+    except grading.GradingError as e:
+        raise ValueError(str(e)) from e
+    return {**found, "perWorkUsd": usage.average(root, "grade")}
 
 
 def _tex_job(kind: str, key: str, other: str, fn) -> tuple[dict, HTTPStatus]:

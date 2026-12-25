@@ -862,7 +862,8 @@ NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"
               ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]}),
               ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"}),
               ("GET", "/api/new/rubric/samples", None), ("POST", "/api/new/rubric/samples", {"confirm": True}),
-              ("POST", "/api/new/rubric/publish", {})]
+              ("POST", "/api/new/rubric/publish", {}),
+              ("GET", "/api/new/rubric/stale", None)]
 #               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
 NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
                 ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
@@ -892,7 +893,8 @@ NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YE
                 ("POST", "/api/new/rubric/import-text",        YES, NO, NO, YES),
                 ("GET",  nq("/api/new/rubric/samples", assignment=HW), YES, NO, NO, YES),   # can:rubric (the results of the sample run)
                 ("POST", "/api/new/rubric/samples",            YES, NO, NO, YES),    # can:rubric (the run itself is a fake: see `started`)
-                ("POST", "/api/new/rubric/publish",            YES, NO, NO, YES)]    # can:rubric (the build itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/publish",            YES, NO, NO, YES),    # can:rubric (the build itself is a fake: see `started`)
+                ("GET",  nq("/api/new/rubric/stale", assignment=HW), YES, YES, NO, YES)]   # can:grade (reads only: the works a regrade would take)
 POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
 
 

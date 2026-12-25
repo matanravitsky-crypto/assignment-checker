@@ -8,6 +8,8 @@ INTERFACE = {
         "grade_assignment", "pending", "claude_ask", "default_model", "Ask", "DEFAULT_PARALLEL",
         # one work graded as grade_assignment grades it, with nothing written (rubric/samples.py: the draft's sample works)
         "grade_offline",
+        # which material graded a work (rubric_fp in its notes) and which grades it now (rubric/stale.py, item 21)
+        "context_fingerprint",
         "GradingError", "NoApiKey", "NoRubric", "ClaudeLimit", "is_limit",
         # המחוון, המכוון וחומר הבדיקה
         "load_context", "require_rubric", "official_key", "read_details", "question_labels", "docx_text", "to_points",

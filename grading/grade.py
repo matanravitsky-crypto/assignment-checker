@@ -46,6 +46,7 @@ import base64
 import csv
 import fnmatch
 import functools
+import hashlib
 import json
 import math
 import os
@@ -2772,7 +2773,29 @@ def write_notes(assignment_dir: Path, number: str, data: dict) -> None:
     tmp.replace(path)
 
 
-def graded_notes(g: Graded, model: str, via: str = "") -> dict:
+def context_fingerprint(assignment_dir: Path) -> str:
+    """16 hex characters that say which material grades this assignment now (item 21): the questions (label, points, criteria,
+    deductions), max_grade, the rubric text (the pedagogy folder, course rules in the options), the instructions of the
+    assignment and of the course, the official solution's sha256, the lecturer's key (its points and the sha256 of its text and
+    files), the grading options and the course policy. The instructions of one run are not in it (load_context gets "" for them),
+    and the solution is always counted, whether or not a run sends it. grade_assignment writes it into every note as `rubric_fp`;
+    rubric/stale.py compares it with the notes. Reads files, writes nothing, never calls Claude."""
+    ctx = load_context(assignment_dir, "", send_solution=True)
+    key = ctx.official_key
+    material = {
+        "questions": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
+                      for q in ctx.questions],
+        "max_grade": ctx.max_grade, "rubric_text": ctx.rubric_text, "instructions": ctx.instructions,
+        "solution": hashlib.sha256(ctx.solution).hexdigest() if ctx.solution else "",
+        "key": None if key is None else {
+            "points": key.points, "text": hashlib.sha256(key.text.encode("utf-8")).hexdigest(),
+            "files": [hashlib.sha256(f.read_bytes()).hexdigest() for f in key.files]},
+        "options": ctx.options, "policy": ctx.policy}
+    blob = json.dumps(material, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def graded_notes(g: Graded, model: str, via: str = "", fingerprint: str = "") -> dict:
     return {"via": via, "effort": EFFORT, "points": g.points, "comments": g.comments, "mistakes": g.mistakes, "unsure": g.unsure,
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
@@ -2786,7 +2809,8 @@ def graded_notes(g: Graded, model: str, via: str = "") -> dict:
             **({"technical_note": g.technical_note} if g.technical_note else {}),
             **({"pasted_note": g.pasted_note} if g.pasted_note else {}),
             **({"not_graded": g.not_graded} if g.not_graded else {}),
-            **({"release_check": g.release} if g.release else {})}
+            **({"release_check": g.release} if g.release else {}),
+            **({"rubric_fp": fingerprint} if fingerprint else {})}
 
 
 def _now() -> str:
@@ -3369,6 +3393,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
 
     ctx = load_context(assignment_dir, instructions, send_solution)
     require_rubric(ctx)
+    fingerprint = context_fingerprint(assignment_dir)  # once for the run: every note says which material graded it (item 21)
     names = student_names(assignment_dir)  # במחשב בלבד: לא נשלח ל-Claude
     marked = assignment_dir / paths.MARKED
     marked.mkdir(exist_ok=True)
@@ -3429,7 +3454,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             # סדר הכתיבה: הערות, PDF מסומן, ולבסוף שורת הציון. השורה היא נקודת ההתחייבות: בלעדיה העבודה לא נחשבת
             # בדוקה (pending, האתר, הסטטיסטיקה) ולא תעלה למודל, אז קריסה באמצע משאירה "בדיקה לא גמורה", לא ציון חסר.
             # השורה נכתבת דרך grades.update_own: נעילת תהליך ובדיקת סכמה (ציון לא חוקי לא נכתב)
-            write_notes(assignment_dir, n, graded_notes(g, model, via))
+            write_notes(assignment_dir, n, graded_notes(g, model, via, fingerprint))
             tmp = marked / f"{n}.pdf.tmp"
             tmp.write_bytes(out)
             tmp.replace(marked / f"{n}.pdf")

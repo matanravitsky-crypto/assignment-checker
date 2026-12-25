@@ -259,7 +259,7 @@
     rubricApproved: ["מחוון מאושר", [
       "המחוון נמסר ואושר: הבדיקה הולכת לפיו (Rubric.md), והצוות קורא אותו ב-Rubric.pdf.",
       "הערה על המחוון, גם אחרי האישור, פותחת סבב חדש מהמחוון הנוכחי ולא בונה מאפס.",
-      "עבודות שכבר נבדקו לא משתנות מעצמן."]],
+      "עבודות שכבר נבדקו לא משתנות מעצמן: עבודה לא מאושרת שנבדקה במחוון קודם מוצעת לבדיקה חוזרת, ורק אחרי \"כן\" שאומר כמה עבודות וכמה זה עולה."]],
     wkGrade: ["הציון", [
       "הציון הוא סכום הסעיפים לפי המחוון, כמו שהמערכת שמרה אותו. בזמן שעורכים הערה רואים מה יהיה הציון אחרי השמירה.",
       `<b>"סיימתי עם העבודה"</b> → מסמן "עברתי" ועובר לעבודה הבאה ברשימה (לפי הסינון). הוא לא משנה ציון. משוב שנכתב ולא נשמר נשמר קודם.`,
@@ -316,6 +316,7 @@
     ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },  // the wording panel of the rubric page (GET api/reference): the draft of each field being edited, by "label|field"
     actAll: false,  // the activity log of the home page: the last 10 entries, or all
     integrity: [], integritySig: "[]", integ: { fix: null },
+    stale: null,  // the unapproved works graded with an older rubric (GET api/new/rubric/stale): {aid, sig, data, error, loading, confirm, unknown}
     rq: null,  // the manual queue of the assignment on the review page: {aid, sig, queue, error, confirm} (GET api/new/regrade)
     grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
     // the pull page: the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the
@@ -774,7 +775,7 @@
     approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
     publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
     delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+    approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
   };
   const rbStepsHTML = (phase) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase).map((st, i) => `<li class="${st.state}">
       <span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}</span></li>`).join("")}</ol>`;
@@ -1952,7 +1953,7 @@
           <p class="hint">הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
         </div></section>` : "";
     return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
-      <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${notes}${progress}
+      <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
       ${runStepsHTML("שלבי הבדיקה", steps)}
       <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
       ${n.graded ? `<div class="row-end"><a class="btn primary" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a></div>` : ""}</div>`;
@@ -2085,6 +2086,42 @@
       <button class="btn ghost small" data-act="regrade-queue-no">ביטול</button></div>`;
     return `<div class="rq-bar"><button class="btn secondary" data-act="regrade-queue" ${running ? "disabled" : ""}${why}>${ICON.grade}בדוק שוב את כל התור (${Q.queue.length})</button>
       <span class="hint">עבודות שנכשלו או שמחכות לבדיקה ידנית, בבדיקה חדשה של Claude</span></div>`;
+  }
+
+  // "N עבודות לא מאושרות נבדקו במחוון קודם" (item 21, the grade page and the approved rubric): read again when the assignment changed
+  // (its sig). Reading never starts a grading: "לבדוק שוב" asks first (the works, the cost) and only its yes goes to regradeGo
+  function loadStale(A) {
+    if (mayNot("grade") || S.newApi === false || (S.stale && S.stale.aid === A.id && S.stale.sig === A.sig)) return;
+    const aid = A.id, sig = A.sig, keep = S.stale && S.stale.aid === aid ? S.stale.unknown : false;
+    S.stale = { aid, sig, data: null, error: "", loading: true, confirm: false, unknown: keep };
+    NA.rubricStale(A).then(
+      (r) => { if (S.stale && S.stale.aid === aid && S.stale.sig === sig) S.stale = { aid, sig, data: r, error: "", confirm: false, unknown: keep }; },
+      (e) => { if (S.stale && S.stale.aid === aid && S.stale.sig === sig) S.stale = { aid, sig, data: null, error: NA.describeError(e), confirm: false, unknown: keep }; },
+    ).then(() => { if (["grade", "rubric"].includes(route())) render(); });
+  }
+  function stalePanelHTML(A) {
+    if (!A) return "";
+    loadStale(A);
+    const T = S.stale;
+    if (!T || T.aid !== A.id || T.loading || !T.data) return "";
+    const d = T.data, line = NM.staleLine(d), ids = NM.staleIds(d, T.unknown), held = NM.staleHolders(d);
+    if (!line && !(d.unknown || []).length) return "";
+    const running = !!gradeRunOf(A) || otherGradeRun(A) || S.grade.busy;
+    const why = running ? ` title="רצה עכשיו בדיקה. אפשר להמשיך כשהיא תסתיים."` : "";
+    const unknown = (d.unknown || []).length
+      ? `<label class="check"><input type="checkbox" data-act="stale-unknown" ${T.unknown ? "checked" : ""}> ${NM.STALE_UNKNOWN} (${d.unknown.length})</label>` : "";
+    const holders = held.length ? `<p class="hint">${held.map(([who, k]) => `${esc(who)}: ${k}`).join(" · ")}. העבודות האלה נשארות אצל מי שלקח אותן.</p>` : "";
+    const ask = T.confirm && ids.length
+      ? `<div class="banner" role="alertdialog" aria-label="בדיקה חוזרת במחוון החדש">${ICON.warn}<div><b>${esc(NM.staleAsk(ids.length, d.perWorkUsd))}</b></div>
+          <button class="btn primary small" data-act="stale-yes" ${running ? "disabled" : ""}${why}>${ICON.grade}כן, לבדוק שוב ${ids.length}</button>
+          <button class="btn ghost small" data-act="stale-no">ביטול</button></div>` : "";
+    const button = ids.length && !T.confirm
+      ? `<button class="btn secondary" data-act="stale" ${running ? "disabled" : ""}${why}>${ICON.grade}לבדוק שוב ${ids.length}</button>` : "";
+    const none = !ids.length ? `<p class="hint">${line ? "אין כאן עבודות שאפשר לבדוק שוב: הן אצל בודקים אחרים." : "סמנו כדי לבדוק גם אותן."}</p>` : "";
+    return `<section class="panel stale-panel" aria-label="עבודות שנבדקו במחוון קודם"><div class="panel-body">
+      <p class="send-line">${ICON.warn}<b>${esc(line || `${d.unknown.length} עבודות לא מאושרות בלי רישום של המחוון שבדק אותן`)}</b></p>
+      ${holders}${unknown}${none}
+      <div class="rq-bar">${button}<span class="hint">רק עבודות שלי ועבודות חופשיות. שום דבר לא נבדק בלי "כן".</span></div>${ask}</div></section>`;
   }
 
   // ---------- שלב 1: משיכת הגשות ----------
@@ -4607,6 +4644,14 @@
       case "regrade-one": if (S.work) regradeGo([S.work.id]); return;
       case "regrade-queue": if (S.rq) { S.rq.confirm = true; render(); } return;
       case "regrade-queue-no": if (S.rq) { S.rq.confirm = false; render(); } return;
+      case "stale": if (S.stale) { S.stale.confirm = true; render(); } return;
+      case "stale-no": if (S.stale) { S.stale.confirm = false; render(); } return;
+      case "stale-unknown": if (S.stale) { S.stale.unknown = !!btn.checked; S.stale.confirm = false; render(); } return;
+      case "stale-yes": {      // the person's yes: the works of the panel go through the same regrade as "בדוק שוב את כל התור"
+        const ids = S.stale && S.stale.data ? NM.staleIds(S.stale.data, S.stale.unknown) : [];
+        if (ids.length) { S.stale.confirm = false; if (route() !== "grade") location.hash = "#grade"; regradeGo(ids); }
+        return;
+      }
       case "regrade-queue-yes": if (S.rq) regradeGo(S.rq.queue.slice()); return;
       case "ready-install": S.ready.ask = true; render(); return;
       case "ready-install-no": S.ready.ask = false; render(); return;

@@ -2773,5 +2773,50 @@ test("app.js: the samples phase shows the works, opens one read only, and a rema
   assert.ok(!/samples\/pdf|samples\/file/.test(app), "the marked PDF of a sample is never asked for");
 });
 
+
+// ---------- Task 14: regrade on a new rubric (item 21) ----------
+test("staleIds: mine and free works only, the unknown ones only when asked", () => {
+  const s = { older: ["0003", "0004"], unknown: ["0005"], mine: ["0003", "0005"], free: [], others: { "יוסי": 1 } };
+  assert.deepStrictEqual(NM.staleIds(s, false), ["0003"]);
+  assert.deepStrictEqual(NM.staleIds(s, true), ["0003", "0005"]);
+  const t = { older: ["0007", "0003", "0009"], unknown: ["0005"], mine: ["0003"], free: ["0009", "0005", "0007"] };
+  assert.deepStrictEqual(NM.staleIds(t, false), ["0003", "0007", "0009"], "sorted, free and mine together");
+  assert.deepStrictEqual(NM.staleIds(t, true), ["0003", "0005", "0007", "0009"]);
+  assert.deepStrictEqual(NM.staleIds(null, true), []);
+  assert.deepStrictEqual(NM.staleIds({ older: [], unknown: [], mine: [], free: [] }, true), []);
+});
+test("staleLine: how many unapproved works were graded by an older rubric, and who holds the rest", () => {
+  const s = { older: ["0003", "0004"], unknown: ["0005"], mine: ["0003"], free: ["0005"], others: { "יוסי": 1 }, approved: 2 };
+  const line = NM.staleLine(s, 0.5);
+  assert.ok(line.includes("2 עבודות לא מאושרות נבדקו במחוון קודם"), line);
+  assert.ok(line.includes("עבודה אחת אצל יוסי"), "a holder is named with the count: " + line);
+  assert.ok(NM.staleLine({ older: ["0003", "0004", "0006", "0007"], others: { "יוסי": 3 } }, 0.5).includes("3 עבודות אצל יוסי"));
+  assert.strictEqual(NM.staleLine({ older: ["0003"], unknown: [], mine: ["0003"], free: [], others: {} }, null),
+    "עבודה אחת לא מאושרת נבדקה במחוון קודם");
+  assert.strictEqual(NM.staleLine({ older: [], unknown: [], mine: [], free: [], others: {} }, 0.5), "");
+  assert.strictEqual(NM.staleLine(null, 0.5), "");
+});
+test("staleAsk: the yes says how many works and the cost, $0.6 a work when nothing was measured", () => {
+  const ask = NM.staleAsk(4, 0.5);
+  assert.ok(ask.includes("4") && ask.includes("$2"), ask);
+  assert.ok(NM.staleAsk(3, null).includes("$1.8"), "fallback $0.6 a work");
+  assert.strictEqual(NM.staleCost(10, 0.25), 2.5);
+  assert.strictEqual(NM.staleCost(3, null), 1.8);
+  assert.strictEqual(NM.staleCost(3, 0), 1.8, "a zero average is not a price");
+  assert.ok(NM.staleAsk(1, 0.5).includes("עבודה אחת"));
+});
+test("app.js: the stale panel is in the grade view and in the approved phase, and nothing regrades before the yes", () => {
+  const fs = require("fs");
+  const app = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "app.js"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "..", "..", "website", "new", "api.js"), "utf8");
+  assert.ok(/rubricStale: \(a\) => call\(withQ\("api\/new\/rubric\/stale"/.test(api), "NA.rubricStale is a GET of the stale address");
+  assert.ok((app.match(/stalePanelHTML\(/g) || []).length >= 3, "defined once, used in the grade view and the approved phase");
+  assert.ok(/NA\.rubricStale\(/.test(app));
+  assert.ok(/case "stale-yes":/.test(app) && /NA\.regrade\(/.test(app), "the regrade goes through the existing regrade route");
+  assert.ok(!/NA\.rubricStale\([^)]*\)\s*\.then\([^)]*NA\.regrade/.test(app), "a fetch of the stale state never starts a regrade");
+  const yes = app.slice(app.indexOf('case "stale-yes":'));
+  assert.ok(/staleConfirm|S\.stale\.confirm/.test(app) && yes.indexOf("regradeGo") >= 0, "the yes button goes to regradeGo");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

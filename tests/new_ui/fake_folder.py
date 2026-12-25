@@ -16,6 +16,9 @@ moodle/new_folders.open_years opens them), and:
           Its grading skill is published (write_skill: the package in the course's Grading skills folder, assembled into
           the temp tree's "installed skills", never ~/.claude/skills) and then its Rubric.md changed: the rubric screen says
           "הסקיל מאחור" with "לבנות שוב", and a course-settings save lists it.
+          Its rubric was delivered after the works were graded: the unapproved works show "N עבודות לא מאושרות נבדקו במחוון
+          קודם" on the grade page and in the approved phase, 10 of them (OTHER's) only counted by holder, and 0013 has no
+          fingerprint at all ("unknown", behind a checkbox).
           It holds a pull lock of OTHER that is two hours old (STUCK_LOCK): the integrity banner and the admin's fix.
   "Assignment 1 - Vectors": 18 works pulled, none graded, 5 of them taken by OTHER. The last pull of the folder.
           OTHER holds its pull (the page offers "העבר אליי"). It has a built draft of a rubric (made-up rubric.json for
@@ -81,6 +84,7 @@ THEIRS = [f"{i:04d}" for i in range(15, N_GRADED + 1)]  # graded by OTHER
 UNREADABLE = {"0003", "0008", "0017", "0021"}        # a part nobody can read: waits for a person
 APPROVED = {"0001": ME, "0002": ME, "0005": ME, "0016": OTHER}
 RETURNED = ["0001", "0002"]
+UNKNOWN_FP = "0013"                                  # its notes have no rubric_fp (graded before notes carried one)
 TAKEN_BY_OTHER = [f"{i:04d}" for i in range(14, N_PULLED + 1)]  # in Assignment 1
 
 RUBRIC0 = [
@@ -258,6 +262,12 @@ def build(target: Path, work_root: Path | None = None) -> Path:
         points = [float(p) for p in row["points"].split(";")]
         with _as(who):
             grading.save_review(a0, n, points, note.get("comments") or [], row.get("feedback") or "", by=f"{who} (PC)")
+    # item 21: the works were graded before the rubric was delivered and the skill was behind, so every note carries an older
+    # rubric_fp and the unapproved works show as "graded by an older rubric". One work (0013, mine) is from before notes carried one
+    note_path = grading.notes_path(a0, UNKNOWN_FP)
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    note.pop("rubric_fp")
+    note_path.write_text(json.dumps(note, ensure_ascii=False, indent=1), encoding="utf-8")
     # a pull of OTHER that died two hours ago: moodle/lock.py's text, and a time past LOCK_MINUTES, so datastore.doctor
     # reports a stuck lock (the integrity banner, and the admin's fix that removes it)
     lock = a0 / paths.PULL_LOCK

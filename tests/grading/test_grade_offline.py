@@ -41,7 +41,10 @@ def test_grade_offline_gives_what_grade_assignment_gives(graded_assignment, assi
         row = grade.read_grades(graded_assignment)[n]
         note, _ = grade.grade_offline(graded_assignment, n, grade.load_context(graded_assignment), ask=fake_ask, model="m")
         got = {k: v for k, v in note.items() if k not in ("graded_at", "grade", "feedback")}
-        assert got == {k: v for k, v in written.items() if k != "graded_at"}, n
+        # rubric_fp (item 21) says which material graded a work of the assignment; grade_offline grades by the context it is
+        # given (a draft's), so it writes none and the comparison leaves it out
+        assert "rubric_fp" in written and "rubric_fp" not in note, n
+        assert got == {k: v for k, v in written.items() if k not in ("graded_at", "rubric_fp")}, n
         assert float(row["grade"]) == note["grade"] and row["feedback"] == note["feedback"], n
         assert row["points"] == ";".join(grade._pts(p) for p in note["points"]), n
 

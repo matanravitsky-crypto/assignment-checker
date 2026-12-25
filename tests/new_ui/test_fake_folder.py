@@ -677,3 +677,17 @@ def test_assignment_0_has_a_published_skill_that_is_behind_its_rubric(built, mon
     # the other assignments have none, and a rebuild (what "לבנות שוב" does) catches the skill up
     assert new_rubric.skill_state(built / fake_folder.LA_ID / fake_folder.PULLED)["published"] is False
     assert (a0 / paths.INFO).read_text(encoding="utf-8").count("grading_options") == 1
+
+
+def test_assignment_0_shows_works_graded_by_an_older_rubric(built):
+    """item 21: the rubric was delivered after the works were graded, so the unapproved ones are older (9 of them OTHER's, counted
+    by holder), one note has no fingerprint, and the 4 approved ones are not offered."""
+    from rubric import stale
+    a0 = built / fake_folder.LA_ID / fake_folder.GRADED
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("GRADER_NAME", fake_folder.ME)
+        s = stale.stale_works(a0)
+    assert s["approved"] == len(fake_folder.APPROVED) and s["unknown"] == [fake_folder.UNKNOWN_FP]
+    assert len(s["older"]) == 19 and s["others"] == {fake_folder.OTHER: 9}
+    assert len(s["mine"]) == 11 - 0 and fake_folder.UNKNOWN_FP in s["mine"] and s["free"] == []
+    assert not set(fake_folder.APPROVED) & (set(s["older"]) | set(s["unknown"]))

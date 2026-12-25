@@ -469,3 +469,13 @@ def test_a_bad_new_note_saves_nothing(root, bad):
     a = graded(root)
     with pytest.raises(grading.GradingError):
         grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[bad])
+
+
+def test_an_edit_keeps_the_rubric_fingerprint(root):
+    # item 21: an edit changes the points, not the material that graded the work: the note still says which one it was
+    a = graded(root)
+    fp = grading.read_notes(a.dir, "0001")["rubric_fp"]
+    assert fp == grading.context_fingerprint(a.dir)
+    grading.save_review(a.dir, "0001", FULL, [], "יפה מאוד", by="dana (PC)", reason="ערעור")
+    note = grading.read_notes(a.dir, "0001")
+    assert note["rubric_fp"] == fp and note["reviewed"]["by"] == "dana (PC)"

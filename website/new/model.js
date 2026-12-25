@@ -1971,7 +1971,36 @@
     return t.ok ? "MiKTeX מוכן" : t.message ? `MiKTeX לא מוכן: ${t.message}` : "MiKTeX לא מוכן";
   }
 
-  const NM = { publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
+  // ---------- regrade on a new rubric (item 21): GET api/new/rubric/stale ----------
+  // s = {older, unknown, mine, free, others: {holder: count}, approved}: unapproved works graded with an older rubric (older), or with
+  // none recorded (unknown, shown apart). mine/free are what the button may send; others' works are only counted by holder
+  const STALE_FALLBACK_USD = 0.6;     // a work's price before any grading run of this folder was measured
+  const workWord = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+  // the numbers of my and free works among the older ones, and the unknown ones too when asked; sorted
+  const staleIds = (s, includeUnknown) => {
+    if (!s) return [];
+    const ok = new Set([...(s.mine || []), ...(s.free || [])]);
+    const pool = new Set([...(s.older || []), ...(includeUnknown ? (s.unknown || []) : [])]);
+    return [...pool].filter((n) => ok.has(n)).sort();
+  };
+  const staleHolders = (s) => Object.entries((s && s.others) || {}).sort((a, b) => a[0].localeCompare(b[0], "he"));
+  // the panel's headline: how many, and who holds the works that are not mine to regrade
+  function staleLine(s) {
+    const n = s && s.older ? s.older.length : 0;
+    if (!n) return "";
+    const head = n === 1 ? "עבודה אחת לא מאושרת נבדקה במחוון קודם" : `${n} עבודות לא מאושרות נבדקו במחוון קודם`;
+    const held = staleHolders(s);
+    return held.length ? `${head} (${held.map(([who, k]) => `${workWord(k, "עבודה אחת", "עבודות")} אצל ${who}`).join(", ")}: לא נבדקות כאן)` : head;
+  }
+  // what a regrade of `n` works costs: the average of this folder's grading runs, or $0.6 a work when none was measured
+  const staleCost = (n, perWorkUsd) => Math.round(n * (perWorkUsd > 0 ? perWorkUsd : STALE_FALLBACK_USD) * 100) / 100;
+  // the yes: how many works and what it costs; nothing starts without it
+  const staleAsk = (n, perWorkUsd) => `לבדוק שוב ${workWord(n, "עבודה אחת", "עבודות")} במחוון הנוכחי? ` +
+    `העלות בערך $${staleCost(n, perWorkUsd)} (${perWorkUsd > 0 ? `$${perWorkUsd} לעבודה, לפי הבדיקות שרצו כאן` : `$${STALE_FALLBACK_USD} לעבודה: עוד לא נמדד כאן`}) ממנוי ה-Claude שלך. ` +
+    "הציון וההערות של העבודות האלה יוחלפו, ועבודה מאושרת לא נבדקת שוב.";
+  const STALE_UNKNOWN = "גם עבודות שלא נרשם איזה מחוון בדק אותן";
+
+  const NM = { staleIds, staleHolders, staleLine, staleCost, staleAsk, STALE_UNKNOWN, STALE_FALLBACK_USD, publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure, SKILL_FIRST, SKILL_KEEPS, SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere, remarkBody, patchLine, patchesLeft, roundAsk, ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings, approveGates, dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, texLine, texBusy, TEX_INSTALL_ASK, rubricPhase, IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, importCheck, importTokens, importCostLine, importAsk, importRows, buildDefaultY, buildChips, buildY, buildCost, buildCostLine, buildAsk, jobLine, interruptedWhy, rubricSteps, startItems, lockAgeMinutes, lockLine, labelsOf, detailsDraft, pointsLocked, POINTS_KEY, POINTS_TABLE, detailsQuestions, detailsCheck, detailsBody, detailsDirty, detailsSendsPoints, parsePages, materialsReady,
     courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
     usageLine, commonMistakes, readyComments, activity, statsOf, statsTiles, histBars, topMistakes,
     chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine, countsOf, stageOf, finished, pulledOf, currentOf, gradesOf, mean, median, FILTERS, filterWorks, pointsAfterEdits,
