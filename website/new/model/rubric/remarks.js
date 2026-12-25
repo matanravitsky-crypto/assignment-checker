@@ -50,3 +50,7 @@ export function patchLine(p) {
 export const patchesLeft = (round) => ((round && round.patches) || []).map((_, i) => i).filter((i) => !((round.accepted || []).includes(i)));
 // the yes before a round: the cost first, then the question
 export const roundAsk = (n) => `${ROUND_COST} מהמנוי של Claude שלך, בדרך כלל כמה דקות. אפשר לצאת מהעמוד.\n\nלכנס את הוועדה על ${n} ${n === 1 ? "הערה" : "הערות"}?`;
+// what the committee said, by voice: the names in Hebrew, and without the answer's own fields when a voice repeats them
+const VOICES = { solver: "הפותר", student: "הסטודנט", lecturer: "המרצה", ta: "המתרגל", grader: "הבודק" };
+export const voicesText = (text) => String(text || "").split("\n").filter((l) => !/^\s*(patches|questions)\s*:\s*\[/.test(l))
+  .map((l) => l.replace(/^(\s*\**)(solver|student|lecturer|ta|grader)(?=\**\s*:)/i, (_, a, who) => a + VOICES[who.toLowerCase()])).join("\n").trim();

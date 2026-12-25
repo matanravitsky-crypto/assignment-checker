@@ -75,7 +75,7 @@ export { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnin
 export { SYNCING_LINE, discardAsk, approveGates } from "./rubric/approve.js";
 export {
   pendingAdd, pendingFor, pendingAfterSend, REMARK_MAX, ROUND_COST, remarkSource, remarkCheck, remarkWhere,
-  remarkBody, patchLine, patchesLeft, roundAsk,
+  remarkBody, patchLine, patchesLeft, roundAsk, voicesText,
 } from "./rubric/remarks.js";
 export {
   publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure,

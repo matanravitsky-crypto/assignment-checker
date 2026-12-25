@@ -30,7 +30,7 @@ export function rbCalibrationHTML(r) {
   const off = S.rb.busy || st !== "ready";
   const fail = j && !j.running && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
   const none = j && !j.running && !j.error && j.result && j.result.n === 0
-    ? `<div class="banner" role="status">${ICON.check}<div>הכיול לא מצא מה להוסיף למחוון.${j.result.voices ? ` ${esc(j.result.voices)}` : ""}</div></div>` : "";
+    ? `<div class="banner" role="status">${ICON.check}<div>הכיול לא מצא מה להוסיף למחוון.${j.result.voices ? ` ${esc(NM.voicesText(j.result.voices))}` : ""}</div></div>` : "";
   const run = st === "running" ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(j) || "הוועדה קוראת את דוחות הבדיקה…")}</div></div>` : "";
   const button = st === "imported" || st === "running" ? ""
     : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;

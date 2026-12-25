@@ -92,6 +92,16 @@ def test_a_round_sends_only_the_named_sections_and_their_paragraphs(assignment, 
     assert [r["text"] for r in remarks.open_remarks(assignment)] == ["הערה על שאלה אחרת שלא נבחרה"]
 
 
+def test_a_section_the_text_of_a_remark_names_is_sent_too(rubric_json):
+    section = rubric_json["questions"][0]["sections"][0]
+    r = {**rubric_json, "questions": [{"n": f"דף וקטורים {n}", "points": 21, "sections": [{**section, "letter": x} for x in "אבג"]} for n in (13, 14)]}
+    on = {"q": "דף וקטורים 13", "letter": "ב"}
+    assert rounds.named(r, [{**on, "text": "להוריד נקודה, וגם ב-13ג"}]) == [("דף וקטורים 13", "ב"), ("דף וקטורים 13", "ג")]
+    assert rounds.named(r, [{**on, "text": "כמו ב-14(א) ובשאלה 14 סעיף ג"}]) == [("דף וקטורים 13", "ב"), ("דף וקטורים 14", "א"), ("דף וקטורים 14", "ג")]
+    for text in ("להוריד 3 ולא 5", "עמוד 14 בעבודה", "113ג", "14 גבוה מדי", ""):
+        assert rounds.named(r, [{**on, "text": text}]) == [("דף וקטורים 13", "ב")], text
+
+
 def test_a_remark_that_names_no_section_sends_the_whole_rubric_and_all_paragraphs(assignment, built_draft, fake_roles, rubric_json):
     _agents(assignment)
     general = remarks.add(assignment, "דנה", "הכלל על סימון חוזר בכל השאלות")

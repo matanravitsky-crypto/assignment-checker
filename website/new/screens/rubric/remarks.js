@@ -27,7 +27,7 @@ function rmRoundHTML(rd, busy) {
   return `<div class="dl-card rm-round" data-rm-round="${esc(rd.n)}">
     <div class="dl-head"><b>סבב ${esc(rd.n)}</b><span class="hint">${esc(rd.by || "")}${rd.at ? `, ${esc(when(rd.at))}` : ""} · ${plural((rd.remarks || []).length, "הערה אחת", "הערות")}</span></div>
     ${(rd.withoutPages || []).length ? `<p class="hint">הסבב רץ בלי העמודים של עבודות ${esc(rd.withoutPages.join(", "))}: אי אפשר לקרוא אותם במחשב הזה.</p>` : ""}
-    <details data-fold="round-${esc(rd.n)}" ${S.folds[`round-${rd.n}`] ? "open" : ""}><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(rd.voices || "")}</p></details>
+    <details data-fold="round-${esc(rd.n)}" ${S.folds[`round-${rd.n}`] ? "open" : ""}><summary>מה אמרו הקולות</summary><p class="dl-text" dir="auto" style="white-space:pre-line">${pretty(NM.voicesText(rd.voices))}</p></details>
     ${patches ? `<div class="rm-patches" role="group" aria-label="תיקונים מוצעים">${patches}</div>
       <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>${S.rb.busy === "patches" ? `${ICON.spin}מחילים ובונים את ה-PDF…` : `החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}`}</button>
         <span class="hint">רק מה שסימנתם נכנס לטיוטה, וה-PDF נבנה מחדש (כ-10 שניות).</span></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}

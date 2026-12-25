@@ -57,7 +57,8 @@ any tool other than Read on the files listed in the message: `remarks.md` (the o
 works the remarks name (`<work>_p<page>.jpg`): look at them before you answer. Nothing else is re-read.
 
 Answer in the five voices, in `voices` (Hebrew, <= 30 lines in all, one short paragraph each): {voices}. Per remark: what
-changes, where, any objection, and which grader file supports it.
+changes, where, any objection, and which grader file supports it. Only the voices go there: the patches and the questions have fields
+of their own.
 
 Then, in `patches`, the changes a person may tick, each exactly in the shapes of `scripts/apply_patches.py` and nothing else:
 `add` (q, letter, action, desc, type, regular, strict), `reword` (q, letter, action, old_desc = the exact current desc, desc)
@@ -109,8 +110,21 @@ def _picked(q: dict, items: list[dict]) -> tuple[bool, set[int]]:
     return mentioned, set() if whole else which
 
 
+def _written(entries: list[dict], items: list[dict]) -> list[dict]:
+    """סעיפים שהטקסט של הערה מזכיר נוסף על הסעיף שלה ("וגם ב-13ג"), כל אחד כמו הערה עליו: הוועדה צריכה לראות גם אותם."""
+    out = []
+    for q in entries:
+        number = re.search(r"\d+$", str(q.get("n", "")).strip())
+        for letter in {x for s in q.get("sections") or [] if isinstance(s, dict) for x in _letters(s.get("letter"))} if number else ():
+            said = re.compile(rf"(?<!\d){number.group()}\s?\(?(?:סעיף )?{re.escape(letter)}(?![א-ת])")
+            if any(said.search(str(i.get("text") or "")) for i in items):
+                out.append({"q": str(q["n"]).strip(), "letter": letter})
+    return out
+
+
 def _select(r: dict, items: list[dict]) -> list[tuple[dict, list[dict]]] | None:
-    """[(שאלה, הסעיפים שלה)] של מה שההערות מזכירות, או None כשצריך את כל המחוון: הערה שלא מזכירה סעיף (או שהשאלה שלה לא נמצאה)."""
+    """[(שאלה, הסעיפים שלה)] של מה שההערות מזכירות (גם בטקסט שלהן, `_written`), או None כשצריך את כל המחוון: הערה שלא מזכירה
+    סעיף (או שהשאלה שלה לא נמצאה)."""
     if not items or any(not str(i.get("q") or "").strip() for i in items):
         return None
     entries = _entries(r)
@@ -118,6 +132,7 @@ def _select(r: dict, items: list[dict]) -> list[tuple[dict, list[dict]]] | None:
     for item in items:
         if not any(_picked(q, [item])[0] for q in entries):
             return None
+    items = [*items, *_written(entries, items)]
     for q in entries:
         mentioned, which = _picked(q, items)
         if mentioned:

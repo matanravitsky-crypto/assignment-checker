@@ -56,4 +56,11 @@ test("pending remarks: isolated per assignment, added once, kept on anything but
   assert.strictEqual(q.length, 3);                                                              // the input list is never changed
 });
 
+test("the voices of a round: names in Hebrew, and no raw fields of the answer", () => {
+  const said = 'solver: ב-8א הציב שתי נקודות.\n**ta**: מוסיפים שורה.\ngrader: שאלה פתוחה: סעיף ב.\npatches: [{"q":"8"}]\nquestions: []';
+  assert.strictEqual(NM.voicesText(said), "הפותר: ב-8א הציב שתי נקודות.\n**המתרגל**: מוסיפים שורה.\nהבודק: שאלה פתוחה: סעיף ב.");
+  assert.strictEqual(NM.voicesText("המרצה: מסכים"), "המרצה: מסכים");
+  assert.strictEqual(NM.voicesText(null), "");
+});
+
 await run();
