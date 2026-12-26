@@ -178,8 +178,11 @@ def test_serve_access_makes_a_made_up_list_and_a_session_with_no_google(tmp_path
     assert who["email"] == email and who["role"] == "editor" and who["courses"] == [fake_folder.LA]
     assert permissions.me(who)["can"] == ["grade", "review"]
     assert not permissions.allowed(who, "can:rubric", fake_folder.LA) and permissions.allowed(who, "can:review", fake_folder.LA)
-    with pytest.raises(RuntimeError):
-        serve.open_access(Path(ROOT) / "nowhere", "admin", fake_folder.LA, None)  # never outside the temp dir
+    with monkeypatch.context() as mp:  # never outside the temp dir (made up here, so a checkout inside %TEMP% passes too)
+        mp.setattr(serve.tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
+        with pytest.raises(RuntimeError):
+            serve.open_access(tmp_path / "elsewhere", "admin", fake_folder.LA, None)
+    assert not (tmp_path / "elsewhere").exists()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), serve.handler_with_sign_in(key, until))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
