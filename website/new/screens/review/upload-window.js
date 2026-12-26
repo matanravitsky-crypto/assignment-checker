@@ -106,7 +106,7 @@ function uploadBody(A) {
       ${ok ? "" : `<p class="send-warn" role="status">${ICON.warn}<span>מחכה להחלטה על מודל: העלאה של חלק מהעבודות עוד לא נתמכת</span></p>`}
       <div class="up-what"><dl class="kv">
         <div><dt>עולות למודל</dt><dd>${ok && pick.length ? "עד " : ""}${plural(pick.length, "עבודה אחת", "עבודות")}${ok ? ": רק מה שחדש או השתנה מאז ההעלאה האחרונה" : ""}</dd></div>
-        <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : "אין: עברת על כולן"}</dd></div>
+        <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : pick.length ? "אין: עברת על כולן" : "אין עבודות להעלאה"}</dd></div>
         <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות</dd></div>
         <div><dt>הציונים</dt><dd>${feedbackOnlyOf(A) ? esc(NM.NO_GRADES_LINE) : `עולים אחרי הקבצים, באותה הדבקה${A.gradesToSend ? ` · ${esc(A.gradesToSend)} ציונים של עבודות שכבר במודל מחכים להעלאה` : ""}`}</dd></div>
         <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}${A.moodleId ? ` (<span dir="ltr">${esc(A.moodleId)}</span>)` : ""}</dd></div>

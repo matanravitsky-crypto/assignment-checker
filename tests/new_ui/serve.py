@@ -1,6 +1,6 @@
 """Try the new interface (website/new) against the real server, on a made-up folder (tests/new_ui/fake_folder.py).
 
-    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]]
+    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]] [--moodle PORT]
 
 Builds the folder in a temp dir, in the year/semester layout (2025-2026 and 2026-2027, A/B/C; about a minute: the 24
 works are graded by the real grading code with a fake Claude),
@@ -31,6 +31,9 @@ so it holds in every semester; an editor's actions narrowed with --can, e.g. gra
 person in the server's own sessions. Opening
 http://localhost:8766/test-sign-in puts that session in the browser (as auth.js keeps it) and goes on to /new/;
 without it, /new/ shows the sign-in screen.
+--moodle PORT (e.g. 8767) also serves a made-up Moodle (tests/new_ui/fake_moodle.py) at another address, and only then the
+upload script is built, for that address: "העלאה למודל" runs to its end, with the script pasted into the console of the
+page the button opened. Only the upload: a pull is still refused.
 Removes the temp dir when it ends with Ctrl+C or an error (a killed process leaves it in %TEMP%).
 For trying screens by hand only: product code never imports it.
 """
@@ -133,8 +136,9 @@ def fake_run_script(real):
     return run
 
 
-def patch(tmp: Path, claude: str = "none") -> None:
-    """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests)."""
+def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
+    """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests).
+    `moodle`: a made-up Moodle is served here (--moodle), so the upload script stays real; to_made_up_moodle points it there."""
     set_claude(claude)
     from dashboard import actions, new_understand, onedrive_check, script_upload, updater
     from grading import grade as grading
@@ -205,20 +209,21 @@ def patch(tmp: Path, claude: str = "none") -> None:
     # the scripts a person pastes into Moodle's console: their routes skip require_moodle, so each is refused here
     claude_driver.parts_script = not_connected
     console_script.build = not_connected
-    console_script.build_upload = not_connected
     actions.pull_script = not_connected
 
     def no_verify(*a, **k):  # the route catches only LookupError and RuntimeError (a UserError would not be answered)
         raise RuntimeError("שרת בדיקה: אין כאן מודל, ולכן אין מה לבדוק מולו.")
 
-    actions.start_verify = no_verify
     actions._list_from_script = not_connected
 
     class NoScriptDriver(script_upload.ScriptDriver):  # a subclass, so isinstance checks in actions still work
         def __init__(self, *a, **k):
             not_connected()
 
-    script_upload.ScriptDriver = NoScriptDriver
+    if not moodle:
+        console_script.build_upload = not_connected
+        actions.start_verify = no_verify
+        script_upload.ScriptDriver = NoScriptDriver
     if hasattr(os, "startfile"):
         os.startfile = lambda *a, **k: None  # POST /api/open opens a folder in Explorer: not from a test server
     grading.claude_ask = lambda schema=None, effort=None: fake_ask
@@ -257,6 +262,15 @@ def patch(tmp: Path, claude: str = "none") -> None:
     onedrive_check.start = lambda: False
     ingest.downloads_dir = lambda: tmp / "downloads"
     updater._version = "new-ui-test"
+
+
+def to_made_up_moodle(origin: str) -> None:
+    """The upload script, its page and the only Moodle origin the server answers: the made-up Moodle at `origin`."""
+    from dashboard import web_server
+    from moodle import claude_driver
+    real = web_server.MOODLE_ORIGIN
+    claude_driver.GRADING_URL = claude_driver.GRADING_URL.replace(real, origin)
+    web_server.MOODLE_ORIGIN = origin
 
 
 def inside(path: Path, tmp: Path) -> bool:
@@ -319,8 +333,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--course", default="Linear Algebra",
                     help="--access: the course NAME of a manager, editor or viewer (every semester of it)")
     ap.add_argument("--can", default=None, help="--access editor: only these actions, e.g. grade,review")
+    ap.add_argument("--moodle", type=int, default=None, metavar="PORT", help="also serve a made-up Moodle here, so the upload script can run")
     args = ap.parse_args(argv)
-    if args.port == REAL_PORT:
+    if REAL_PORT in (args.port, args.moodle):
         print(f"פורט {REAL_PORT} שמור למערכת האמיתית במחשב הזה. אפשר כל פורט אחר, למשל {PORT}.", file=sys.stderr)
         return 2
     can = [c.strip() for c in args.can.split(",") if c.strip()] if args.can is not None else None
@@ -328,19 +343,19 @@ def main(argv: list[str] | None = None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="bodek-new-ui-"))
     try:
         return _serve(tmp, args.port, None if args.no_name else NAME, args.access and (args.access, args.course, can),
-                      args.claude)
+                      args.claude, args.moodle)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # Ctrl+C or an error; a process that is killed leaves it in %TEMP%
 
 
-def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none") -> int:
+def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none", moodle: int | None = None) -> int:
     isolate(tmp, name)
 
     from dashboard import actions, web_server
     from moodle import paths, shared_folder
     from tests.new_ui import fake_folder
 
-    patch(tmp, claude)
+    patch(tmp, claude, moodle is not None)
     if not (inside(paths.data_dir(), tmp) and inside(paths.work_dir(), tmp)):
         print(f"עצירה: התיקייה לא בתוך {tmp} ({paths.data_dir()}, {paths.work_dir()}).", file=sys.stderr)
         return 1
@@ -357,6 +372,11 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, cla
         key, until, email = open_access(root, *who)
         handler = handler_with_sign_in(key, until)
         print(f"הרשאות: {email} ({who[0]}). כניסה בלי Google: http://localhost:{port}{SIGN_IN_PATH}", flush=True)
+    if moodle is not None:
+        from tests.new_ui import fake_moodle
+        _, origin = fake_moodle.start(root, moodle)
+        to_made_up_moodle(origin)
+        print(f"מודל מדומה: {origin} (מה שיובא אליו: {origin}/made-up/imports)", flush=True)
     httpd = web_server.SiteServer(("127.0.0.1", port), handler)
     print(f"http://localhost:{port}/new/", flush=True)
     print(f"(האתר הנוכחי: http://localhost:{port}/ · pid {os.getpid()} · Ctrl+C לעצירה)", flush=True)
