@@ -26,6 +26,11 @@ def names(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.iterdir() if p.is_dir())
 
 
+def test_the_hebrew_name_of_a_year():
+    assert [paths.hebrew_year(y) for y in ("2026-2027", "2023-2024", "2028-2029", "2054-2055", "x")] == \
+        ['תשפ"ז', 'תשפ"ד', 'תשפ"ט', 'תתט"ו', ""]
+
+
 def test_a_new_course_in_a_new_year_makes_the_year_with_its_three_semesters(root):
     done = nf.add_course(root, "2027-2028", "B", "Calculus 1", "חדוא 1", 4, start=1)
     assert done == {"course": "2027-2028/B/Calculus 1", "createdYear": True, "createdCourse": True,

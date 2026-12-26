@@ -6,6 +6,7 @@
     SIGNED          כל מי שברשימת ההרשאות
     STAFF           מי שעובד: אדמין, מנהל קורס או בודק תרגילים
     MANAGE          מי שנותן הרשאות: אדמין, או מנהל קורס (בקורסים שלו בלבד; moodle/access.py אוכף)
+    COURSE_MANAGE   מנהל של הקורס שהבקשה נוגעת בו (`course` בבקשה): אדמין, או מנהל קורס שהקורס הזה בקורסים שלו. בלי קורס ידוע: אף אחד
     "sees:<דבר>"    מה שצופה רואה רק אם סומן לו (moodle/access.py, VIEWER_SEES); עורך ומנהל תמיד
     "can:<פעולה>"   פעולה של עורך, אם סומנה לו (EDITOR_CAN); מנהל תמיד
     ADMIN           מנהל בלבד
@@ -25,6 +26,7 @@ import posixpath
 from moodle import access, paths
 
 OPEN, SIGNED, STAFF, MANAGE, ADMIN = "open", "signed", "staff", "manage", "admin"
+COURSE_MANAGE = "manage:course"   # קבלת כלל שנלמד להגדרות הקורס (dashboard/new_rubric.py, rubric/learned.py): של מנהל הקורס הזה
 HEADER = "X-Session"   # המפתח של הכניסה, בכל בקשה של האתר
 QUERY = "s"            # ובכתובת, לתמונות ולקבצים שהדפדפן מבקש בעצמו (GET בלבד)
 
@@ -51,6 +53,39 @@ GET = {
     "/api/copying": STAFF,
     "/api/claims": STAFF,
     "/api/integrity": STAFF,
+    # הממשק החדש (website/new, dashboard/new_api.py): מי עבר על איזו עבודה, והגדרות הקורס. הקורס מ-course בבקשה
+    "/api/new/reviewed": "sees:works",
+    "/api/new/course-settings": SIGNED,
+    "/api/new/regrade": "can:grade",
+    "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
+    "/api/new/material": SIGNED,   # דף התרגילים והפתרון הרשמי של מטלה (קריאה): כמו פרטי המטלה
+    "/api/new/course-settings/understand": "can:rubric",  # POST בלבד (GET עונה 404); כמו שמירת הגדרות הקורס
+    "/api/new/rubric": SIGNED,     # מצב המחוון של מטלה (dashboard/new_rubric.py): קריאה בלבד, כמו פרטי המטלה
+    # MiKTeX במחשב הזה (קריאה, בדיקה והתקנה): של המחשב ולא של קורס, ולכן בלי קורס בבקשה. ההתקנה היא על המחשב של מי שלוחץ
+    # (השרת מקומי), ו-"can:rubric" הוא מי שבונה מחוון. לכל כתובת POST יש כאן גם GET שעונה 404, ולהפך
+    "/api/new/rubric/table": "can:rubric",      # הטבלה של הטיוטה: קריאה (GET) ושמירה עם בניית PDF (POST); שניהם משנים/חושפים את מה שהבדיקה תקרא
+    "/api/new/rubric/open": "can:rubric",       # פתיחת מחוון מאושר לעריכה (POST)
+    "/api/new/rubric/render": "can:rubric",
+    "/api/new/rubric/step": "can:rubric",
+    "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
+    "/api/new/rubric/discard": "can:rubric",
+    "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
+    "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
+    "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
+    "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
+    "/api/new/rubric/import": "can:rubric",     # מחוון קיים (PDF, תמונה, Word, טקסט) לתמלול ולטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
+    "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
+    "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
+    "/api/new/rubric/learned": "can:rubric",    # הצעות לכללי הקורס (GET, בלי מטלה): מי שבונה מחוון רואה; לקבל או לדחות (POST) רק מנהל הקורס (COURSE_MANAGE)
+    "/api/new/tex": "can:rubric",
+    "/api/new/tex/check": "can:rubric",
+    "/api/new/tex/install": "can:rubric",
     # הסנכרון לוואן דרייב של המרצה קורא את כל קובצי הקורס
     "/api/access": MANAGE,         # רשימת ההרשאות: מסך "הרשאות". מנהל קורס מקבל רק את הבודקים של הקורסים שלו
     "/api/course/options": ADMIN,  # החלון "הוספה": קורס חדש או מטלות לקורס, כמו "קורס חדש" שהוא של האדמין
@@ -93,6 +128,39 @@ POST = {
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
     "/api/upload/verify/start": "can:return",  # the check against Moodle after an upload: reads only
+    # הממשק החדש: "עברתי" הוא חלק מהבדיקה הידנית; הגדרות הקורס משנות איך כל הקורס נבדק, כמו מחוון
+    "/api/new/reviewed": "can:review",
+    "/api/new/course-settings": "can:rubric",
+    "/api/new/regrade": "can:grade",
+    "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון
+    "/api/new/material": "can:rubric",  # דף תרגילים ופתרון רשמי שהבדיקה קוראת: כמו המחוון והמכוון
+    "/api/new/course-settings/understand": "can:rubric",  # Claude קורא את המלל החופשי: מי ששומר את ההגדרות (Task 6c)
+    # מנוע המחוון (dashboard/new_rubric.py): בנייה, אישור והערות משנים מה שהבדיקה קוראת, כמו המחוון והמכוון. עד שנכתב להן
+    # POST הכתובות עונות 404 גם כאן, כמו שכתובת של POST בלבד עונה 404 ב-GET: הטבלה מכסה כל כתובת, וכל משימה מוסיפה את שלה
+    "/api/new/rubric": "can:rubric",
+    "/api/new/rubric/table": "can:rubric",      # הטבלה של הטיוטה: קריאה (GET) ושמירה עם בניית PDF (POST); שניהם משנים/חושפים את מה שהבדיקה תקרא
+    "/api/new/rubric/open": "can:rubric",       # פתיחת מחוון מאושר לעריכה (POST)
+    "/api/new/rubric/render": "can:rubric",
+    "/api/new/rubric/step": "can:rubric",
+    "/api/new/rubric/approve": "can:rubric",    # מסירה ואישור (POST): הכתובת היחידה שמחליפה את המחוון שהבדיקה קוראת
+    "/api/new/rubric/discard": "can:rubric",
+    "/api/new/rubric/dilemmas": "can:rubric",   # דילמות של הטיוטה: קריאה (GET) והכרעה, הוספה ומחיקה (POST); הכרעה משנה את הטיוטה
+    "/api/new/rubric/build": "can:rubric",      # בנייה של טיוטה מ-Y עבודות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
+    "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
+    "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
+    "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
+    "/api/new/rubric/import": "can:rubric",     # מחוון קיים (PDF, תמונה, Word, טקסט) לתמלול ולטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/import-text": "can:rubric", # שמירת הטקסט של מחוון מיובא (POST): משנה את הטיוטה שהמסירה תעתיק
+    "/api/new/rubric/samples": "can:rubric",    # עבודות לדוגמה לפי הטיוטה: התוצאות (GET) וריצה (POST) של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/publish": "can:rubric",    # בנייה מחדש ופרסום של סקיל הבדיקה של המטלה (POST): עבודת רקע שבונה חבילה בתיקיית הקורס ומתקינה אותה במחשב הזה, בלי Claude
+    "/api/new/rubric/stale": "can:grade",       # עבודות שנבדקו במחוון קודם (GET בלבד, קריאה): אלה שבדיקה חוזרת תיקח; מי שבודק, כמו /api/new/regrade
+    "/api/new/rubric/learned": COURSE_MANAGE,   # קבלת הצעה לכלל של הקורס או "לא עכשיו" (POST; GET עונה 404 כאן): מנהל הקורס הזה בלבד, כי כלל חדש משנה איך כל הקורס נבדק
+    "/api/new/tex": "can:rubric",
+    "/api/new/tex/check": "can:rubric",
+    "/api/new/tex/install": "can:rubric",
     "/api/integrity/fix": ADMIN,
     "/api/access": MANAGE,
     "/api/courses": ADMIN,         # קורס חדש (מסך ההרשאות, עם מנהל)
@@ -126,6 +194,8 @@ def allowed(person: dict | None, what: str, course: str | None = None) -> bool:
         return person.get("role") in STAFF_ROLES and (course is None or access.sees_course(person, course))
     if what == MANAGE:
         return access.manages(person)
+    if what == COURSE_MANAGE:   # the request's course (a folder name the gate resolved): the admin or a manager OF IT; with no known course, nobody
+        return course is not None and course != NO_COURSE and access.manages(person, course)
     return access.allows(person, what, course)
 
 

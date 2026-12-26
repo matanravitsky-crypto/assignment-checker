@@ -42,6 +42,8 @@ COURSE_INFO = "Course details.json"      # in the COURSE folder, written when th
 GRADES = "Grades.csv"
 GRADES_BY = "Grades by {}.csv"           # one per grader, so two graders never write the same file (grades.py)
 CLAIMS = "Who grades what"               # folder: one "<name>.json" per grader, the numbers they took (claims.py)
+REVIEWED = "Who reviewed what"           # in the assignment folder: one "<name>.json" per person, the numbers they went over (reviewed.py)
+COURSE_SETTINGS = "Course settings"      # in the COURSE folder: one "<name>.json" per person who saved the settings (course_settings.py)
 TASKS = "Who does what"                  # in the COURSE folder: who took the pull or the return of each assignment (claims.py)
 # What the grader said about each submission, per number (0001.json): per-question comments and mistakes, the marks
 # on the pages, and why it needs a person. Numbers only, never names. The site's manual review reads it
@@ -64,6 +66,9 @@ README = "README.txt"
 # The lecturer's or TA's grading material, in the assignment folder: rubric, solutions, accepted methods (.md/.txt).
 # Grading sends all of it to Claude. "פדגוגי" is the name the team gave it; "Pedagogy" works too.
 PEDAGOGY = ("Pedagogy", "פדגוגי")
+# A sheet or an official solution that the site's upload replaced moves here, "Earlier material/<date time>/<file>":
+# nothing is ever deleted (like EARLIER for submissions)
+EARLIER_MATERIAL = "Earlier material"
 # The lecturer's official grading key (המכוון), uploaded from the site's grading step. In the assignment folder:
 # "Official key/" holds the file as given (PDF, image, Word or text) and "Official key.txt" the text sent to Claude
 # (pasted, or read out of a Word file). The points per question go in Assignment details.json, "official_key_points".
@@ -75,6 +80,14 @@ RUBRIC_PDF = "Rubric.pdf"                     # the same rubric for people
 RUBRIC_NOTES = "Working notes"                # the committee's folder: rubric.json, findings, the agents' reports
 RUBRIC_JSON = "rubric.json"                    # in RUBRIC_NOTES: the one source the rubric builder renders Rubric.md and Rubric.pdf from
 RUBRIC_LOG = "Rubric PDF changelog.md"        # in RUBRIC_NOTES: every round of remarks, and the approval
+# The new interface's rubric part (rubric/): a run's lock, the draft that is never sent to grading until the TA approves it,
+# the open questions of a run, the TA's remarks, and what the grading round learned (a proposal, never applied by itself)
+RUBRIC_LOCK = "Rubric run in progress.txt"    # in RUBRIC_NOTES: "<name> (<PC>) <time>" or "<user> (<host>) pid=N", younger than 24 hours = a run
+RUBRIC_DRAFT = "Draft"                        # in RUBRIC_NOTES: the working copy of the rubric files, next to the approved ones
+DILEMMAS = "Dilemmas.json"                    # in RUBRIC_NOTES: what the committee could not decide, for the TA
+RUBRIC_REMARKS = "Rubric remarks"             # in RUBRIC_NOTES: one file per person with the remarks they gave
+GRADING_NOTES_MD = "הערות לבדיקה.md"          # in the pedagogy folder: notes for the grading bot (a top-level .md, so grading sends it)
+LEARNED_PROPOSALS = "Learned rule proposals"  # in the COURSE folder: rules the grading rounds suggest, waiting for a person
 # One grading skill per assignment, built from its approved rubric (tools/assignment_skill.py), in the COURSE folder:
 # "<course>/Grading skills/<skill name>/". Not in the assignment folder and not at the top of the data folder, where
 # the site would take it for an assignment or a course
@@ -218,6 +231,20 @@ def course_name(course) -> str:
 def root_of(assignment_dir: Path) -> Path:
     """The data folder an assignment is in: <root>/<year>/<semester>/<course>/<assignment>."""
     return Path(assignment_dir).parent.parent.parent.parent
+
+
+def hebrew_year(year: str) -> str:
+    """The Hebrew name of an academic year: "2026-2027" -> 'תשפ"ז'; "" for anything else."""
+    if not YEAR_FOLDER.fullmatch(str(year)):
+        return ""
+    n = (int(str(year)[5:]) + 3760) % 1000
+    letters = ""
+    for value, letter in ((400, "ת"), (300, "ש"), (200, "ר"), (100, "ק"), (90, "צ"), (80, "פ"), (70, "ע"), (60, "ס"), (50, "נ"),
+                          (40, "מ"), (30, "ל"), (20, "כ"), (16, "טז"), (15, "טו"), (10, "י"), (9, "ט"), (8, "ח"), (7, "ז"), (6, "ו"),
+                          (5, "ה"), (4, "ד"), (3, "ג"), (2, "ב"), (1, "א")):
+        while n >= value:
+            letters, n = letters + letter, n - value
+    return letters if len(letters) < 2 else f'{letters[:-1]}"{letters[-1]}'
 
 
 def period_label(year: str, semester: str) -> str:

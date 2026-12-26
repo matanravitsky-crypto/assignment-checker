@@ -949,11 +949,12 @@ def _scan(h, folder: Path) -> None:
 
 
 def _watched_dirs(root: Path) -> list[Path]:
-    """התיקיות שהמצב שהאתר מציג נבנה מהן: תיקיית הקורס, "Who does what", ובכל מטלה התיקייה ו-_WATCHED."""
+    """התיקיות שהמצב שהאתר מציג נבנה מהן: תיקיית הקורס, "Who does what", הגדרות הקורס, ובכל מטלה התיקייה ו-_WATCHED."""
     out: list[Path] = []
     for course_dir in folder_view.courses(root):
         # Statistics/<קורס>: מסד הנתונים הסטטיסטי (stats/), כדי שעדכון ממחשב אחר יגיע לאתר תוך 5 שניות
-        out += [course_dir, course_dir / paths.TASKS, root / paths.STATISTICS / paths.course_id(course_dir)]
+        out += [course_dir, course_dir / paths.TASKS, course_dir / paths.COURSE_SETTINGS,
+                root / paths.STATISTICS / paths.course_id(course_dir)]
         for a in folder_view.assignments(course_dir):
             out += [a.dir, *(a.dir / sub for sub in _WATCHED)]
     return out
@@ -2407,12 +2408,14 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
                             "semester": period.name, "semesterTitle": paths.SEMESTER_NAMES.get(period.name, period.name),
                             "periodTitle": paths.period_label(period.parent.name, period.name)})
             tasks = claims.task_owners(course_dir)  # מי לקח את המשיכה ואת ההחזרה של כל מטלה
+            settings = hashlib.sha1()  # הגדרות הקורס (website/new/): שמירה שלהן משנה את coursePolicy של כל המטלות מיד
+            _scan(settings, course_dir / paths.COURSE_SETTINGS)
             for ai, a in enumerate(folder_view.assignments(course_dir)):  # רק מטלות שיש להן תיקייה: מספרן משתנה מקורס לקורס
                 owners = {st: tasks.get(claims.task_key(a.dir.name, st)) for st in claims.STAGES}
                 grading_now = job[2] if job and job[:2] == (paths.course_id(course_dir), a.dir.name) else set()
                 where = str(a.dir)
                 seen.add(where)
-                sig = _view_sig(a.dir, str(root), cid, ai, title, owners, sorted(grading_now), claims.me())
+                sig = _view_sig(a.dir, str(root), cid, ai, title, owners, sorted(grading_now), claims.me(), settings.hexdigest())
                 hit = _views.get(where)
                 if not hit and (kept := _view_from_disk(where, sig)) is not None:
                     hit = _views[where] = (sig, time.monotonic(), kept)

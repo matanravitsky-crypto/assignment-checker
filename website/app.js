@@ -11,6 +11,10 @@
   const ACCESS = window.BodekAccess;  // המסך "הרשאות" של המנהל, ומה כל תפקיד רואה (access.js)
   // אותו אתר, ישירות מהמערכת: עובד בלי הרשאת "גישה למכשיר" של כרום
   const LOCAL_SITE = "http://localhost:8765/";
+  // הממשק החדש (website/new/). הקישור אליו מופיע רק כשהמערכת במחשב כבר מכירה אותו (newSite ב-api/health): האתר
+  // הציבורי מתעדכן מיד, והמערכת במחשב רק בעדכון העצמי. true: הוא הדף הראשי. מי שפותח את האתר בלי עמוד עובר אליו,
+  // וקישור לעמוד (#/return, או "האתר הנוכחי" של הממשק החדש: #/) נשאר כאן
+  const NEW_IS_MAIN = false;
   const REPO_URL = "https://github.com/matanravitsky-crypto/assignment-checker";
   // מחבר מחשב של מישהו מהצוות בפקודה אחת (website/connect.ps1, וב-Mac website/connect.sh; מתפרסמים עם האתר).
   // עד 2026-11-19 היה רק ל-Windows, ואף אחד עם Mac לא הצליח להתחבר
@@ -3243,6 +3247,7 @@
 
   function renderNav() {
     ACCESS.nav();
+    $("#new-site").hidden = !LOCAL.health?.newSite;
     $$(".nav a").forEach((a) => (a.dataset.route === route() ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     const A = cur();
     if (!A) { $$(".nav-badge").forEach((b) => (b.textContent = "")); return; }
@@ -4057,6 +4062,7 @@
       const r = await fetch(BASE + "api/health", { cache: "no-store", signal: ctrl.signal });
       if (!r.ok) return false;
       LOCAL.health = await r.json();
+      if (NEW_IS_MAIN && LOCAL.health?.newSite && !location.hash) location.replace("new/");
       return LOCAL.health?.ok === true;
     } catch {
       return false;

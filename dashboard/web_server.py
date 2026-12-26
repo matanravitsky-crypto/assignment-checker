@@ -29,8 +29,9 @@ import stats
 from datastore import ledger
 from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
+from rubric import importing
 
-from . import actions, auth, folder_view, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, new_api, new_jobs, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -72,8 +73,16 @@ _LOCKED_STEPS = {
 }
 
 
+class SiteServer(ThreadingHTTPServer):
+    # ברירת המחדל היא 5 חיבורים בתור, וב-Windows השישי נדחה. הממשק החדש הוא כמאה קבצים, ודפדפן שאחד מהם נדחה לו מציג דף ריק
+    request_queue_size = 128
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "AssignmentChecker"
+    # הסוג של קובצי האתר לא תלוי במחשב: ב-Windows תוכנה אחרת יכולה לרשום ש-.js הוא טקסט, והדפדפן לא מריץ מודול כזה (website/new/)
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css",
+                      ".html": "text/html", ".svg": "image/svg+xml", ".json": "application/json"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEBSITE), **kwargs)
@@ -226,7 +235,9 @@ class Handler(SimpleHTTPRequestHandler):
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root)),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
-                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN})
+                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN,
+                               # הממשק החדש (website/new/): האתר מראה את הקישור אליו רק כשהשרת הזה כבר מכיר את /api/new/
+                               "newSite": True})
         if url.path == "/api/upload":
             return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":
@@ -314,6 +325,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/copying":
             return self._json(permissions.job(self._person, actions.copying_status()))
+        if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
+            return (root := self._root()) and self._json(*new_api.get(root, url.path, parse_qs(url.query)))
         if url.path == "/api/claims":
             # מי לקח איזו עבודה. האתר שואל כל כמה שניות, כדי לראות מה אחרים בצוות סימנו
             root = self._root()
@@ -397,13 +410,23 @@ class Handler(SimpleHTTPRequestHandler):
             allowed = (folder_view.SUBMISSIONS, folder_view.GRADED, folder_view.READY)
             kinds = FILE_TYPES if target.parent.name == folder_view.SUBMISSIONS else (".pdf",)
             rubric_pdf = target.parent.name in paths.PEDAGOGY and target.name == actions.RUBRIC_PDF
+            # וה-PDF של הטיוטה, שהאתר החדש מראה לפני האישור: Working notes/Draft/Rubric.pdf בתוך "פדגוגי" (רק הוא, לא קובץ אחר בטיוטה)
+            rubric_pdf = rubric_pdf or (target.name == actions.RUBRIC_PDF and target.parent.name == paths.RUBRIC_DRAFT
+                                        and target.parent.parent.name == paths.RUBRIC_NOTES
+                                        and target.parent.parent.parent.name in paths.PEDAGOGY)
             # המכוון הרשמי שהועלה מהאתר: "Official key/" שבתיקיית המטלה
             key_file = target.parent.name == paths.OFFICIAL_KEY and target.suffix.lower() in actions.KEY_FILE_TYPES
             if key_file:
                 kinds = actions.KEY_FILE_TYPES
+            # והקובץ שממנו יובא מחוון (האתר החדש מראה אותו לפני האישור): Working notes/Draft/Source/<שם> בתוך "פדגוגי", בסוגים שהייבוא מקבל
+            source_file = (target.parent.name == "Source" and target.parent.parent.name == paths.RUBRIC_DRAFT
+                           and target.parent.parent.parent.name == paths.RUBRIC_NOTES
+                           and target.parent.parent.parent.parent.name in paths.PEDAGOGY)
+            if source_file:
+                kinds = importing.ACCEPT
             if (not target.is_file() or not target.is_relative_to(root.resolve())
                     or target.suffix.lower() not in kinds
-                    or (target.parent.name not in allowed and not rubric_pdf and not key_file)):
+                    or (target.parent.name not in allowed and not rubric_pdf and not key_file and not source_file)):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             data = target.read_bytes()
             self.send_response(HTTPStatus.OK)
@@ -571,6 +594,8 @@ class Handler(SimpleHTTPRequestHandler):
         root = self._root()
         if not root:
             return
+        if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
+            return self._json(*new_api.post(root, url.path, body))
         if url.path == "/api/course":
             # הכפתור "הוספה": פותח קורס עם המטלות שלו (ואת השנה והסמסטרים, אם עוד אין). שום דבר לא נמחק
             try:
@@ -715,7 +740,9 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 job = actions.start_grading(root, course, assignment, ids, model=model, parallel=parallel,
                                             instructions=str(body.get("instructions") or "")[:5000],
-                                            send_solution=body.get("sendSolution", True) is not False)
+                                            send_solution=body.get("sendSolution", True) is not False,
+                                            # רק הממשק החדש שולח wholeAnswer (website/new/model/grading.js): מהאתר הזה הבדיקה כמו תמיד
+                                            **({"whole": True} if body.get("wholeAnswer") is True else {}))
             except grading.NoApiKey as e:
                 return self._json({"error": str(e), "noKey": True}, HTTPStatus.BAD_REQUEST)
             except grading.NoRubric as e:
@@ -904,6 +931,12 @@ def connect_stores() -> None:
     grade_edit.connect_moodle_table(moodle_table.build)
 
 
+def _busy_jobs() -> list[str]:
+    """מה רץ עכשיו במחשב הזה, וההתעדכנות העצמית (dashboard/updater.py) לא מפעילה מחדש באמצעו: משיכה, בדיקה, העלאה, העתקות,
+    ריצת מחוון (new_jobs) והמשיכה של הלילה."""
+    return actions.running_jobs() + new_jobs.running_jobs() + (["night pull"] if scheduler.in_night_window() else [])
+
+
 def serve(port: int = 8765, open_browser: bool = True) -> None:
     cfg.load_env()
     connect_stores()
@@ -917,15 +950,16 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     else:
         print(err)
         print("\nהאתר יעלה בכל זאת, ויציג את ההסבר הזה עד שהתיקייה תסתנכרן.")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = SiteServer(("127.0.0.1", port), Handler)
     scheduler.start(_lock)  # משיכה מתוזמנת ביום שההגשה נגמרת (dashboard/scheduler.py)
     # מתעדכנת לבד מ-GitHub כשאף אחד לא עובד עליה (dashboard/updater.py): נעצרת, ו-autostart.vbs מעלה אותה מעודכנת
-    updater.start(port, httpd.shutdown, _lock,
-                  lambda: actions.running_jobs() + (["night pull"] if scheduler.in_night_window() else []))
+    updater.start(port, httpd.shutdown, _lock, _busy_jobs)
     # לוח המספרים הציבורי באתר: רק במחשב שיש ב-.env שלו PUBLIC_STATUS_GIST (dashboard/public_status.py)
     public_status.start()
     # הסקיל exercise-grader נבנה מהקוד של המחשב הזה, כך שכל אחד בצוות מקבל את הגרסה שב-main (dashboard/skills.py)
     skills.start()
+    # תיקיית העבודה של בניית מחוון באתר (~/.rubric-work-site, עמודי הסטודנטים שצוירו) מתנקה מעצמה אחרי 14 ימים בלי נגיעה (rubric/work.py)
+    new_jobs.start_sweep()
     actions.refresh_status_soon()  # כבר עכשיו, כדי שהתשובה תהיה מוכנה כשהאתר נפתח
     url = f"http://localhost:{port}/"
     print(f"\nבודק חכם פועל: {url}\nכדי לעצור: Ctrl+C או לסגור את החלון.")

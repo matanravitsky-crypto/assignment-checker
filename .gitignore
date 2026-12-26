@@ -15,6 +15,7 @@ data/
 *.zip
 # rubric-builder work folders (student page images), also when a shell left %USERPROFILE% unexpanded
 .rubric-work/
+.rubric-work-site/
 %USERPROFILE%/
 
 # Vercel CLI link

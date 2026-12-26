@@ -2,16 +2,19 @@
 calling and what they may do; without one the server works as before."""
 from __future__ import annotations
 
+import base64
+import json
 import re
 import time
 from pathlib import Path
 
 import pytest
 
-from dashboard import auth, permissions, web_server
+from dashboard import actions, auth, permissions, web_server
 from moodle import access, paths
 from tests.dashboard import auth_key as K
 from tests.dashboard.helpers import BODY, COURSE, HDR, HW, call, hw, mark
+from tests.dashboard.new_rubric.helpers import Render, rubric_of, set_points
 from tests.layout import DISCRETE_ID, PERIOD
 from tests.dashboard.test_auth import AUD, jwks, token
 
@@ -338,9 +341,26 @@ def test_every_address_of_the_server_is_in_the_table():
     assert len(found) > 40
 
 
+def test_every_address_of_the_new_interface_is_in_the_table():
+    """/api/new/* is dispatched by its prefix (web_server → dashboard/new_api.py, and from there /api/new/rubric* and
+    /api/new/tex* to dashboard/new_rubric.py), so the scan above does not see its addresses: each one those two files
+    answer must be in BOTH tables (a GET-only address is listed in POST too, and answers 404 there), or it is the
+    admin's only. Later tasks add their addresses to new_rubric.py and to both tables."""
+    from dashboard import new_api, new_rubric
+    found = set()
+    for module in (new_api, new_rubric):
+        found |= set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', Path(module.__file__).read_text(encoding="utf-8")))
+    assert {"/api/new/rubric/build", "/api/new/rubric/stop"} <= found
+    assert {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
+            "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex",
+            "/api/new/rubric/table", "/api/new/rubric/open", "/api/new/rubric/render", "/api/new/rubric/step",
+            "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas"} <= found
+    assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()
+
+
 def test_every_need_in_the_table_is_a_known_one():
     known = {permissions.OPEN, permissions.SIGNED, permissions.STAFF, permissions.MANAGE, permissions.ADMIN,
-             *(f"can:{c}" for c in access.EDITOR_CAN), *(f"sees:{s}" for s in access.VIEWER_SEES)}
+             permissions.COURSE_MANAGE, *(f"can:{c}" for c in access.EDITOR_CAN), *(f"sees:{s}" for s in access.VIEWER_SEES)}
     assert set(permissions.GET.values()) | set(permissions.POST.values()) <= known
     assert permissions.need("GET", "/api/brand-new") == permissions.ADMIN
     assert permissions.need("POST", "/api/brand-new") == permissions.ADMIN
@@ -575,3 +595,608 @@ def test_the_site_cannot_pose_as_the_command_line(team, server):
     assert post(server, "/api/access", body)[0] == 401
     with pytest.raises(access.AccessError):
         access.add(team, "setup", "x@post.bgu.ac.il")            # an equal string is not the constant itself
+
+
+# ---------- the new interface (website/new, dashboard/new_api.py) ----------
+def nq(path, course=COURSE, **extra):
+    from urllib.parse import urlencode
+    return path + "?" + urlencode({"course": course, **extra})
+
+
+REVIEWED = {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}
+SETTINGS = {"course": COURSE, "settings": {"level": "strict"}}
+
+
+def _nothing_new_written(root, *courses):
+    for course in courses or (COURSE, DMID):
+        assert not (root / course / paths.COURSE_SETTINGS).exists(), course
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+
+
+def test_the_new_interface_needs_a_sign_in(team, server):
+    for path in [nq("/api/new/reviewed", assignment=HW), nq("/api/new/course-settings")]:
+        status, body = get(server, path)
+        assert status == 401 and body["signIn"] is True, path
+    assert post(server, "/api/new/reviewed", REVIEWED)[0] == 401
+    assert post(server, "/api/new/course-settings", SETTINGS)[0] == 401
+    _nothing_new_written(team)
+
+
+#              method  path                                    admin editor viewer manager  (editor: grade + review)
+NEW_MATRIX = [("GET",  nq("/api/new/reviewed", assignment=HW), YES, YES, NO, YES),
+              ("POST", "/api/new/reviewed",                    YES, YES, NO, YES),
+              ("GET",  nq("/api/new/course-settings"),         YES, YES, YES, YES),
+              ("POST", "/api/new/course-settings",             YES, NO, NO, YES)]
+
+
+@pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX, ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX])
+def test_each_role_reaches_only_what_it_may_in_the_new_interface(managed, server, method, path, admin, editor, viewer, manager):
+    body = REVIEWED if "reviewed" in path else SETTINGS
+    for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
+        status, got = get(server, path, who) if method == "GET" else post(server, path, body, who)
+        if may:
+            assert status == 200, (who, status, got)
+        else:
+            assert status == 403 and "הרשאה" in got["error"], (who, status, got)
+
+
+UNDERSTAND = {"course": COURSE, "text": "לא לתת ציון, רק הערות."}
+#                   admin editor viewer manager: like saving the course's settings (can:rubric)
+UNDERSTAND_MATRIX = (YES, NO, NO, YES)
+
+
+def test_asking_claude_about_the_free_text_is_for_who_may_save_the_settings(managed, server, monkeypatch):
+    from dashboard import new_understand
+    asked = []
+    monkeypatch.setattr(new_understand, "ask", lambda text, run=None: asked.append(text) or {"items": []})
+    for who, may in zip((ADMIN, EDITOR, VIEWER, MANAGER), UNDERSTAND_MATRIX):
+        status, got = post(server, "/api/new/course-settings/understand", UNDERSTAND, who)
+        if may:
+            assert status == 200 and got == {"items": []}, (who, status, got)
+        else:
+            assert status == 403 and "הרשאה" in got["error"], (who, status, got)
+    assert len(asked) == UNDERSTAND_MATRIX.count(YES)   # a refused person never reaches Claude
+    assert post(server, "/api/new/course-settings/understand", {**UNDERSTAND, "course": DMID}, MANAGER)[0] == 403
+    assert post(server, "/api/new/course-settings/understand", UNDERSTAND, OTHER)[0] == 403
+    assert len(asked) == UNDERSTAND_MATRIX.count(YES)
+    _nothing_new_written(managed)
+
+
+def test_a_refused_write_of_the_new_interface_writes_nothing(team, server):
+    access.change(team, ADMIN, VIEWER, sees=["works"])        # the admin opens the works to the viewer
+    assert get(server, nq("/api/new/reviewed", assignment=HW), VIEWER)[0] == 200
+    assert post(server, "/api/new/reviewed", REVIEWED, VIEWER)[0] == 403   # and still "עברתי" is not theirs to mark
+    for who in (EDITOR, VIEWER):    # the editor grades and reviews, with no "rubric": the course's settings are not theirs
+        assert post(server, "/api/new/course-settings", SETTINGS, who)[0] == 403
+    _nothing_new_written(team)
+    status, got = post(server, "/api/new/reviewed", REVIEWED, EDITOR)
+    assert status == 200 and got["mine"] == ["0001"]
+
+
+def test_the_new_interface_keeps_to_the_persons_courses(managed, server):
+    """An editor of Discrete Mathematics only (every action there) neither reads nor writes the settings or "עברתי" of
+    Linear Algebra, also by a path that climbs out of its own course; its own course is open to it."""
+    assert get(server, nq("/api/new/course-settings"), OTHER)[0] == 403
+    assert get(server, nq("/api/new/reviewed", assignment=HW), OTHER)[0] == 403
+    assert post(server, "/api/new/course-settings", SETTINGS, OTHER)[0] == 403
+    assert post(server, "/api/new/reviewed", REVIEWED, OTHER)[0] == 403
+    for course, assignment in [(f"{DMID}/{UP}/{COURSE}", HW), (DMID, f"{UP}/{COURSE}/{HW}"), ("", f"{COURSE}/{HW}"), (f"/{COURSE}", HW)]:
+        assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "assignment": assignment}, OTHER)[0] == 403
+        assert get(server, nq("/api/new/reviewed", course=course, assignment=assignment), OTHER)[0] == 403
+    for course in (f"{DMID}/../{LA}", f"{DMID}\\..\\{LA}", f"{DMID}/{UP}/{COURSE}", [COURSE], {"a": 1}):
+        assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course}, OTHER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=f"{DMID}/../{LA}"), OTHER)[0] == 403
+    _nothing_new_written(managed)
+    # the manager of Linear Algebra saves its settings, and not those of the other course
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID}, MANAGER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=DMID), MANAGER)[0] == 403
+    assert post(server, "/api/new/course-settings", SETTINGS, MANAGER)[0] == 200
+    # and the editor of Discrete Mathematics, its own course's
+    assert get(server, nq("/api/new/course-settings", course=DMID), OTHER)[0] == 200
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID}, OTHER)[0] == 200
+    assert (managed / DMID / paths.COURSE_SETTINGS).is_dir()
+
+
+def test_course_settings_cannot_be_reached_through_an_assignment_that_climbs(managed, server):
+    """The gate takes the course of course + "/" + assignment after "..", while the course settings act on `course`
+    alone: {"course": DM, "assignment": "../Linear Algebra"} was gated as Linear Algebra and read or wrote Discrete
+    Mathematics' settings for a manager of Linear Algebra only. Any `assignment` there is refused now (400)."""
+    for trick in ({"assignment": f"../{LA}"}, {"assignment": f"{UP}/{COURSE}"}):  # both gated as Linear Algebra
+        status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": DMID, **trick}, MANAGER)
+        assert status == 400 and got["error"], (trick, status, got)
+        status, got = get(server, nq("/api/new/course-settings", course=DMID, **trick), MANAGER)
+        assert status == 400 and got["error"], (trick, status, got)
+    assert not (managed / DMID / paths.COURSE_SETTINGS).exists()
+    for extra in ({"assignment": HW}, {"assignment": ""}, {"assignment": None}):  # any assignment key, even its own course's
+        assert post(server, "/api/new/course-settings", {**SETTINGS, **extra}, MANAGER)[0] == 400, extra
+    assert get(server, nq("/api/new/course-settings", assignment=HW), MANAGER)[0] == 400
+    assert not (managed / COURSE / paths.COURSE_SETTINGS).exists()
+    # its own course with no assignment, as /new asks, still works
+    assert get(server, nq("/api/new/course-settings"), MANAGER)[0] == 200
+    assert post(server, "/api/new/course-settings", SETTINGS, MANAGER)[0] == 200
+
+
+def test_reviewed_refuses_an_assignment_that_climbs_to_another_course(managed, server):
+    """/api/new/reviewed acts on course + assignment, and _assignment refuses any "..", separator or drive in either,
+    so the same trick reaches nothing there, for a person whose own course is the one the climb is gated as."""
+    root = managed
+    (root / DMID / HW).mkdir(parents=True, exist_ok=True)
+    (root / DMID / HW / paths.INFO).write_text("{}", encoding="utf-8")
+    for course, assignment in [(DMID, f"../{LA}/{HW}"), (DMID, f"..\\{LA}\\{HW}"), (f"{DMID}/../{LA}", HW),
+                               (DMID, f"{UP}/{COURSE}/{HW}"), (COURSE, f"{HW}/../../{DM}/{HW}"), (COURSE, f"../{DM}/{HW}")]:
+        body = {**REVIEWED, "course": course, "assignment": assignment}
+        status, got = post(server, "/api/new/reviewed", body, EDITOR)
+        assert status in (403, 404), (course, assignment, status, got)
+        status, got = get(server, nq("/api/new/reviewed", course=course, assignment=assignment), EDITOR)
+        assert status in (403, 404), (course, assignment, status, got)
+    assert not (root / DMID / HW / paths.REVIEWED).exists()
+    assert not (root / COURSE / HW / paths.REVIEWED).exists()
+
+
+def test_course_of_the_new_interface():
+    """The gate names a course by its NAME (paths.course_name), the way the permissions list holds it."""
+    f = permissions.course_of
+    assert f("/api/new/course-settings", {"course": COURSE}) == LA
+    assert f("/api/new/course-settings", {"course": COURSE, "settings": {"level": "strict"}}) == LA
+    assert f("/api/new/reviewed", {"course": COURSE, "assignment": HW, "numbers": ["0001"], "seen": True}) == LA
+    assert f("/api/new/course-settings", {"course": f"{DMID}/../{LA}"}) == LA
+    assert f("/api/new/course-settings", {"course": f"{COURSE}/{UP}/{OTHER_DMID}"}) == DM
+    assert f("/api/new/course-settings", {"course": [COURSE]}) == permissions.NO_COURSE
+
+
+def test_without_a_list_the_new_interface_works_as_before(root, server):
+    assert get(server, nq("/api/new/course-settings"))[0] == 200
+    assert post(server, "/api/new/course-settings", SETTINGS)[0] == 200
+    assert post(server, "/api/new/reviewed", REVIEWED)[0] == 200
+
+
+# ---------- the new interface in the semesters (#201): a permission is a course NAME, valid in every semester ----------
+OTHER_PERIOD = "2025-2026/B"
+OTHER_LAID, OTHER_DMID = f"{OTHER_PERIOD}/{LA}", f"{OTHER_PERIOD}/{DM}"
+
+
+@pytest.fixture
+def semesters(managed):
+    """Linear Algebra and Discrete Mathematics in this semester and in an earlier one, each with an assignment."""
+    for course in (DMID, OTHER_LAID, OTHER_DMID):
+        (managed / course / HW).mkdir(parents=True, exist_ok=True)
+        (managed / course / HW / paths.INFO).write_text("{}", encoding="utf-8")
+    return managed
+
+
+def _spellings(target: str, root: Path) -> list[str]:
+    """Ways to write the course id `target` that the server's gate or the disk would still take as that folder, and
+    ways that a gate which only resolved ".." would take for Linear Algebra while they climb out of `target`."""
+    year, sem, name = target.split("/")
+    back = target.replace("/", "\\")
+    return [target, f"/{target}", f"{target}/", f"{target}//", target.replace("/", "//"), back, f"\\{back}",
+            f"{COURSE}/{UP}/{target}", f"{COURSE}\\..\\..\\..\\{back}", f"{year}/{sem}/{name.upper()}",
+            f"{year}/{sem}/{name.lower()}", f"{year}/{sem.lower()}/{name}", f"{year}/{sem}/{name}.", f"{year}/{sem}/{name} ",
+            str(root / target), (root / target).as_posix(), f"{target}/../{LA}", f"{back}\\..\\{LA}",
+            f"{target}/{UP}/{COURSE}", f"{target}/./../{LA}"]
+
+
+def test_a_person_of_one_course_reaches_no_other_course_in_any_semester_by_any_spelling(semesters, server):
+    """A manager and an editor of Linear Algebra only: Discrete Mathematics, in this semester and in another one, by
+    any spelling of its id (climbing with "../" or "..\\", absolute, another case, extra slashes, a trailing dot) or
+    through Linear Algebra, is refused: by the gate when it names Discrete Mathematics (403), by new_api when the
+    gate would call it Linear Algebra (404), and nothing is written in any course."""
+    root = semesters
+    for target in (DMID, OTHER_DMID):
+        for spelled in _spellings(target, root):
+            gate = permissions.course_of("/api/new/course-settings", {"course": spelled})
+            want = 404 if gate == LA else 403
+            status, got = get(server, nq("/api/new/course-settings", course=spelled), MANAGER)
+            assert status == want, (spelled, gate, status, got)
+            status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": spelled}, MANAGER)
+            assert status == want, (spelled, gate, status, got)
+            for who in (EDITOR, MANAGER):
+                status, got = post(server, "/api/new/reviewed", {**REVIEWED, "course": spelled}, who)
+                assert status == want, (who, spelled, gate, status, got)
+                status, got = get(server, nq("/api/new/reviewed", course=spelled, assignment=HW), who)
+                assert status == want, (who, spelled, gate, status, got)
+        # the climb in the assignment: out of Linear Algebra into the other course (gate: 403), and out of the other
+        # course into Linear Algebra (the gate lets it by, new_api refuses an assignment that is not a plain name)
+        for course, assignment, want in [(COURSE, f"{UP}/{target}/{HW}", 403), (COURSE, f"..\\..\\..\\{target.replace('/', chr(92))}\\{HW}", 403),
+                                         (target, f"{UP}/{COURSE}/{HW}", 404), (target, f"../{LA}/{HW}", 404)]:
+            body = {**REVIEWED, "course": course, "assignment": assignment}
+            assert post(server, "/api/new/reviewed", body, EDITOR)[0] == want, (course, assignment)
+            assert get(server, nq("/api/new/reviewed", course=course, assignment=assignment), EDITOR)[0] == want, (course, assignment)
+            status, _ = post(server, "/api/new/course-settings", {**SETTINGS, "course": course, "assignment": assignment}, MANAGER)
+            assert status in (400, 403), (course, assignment, status)  # never the other course's settings
+    for course in (COURSE, DMID, OTHER_LAID, OTHER_DMID):
+        assert not (root / course / paths.COURSE_SETTINGS).exists(), course
+        assert not (root / course / HW / paths.REVIEWED).exists(), course
+    assert not (root / paths.COURSE_SETTINGS).exists() and not (root / paths.REVIEWED).exists()
+
+
+def test_a_person_of_one_course_reaches_it_in_every_semester(semesters, server):
+    """The permissions list holds "Linear Algebra", so its people work in Linear Algebra of every semester, each
+    semester's own folder; the editor of Discrete Mathematics the same in theirs, and not in Linear Algebra."""
+    root = semesters
+    assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), VIEWER)[0] == 200   # signed in, of the course
+    assert get(server, nq("/api/new/course-settings", course=OTHER_DMID), VIEWER)[0] == 403
+    status, got = post(server, "/api/new/course-settings", {**SETTINGS, "course": OTHER_LAID}, MANAGER)
+    assert status == 200 and got["level"] == "strict", got
+    assert (root / OTHER_LAID / paths.COURSE_SETTINGS).is_dir() and not (root / COURSE / paths.COURSE_SETTINGS).exists()
+    assert get(server, nq("/api/new/course-settings", course=COURSE), MANAGER)[1]["level"] == "normal"  # per semester
+    status, got = post(server, "/api/new/reviewed", {**REVIEWED, "course": OTHER_LAID}, EDITOR)
+    assert status == 200 and got["mine"] == ["0001"], got
+    assert get(server, nq("/api/new/reviewed", course=OTHER_LAID, assignment=HW), EDITOR)[1]["mine"] == ["0001"]
+    assert (root / OTHER_LAID / HW / paths.REVIEWED).is_dir() and not (root / COURSE / HW / paths.REVIEWED).exists()
+    assert post(server, "/api/new/course-settings", {**SETTINGS, "course": OTHER_DMID}, OTHER)[0] == 200
+    assert post(server, "/api/new/reviewed", {**REVIEWED, "course": OTHER_DMID}, OTHER)[0] == 200
+    for course in (COURSE, OTHER_LAID):
+        assert post(server, "/api/new/reviewed", {**REVIEWED, "course": course, "numbers": ["0002"]}, OTHER)[0] == 403
+        assert post(server, "/api/new/course-settings", {**SETTINGS, "course": course, "settings": {"level": "lenient"}}, OTHER)[0] == 403
+    assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), MANAGER)[1]["level"] == "strict"
+
+
+# ---------- regrade (F4, F6): one work or the manual queue, "can:grade" ----------
+def _one_page_pdf_b64():
+    import base64
+    import pymupdf
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "page 1")
+    return base64.b64encode(d.tobytes()).decode()
+
+
+ONE_PAGE_SHEET = {"kind": "sheet", "fileName": "s.pdf", "data": _one_page_pdf_b64(), "sheet": 1, "topic": "Sets"}
+IMPORT_BODY = {"name": "rubric.md", "data": base64.b64encode("# מחוון\n".encode("utf-8")).decode(), "confirm": True, "restart": True}
+SEEDED_REMARK = "בודקת-1"       # the id of the first remark `rubric_draft` writes (file name "בודקת", the first remark in it)
+# (method, path, extra body besides the course and the assignment): the routes that name an assignment; Tasks 11 and 12 add theirs
+NEW_ROUTES = [("GET", "/api/new/regrade", None), ("POST", "/api/new/regrade", {"ids": ["0001"]}),
+              ("GET", "/api/new/details", None), ("POST", "/api/new/details", {"rules": ["x"]}),
+              ("GET", "/api/new/material", None), ("POST", "/api/new/material", ONE_PAGE_SHEET),
+              ("GET", "/api/new/rubric", None), ("GET", "/api/new/tex", None),
+              ("POST", "/api/new/tex/check", {}), ("POST", "/api/new/tex/install", {"yes": True}),
+              ("GET", "/api/new/rubric/table", None), ("POST", "/api/new/rubric/table", {"rubric": rubric_of()}),
+              ("POST", "/api/new/rubric/open", {}), ("POST", "/api/new/rubric/render", {}),
+              ("POST", "/api/new/rubric/step", {"step": "approve"}), ("POST", "/api/new/rubric/approve", {}),
+              ("POST", "/api/new/rubric/discard", {"yes": True}),
+              ("GET", "/api/new/rubric/dilemmas", None),
+              ("POST", "/api/new/rubric/dilemmas", {"action": "add", "q": "דף קבוצות 11", "text": "שאלה של בודק"}),
+              ("POST", "/api/new/rubric/build", {"y": 5, "confirm": True}), ("POST", "/api/new/rubric/stop", {}),
+              ("POST", "/api/new/rubric/remark", {"text": "ההורדה גבוהה מדי", "q": "דף קבוצות 11"}),
+              ("POST", "/api/new/rubric/remark-remove", {"id": SEEDED_REMARK}),
+              ("POST", "/api/new/rubric/round", {"ids": [SEEDED_REMARK], "confirm": True}),
+              ("POST", "/api/new/rubric/patches", {"round": 1, "accept": [0]}),
+              ("POST", "/api/new/rubric/import", IMPORT_BODY), ("POST", "/api/new/rubric/import-text", {"markdown": "# מחוון\n"}),
+              ("GET", "/api/new/rubric/samples", None), ("POST", "/api/new/rubric/samples", {"confirm": True}),
+              ("POST", "/api/new/rubric/publish", {}),
+              ("POST", "/api/new/rubric/calibrate", {"confirm": True}),
+              ("GET", "/api/new/rubric/stale", None),
+              ("GET", "/api/new/rubric/learned", None), ("POST", "/api/new/rubric/learned", {"id": "dilemma:none:d0", "action": "dismiss"})]
+COURSE_ONLY = {"/api/new/rubric/learned"}     # like the course settings: a course's, so a request that names an assignment is refused (400)
+#               method  path                                    admin editor viewer manager  (an allowed POST starts a run: 202)
+NEW_MATRIX_2 = [("GET",  nq("/api/new/regrade", assignment=HW), YES, YES, NO, YES),
+                ("POST", "/api/new/regrade",                    YES, YES, NO, YES),
+                ("GET",  nq("/api/new/details", assignment=HW), YES, YES, YES, YES),   # signed in, of the course
+                ("POST", "/api/new/details",                    YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/material", assignment=HW), YES, YES, YES, YES),  # signed in, of the course
+                ("POST", "/api/new/material",                   YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/rubric", assignment=HW),  YES, YES, YES, YES),   # signed in, of the course
+                ("GET",  nq("/api/new/tex", assignment=HW),     YES, NO, NO, YES),     # can:rubric (this computer's MiKTeX)
+                ("POST", "/api/new/tex/check",                  YES, NO, NO, YES),     # can:rubric
+                ("POST", "/api/new/tex/install",                YES, NO, NO, YES),     # can:rubric
+                ("GET",  nq("/api/new/rubric/table", assignment=HW), YES, NO, NO, YES),   # can:rubric
+                ("POST", "/api/new/rubric/table",               YES, NO, NO, YES),     # can:rubric
+                ("POST", "/api/new/rubric/open",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/render",              YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/step",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/approve",             YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/discard",             YES, NO, NO, YES),
+                ("GET",  nq("/api/new/rubric/dilemmas", assignment=HW), YES, NO, NO, YES),   # can:rubric
+                ("POST", "/api/new/rubric/dilemmas",            YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/build",               YES, NO, NO, YES),     # can:rubric (the build itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/stop",                YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/remark",              YES, YES, NO, YES),    # can:review: a person who edits a grade may mark the edit
+                ("POST", "/api/new/rubric/remark-remove",       YES, NO, NO, YES),     # can:rubric
+                ("POST", "/api/new/rubric/round",               YES, NO, NO, YES),     # can:rubric (the round itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/patches",            YES, NO, NO, YES),
+                ("POST", "/api/new/rubric/import",             YES, NO, NO, YES),     # can:rubric (the transcription itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/import-text",        YES, NO, NO, YES),
+                ("GET",  nq("/api/new/rubric/samples", assignment=HW), YES, NO, NO, YES),   # can:rubric (the results of the sample run)
+                ("POST", "/api/new/rubric/samples",            YES, NO, NO, YES),    # can:rubric (the run itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/publish",            YES, NO, NO, YES),    # can:rubric (the build itself is a fake: see `started`)
+                ("POST", "/api/new/rubric/calibrate",          YES, NO, NO, YES),    # can:rubric (the round itself is a fake: see `started`)
+                ("GET",  nq("/api/new/rubric/stale", assignment=HW), YES, YES, NO, YES),   # can:grade (reads only: the works a regrade would take)
+                ("GET",  nq("/api/new/rubric/learned"),        YES, NO, NO, YES),     # can:rubric (a course's proposals: no assignment)
+                ("POST", "/api/new/rubric/learned",            YES, NO, NO, YES)]     # COURSE_MANAGE: the admin or a manager of this course (a dismiss of an id nobody proposed writes nothing)
+POST_BODY = {path: extra for method, path, extra in NEW_ROUTES if method == "POST"}
+
+
+@pytest.fixture
+def started(monkeypatch):
+    got = []
+    monkeypatch.setattr(actions, "start_grading", lambda *a, **k: got.append((a, k)) or {"running": True})
+    # the MiKTeX check and install of this computer are fakes that end at once, and the job is waited for, so the next
+    # person of the matrix finds no job running (a real one would answer 409)
+    from dashboard import new_jobs
+    from rubric import tex
+    real_start = new_jobs.start
+
+    def start_and_wait(*a, **k):
+        job = real_start(*a, **k)
+        for _ in range(1000):
+            if not job.running:
+                break
+            time.sleep(0.005)
+        return job
+    monkeypatch.setattr(tex, "check", lambda *a, **k: {"found": False, "checked": False, "ok": False, "message": ""})
+    monkeypatch.setattr(tex, "install", lambda job: {"ok": True})
+    monkeypatch.setattr(new_jobs, "start", start_and_wait)
+    # a build of this computer: its materials are "ready" and it builds nothing (the engine is tested in tests/rubric)
+    from rubric import build
+    monkeypatch.setattr(build, "materials", lambda a_dir: {"ready": {"submissions": 9}})
+    monkeypatch.setattr(build, "missing", lambda m: [])
+    monkeypatch.setattr(build, "run", lambda *a, **k: {"report": []})
+    # a round and the ticking of its patches of this computer: the engine is tested in tests/rubric
+    from rubric import rounds
+    monkeypatch.setattr(rounds, "run_round", lambda *a, **k: {"n": 1})
+    monkeypatch.setattr(rounds, "accept", lambda *a, **k: {"lines": [], "round": {}})
+    # a calibration round of this computer: enough graded works, and the engine is tested in tests/rubric
+    from rubric import calibration
+    monkeypatch.setattr(calibration, "eligible", lambda a_dir: {"graded": 50, "needed": 0, "ok": True})
+    monkeypatch.setattr(calibration, "run_calibration", lambda *a, **k: {"n": 1})
+    from dashboard import new_rubric_skill
+    monkeypatch.setattr(new_rubric_skill, "is_approved", lambda a_dir: True)       # the approval of the rubric is tested in new_rubric/test_skill.py
+    # an import of this computer: the file is really saved (and a draft set aside), the transcription and the text save are fakes
+    from rubric import importing
+    monkeypatch.setattr(importing, "run_import", lambda *a, **k: {"unmatched": []})
+    monkeypatch.setattr(importing, "save_text", lambda *a, **k: {"unmatched": [], "problems": []})
+    # five sample works graded by the draft on this computer: the engine is tested in tests/rubric
+    from rubric import samples
+    monkeypatch.setattr(samples, "run_samples", lambda *a, **k: {"numbers": [], "failed": {}, "stopped": False})
+    # the grading skill of this computer: a fake build (it is tested in tests/dashboard/new_rubric/test_skill.py) that the screen may start
+    monkeypatch.setattr(new_rubric_skill, "can_publish", lambda a_dir: None)
+    monkeypatch.setattr(new_rubric_skill, "publish", lambda a_dir, by: {"skill": "grade-fake", "version": 1, "installed": "installed"})
+    return got
+
+
+@pytest.fixture
+def rubric_draft(managed, monkeypatch):
+    """A built draft of the test assignment (the five labels at 20 points) with a PDF build that needs no TeX, so the table
+    editor's routes have something to work on: an allowed person gets 200 or 202, never an answer of a missing draft."""
+    from dashboard import new_jobs
+    from rubric import draft, pdf
+    new_jobs._jobs.clear()
+    new_jobs._ids.clear()
+    a_dir = managed / COURSE / HW
+    set_points(a_dir)
+    render = Render()
+    monkeypatch.setattr(pdf, "render", render)
+    r = rubric_of()
+    sha = draft.save_rubric(a_dir, r)
+    render(r, draft.draft_dir(a_dir))
+    draft.write_state(a_dir, kind="built", step="approve", by="מתן", rendered_from=sha)
+    from rubric import remarks
+    assert remarks.add(a_dir, "בודקת", "ההורדה גבוהה", q="דף קבוצות 11", letter="א")["id"] == SEEDED_REMARK
+    yield
+    new_jobs._jobs.clear()               # the approve job of the matrix must not show up as a job of that assignment in another test
+    new_jobs._ids.clear()
+
+
+@pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX_2,
+                         ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX_2])
+def test_each_role_reaches_only_what_it_may_in_the_new_routes(managed, server, started, rubric_draft, method, path, admin, editor, viewer, manager):
+    for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
+        mine = {} if path.split("?")[0] in COURSE_ONLY else {"assignment": HW}
+        status, got = (get(server, path, who) if method == "GET"
+                       else post(server, path, {"course": COURSE, **mine, **POST_BODY[path]}, who))
+        if may:
+            assert status in (200, 202), (who, status, got)
+        else:
+            assert status in (401, 403) and "הרשאה" in got["error"], (who, status, got)
+    # the admin, the editor and the manager started a regrade; the viewer not, and the details start nothing
+    assert len(started) == (3 if (method, path) == ("POST", "/api/new/regrade") else 0)
+
+
+def _snapshot(root):
+    return {p.relative_to(root).as_posix(): (p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("method,path,extra", NEW_ROUTES, ids=[f"{m} {p}" for m, p, _ in NEW_ROUTES])
+def test_new_routes_keep_to_the_course_in_every_semester(semesters, server, started, method, path, extra):
+    root, before = semesters, _snapshot(semesters)
+
+    only = path in COURSE_ONLY
+
+    def ask(course, assignment):
+        if only and assignment == HW:        # a course's route: it never carries an assignment (the climbs below do, to be refused)
+            assignment = None
+        named = {} if assignment is None else {"assignment": assignment}
+        if method == "GET":
+            return get(server, nq(path, course=course, **named), MANAGER)[0]
+        return post(server, path, {"course": course, **named, **extra}, MANAGER)[0]
+    for target in (DMID, OTHER_DMID):
+        for spelled in _spellings(target, root):
+            gate = permissions.course_of(path, {"course": spelled})
+            assert ask(spelled, HW) == (404 if gate == LA else 403), (spelled, gate)
+        assert ask(COURSE, f"{UP}/{target}/{HW}") == 403
+        assert ask(target, f"{UP}/{COURSE}/{HW}") == (400 if only else 404)     # a course's route refuses any assignment key
+    assert _snapshot(root) == before and started == []
+
+
+LEARNED = "/api/new/rubric/learned"
+EDITOR2 = "editor2@post.bgu.ac.il"
+
+
+def _propose(root, course):
+    """One course-wide decision in `course`'s assignment HW (a proposal for the course manager); returns its proposal id."""
+    from rubric import dilemmas
+    a_dir = root / course / HW
+    got = dilemmas.add(a_dir, [{"source": "new-grader", "q": "דף קבוצות 11", "section": None, "seen": 2, "text": "שאלה", "options": ["כן", "לא"]}])
+    dilemmas.decide(a_dir, got[0]["id"], "לא מורידים על סימון וקטור", "course", "מנהלת")
+    return f"dilemma:{HW}:{got[0]['id']}"
+
+
+def _course_written(root, course):
+    return [p for p in (root / course).rglob("*") if p.is_file() and (paths.COURSE_SETTINGS in p.parts or paths.LEARNED_PROPOSALS in p.parts)]
+
+
+def test_only_a_manager_of_that_course_accepts(semesters, server):
+    """The manager of Linear Algebra accepts a learned rule of Linear Algebra in this semester and in an earlier one (the permission
+    is the course's NAME), never of Discrete Mathematics in either, by no spelling of its id; an editor with can:rubric (who may
+    READ the proposals) is refused, and the admin is not."""
+    root = semesters
+    access.add(root, ADMIN, EDITOR2, "עורכת מחוון", "editor", courses=[LA], can=["rubric", "grade", "review"])
+    ids = {c: _propose(root, c) for c in (COURSE, OTHER_LAID, DMID, OTHER_DMID)}
+    accept = lambda course, who, **extra: post(server, LEARNED, {"course": course, "id": ids.get(course, "x"), "action": "accept",
+                                                                 "text": "לא מורידים על סימון וקטור", **extra}, who)
+    for course in (DMID, OTHER_DMID):
+        for who in (MANAGER, EDITOR2, EDITOR, VIEWER):
+            status, got = accept(course, who)
+            assert status == 403 and "הרשאה" in got["error"], (course, who, status, got)
+        for spelled in _spellings(course, root):
+            for want_course in (spelled, f"{COURSE}/{UP}/{course}"):
+                gate = permissions.course_of(LEARNED, {"course": want_course})
+                status, got = post(server, LEARNED, {"course": want_course, "id": ids[course], "action": "accept", "text": "כלל"}, MANAGER)
+                assert status == (404 if gate == LA else 403), (want_course, gate, status, got)     # as the sibling test: the gate's course decides
+        assert _course_written(root, course) == [], course
+    for who in (EDITOR2, EDITOR, VIEWER):                                  # of the course, but not its manager
+        for course in (COURSE, OTHER_LAID):
+            status, got = accept(course, who)
+            assert status == 403 and "הרשאה" in got["error"], (course, who, status, got)
+    assert _course_written(root, COURSE) == [] and _course_written(root, OTHER_LAID) == []
+    status, got = accept(COURSE, MANAGER)
+    assert status == 200 and [x["text"] for x in got["settings"]["learned"]] == ["לא מורידים על סימון וקטור"], got
+    assert got["proposals"] == [] and got["skillsBehind"] == []
+    status, got = accept(OTHER_LAID, MANAGER)                                # the earlier semester: its own folder
+    assert status == 200 and [x["text"] for x in got["settings"]["learned"]] == ["לא מורידים על סימון וקטור"], got
+    assert get(server, nq("/api/new/course-settings", course=OTHER_LAID), MANAGER)[1]["learned"][0]["by"]
+    assert sorted(p.parent.name for p in _course_written(root, COURSE)) == [paths.COURSE_SETTINGS, paths.LEARNED_PROPOSALS]  # the two files of the accepter
+    assert _course_written(root, DMID) == [] and _course_written(root, OTHER_DMID) == []
+    # the admin accepts too; the dismiss of a manager is hers and leaves the settings alone
+    assert post(server, LEARNED, {"course": DMID, "id": ids[DMID], "action": "dismiss"}, ADMIN)[0] == 200
+    assert post(server, LEARNED, {"course": OTHER_DMID, "id": ids[OTHER_DMID], "action": "accept", "text": "כלל"}, ADMIN)[0] == 200
+    assert get(server, nq(LEARNED, course=DMID), ADMIN)[1]["proposals"] == []
+    assert not (root / DMID / paths.COURSE_SETTINGS).exists()
+
+
+def test_reading_the_proposals_is_for_who_may_build_a_rubric_of_the_course(semesters, server):
+    root = semesters
+    access.add(root, ADMIN, EDITOR2, "עורכת מחוון", "editor", courses=[LA], can=["rubric"])
+    pid = _propose(root, COURSE)
+    for who in (MANAGER, EDITOR2, ADMIN):
+        status, got = get(server, nq(LEARNED), who)
+        assert status == 200 and [p["id"] for p in got["proposals"]] == [pid] and got["proposals"][0]["from"] == HW, (who, got)
+    for who in (EDITOR, VIEWER, OTHER):
+        assert get(server, nq(LEARNED), who)[0] == 403
+    assert get(server, nq(LEARNED, course=DMID), MANAGER)[0] == 403
+    assert get(server, nq(LEARNED, course=OTHER_LAID), MANAGER)[1]["proposals"] == []     # another semester: its own, none yet
+
+
+def test_the_learned_routes_refuse_an_assignment_key(semesters, server):
+    root = semesters
+    pid = _propose(root, COURSE)
+    for extra in ({"assignment": HW}, {"assignment": ""}, {"assignment": f"../{LA}"}, {"assignment": None}):
+        status, got = post(server, LEARNED, {"course": COURSE, "id": pid, "action": "dismiss", **extra}, MANAGER)
+        assert status == 400 and got["error"], (extra, status, got)
+        status, got = post(server, LEARNED, {"course": DMID, "id": pid, "action": "accept", "text": "כלל", **extra}, MANAGER)
+        assert status in (400, 403), (extra, status, got)
+    assert get(server, nq(LEARNED, assignment=HW), MANAGER)[0] == 400
+    assert get(server, nq(LEARNED, course=DMID, assignment=f"../{LA}"), MANAGER)[0] == 400
+    assert _course_written(root, COURSE) == [] and _course_written(root, DMID) == []
+    # a bad request is a 400 in Hebrew, never a crash or a write
+    for body in ({"course": COURSE, "id": pid, "action": "delete"}, {"course": COURSE, "action": "accept", "text": "כלל"},
+                 {"course": COURSE, "id": pid, "action": "accept", "text": "  "}, {"course": COURSE, "id": pid, "action": "accept"},
+                 {"course": COURSE, "id": 5, "action": "dismiss"}, {"course": COURSE, "id": "nothing", "action": "accept", "text": "כלל"}):
+        status, got = post(server, LEARNED, body, MANAGER)
+        assert status == 400 and got["error"], (body, status, got)
+    assert _course_written(root, COURSE) == []
+
+
+def test_without_a_list_the_learned_routes_work_as_before(root, server):
+    assert get(server, nq(LEARNED))[0] == 200
+    assert post(server, LEARNED, {"course": COURSE, "id": "nothing", "action": "dismiss"})[0] == 200
+
+
+def test_the_course_manage_need_follows_access_manages(team):
+    """`allowed(person, COURSE_MANAGE, course)` is `access.manages(person, course NAME)` when a course is known, False otherwise
+    (an admin with no known course is not let through: there is no course to manage)."""
+    people = {p["email"]: p for p in access.read(team)}
+    manager = {**people[ADMIN], "role": "manager", "courses": [LA]}
+    allowed = lambda person, course: permissions.allowed(person, permissions.COURSE_MANAGE, course)
+    assert allowed(people[ADMIN], LA) and allowed(people[ADMIN], DM) and allowed(manager, LA) and allowed(manager, COURSE)
+    assert not allowed(manager, DM) and not allowed(manager, DMID) and not allowed(people[EDITOR], LA) and not allowed(people[VIEWER], LA)
+    for unknown in (None, permissions.NO_COURSE):
+        assert not allowed(people[ADMIN], unknown) and not allowed(manager, unknown)
+    assert not allowed(None, LA)
+    assert permissions.need("GET", LEARNED) == "can:rubric" and permissions.need("POST", LEARNED) == permissions.COURSE_MANAGE
+    assert permissions.course_of(LEARNED, {"course": f"{DMID}/../{LA}"}) == LA
+
+
+def test_details_land_in_the_semester_asked(semesters, server):
+    """The manager of Linear Algebra saves the rules of Linear Algebra's assignment in 2025-2026/B: that semester's
+    Assignment details.json changes and no other file anywhere in the data folder (this semester's is untouched)."""
+    root, before = semesters, _snapshot(semesters)
+    status, got = post(server, "/api/new/details", {"course": OTHER_LAID, "assignment": HW, "rules": ["x"]}, MANAGER)
+    assert status == 200 and got["rules"] == ["x"] and got["course"] == OTHER_LAID, got
+    after = _snapshot(root)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert changed == {f"{OTHER_LAID}/{HW}/{paths.INFO}"}, changed
+    assert json.loads((root / OTHER_LAID / HW / paths.INFO).read_text(encoding="utf-8"))["submission_rules"] == ["x"]
+    assert "submission_rules" not in json.loads((root / COURSE / HW / paths.INFO).read_text(encoding="utf-8"))
+    assert get(server, nq("/api/new/details", course=COURSE, assignment=HW), MANAGER)[1]["rules"] == []
+    assert get(server, nq("/api/new/details", course=OTHER_LAID, assignment=HW), VIEWER)[1]["rules"] == ["x"]
+    # the editor of Discrete Mathematics (no "rubric" in Linear Algebra, and not of the course) writes neither
+    for course in (OTHER_LAID, COURSE):
+        assert post(server, "/api/new/details", {"course": course, "assignment": HW, "rules": ["y"]}, OTHER)[0] == 403
+    assert _snapshot(root) == after
+
+
+def test_material_lands_in_the_semester_asked(semesters, server):
+    """The manager of Linear Algebra files a sheet for the assignment in 2025-2026/B: only files under that
+    assignment's folder change (this semester's folder is untouched)."""
+    root, before = semesters, _snapshot(semesters)
+    status, got = post(server, "/api/new/material", {"course": OTHER_LAID, "assignment": HW, **ONE_PAGE_SHEET}, MANAGER)
+    assert status == 200 and [s["sheet"] for s in got["sheets"]] == [1], got
+    after = _snapshot(root)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert changed and all(p.startswith(f"{OTHER_LAID}/{HW}/") for p in changed), changed
+    assert get(server, nq("/api/new/material", course=COURSE, assignment=HW), MANAGER)[1]["sheets"] == []
+    for course in (OTHER_LAID, COURSE):
+        assert post(server, "/api/new/material", {"course": course, "assignment": HW, **ONE_PAGE_SHEET}, OTHER)[0] == 403
+    assert _snapshot(root) == after
+
+
+def test_another_course_and_path_spellings_are_refused(managed, server):
+    """The rubric state of another course, in any semester and any spelling, is refused before anything is read: no
+    state (no moodleId) comes back. (test_new_routes_keep_to_the_course_in_every_semester runs the same spellings over
+    every route, rubric included, and checks that nothing on disk changed; this one reads what comes back.)"""
+    root = managed
+    (root / DMID / HW).mkdir(parents=True, exist_ok=True)
+    (root / DMID / HW / paths.INFO).write_text('{"id": "99000009"}', encoding="utf-8")
+    for spelled in _spellings(DMID, root):
+        status, got = get(server, nq("/api/new/rubric", course=spelled, assignment=HW), MANAGER)
+        assert status in (403, 404) and "moodleId" not in got, (spelled, status)
+    for climbing in (f"{UP}/{DMID}/{HW}", f"{UP}\\{DMID}\\{HW}"):
+        status, got = get(server, nq("/api/new/rubric", assignment=climbing), MANAGER)
+        assert status in (403, 404) and "moodleId" not in got, climbing
+    # the one the person may read answers, and the editor of another course gets nothing of it
+    assert get(server, nq("/api/new/rubric", assignment=HW), MANAGER)[0] == 200
+    assert get(server, nq("/api/new/rubric", assignment=HW), OTHER)[0] == 403
+
+
+def test_a_reviewer_may_add_a_remark_and_a_viewer_may_not(managed, server):
+    """POST /api/new/rubric/remark is `can:review` (the same right as editing a grade, which is where a remark is marked):
+    the editor of the course (grade + review) and the manager may; the viewer, a grader who may not review, and an editor of
+    another course may not, and what they send writes nothing. Starting a round and ticking its patches are `can:rubric`."""
+    access.add(managed, ADMIN, GRADER, "בודק", "editor", courses=[LA], can=["grade"])        # grades, but does not review
+    remarks_folder = managed / COURSE / HW / "Pedagogy" if (managed / COURSE / HW / "Pedagogy").is_dir() else managed / COURSE / HW / "פדגוגי"
+    remarks_folder = remarks_folder / paths.RUBRIC_NOTES / "Rubric remarks"
+    body = {"course": COURSE, "assignment": HW, "text": "ההורדה על סימון גבוהה מדי", "q": "דף קבוצות 11", "letter": "א"}
+    for who in (VIEWER, GRADER, OTHER):
+        status, got = post(server, "/api/new/rubric/remark", body, who)
+        assert status in (401, 403) and "הרשאה" in got["error"], (who, status, got)
+        assert not remarks_folder.exists()
+    status, got = post(server, "/api/new/rubric/remark", body, EDITOR)
+    assert status == 200 and got["remark"]["text"] == body["text"] and got["remarks"]["open"] == [got["remark"]]
+    assert [p.name for p in remarks_folder.glob("*.json")] == ["מתן.json"]
+    assert post(server, "/api/new/rubric/remark", {**body, "text": "ועוד אחת"}, MANAGER)[0] == 200
+    # the remark is seen by whoever may read the rubric state, and the editor still cannot start a round or tick a patch
+    assert len(get(server, q("/api/new/rubric"), VIEWER)[1]["remarks"]["open"]) == 2
+    ids = [r["id"] for r in get(server, q("/api/new/rubric"), EDITOR)[1]["remarks"]["open"]]
+    assert post(server, "/api/new/rubric/round", {"course": COURSE, "assignment": HW, "ids": ids, "confirm": True}, EDITOR)[0] == 403
+    assert post(server, "/api/new/rubric/patches", {"course": COURSE, "assignment": HW, "round": 1, "accept": [0]}, EDITOR)[0] == 403

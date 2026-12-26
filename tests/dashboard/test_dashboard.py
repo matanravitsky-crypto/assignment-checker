@@ -653,6 +653,7 @@ def test_a_local_copy_pulls_too(tmp_path, monkeypatch):
     מהמחשב שלו (2026-10-29). טבלת המפתח של התיקייה שמושכים אליה היא זו שקובעת."""
     local = tmp_path / "Exercise Checking System"
     (local / COURSE).mkdir(parents=True)
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(local))     # actions.pull points it at the folder it pulls into: undone with the test, not left for the next one
     seen = {}
 
     def fake_ingest(assignment_id, zip_path=None, course=None, name=None, **_):

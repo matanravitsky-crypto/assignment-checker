@@ -88,7 +88,9 @@ def context(source: Path) -> grade.Context:
             raise grade.NoRubric(f"המחוון {source.name} הוא לא אובייקט JSON. {grade.RUBRIC_RULE}")
         details = _details(data)
         with tempfile.TemporaryDirectory(prefix="exercise-grader-") as tmp:
-            folder = Path(tmp)
+            # one level down: the folder above it is its "course" (course_rules), and this one has none
+            folder = Path(tmp) / "assignment"
+            folder.mkdir()
             (folder / paths.INFO).write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8")
             key_points = details.get("official_key_points")
             if isinstance(key_points, dict) and any(grade.to_points(v) for v in key_points.values()):

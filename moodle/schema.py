@@ -142,6 +142,9 @@ def check_notes(note, *, number: str = "", n_questions: int | None = None, where
     kind = note.get("review_kind")
     if kind is not None and (not isinstance(kind, str) or kind not in REVIEW_KINDS):
         out.append(Problem("notes_review_kind", f"עבודה {number}: סוג בעיה לא מוכר", WARN, where, n))
+    fp = note.get("rubric_fp")
+    if fp is not None and not isinstance(fp, str):
+        out.append(Problem("notes_rubric_fp", f"עבודה {number}: rubric_fp צריך להיות טקסט", WARN, where, n))
     marks = note.get("marks")
     if marks is not None and (not isinstance(marks, list) or not all(isinstance(m, dict) for m in marks)):
         out.append(Problem("notes_marks_shape", f"עבודה {number}: marks אינו רשימת סימונים", WARN, where, n))

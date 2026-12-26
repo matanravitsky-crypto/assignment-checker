@@ -336,11 +336,12 @@ def course_text(g: Graded, ctx: Context) -> str:
 NOTICE_SIZE = 13.0  # ההערה הטכנית: מודגשת וגדולה מכל טקסט אחר בעמוד חוץ מהכותרת (הצוות הפדגוגי, 1.12.2026)
 
 
-def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded) -> float:
+def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded, not_graded: str | None = None) -> float:
     """Right under the two grades, bold and large: why the work was not graded, and the technical note on a
     submission that is not in order. Once, here, and not as a small note on the work. Returns where it ends (`top`
-    when there is nothing to say)."""
-    lines = [t for t in (g.not_graded, g.technical_note, getattr(g, "pasted_note", "")) if t]
+    when there is nothing to say). `not_graded`: what to print instead of g.not_graded (_comments_page)."""
+    why = g.not_graded if not_graded is None else not_graded
+    lines = [t for t in (why, g.technical_note, getattr(g, "pasted_note", "")) if t]
     if not lines:
         return top
     pad, gap, lh = 10.0, 6.0, 1.3
@@ -358,7 +359,11 @@ def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded) -> float:
 
 
 def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra: list[str] | None = None) -> None:
-    """עמוד ראשון חדש: הציון בטבעת, מפת השאלות, איפה ירדו נקודות, המשוב (ואחריו הערות שלא היה להן מקום על העבודה)."""
+    """עמוד ראשון חדש: הציון בטבעת, מפת השאלות, איפה ירדו נקודות, המשוב (ואחריו הערות שלא היה להן מקום על העבודה).
+    בקורס של "רק הערות, בלי ציון" (ctx.feedback_only): _comments_page, בלי ציון ובלי נקודות."""
+    if ctx.feedback_only:
+        _comments_page(doc, g, ctx, archive, extra)
+        return
     page = doc.new_page(0, width=W, height=H)
     pen = _Pen(page, archive)
     groups = _groups(ctx, g)
@@ -446,6 +451,76 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
 
 
 BODY_READABLE = 0.85  # החלק התחתון בגודל הזה (8.5 נקודות) עוד נקרא בנוחות: המפה מפנה לו מקום עד לשם
+
+# the grade in a reason for not grading (options.NOT_GRADED_LONG_PAGE "..., ולכן הציון הוא 0.", NOT_GRADED_TYPED
+# "... (ציון 0)."): a course of only comments prints the reason without it (fix round 1 of Task 6c). The texts themselves
+# stay as they are, for every other course and for the grading notes
+_GRADE_IN_REASON = re.compile(r",?\s*ולכן הציון הוא\s*0(?=\s*\.)|\s*\(\s*ציון\s*0\s*\)")
+
+
+def reason_only(why: str) -> str:
+    """Why the work was not graded, with no grade in it: "העבודה הוגשה כדף אחד ארוך בניגוד להנחיות ההגשה." """
+    return _GRADE_IN_REASON.sub("", why)
+
+
+COMMENTS_LINE = "בעבודה הזו אין ציון: ההערות והמשוב כתובים כאן, והסימונים על העבודה עצמה."
+
+
+def _comments_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra: list[str] | None) -> None:
+    """The first page of a course of "only comments, no grade" (course_settings mode "none", Task 6c): the same card
+    with the course and the assignment, the technical note, then what to fix, the remarks with no deduction, the
+    feedback and the notes that had no place on the work. No ring, no grade, no map of the points and no "-N": the
+    students get only the comments. What is in each list is what the graded page lists (the same sections, the same
+    words); only the points are not said."""
+    page = doc.new_page(0, width=W, height=H)
+    pen = _Pen(page, archive)
+    items = [it for gr in _groups(ctx, g) for it in gr["items"]]
+    fix = [it for it in items if it["kind"] in ("part", "zero")]
+    said: dict[str, list[str]] = {}
+    for m in g.marks:
+        text = " ".join(str(m.text or "").split())
+        if m.deduct or not text or text.startswith("ראו הערה"):
+            continue
+        said.setdefault(" ".join(str(m.part or "").split()), []).append(text.removeprefix("הערה:").strip())
+    notes = []
+    for it in items:
+        if it["kind"] != "full":
+            continue
+        mine = said.get(" ".join(it["label"].split()))
+        if mine:
+            notes.append({**it, "comment": "; ".join(mine)})
+        elif it["i"] < len(g.mistakes) and g.mistakes[it["i"]] and it["comment"]:
+            notes.append(it)
+
+    head = pymupdf.Rect(M, M, W - M, M + 92)
+    page.draw_rect(head, color=_rgb(RULE), fill=_rgb(SHEET2), width=0.8, radius=0.12)
+    page.draw_rect(pymupdf.Rect(head.x1 - 5, head.y0 + 14, head.x1 - 1.5, head.y1 - 14), color=None, fill=_rgb(NOTE), radius=0.5)
+    _stack(page, pymupdf.Rect(head.x0 + 18, head.y0 + 14, head.x1 - 18, head.y1 - 10), [
+        {"text": ctx.course, "size": 9.5, "color": INK3},
+        {"text": ctx.title, "size": 16, "color": INK, "bold": True, "mt": 2},
+        {"text": "העבודה לא נבדקה." if g.not_graded else COMMENTS_LINE, "size": 10.5, "color": INK2, "mt": 8}], lh=1.3)
+    top = _notice(page, pen, head.y1, g, reason_only(g.not_graded))
+    if g.not_graded:
+        return
+
+    footer = H - M - 4
+    page.draw_line((M, footer - 8), (W - M, footer - 8), color=_rgb(RULE), width=0.6)
+    pen.para(pymupdf.Rect(M, footer - 4, W - M, footer + 12),
+             "הסימונים וההערות המלאות כתובים על העבודה עצמה, בעמודים הבאים.", 8.5, INK3)
+    blocks: list[tuple] = []
+    if fix:
+        blocks.append(("title", "מה לתקן", WARN, 0, 5))
+        blocks.append(("table", [(it["label"], "", WARN, WARN_SOFT, True, it["comment"]) for it in fix]))
+    if notes:
+        blocks.append(("title", "שימו לב", NOTE, 12, 5))
+        blocks.append(("table", [(it["label"], "", NOTE, NOTE_SOFT, False, it["comment"]) for it in notes]))
+    if g.feedback:
+        blocks += [("title", "משוב", INK, 12, 4)] + feedback_blocks(g.feedback)
+    if extra:
+        blocks.append(("title", "הערות נוספות", INK, 12, 3))
+        blocks += [("p", t, 3) for t in extra]
+    if blocks:
+        _body(page, pymupdf.Rect(M, top + 22, W - M, footer - 14), blocks)
 
 
 def _blocks(g: Graded, lost: list[dict], notes: list[tuple], extra: list[str] | None) -> list[tuple]:

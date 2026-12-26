@@ -11,6 +11,9 @@
   פדגוגי/ (או Pedagogy/)                  חומר הבדיקה של המטלה: מחוון, פתרונות, דרכים מקובלות. כל קובץ .md או .txt
                                           בה נשלח ל-Claude. ניקוד לשאלה נלקח מטבלה שבה העמודה הראשונה היא שם
                                           השאלה והשנייה הניקוד ("| קבוצות 11 | 20 |"), אם אין ניקוד ב-rubric
+  ../Course settings/                     בתיקיית הקורס: ההגדרות שנשמרו באתר (רמת בדיקה, טעויות שלא מורידים עליהן,
+                                          כללים, טקסט חופשי). הן נוספות להנחיות (course_rules.py); קורס בלי הגדרות
+                                          נבדק בדיוק כמו קודם. בחבילה של סקיל: Course settings.json שהוקפא איתה
 
 פלט, בדיוק מה ששלב ההחזרה (moodle/upload.py של אורי) מצפה לו:
   Grades by <שם הבודק>.csv                number, grade, feedback, ועוד עמודות של המערכת (ראו moodle/grades.py).
@@ -43,6 +46,7 @@ import base64
 import csv
 import fnmatch
 import functools
+import hashlib
 import json
 import math
 import os
@@ -58,7 +62,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, settings
 
-from . import damaged, inflate, mathtext, rescue
+from . import course_rules, damaged, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -163,6 +167,9 @@ class Context:
     policy: dict | None = None  # ציון הקורס לפי מה שהוגש ולא לפי המחוון (grades.course_policy); None = ציון המחוון
     # הכרעות של המטלה שסותרות את ברירת המחדל של השלד (grading_options ב-Assignment details.json; options.py)
     options: dict = field(default_factory=lambda: dict(_options.DEFAULTS))
+    # "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only): the marked PDF shows no grade and no
+    # points. Only the drawing reads it; what is sent to Claude is the same in every mode
+    feedback_only: bool = False
 
 
 def require_rubric(ctx: Context) -> None:
@@ -251,11 +258,13 @@ _NOT_SENT = re.compile(r"^_|(?<![a-z])v\d+(?![a-z])|(?<![a-z])(old|draft)(?![a-z
                        r"|-(DESKTOP|LAPTOP|PC|MAC)\b|-[A-Z][A-Z0-9]{3,}$", re.I)  # OneDrive conflict copies: Rubric-DESKTOP-ABC
 
 
-def pedagogy_files(assignment_dir: Path) -> list[Path]:
+def pedagogy_files(assignment_dir: Path, folder: Path | None = None) -> list[Path]:
     """קובצי הטקסט בתיקיית חומר הבדיקה של המטלה (פדגוגי). המחוון קודם: Rubric.md או מחוון.md בדיוק, ואחריו
-    קבצים אחרים שבשם שלהם יש מחוון. גרסאות ישנות וטיוטות לא נשלחות (_NOT_SENT)."""
-    folder = next((assignment_dir / name for name in paths.PEDAGOGY if (assignment_dir / name).is_dir()), None)
+    קבצים אחרים שבשם שלהם יש מחוון. גרסאות ישנות וטיוטות לא נשלחות (_NOT_SENT). `folder`: תיקייה אחרת במקום
+    התיקייה הפדגוגית של המטלה, באותם כללים (המסירה של rubric/ בודקת בה מה יגיע לבדיקה לפני שהיא כותבת); None = כמו תמיד."""
     if folder is None:
+        folder = next((assignment_dir / name for name in paths.PEDAGOGY if (assignment_dir / name).is_dir()), None)
+    if folder is None or not Path(folder).is_dir():
         return []
     files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in (".md", ".txt")
              and p.name != paths.README and not _NOT_SENT.search(p.stem)]
@@ -367,10 +376,12 @@ def send_solution_default(pedagogy: list[Path]) -> bool:
     return not any(_SOLUTIONS_FILE.match(p.stem.strip()) for p in pedagogy)
 
 
-def load_context(assignment_dir: Path, instructions: str = "", send_solution: bool | None = None) -> Context:
-    """המחוון, חומר הבדיקה וההנחיות של המטלה. send_solution: האם לצרף את הפתרון הרשמי; None = לפי SOLUTION_MODE."""
+def load_context(assignment_dir: Path, instructions: str = "", send_solution: bool | None = None,
+                 pedagogy_dir: Path | None = None) -> Context:
+    """המחוון, חומר הבדיקה וההנחיות של המטלה. send_solution: האם לצרף את הפתרון הרשמי; None = לפי SOLUTION_MODE.
+    pedagogy_dir: חומר הבדיקה מתיקייה אחרת במקום "פדגוגי" של המטלה; None = כמו תמיד."""
     d = read_details(assignment_dir)
-    files = pedagogy_files(assignment_dir)
+    files = pedagogy_files(assignment_dir, pedagogy_dir)
     pedagogy = pedagogy_text(files)
     if send_solution is None:
         send_solution = send_solution_default(files)
@@ -413,13 +424,17 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         opts = _options.read(d)
     except _options.BadOptions as e:  # שגיאת כתיב לא בודקת מטלה שלמה לפי ברירת המחדל
         raise GradingError(f"ב-{paths.INFO} יש אפשרות בדיקה שגויה, ולכן לא בדקתי: {e}") from e
+    course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
     return Context(
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
         rules=[str(r) for r in d.get("submission_rules") or []], rubric_text=_options.course_rules(rubric_text, opts),
-        instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""), instructions) if t and t.strip()),
+        instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""),
+                                                    course_rules.for_assignment(assignment_dir), instructions)
+                               if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
-        no_rubric=no_rubric, policy=grades.course_policy(d), options=opts,
+        no_rubric=no_rubric, policy=grades.course_policy(d, course), options=opts,
+        feedback_only=grades.feedback_only(d, course),
     )
 
 
@@ -877,6 +892,55 @@ def unexplained(g: Graded, ctx: Context) -> list[tuple[str, float, float]]:
 
 def _unexplained_text(bad: list[tuple[str, float, float]]) -> str:
     return "; ".join(f"{part_name(label)}: ירדו {_pts(lost)}, הסימונים מסבירים {_pts(marked)}" for label, lost, marked in bad)
+
+
+WORD = re.compile(r"[^\W\d_]{3,}")
+STUBS = {"test", "todo", "tbd", "none", "null", "placeholder", "string", "text", "feedback"}
+HALF_ANSWER = "התשובה של Claude חזרה חלקית גם בבדיקה חוזרת. כדאי לבדוק את העבודה שוב."
+
+
+def stub_feedback(text: str) -> bool:
+    """A feedback that only fills the field ("x", "...", "test"). An empty one is allowed: some works have none."""
+    text = text.strip()
+    return bool(text) and (not WORD.search(text) or text.lower().strip(" .") in STUBS)
+
+
+def half_answer(raw: str, ctx: Context) -> str:
+    """Why the answer is only half written ("" = it is whole): the feedback is a filler, or, where every mistake gets a note
+    (`note_every_mistake`), it lists mistakes and has no note at all. Seen on 2026-12-25 in one work of eight ("x", three
+    mistakes, no note); in the ~7,400 works graded before it no feedback was a filler."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return ""                                                    # parse_answer says it
+    if not isinstance(data, dict) or data.get("typed") is True:
+        return ""
+    if stub_feedback(str(data.get("feedback") or "")):
+        return "במקום משוב נכתב בה רק מילוי"
+    if ctx.options["note_every_mistake"] and not data.get("annotations"):
+        if any(m for a in _answers_by_label(data, ctx) for m in (a.get("mistakes") or [])):
+            return "יש בה טעויות ואין אף סימון על העבודה"
+    return ""
+
+
+def whole_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
+    """An answer that came back half written (`half_answer`) is asked for once more, from the start. A filler feedback in the
+    second one too fails the work: no student gets it. Mistakes with no note stay as they were answered."""
+    why = half_answer(raw, ctx)
+    if not why:
+        return raw
+    req = build_request(ctx, images, model)
+    req["messages"][0]["content"].append({"type": "text", "text": _options.WHOLE_ASK.format(why=why)})
+    try:
+        again = ask(req)
+        parse_answer(again, ctx, len(images))
+    except GradingError as e:
+        if is_limit(str(e)):
+            raise
+        again = raw
+    if stub_feedback(str(json.loads(again).get("feedback") or "")):
+        raise GradingError(HALF_ANSWER)
+    return again
 
 
 def synced_answer(raw: str, ctx: Context, images: list[PageImage], ask: Ask, model: str) -> str:
@@ -2410,7 +2474,10 @@ GREEN, ORANGE = (0, 0.55, 0.1), (0.95, 0.5, 0)
 
 def deduct_tags(g: "Graded", ctx: "Context") -> dict[int, str]:
     """"-N" ליד כל הערה שהורידה נקודות (נדב, 2026-11-15: "ליד כל הערה כמה ניקוד ירד"), לפי המקום שלה ב-g.marks.
-    רק בסעיף שסכום ההורדות של הסימונים שלו שווה בדיוק למה שירד בו, כדי שהמספרים על העבודה יתאימו לציון."""
+    רק בסעיף שסכום ההורדות של הסימונים שלו שווה בדיוק למה שירד בו, כדי שהמספרים על העבודה יתאימו לציון.
+    בקורס של "רק הערות, בלי ציון" (ctx.feedback_only) אין אף אחד: בלי נקודות על העבודה."""
+    if ctx.feedback_only:
+        return {}
     lost = {" ".join(q.label.split()): q.points - p for q, p in zip(ctx.questions, g.points)}
     sums: dict[str, float] = {}
     for m in g.marks:
@@ -2554,9 +2621,11 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
                            place.x1 / 1000 * shown.width, place.y1 / 1000 * shown.height)
         kind = check_kind(p, q.points)
         d = 24 * scale * big  # ליד כתב גדול גם העיגול גדל קצת, עד פי 1.25
-        # ניקוד מלא: ✓. חלקי או אפס: הניקוד של הסעיף, "2/3" (נדב, 2026-11-15: "VX זה כתיב מוזר")
-        score = None if kind == "check" else f"{_pts(p)}/{_pts(q.points)}"
-        w = d if score is None else max(d * 1.5, pymupdf.get_text_length(score, fontname="hebo", fontsize=d * 0.5) + d * 0.7)
+        # ניקוד מלא: ✓. חלקי או אפס: הניקוד של הסעיף, "2/3" (נדב, 2026-11-15: "VX זה כתיב מוזר"). בקורס של "רק
+        # הערות, בלי ציון" אין נקודות על העבודה: ✓, ✗ או ✓✗ בלבד
+        score = None if kind == "check" or ctx.feedback_only else f"{_pts(p)}/{_pts(q.points)}"
+        w = (d if kind != "half" else d * 1.7) if score is None else \
+            max(d * 1.5, pymupdf.get_text_length(score, fontname="hebo", fontsize=d * 0.5) + d * 0.7)
         gap = 5 * scale
         mine = taken.setdefault(place.page, [])
         ink = _page_ink(doc, inks, place.page)  # בלי מסכה: המקום הראשון שפנוי מסימנים אחרים
@@ -2753,7 +2822,39 @@ def write_notes(assignment_dir: Path, number: str, data: dict) -> None:
     tmp.replace(path)
 
 
-def graded_notes(g: Graded, model: str, via: str = "") -> dict:
+def context_fingerprint(assignment_dir: Path) -> str:
+    """16 hex characters that say which material of the FOLDER grades this assignment now (item 21, ruling T14-fp-material).
+    Only what is stored in the shared folder counts, never what this checkout's code adds to it, so a new default option, a
+    reworded universal rule or a reworded course-rules text does not change it and two computers on different code agree:
+    the questions (label, points, criteria, deductions), max_grade, the rubric text before the universal rules are added
+    (the details' rubric notes and the pedagogy folder), the details' RAW grading_options (as stored, not filled with the
+    defaults), grading_instructions and moodle_grade, the submission rules, the course settings as stored in the
+    folder (course_rules.stored_for: no defaults of this code, no "at"/"by"), the official solution's sha256 (always counted, sent or not), the lecturer's key (points, sha256 of its text
+    and of each file). The instructions of one run are not in it. grade_assignment writes it into every note as `rubric_fp`;
+    rubric/stale.py compares it with the notes. Reads files, writes nothing, never calls Claude; OSError if a file is unreadable."""
+    assignment_dir = Path(assignment_dir)
+    ctx = load_context(assignment_dir, "", send_solution=True)   # questions and points as grading reads them; raises as grading does
+    d = read_details(assignment_dir)
+    rubric = d.get("rubric")
+    notes = str(rubric.get("notes") or "") if isinstance(rubric, dict) and rubric.get("questions") else rubric if isinstance(rubric, str) else ""
+    key = ctx.official_key
+    solution = assignment_dir / SOLUTION
+    settings = course_rules.stored_for(assignment_dir)
+    material = {
+        "questions": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
+                      for q in ctx.questions],
+        "max_grade": ctx.max_grade, "rubric_notes": notes, "pedagogy": pedagogy_text(pedagogy_files(assignment_dir)),
+        "grading_options": d.get("grading_options"), "grading_instructions": str(d.get("grading_instructions") or ""),
+        "moodle_grade": d.get("moodle_grade"), "rules": ctx.rules, "course_settings": settings,
+        "solution": hashlib.sha256(solution.read_bytes()).hexdigest() if solution.is_file() else "",
+        "key": None if key is None else {
+            "points": key.points, "text": hashlib.sha256(key.text.encode("utf-8")).hexdigest(),
+            "files": [hashlib.sha256(f.read_bytes()).hexdigest() for f in key.files]}}
+    blob = json.dumps(material, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def graded_notes(g: Graded, model: str, via: str = "", fingerprint: str = "") -> dict:
     return {"via": via, "effort": EFFORT, "points": g.points, "comments": g.comments, "mistakes": g.mistakes, "unsure": g.unsure,
             "review": g.review, "review_kind": g.review_kind,
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
@@ -2767,7 +2868,8 @@ def graded_notes(g: Graded, model: str, via: str = "") -> dict:
             **({"technical_note": g.technical_note} if g.technical_note else {}),
             **({"pasted_note": g.pasted_note} if g.pasted_note else {}),
             **({"not_graded": g.not_graded} if g.not_graded else {}),
-            **({"release_check": g.release} if g.release else {})}
+            **({"release_check": g.release} if g.release else {}),
+            **({"rubric_fp": fingerprint} if fingerprint else {})}
 
 
 def _now() -> str:
@@ -3053,15 +3155,20 @@ def marks_to_page(marks: list[Mark], images: list[PageImage]) -> list[Mark]:
 
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
               crop: bool = CROP_DEFAULT, locate_ask: Ask | None = None,
-              copies: list[str] | None = None, long_page: bool = False, one_page: bool = False) -> tuple[Graded, bytes]:
+              copies: list[str] | None = None, long_page: bool = False, one_page: bool = False,
+              whole: bool = False) -> tuple[Graded, bytes]:
     """locate_ask: מעבר הזום (locate.py), שממקם מחדש כל מלבן על חיתוך מוגדל של העמוד. None = בלי.
     copies: מספרי העבודות שזהות לזו (grades.identical), שאז ציון הקורס שלה 0.
     long_page: כל העבודה הוגשה כדף אחד ארוך (one_long_page). כשהמטלה קבעה long_page = "not_graded" היא לא נבדקת:
-    Claude עדיין קורא אותה (מה הוגש קובע את ציון הקורס), והקוד מאפס את הניקוד ואת הסימונים."""
+    Claude עדיין קורא אותה (מה הוגש קובע את ציון הקורס), והקוד מאפס את הניקוד ואת הסימונים.
+    whole: תשובה שחזרה חלקית מתבקשת שוב (whole_answer). רק ריצות מהממשק החדש מבקשות את זה; בלי זה הבדיקה כמו שתמיד הייתה."""
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
-    raw = synced_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    raw = ask(build_request(ctx, images, model))
+    if whole:
+        raw = whole_answer(raw, ctx, images, ask, model)
+    raw = synced_answer(raw, ctx, images, ask, model)
     raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
     if long_page and ctx.options["long_page"] == "not_graded":
@@ -3302,10 +3409,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                      model: str | None = None, parallel: int = DEFAULT_PARALLEL, instructions: str = "",
                      send_solution: bool | None = None, on_progress: Callable[[str, str], None] | None = None,
                      stop: threading.Event | None = None, who: str | None = None,
-                     others: bool = False) -> GradeReport:
+                     others: bool = False, whole: bool = False) -> GradeReport:
     """בודק הגשות של מטלה. numbers=None: כל מה שעוד לא נבדק.
     others: לבדוק גם הגשות שבודק אחר לקח (בדיקה חוזרת של תור הבדיקה הידנית, review_queue). הן נשארות רשומות עליו;
     הציון החדש נכתב בקובץ שלי, ובמיזוג הוא גובר כי הוא האחרון.
+    whole: לבקש שוב תשובה שחזרה חלקית (grade_one). הממשק החדש מבקש; האתר הקיים, `python -m grading` והסקיל לא.
     on_progress(number, "graded"/"failed"/"skipped"/"taken"), כש-"taken" = בודק אחר לקח אותה.
 
     stop: כשהוא מסומן, הגשות שעוד לא נשלחו ל-Claude לא נשלחות (rep.stopped), ואלה שבאמצע מסתיימות ונשמרות.
@@ -3350,6 +3458,10 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
 
     ctx = load_context(assignment_dir, instructions, send_solution)
     require_rubric(ctx)
+    try:
+        fingerprint = context_fingerprint(assignment_dir)  # once for the run: every note says which material graded it (item 21)
+    except Exception:  # noqa: BLE001 - only a stamp in the notes
+        fingerprint = ""   # a file that cannot be read now (a OneDrive placeholder, a lock) never fails the run: the notes show as "unknown"
     names = student_names(assignment_dir)  # במחשב בלבד: לא נשלח ל-Claude
     marked = assignment_dir / paths.MARKED
     marked.mkdir(exist_ok=True)
@@ -3374,7 +3486,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         try:
             long_page = one_long_page(files[n], ctx.options["long_page_ratio"])
             g, out = grade_one(pdf, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask, copies=copies.get(n),
-                               long_page=long_page, one_page=page_count(files[n]) == 1)
+                               long_page=long_page, one_page=page_count(files[n]) == 1, whole=whole)
         except Exception as e:
             if is_limit(str(e)):
                 # נגמרה המכסה: עוצרים מיד, לפני שההגשה הבאה נשלחת. העבודה הזו לא "נכשלה", היא עוד לא נבדקה
@@ -3388,7 +3500,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             try:
                 def regrade(flat: bytes) -> tuple[Graded, bytes]:
                     return grade_one(flat, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask,
-                                     copies=copies.get(n), long_page=long_page, one_page=page_count(files[n]) == 1)
+                                     copies=copies.get(n), long_page=long_page, one_page=page_count(files[n]) == 1, whole=whole)
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
@@ -3410,7 +3522,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             # סדר הכתיבה: הערות, PDF מסומן, ולבסוף שורת הציון. השורה היא נקודת ההתחייבות: בלעדיה העבודה לא נחשבת
             # בדוקה (pending, האתר, הסטטיסטיקה) ולא תעלה למודל, אז קריסה באמצע משאירה "בדיקה לא גמורה", לא ציון חסר.
             # השורה נכתבת דרך grades.update_own: נעילת תהליך ובדיקת סכמה (ציון לא חוקי לא נכתב)
-            write_notes(assignment_dir, n, graded_notes(g, model, via))
+            write_notes(assignment_dir, n, graded_notes(g, model, via, fingerprint))
             tmp = marked / f"{n}.pdf.tmp"
             tmp.write_bytes(out)
             tmp.replace(marked / f"{n}.pdf")
@@ -3485,6 +3597,57 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
     return rep
 
 
+def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask | None = None,
+                  model: str | None = None) -> tuple[dict, bytes]:
+    """בודק עבודה אחת בדיוק כמו ש-grade_assignment בודק אותה, ולא כותב שום דבר לתיקיית המטלה: לא שורת ציון, לא Grading notes,
+    לא PDF מסומן, לא סימון "לקחתי", לא יומן ולא סטטיסטיקה. מה שכן נכתב: בדיקה דרך Claude Code מוסיפה, כמו כל ריצה של Claude,
+    שורת שימוש (טוקנים ועלות בלבד) ל-`Grading usage.jsonl` שבראש תיקיית הנתונים (claude_cli.log_usage). בשביל 5 עבודות
+    לדוגמה שנבדקות לפי טיוטת מחוון (rubric/samples.py, item 19), שמביאה `ctx` משלה (load_context עם pedagogy_dir של הטיוטה).
+
+    מחזיר (ההערות כמו ש-graded_notes נותנת אותן ועוד "grade" ו-"feedback", ה-PDF המסומן). הצעדים הם של work שבתוך
+    grade_assignment, אחד לאחד (grade_assignment עצמה לא משתנה: קוד משותף רק גדל): הקובץ עם שומר הדיו, דף אחד ארוך,
+    grade_one עם השמות של העבודה (נמחקים מהפלט), העבודות הזהות, עמוד אחד, מעבר הזום רק כש-ask הוא None, הצ'קליסט לפני
+    שחרור כשהאפשרות פועלת, עמודים פגומים וקבצים שלא נבדקו. NoRubric בלי מחוון; GradingError לעבודה שאין לה קובץ."""
+    assignment_dir = Path(assignment_dir)
+    n = number_key(number)
+    require_rubric(ctx)
+    model = model or default_model()
+    via, locate_ask = "", None
+    if ask is None:
+        ask = claude_ask()
+        via = "api" if os.environ.get("ANTHROPIC_API_KEY") else "code"
+        from . import locate
+        if locate.enabled():  # רק בבדיקה אמיתית: בדיקה עם Claude מדומה לא שולחת חיתוכים
+            locate_ask = claude_ask(locate.SCHEMA, locate.EFFORT)
+    files = submission_files(assignment_dir).get(n)
+    if not files:
+        raise GradingError(f"אין קובץ כזה בתיקייה \"{paths.TO_GRADE}\".")
+    names = student_names(assignment_dir).get(n)  # במחשב בלבד: לא נשלח ל-Claude, ונמחק מכל מה שחוזר
+    copies = grades.identical(assignment_dir).get(n)
+    pdf, skipped = submission_pdf(files, guard=bool(ctx.options["ink_guard"]))
+    if not pdf:
+        raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
+    long_page = one_long_page(files, ctx.options["long_page_ratio"])
+    one_page = page_count(files) == 1
+    g, out = grade_one(pdf, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
+                       one_page=one_page, whole=True)
+    if skipped:
+        g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
+    if ctx.options["release_check"]:
+        try:
+            def regrade(flat: bytes) -> tuple[Graded, bytes]:
+                return grade_one(flat, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
+                                 one_page=one_page, whole=True)
+            g, out = release_check(files, pdf, out, g, ctx, regrade=regrade)
+        except Exception as e:  # noqa: BLE001 - as in grade_assignment: the check failing never holds a work back
+            g.release += [f"הצ'קליסט לא רץ: {e}"]
+    hurt = damaged.pages(files, mended=True)
+    if hurt:
+        g.review = " ".join(filter(None, [damaged.message(hurt), g.review]))
+        g.review_kind = "unreadable_file"
+    return {**graded_notes(g, model, via), "grade": g.grade, "feedback": g.feedback}, out
+
+
 # ---------- בדיקה ידנית ----------
 def _resummarize(marked_pdf: bytes, g: Graded, ctx: Context) -> bytes:
     """מחליף את עמוד הסיכום (העמוד הראשון שהבדיקה הוסיפה) בעמוד עם הציון החדש. הסימונים על העבודה נשארים."""
@@ -3547,3 +3710,4 @@ def _update_stats(assignment_dir: Path) -> None:
         build(assignment_dir)
     except Exception as e:  # noqa: BLE001
         print(f"הסטטיסטיקה לא עודכנה: {e}", file=sys.stderr)
+

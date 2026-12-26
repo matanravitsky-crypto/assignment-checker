@@ -13,14 +13,16 @@ word, so a lesson learned in grading reaches every rubric's skill.
 Two halves, kept apart on purpose:
   the rubric package   <course>/Grading skills/<name>/ in the shared folder: assignment/ (a frozen copy of exactly what
                        grading reads from the assignment folder: Assignment details.json, the פדגוגי files grading sends,
-                       the official key, Official solution.pdf) and MANIFEST.json (name, version, who, when, triggers,
-                       sha256 per file). Written only by `build`, after the TA's "מאושר" (the rubric-to-grader-factory skill)
+                       the official key, Official solution.pdf, and the course's settings from the site as
+                       Course settings.json when the course has any) and MANIFEST.json (name, version, who, when,
+                       triggers, sha256 per file). Written only by `build`, after the TA's "מאושר" (the
+                       rubric-to-grader-factory skill)
   the skill            ~/.claude/skills/<name>/ on each computer: assembled there from that computer's skeleton and the
                        package (`install`, also by the dashboard at every start). A newer skeleton (a fix in marking, a
                        new rule of the grader) reaches every rubric's skill by itself; the rubric changes only by `build`
 
     python tools/assignment_skill.py build <moodle id> [--draft] [--name grade-linear-1] [--by <who>] [--triggers "..."]
-    python tools/assignment_skill.py check <moodle id>     the rubric changed since the package was built?
+    python tools/assignment_skill.py check <moodle id>     the rubric (or the course's settings) changed since the build?
     python tools/assignment_skill.py list                  every package, its version, up to date or behind
     python tools/assignment_skill.py install               assemble every package into ~/.claude/skills (new or changed)
 
@@ -35,6 +37,7 @@ import os
 import re
 import shutil
 import stat
+import time
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -42,8 +45,8 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script: python tools/assignment_skill.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from grading import grade, one_submission, options  # noqa: E402
-from moodle import paths  # noqa: E402
+from grading import course_rules, grade, one_submission, options  # noqa: E402
+from moodle import course_settings, paths  # noqa: E402
 from tools import extract_skill  # noqa: E402
 
 KIND = "assignment-grading-skill"   # the MANIFEST mark: install and replace only what carries it
@@ -119,6 +122,26 @@ def sources(folder: Path) -> dict[str, Path]:
     return out
 
 
+_NO_SETTINGS = {**course_settings.DEFAULT, "at": None, "by": None}   # course_settings.read of a course that saved none
+
+
+def _settings_json(settings: dict) -> bytes:
+    """A course's settings as a package keeps them. Bytes, not text: the same on every computer (a Mac checks a
+    package built on Windows, where write_text would have written CRLF)."""
+    return (json.dumps(settings, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
+def frozen_settings(home: Path) -> bytes | None:
+    """What `build` freezes as assignment/Course settings.json (grading/course_rules.py FROZEN): the settings of the
+    assignment's course in its own semester (the folder above it, <year>/<semester>/<course>: the same course in another
+    semester keeps settings of its own), saved from the site, as grading reads them now (course_settings.read, with
+    "at" and "by").
+    None when the course has none saved: then the package has no such file, exactly as before the settings existed,
+    and grades with no course block (a package's own folder has no course above it)."""
+    s = course_settings.read(Path(home).parent)
+    return None if s == _NO_SETTINGS else _settings_json(s)
+
+
 def packages_dir_of(folder: Path) -> Path:
     return Path(folder).parent / paths.GRADING_SKILLS
 
@@ -153,24 +176,27 @@ def _rmtree(folder: Path) -> None:
 
 
 # ---------- the rubric package (shared folder) ----------
+RENAME_PAUSE_S = 0.5                            # between the tries of `build(rename_tries=)`
 DRAFTS = Path.home() / ".grading-skill-drafts"  # a draft's package: this computer only, never the shared folder
 
 
 def build(assignment_id: str, name: str | None = None, by: str | None = None, triggers: list[str] | None = None,
           install_to: Path | None = None, draft: bool = False, drafts: Path | None = None,
-          source: Path | None = None) -> dict:
+          source: Path | None = None, rename_tries: int = 1) -> dict:
     """Freezes the assignment's rubric into <course>/Grading skills/<name>/ and assembles the skill on this computer
     (`install_to`, default ~/.claude/skills). Refuses a rubric without points for every question, and a copy that would
     not grade exactly like the assignment folder. `draft`: the package goes to ~/.grading-skill-drafts/ (this computer
-    only), for the calibration round before the team gets it; the same build without it publishes."""
+    only), for the calibration round before the team gets it; the same build without it publishes. `rename_tries` (default 1: as it always was): how many times the last step, the
+    rename of the finished folder into place, is tried when Windows refuses it (an indexer holding the folder), with a short
+    pause between tries; only that step is repeated, after the copy has been checked."""
     home = paths.assignment_dir(assignment_id)  # the assignment the skill is for (its course, its slot, its works)
     # `source`: a rubric package someone brought (the pedagogical team's assignment folder: Assignment details.json and
     # פדגוגי/), dressed instead of the shared folder's own; a draft only, never published from here
     folder = Path(source) if source else home
+    if source and not draft:   # before anything is written into it
+        raise SystemExit("a rubric brought from outside is built as a --draft; publish only from the assignment folder")
     if source:
         supplement(Path(source), home)
-    if source and not draft:
-        raise SystemExit("a rubric brought from outside is built as a --draft; publish only from the assignment folder")
     name = name or default_name(home)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", name):
         raise SystemExit(f"{name}: a skill name is lowercase letters, digits and '-'")
@@ -187,6 +213,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         raise SystemExit("no points for: " + (", ".join(missing) or "any question") + " (fix the rubric first)")
     info = paths.read_info(folder)
     files = sources(folder)
+    # the course's settings go with the rubric: of the assignment's course, also for a brought rubric (supplement put
+    # them in its folder too, so it reads them the same way and the check below holds)
+    frozen = frozen_settings(home)
     dest = (Path(drafts) if drafts else DRAFTS) / name if draft else packages_dir_of(folder) / name
     old = _manifest(dest)
     if dest.exists() and any(dest.iterdir()) and old is None:
@@ -203,7 +232,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
                 "triggers": phrases, "version": (old or {}).get("version", 0) + 1,
                 "built_at": datetime.now().isoformat(timespec="seconds"),
                 "built_by": by or os.environ.get("GRADER_NAME") or os.environ.get("USERNAME") or os.environ.get("USER") or "?",
-                "approved": _approved(folder), "files": {rel: _sha(f) for rel, f in files.items()}}
+                "approved": _approved(folder),
+                "files": {**{rel: _sha(f) for rel, f in files.items()},
+                          **({course_rules.FROZEN: hashlib.sha256(frozen).hexdigest()} if frozen is not None else {})}}
     tmp = dest.with_name(dest.name + ".tmp")
     if tmp.exists():
         _rmtree(tmp)
@@ -211,6 +242,9 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         target = tmp / SNAPSHOT / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(f.read_bytes())
+    if frozen is not None:
+        (tmp / SNAPSHOT).mkdir(parents=True, exist_ok=True)
+        (tmp / SNAPSHOT / course_rules.FROZEN).write_bytes(frozen)
     # grading takes the title and the course from the folder names when the details have none (grade.load_context);
     # inside the skill the folder is "assignment", so the copy carries them
     snap_info = tmp / SNAPSHOT / paths.INFO
@@ -226,9 +260,17 @@ def build(assignment_id: str, name: str | None = None, by: str | None = None, tr
         raise SystemExit("the copy does not grade like the assignment folder (context differs): nothing written")
     if dest.exists():
         _rmtree(dest)
-    tmp.rename(dest)
+    for attempt in range(max(1, int(rename_tries))):
+        try:
+            tmp.rename(dest)
+            break
+        except PermissionError:
+            if attempt + 1 >= max(1, int(rename_tries)):
+                raise
+            time.sleep(RENAME_PAUSE_S)
     return {"skill": name, "package": str(dest), "version": manifest["version"], "files": len(files),
             "grading_options": d.get(options.KEY), "standard_options_written": standard,
+            "course_settings": frozen is not None,
             "questions": rubric["questions"], "total_points": rubric["total_points"],
             "approved": manifest["approved"], "draft": draft, "installed": install_one(dest, install_to)}
 
@@ -269,11 +311,37 @@ def standard_options(folder: Path) -> bool:
 SUPPORT = ("Solutions", "Solution methods")  # files of פדגוגי that are not the rubric: the solutions and accepted methods
 
 
+def _where(path: Path) -> str:
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def _within(path: Path, folder: Path) -> bool:
+    p, f = _where(path), _where(folder)
+    return p == f or p.startswith(f.rstrip("\\/") + os.sep)
+
+
+def _brought_from_outside(source: Path, home: Path) -> None:
+    """A rubric brought for a draft (--from) is a folder of its own: never the assignment folder, nor anything in the
+    data folder (the shared folder the site and the team read), since supplement writes into it."""
+    if _where(source) == _where(home):
+        raise SystemExit(f"--from {source} is the assignment folder itself: build without --from (nothing written)")
+    if _within(source, paths.data_dir()):
+        raise SystemExit(f"--from {source} is inside the data folder {paths.data_dir()}: bring the rubric in a folder "
+                         "of its own, outside it (nothing written)")
+
+
 def supplement(source: Path, home: Path) -> list[str]:
     """A rubric brought from outside (a PDF made into a package) gets the assignment's own solutions from the shared
     folder: Solutions.md, Solution methods.md and Official solution.pdf, when the package has none of its own. The
     rubric stays the one that was brought; only what grading needs beside it is added (2026-11-28, Ori: "יש לך את כל
-    העבודה בוואן דרייב")."""
+    העבודה בוואן דרייב"). Also the course's settings from the site, as Course settings.json, always as they are now
+    (they are the course's, never the brought rubric's own): grading of the brought folder then reads the assignment's
+    course, as the package built from it does. A course with none: written only over an earlier copy, as none.
+    With settings to write, refuses before writing anything a folder that is the assignment folder itself or lies inside the data folder:
+    those are the site's (the site's grading never reads a copy of the settings there, course_rules.settings_for)."""
+    frozen, there = frozen_settings(home), source / course_rules.FROZEN
+    if frozen is not None or there.exists():
+        _brought_from_outside(source, home)
     added = []
     ped_home = next((home / d for d in paths.PEDAGOGY if (home / d).is_dir()), None)
     ped_src = next((source / d for d in paths.PEDAGOGY if (source / d).is_dir()), source / paths.PEDAGOGY[1])
@@ -287,18 +355,51 @@ def supplement(source: Path, home: Path) -> list[str]:
     if sol.is_file() and not (source / grade.SOLUTION).exists():
         (source / grade.SOLUTION).write_bytes(sol.read_bytes())
         added.append(grade.SOLUTION)
+    if frozen is not None or there.exists():
+        new = frozen if frozen is not None else _settings_json(_NO_SETTINGS)
+        if not there.is_file() or there.read_bytes() != new:
+            there.write_bytes(new)
+            added.append(course_rules.FROZEN)
     return added
 
 
 def stale(package: Path) -> list[str]:
     """What changed in the assignment folder since the package was built: files whose bytes differ, are gone, or are
-    new (a new file in פדגוגי, a key uploaded since). Empty = the package grades like the system does today."""
+    new (a new file in פדגוגי, a key uploaded since), and Course settings.json when the course's settings now say
+    something else than the ones the package froze (a package from before they existed froze none, the defaults).
+    Who saved them and when don't count: a save of the same values again is no change. Empty = the package grades like
+    the system does today."""
     m = _manifest(package)
     if m is None:
         raise SystemExit(f"{package} is not a rubric package")
     folder = Path(m["source"]) if m.get("source") else paths.assignment_dir(m["assignment_id"])
+    home = paths.assignment_dir(m["assignment_id"]) if m.get("source") else folder
     now = {rel: _sha(f) for rel, f in sources(folder).items()}
-    return sorted(rel for rel in set(now) | set(m["files"]) if now.get(rel) != m["files"].get(rel))
+    then = {rel: sha for rel, sha in m["files"].items() if rel != course_rules.FROZEN}
+    behind = {rel for rel in set(now) | set(then) if now.get(rel) != then.get(rel)}
+    if _says(_frozen_in(Path(package))) != _says(course_settings.read(home.parent)):
+        behind.add(course_rules.FROZEN)
+    return sorted(behind)
+
+
+def _frozen_in(package: Path) -> dict | None:
+    """The settings a package grades by: its frozen copy, or none (the defaults) without one. None = unreadable."""
+    f = package / SNAPSHOT / course_rules.FROZEN
+    if not f.is_file():
+        return _NO_SETTINGS
+    try:
+        data = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _says(settings: dict | None) -> str | None:
+    """What settings say, for comparing: all of them (the Moodle part too: it decides a package's course grade) but
+    who saved them and when."""
+    if settings is None:
+        return None
+    return json.dumps({k: v for k, v in settings.items() if k not in ("at", "by")}, sort_keys=True, ensure_ascii=False)
 
 
 def all_packages(data: Path | None = None) -> list[Path]:
@@ -390,14 +491,15 @@ def install_one(package: Path, skills: Path | None = None) -> str:
 
 
 def install_all(skills: Path | None = None, data: Path | None = None) -> list[dict]:
-    """Every rubric package of the data folder, assembled into ~/.claude/skills when new or changed."""
+    """Every rubric package of the data folder, assembled into ~/.claude/skills when new or changed. A package that
+    fails (any error: a broken file in it too) is reported as "error" and the ones after it are still installed."""
     out = []
     home = Path(skills) if skills else Path.home() / ".claude" / "skills"
     for package in all_packages(data):
         try:
             out.append({"skill": package.name, "action": install_one(package, skills), "path": str(home / package.name)})
-        except (OSError, SystemExit) as e:
-            out.append({"skill": package.name, "action": "error", "error": str(e)})
+        except (Exception, SystemExit) as e:  # noqa: BLE001  (one broken package never stops the others)
+            out.append({"skill": package.name, "action": "error", "error": str(e) or type(e).__name__})
     return out
 
 

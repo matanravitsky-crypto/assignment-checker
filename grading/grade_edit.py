@@ -30,6 +30,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Protocol
 
+import pymupdf
+
 import activity_log
 from moodle import grades, paths
 
@@ -310,11 +312,14 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     picked = [g_._mistakes(m) for m in mistakes] if isinstance(mistakes, list) and len(mistakes) == len(pts) else None
     names = g_.student_names(assignment_dir).get(n, [])
     why = g_.scrub(" ".join(str(reason or "").split())[:MAX_REASON], names)
+    # the pages of the work, for a new note: counted before the lock, since building the submission's PDF takes a while
+    # and the files are known already (2026-12-21, the new interface's final review)
+    pages = _pages_for(marks, files[n])
     with g_._write_lock:
         old = g_.read_grades(assignment_dir).get(n, {})
         kind = kind_of(old)
         note = g_.read_notes(assignment_dir, n)
-        note, moved = _move_marks(note, marks, names)
+        note, moved = _move_marks(note, marks, names, pages)
         handed = _submitted(submitted, ctx, len(pts))
         if handed is not None:
             note = {**note, "submitted": handed}
@@ -391,7 +396,39 @@ def _submitted(submitted: list | None, ctx, count: int) -> list[bool] | None:
     return list(submitted)
 
 
-def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -> tuple[dict, int]:
+def _pages_for(marks: list | None, files: list[Path]) -> int | None:
+    """כמה עמודים יש לעבודה כמו שהצייר רואה אותה (אחרי חיתוך עמוד ארוך), כשיש הערה חדשה לבדוק מולם. None: אין צורך,
+    או שאי אפשר לפתוח או לקרוא את הקבצים (אז אין גבול עליון)."""
+    if not isinstance(marks, list) or not any(isinstance(m, dict) and m.get("add") is True for m in marks):
+        return None
+    try:
+        data, _ = g_.submission_pdf(files, guard=False)
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            return doc.page_count or None
+    except (RuntimeError, ValueError, OSError):  # OSError: a file that can't be read (OneDrive, permissions)
+        return None
+
+
+def _new_mark(item: dict, names: list[str] | tuple, pages: int | None = None) -> dict:
+    """הערה חדשה שאדם הוסיף: עמוד, מלבן, טקסט, סעיף והנקודות שהיא לוקחת. לא תקין: GradingError."""
+    bad = g_.GradingError("הסימונים שהוזזו לא תקינים.")
+    page, text, part, deduct = item.get("page"), item.get("text"), item.get("part", ""), item.get("deduct")
+    raw = [item.get(k) for k in ("x0", "y0", "x1", "y1")]
+    if isinstance(page, bool) or not isinstance(page, int) or page < 1 or (pages is not None and page > pages) or not all(_number(v) for v in raw) \
+            or not (isinstance(text, str) and text.strip()) or not isinstance(part, str) \
+            or not (_number(deduct) and 0 <= deduct <= 100):
+        raise bad
+    box = [min(1000.0, max(0.0, float(v))) for v in raw]
+    if box[2] - box[0] < 5 or box[3] - box[1] < 5:
+        raise bad
+    said = g_.plain(g_.scrub(" ".join(text.split())[:MAX_NOTE], list(names)))
+    if not said:
+        raise bad
+    return {"page": page, "x0": round(box[0], 1), "y0": round(box[1], 1), "x1": round(box[2], 1), "y1": round(box[3], 1),
+            "text": said, "part": part, "deduct": deduct, "fixed": True}
+
+
+def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = (), pages: int | None = None) -> tuple[dict, int]:
     """ה-note עם הסימונים שאדם שינה, וכמה השתנו באמת: מלבן שהוזז (fixed), הערה שנכתבה מחדש (text) וסימון שנמחק
     (remove). קלט לא תקין: GradingError, ושום דבר לא נשמר."""
     if not marks:
@@ -399,11 +436,22 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -
     listed = note.get("marks")
     old = [m for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
     # כל סימון פעם אחת לכל היותר: רשימה ארוכה מהסימונים שיש, או אותו סימון פעמיים, אינה מהאתר
-    if not isinstance(marks, list) or len(marks) > len(old):
+    # הערה שאדם הוסיף ("add") אינה סימון שיש: היא לא נספרת באורך הרשימה
+    if not isinstance(marks, list):
         raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
-    new, moved, seen, gone = [dict(m) for m in old], 0, set(), set()
+    edits = [m for m in marks if not (isinstance(m, dict) and m.get("add") is True)]
+    if len(edits) > len(old):
+        raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+    new, moved, seen, gone, added = [dict(m) for m in old], 0, set(), set(), []
     for item in marks:
         if not isinstance(item, dict):
+            raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
+        if item.get("add") is True:
+            added.append(_new_mark(item, names, pages))
+            moved += 1
+            continue
+        deduct = item.get("deduct")
+        if deduct is not None and not (_number(deduct) and 0 <= deduct <= 100):
             raise g_.GradingError("הסימונים שהוזזו לא תקינים.")
         i, raw = item.get("i"), [item.get(k) for k in ("x0", "y0", "x1", "y1")]
         text = item.get("text")
@@ -438,8 +486,13 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = ()) -
             if said and said != " ".join(str(old[i].get("text") or "").split()):
                 new[i]["text"] = said
                 changed = True
+        if deduct is not None and deduct != old[i].get("deduct"):
+            new[i]["deduct"] = deduct
+            changed = True
         moved += changed
-    return ({**note, "marks": [m for i, m in enumerate(new) if i not in gone]}, moved) if moved else (note, 0)
+    if not moved:
+        return note, 0
+    return {**note, "marks": [m for i, m in enumerate(new) if i not in gone] + added}, moved
 
 
 def _label(name: str, targets: list[Target] | None) -> str:

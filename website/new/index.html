@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>בודק חכם – הממשק החדש</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232340A8'/%3E%3Cpath d='M9 17l5 5 9-12' stroke='%23fff' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Frank+Ruhl+Libre:wght@500;700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- the real site's styles, then the new interface's additions (a copy of the prototype's proto.css, plus what the real
+       data needs). The screens are the prototype's (branch prototype-all-tas), with the real numbers.
+       Absolute paths: Vercel serves this page at /new too (no slash, no redirect), where "app.js" would be the current
+       site's /app.js. -->
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/new/new.css">
+</head>
+<body>
+  <a class="skip" href="#main">דלג לתוכן</a>
+
+  <!-- לפני הממשק: "איך קוראים לך?" כשאין שם במחשב הזה, או הסבר כשהמערכת במחשב לא עונה -->
+  <div class="login" id="login" hidden></div>
+
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar" id="sidebar" aria-label="ניווט ראשי">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M8 17l5 5 11-13" /></svg>
+        </span>
+        <span class="brand-text">
+          <strong>בודק חכם</strong>
+          <small>בדיקה אוטומטית של תרגילי בית</small>
+        </span>
+      </div>
+
+      <div class="me" id="me"></div>
+
+      <nav class="nav" id="nav"></nav>
+
+      <div class="sidebar-foot" id="conn"></div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="sidebar">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
+        <div class="pickers" id="pickers">
+          <!-- the year and the semester, as on the current site (#201): the course and assignment pickers list what is in them -->
+          <label class="picker">
+            <span class="sr">שנה</span>
+            <select id="year-select"></select>
+          </label>
+          <label class="picker">
+            <span class="sr">סמסטר</span>
+            <select id="semester-select"></select>
+          </label>
+          <label class="picker">
+            <span class="sr">קורס</span>
+            <select id="course-select"></select>
+          </label>
+          <label class="picker">
+            <span class="sr">מטלה</span>
+            <select id="assignment-select"></select>
+          </label>
+        </div>
+
+        <div class="top-actions">
+          <button class="btn secondary small logic-all" id="logic-all" aria-pressed="false" title="פותח את ההסבר 'מה קורה כאן' בכל החלונות">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.6v.4"/></svg>
+            <span>הלוגיקה בכל החלונות</span>
+          </button>
+          <!-- "סנכרון": reads the whole folder again (POST api/refresh) and says what changed; for everyone signed in -->
+          <button class="btn secondary small" id="sync-btn" data-act="sync-go" title="קורא מחדש את תיקיית OneDrive ומעדכן את כל המספרים במסך">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>
+            <span>סנכרון</span>
+          </button>
+          <span class="demo-badge ok" id="folder-badge" hidden>מחובר ל-OneDrive</span>
+          <button class="btn ghost" id="theme-btn" aria-label="החלף ערכת צבעים">
+            <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="sync-box-wrap" id="sync-box" hidden></div>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <!-- חלון ההעלאה למודל (מעמוד הסקירה), כמו באב-טיפוס -->
+  <div class="modal-wrap" id="modal" hidden></div>
+  <div class="toast-wrap" id="toasts" role="status" aria-live="polite"></div>
+
+  <!-- the sign-in of the current site (window.BodekAuth): on a system with a permissions list, the sign-in screen and the
+       session key that /new/api.js adds to every call. Without a list it does nothing -->
+  <script src="/auth.js"></script>
+  <!-- shared with the current site too: the math in a text (window.PlainMath) and the lecturers' report (window.ReportDialog) -->
+  <script src="/plain-math.js"></script>
+  <script src="/report.js"></script>
+  <!-- everything else: main.js imports core/, parts/, screens/ and model/ (the map is in README.md). One file of them that
+       did not arrive stops them all and leaves the page empty: it is loaded again, twice, and then the person is told -->
+  <script>
+    function pageNotLoaded() {
+      const now = Date.now(), last = JSON.parse(sessionStorage.getItem("ac:new-reload") || "[]").filter((t) => now - t < 30000);
+      sessionStorage.setItem("ac:new-reload", JSON.stringify([...last, now]));
+      if (last.length < 2) { setTimeout(() => location.reload(), 400); return; }
+      const box = document.getElementById("login");
+      box.hidden = false;
+      box.innerHTML = '<div class="login-card"><h1>הדף לא נטען עד הסוף</h1><p>חלק מקובצי האתר לא הגיעו מהמערכת במחשב הזה. שום דבר לא אבד.</p>'
+        + '<div class="gate-actions"><button class="btn primary" onclick="location.reload()">לטעון שוב</button></div></div>';
+    }
+  </script>
+  <script type="module" src="/new/main.js" onerror="pageNotLoaded()"></script>
+</body>
+</html>

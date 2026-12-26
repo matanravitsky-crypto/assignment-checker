@@ -226,6 +226,134 @@ def test_empty_options_keep_the_old_defaults_and_a_typo_stops_the_build(data, tm
         S.build("3438638", name="grade-linear-1-b", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts")
 
 
+# ---------- the course's settings from the new interface (grading/course_rules.py, 2026-12-21) ----------
+def test_build_freezes_the_settings_and_check_sees_a_change(data, tmp_path, monkeypatch, capsys):
+    from grading import course_rules, grade
+    from moodle import course_settings, shared_folder
+    monkeypatch.setattr(shared_folder, "use_for_commands", lambda: None)   # `check` stays in this test's data folder
+    course, skills = data / COURSE, tmp_path / "skills"
+    # a course with no settings: no file, so a package is what it was before the settings existed
+    package = Path(S.build("3438638", install_to=skills)["package"])
+    assert not (package / S.SNAPSHOT / course_rules.FROZEN).exists()
+    assert course_rules.FROZEN not in S._manifest(package)["files"] and S.stale(package) == []
+    # the team saves settings: the package is behind, exactly as when its rubric changes
+    course_settings.save(course, "נועה", {"level": "strict", "ignore": {"calc": True, "copy": False}})
+    assert S.stale(package) == [course_rules.FROZEN]
+    assert S.main(["check", "3438638"]) == 1
+    assert f"the rubric changed since: {course_rules.FROZEN}" in capsys.readouterr().out
+    (assignment(data) / "פדגוגי" / "Rubric.md").write_text("# מחוון\n\nשונה\n", encoding="utf-8")
+    assert S.stale(package) == [course_rules.FROZEN, "פדגוגי/Rubric.md"]
+    # built again: the copy carries the course's settings, so it grades like the assignment folder (build's own check)
+    out = S.build("3438638", install_to=skills)
+    assert out["version"] == 2 and out["course_settings"] is True and S.stale(package) == []
+    frozen = package / S.SNAPSHOT / course_rules.FROZEN
+    assert json.loads(frozen.read_text(encoding="utf-8")) == course_settings.read(course)
+    assert frozen.read_bytes() == (json.dumps(course_settings.read(course), ensure_ascii=False, indent=1) + "\n").encode()
+    here, there = grade.load_context(assignment(data)), grade.load_context(package / S.SNAPSHOT)
+    assert course_rules.text(course_settings.read(course)) in there.instructions
+    assert there.instructions == here.instructions
+    assert one_submission.rubric(package / S.SNAPSHOT)["context"] == one_submission.rubric(assignment(data))["context"]
+    # the skill on this computer has the same copy, and a teammate's computer takes it in as a new version
+    assert (skills / SKILL / S.SNAPSHOT / course_rules.FROZEN).read_bytes() == frozen.read_bytes()
+    # the package keeps grading by the settings it was built with; a new save makes it behind again
+    course_settings.save(course, "נועה", {"level": "lenient"})
+    assert S.stale(package) == [course_rules.FROZEN]
+    assert grade.load_context(package / S.SNAPSHOT).instructions == there.instructions
+    assert S.main(["list"]) == 0 and "behind the rubric" in capsys.readouterr().out
+
+
+def test_the_package_freezes_the_settings_of_its_own_semester(data, tmp_path):
+    """The same course in another semester is another folder (<year>/<semester>/<course>), with settings of its own:
+    a package of 2026-2027 A freezes A's settings, and a save in Linear Algebra of another semester neither goes into
+    it nor makes it behind (the ruling of 2026-12-22: course settings are per semester, not shared)."""
+    from grading import course_rules
+    from moodle import course_settings
+    other = data / "2025-2026" / "B" / LINEAR
+    (other / "Assignment 1").mkdir(parents=True)
+    (other / "Assignment 1" / paths.INFO).write_text(json.dumps({"id": "3300001", "course": LINEAR}), encoding="utf-8")
+    course_settings.save(other, "נועה", {"level": "strict", "free": {"text": "רק בסמסטר ב"}})
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    assert not (package / S.SNAPSHOT / course_rules.FROZEN).exists() and S.stale(package) == []
+    course_settings.save(data / COURSE, "נועה", {"level": "lenient"})
+    assert S.stale(package) == [course_rules.FROZEN]
+    S.build("3438638", install_to=tmp_path / "skills")
+    frozen = json.loads((package / S.SNAPSHOT / course_rules.FROZEN).read_text(encoding="utf-8"))
+    assert frozen["level"] == "lenient" and frozen["free"]["text"] == "" and frozen == course_settings.read(data / COURSE)
+    course_settings.save(other, "נועה", {"level": "normal", "free": {"text": "שוב רק בסמסטר ב"}})
+    assert S.stale(package) == []
+
+
+def test_a_brought_rubric_is_drafted_with_the_course_settings(data, tmp_path):
+    from grading import course_rules, grade
+    from moodle import course_settings
+    course_settings.save(data / COURSE, "נועה", {"ignore": {"calc": True, "copy": False}})
+    src = tmp_path / "from-pdf"
+    (src / "פדגוגי").mkdir(parents=True)
+    (src / "פדגוגי" / "Rubric.md").write_text("# מחוון מה-PDF\n", encoding="utf-8")
+    (src / paths.INFO).write_text(json.dumps({"title": "הגשה 1", "rubric": {"questions": [{"label": l, "points": 50} for l in LABELS]}},
+                                             ensure_ascii=False), encoding="utf-8")
+    out = S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=src)
+    block = course_rules.text(course_settings.read(data / COURSE))
+    assert block and block in grade.load_context(Path(out["package"]) / S.SNAPSHOT).instructions
+    assert block in grade.load_context(src).instructions     # the brought folder is graded in the assignment's course
+    # the course's settings are gone: the next draft has none, and neither has the brought folder
+    for f in (data / COURSE / paths.COURSE_SETTINGS).iterdir():
+        f.unlink()
+    out = S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=src)
+    assert not (Path(out["package"]) / S.SNAPSHOT / course_rules.FROZEN).exists()
+    assert course_rules.TITLE not in grade.load_context(src).instructions
+
+
+def test_a_resave_of_the_same_settings_is_not_a_change(data, tmp_path):
+    """Only what the settings say counts, not who saved them or when; the Moodle part counts too (it decides the
+    course grade of a package's works)."""
+    from grading import course_rules
+    from moodle import atomic, course_settings
+    course = data / COURSE
+    course_settings.save(course, "נועה", {"level": "strict"})
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    same = {k: v for k, v in course_settings.read(course).items() if k not in ("at", "by")}
+    atomic.write_json_atomic(course / paths.COURSE_SETTINGS / "מתן.json",
+                             {**same, "at": "2099-01-01T10:00:00+02:00", "by": "מתן"}, indent=1)
+    assert course_settings.read(course)["by"] == "מתן" and S.stale(package) == []
+    atomic.write_json_atomic(course / paths.COURSE_SETTINGS / "מתן.json",
+                             {**same, "moodle": {"mode": "fixed", "fixed": 100, "table": []},
+                              "at": "2099-01-01T11:00:00+02:00", "by": "מתן"}, indent=1)
+    assert S.stale(package) == [course_rules.FROZEN]
+
+
+def test_a_brought_rubric_inside_the_data_folder_is_refused_before_anything_is_written(data, tmp_path):
+    from grading import course_rules
+    from moodle import course_settings
+    course_settings.save(data / COURSE, "נועה", {"level": "strict"})
+    inside = data / COURSE / "Brought rubric"
+    (inside / "פדגוגי").mkdir(parents=True)
+    (inside / "פדגוגי" / "Rubric.md").write_text("# מחוון\n", encoding="utf-8")
+    (inside / paths.INFO).write_text(json.dumps({"title": "הגשה 1", "rubric": {"questions": [{"label": l, "points": 50}
+                                                                                              for l in LABELS]}},
+                                                ensure_ascii=False), encoding="utf-8")
+    before = {p: p.read_bytes() for p in data.rglob("*") if p.is_file()}
+    for source in (inside, assignment(data)):
+        with pytest.raises(SystemExit, match="--from"):
+            S.build("3438638", install_to=tmp_path / "skills", draft=True, drafts=tmp_path / "drafts", source=source)
+        with pytest.raises(SystemExit, match="--from"):
+            S.supplement(source, assignment(data))
+    assert {p: p.read_bytes() for p in data.rglob("*") if p.is_file()} == before
+    assert not (inside / course_rules.FROZEN).exists() and not (tmp_path / "drafts").exists()
+
+
+def test_install_all_goes_on_past_a_broken_package(data, tmp_path):
+    from grading import course_rules
+    S.build("3438638", install_to=tmp_path / "builder")
+    S.build("3438638", name="grade-linear-1-b", install_to=tmp_path / "builder")
+    broken, good = S.all_packages(data)
+    (broken / S.SNAPSHOT / course_rules.FROZEN).write_text("{half a file", encoding="utf-8")
+    out = S.install_all(tmp_path / "teammate", data)
+    assert [(r["skill"], r["action"]) for r in out] == [(broken.name, "error"), (good.name, "installed")]
+    assert course_rules.FROZEN in out[0]["error"]
+    assert (tmp_path / "teammate" / good.name / "SKILL.md").is_file()
+
+
 def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
     from grading import grade, options
     course = grade.universal_rules_text("")
@@ -233,3 +361,28 @@ def test_the_course_rules_do_not_ask_for_a_pointer_when_notes_are_whole():
     whole = options.course_rules(course, options.STANDARD)
     assert "ראו הערה בסעיף" not in whole and options._COURSE_FULL in whole
     assert options.course_rules(course, options.DEFAULTS) == course
+
+
+def _refuse_rename_once(monkeypatch, refused: list):
+    real = Path.rename
+
+    def rename(self, target):
+        if self.name.endswith(".tmp") and "Grading skills" in str(self) and not refused:
+            refused.append(self)                              # Windows: an indexer holds the finished folder for a moment
+            raise PermissionError(5, "Access is denied")
+        return real(self, target)
+    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr(S, "RENAME_PAUSE_S", 0)
+
+
+def test_build_tries_the_last_rename_again_only_when_asked(data, tmp_path, monkeypatch):
+    package = Path(S.build("3438638", install_to=tmp_path / "skills")["package"])
+    refused: list = []
+    _refuse_rename_once(monkeypatch, refused)
+    again = S.build("3438638", install_to=tmp_path / "skills", rename_tries=3)
+    assert len(refused) == 1 and again["version"] == 2 and S._manifest(package)["version"] == 2   # repeated, version kept
+    assert S.stale(package) == []
+    refused.clear()
+    with pytest.raises(PermissionError):                       # the default is one try: as it always was
+        S.build("3438638", install_to=tmp_path / "skills")
+    assert len(refused) == 1
