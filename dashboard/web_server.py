@@ -235,7 +235,9 @@ class Handler(SimpleHTTPRequestHandler):
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root)),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
-                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN})
+                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN,
+                               # הממשק החדש (website/new/): האתר מראה את הקישור אליו רק כשהשרת הזה כבר מכיר את /api/new/
+                               "newSite": True})
         if url.path == "/api/upload":
             return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":

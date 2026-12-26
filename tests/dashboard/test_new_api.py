@@ -60,6 +60,31 @@ def test_course_settings_round_trip_and_bad_level(server):
     assert st == 400
 
 
+def test_saved_course_settings_reach_the_assignments_and_the_other_pages_at_once(server):
+    """The settings' folder is watched (actions._watched_dirs) and is part of each view's signature: a save changes what
+    /api/changes answers, and the next /api/state has the new Moodle policy, not up to VIEW_TTL_S later."""
+    seen = lambda: (call(server, "GET", "/api/changes")[1]["sig"],
+                    next(a for a in call(server, "GET", "/api/state")[1]["assignments"] if a["folder"] == HW))
+    before, a = seen()
+    assert a["coursePolicy"] is None and seen()[0] == before
+    st, _ = call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {"moodle": {"mode": "share"}}}, HDR)
+    assert st == 200
+    after, b = seen()
+    assert after != before and b["sig"] != a["sig"] and b["coursePolicy"]["perQuestion"] == "share"
+
+
+def test_the_current_site_links_to_the_new_one_only_when_this_server_knows_it(server):
+    """The public site is updated at once and each computer's server an hour later: the link waits for newSite."""
+    assert call(server, "GET", "/api/health")[1]["newSite"] is True
+    site = Path(__file__).resolve().parents[2] / "website"
+    link = next(l for l in (site / "index.html").read_text(encoding="utf-8").splitlines() if 'id="new-site"' in l)
+    assert 'href="new/"' in link and " hidden" in link
+    assert '$("#new-site").hidden = !LOCAL.health?.newSite;' in (site / "app.js").read_text(encoding="utf-8")
+    # the way back names a page, so it stays there also when the new interface is the main page (NEW_IS_MAIN)
+    back = [l for f in (site / "new").rglob("*.js") for l in f.read_text(encoding="utf-8").splitlines() if '"../' in l and "import" not in l and "from" not in l]
+    assert back and all('"../#/"' in l for l in back), back
+
+
 def _details(a_dir, text):
     a_dir.mkdir(exist_ok=True)
     (a_dir / paths.INFO).write_text(text, encoding="utf-8")

@@ -85,7 +85,7 @@ export function workView() {
     ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${W.notice ? `<div class="banner wk-msg" role="status">${ICON.warn}<div>${esc(W.notice)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${denyBanner(noRv)}
-    ${block ? `<div class="banner warn wk-msg">${ICON.warn}<div><b>את העבודה הזו לא משנים מכאן.</b> ${esc(block)} <a href="../">לאתר הנוכחי</a></div></div>` : ""}
+    ${block ? `<div class="banner warn wk-msg">${ICON.warn}<div><b>את העבודה הזו לא משנים מכאן.</b> ${esc(block)} <a href="../#/">לאתר הנוכחי</a></div></div>` : ""}
     ${NM.needsPerson(s) ? `<div class="rv-issue ${s.reviewKind === "failed" ? "k-failed" : ""}" style="margin-bottom:10px"><span class="rv-kind ${s.reviewKind === "failed" ? "k-failed" : ""}">⚑ ${esc(kindTitle(s))}</span>${s.failed || s.review ? `<p>${esc(s.failed || s.review)}</p>` : ""}</div>`
       : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
     ${rubric.length ? `<div class="rv-map" style="margin-bottom:10px"><span class="rv-map-t">סעיפים</span>${rubric.map((r, i) => {

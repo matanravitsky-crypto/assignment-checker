@@ -23,7 +23,7 @@ export function renderNav() {
     ${item("course-settings", ICON.sliders, "הגדרות הקורס", r === "course-free" ? 'aria-current="page"' : "")}` : ""}
     <p class="nav-group">מערכת</p>
     ${NM.accManages(person()) ? item("access", ICON.users, "הרשאות") : ""}
-    <a href="../">${ICON.chart}האתר הנוכחי</a>`;
+    <a href="../#/">${ICON.chart}האתר הנוכחי</a>`;
   // who is signed in (the permissions list), with the role as the current site words it; with no list, the name of
   // this computer (GRADER_NAME) as before
   const who = person(), name = S.me && S.me.name;
@@ -33,11 +33,11 @@ export function renderNav() {
     : `<span class="avatar">${esc(initials(name))}</span><span class="me-text"><b>${esc(NM.greeting(name))}</b><small>בודק/ת תרגילים</small></span>
     <button type="button" class="link" data-act="rename">שינוי שם</button>`;
   const s = S.state || {};
-  const conn = (ok, label, text, href = "../") => `<a class="conn ${ok ? "ok" : ""}" href="${href}"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
+  const conn = (ok, label, text, href = "../#/") => `<a class="conn ${ok ? "ok" : ""}" href="${href}"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
   $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
     ${conn(!!NM.claudeVia(s, S.health), "Claude", NM.claudeVia(s, S.health) ? "מחובר" : S.health && !S.health.checking ? "לא מחובר במחשב הזה" : "בודק…", "#grade")}
-    <a class="conn cap" href="../"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
-    <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../">באתר הנוכחי</a>.</p>`;
+    <a class="conn cap" href="../#/"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
+    <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../#/">באתר הנוכחי</a>.</p>`;
 }
 // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
 export function menu(open) {

@@ -106,7 +106,7 @@ function rubricPanel(A) {
     : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
   return panel("המחוון", `<div class="panel-body">${body}
       <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}</p>
-      <p class="hint">בונים מחוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../">באתר הנוכחי</a>.</p>
+      <p class="hint">בונים מחוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../#/">באתר הנוכחי</a>.</p>
       <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, הניקוד והציון המרבי, דף התרגיל והפתרון הרשמי.</p></div>`,
     { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
 }
