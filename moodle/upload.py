@@ -346,7 +346,12 @@ def write_instructions(out: Path, report: dict, max_bytes: int) -> None:
 def write_shortcut(path: Path, url: str) -> None:
     """A Windows ".url" file: a double-click opens `url` in the default browser (the person's own, logged in to Moodle)."""
     if path.parent.is_dir():
-        path.write_text(f"[InternetShortcut]\r\nURL={url}\r\n", encoding="ascii")
+        try:
+            path.write_text(f"[InternetShortcut]\r\nURL={url}\r\n", encoding="ascii")
+        except OSError:
+            # A convenience only: the same link is in the steps file. Its long name can pass Windows' 260 characters
+            # in a deep data folder (the semester folders, 2026-12), and that must never stop the upload's preparation
+            pass
 
 
 def prepare_upload(assignment_dir: Path, worksheet: Path | None = None, max_bytes: int = MAX_ZIP_BYTES) -> dict:
