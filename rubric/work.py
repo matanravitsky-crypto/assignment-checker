@@ -1,4 +1,5 @@
-"""תיקיית העבודה המקומית של בניית מחוון: `~/.rubric-work/<מזהה מודל>/`.
+"""תיקיית העבודה המקומית של בניית מחוון באתר: `~/.rubric-work-site/<מזהה מודל>/`. נפרדת מ-`~/.rubric-work/` של הסקיל
+rubric-builder: האתר לא קורא, לא מנקה ולא מוחק שם שום דבר.
 
 היא ב-home של המחשב, אף פעם לא ב-OneDrive ולא בריפו: בה יושבים עמודי ההגשות כתמונות (`inputs/submissions`), דוחות
 הסוכנים (`agents/`) וקבצי הבנייה. עמודי הסטודנטים לא נשארים במחשב לנצח: ללא נגיעה 14 ימים הם נמחקים (`sweep`).
@@ -14,7 +15,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-ROOT = Path.home() / ".rubric-work"
+ROOT = Path.home() / ".rubric-work-site"
 IDLE_DAYS = 14
 PAGES = ("inputs", "submissions")
 _MOODLE_ID = re.compile(r"\d{1,12}")

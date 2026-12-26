@@ -94,7 +94,7 @@ def test_the_key_of_an_assignment_is_its_course_id_and_folder(tmp_path):
     assert new_jobs.key_of(a) == "2026-2027/A/Linear Algebra/Assignment 1"
 
 
-# ---------- the sweep of ~/.rubric-work ----------
+# ---------- the sweep of ~/.rubric-work-site ----------
 def _old_pages(moodle_id):
     pages = work.pages_dir(moodle_id)
     pages.mkdir(parents=True)
@@ -119,7 +119,7 @@ def test_the_sweep_deletes_idle_pages_but_not_under_a_running_job():
 
 def test_the_sweep_stays_in_the_work_folder_of_this_run(monkeypatch, tmp_path):
     """RUBRIC_WORK (tests/conftest.py gives every test its own) decides; the home folder's default is never looked at."""
-    poison = tmp_path / "home" / ".rubric-work"
+    poison = tmp_path / "home" / ".rubric-work-site"
     monkeypatch.setattr(work, "ROOT", poison)
     _old_pages("99000003")
     seen = []

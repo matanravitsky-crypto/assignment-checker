@@ -127,8 +127,6 @@ def group_units(per_question: list[dict], blocks: list[dict]) -> list[dict]:
     """השאלות והסעיפים של המטלה, בסדר המחוון: `[{"name", "units": [{"id", "labels", "title", "block", "qs"}]}]`.
     רק מה שבסטטיסטיקה (כלומר מה שהיה להגשה). בלי בלוק במחוון, הסעיף עומד לבדו ובלי תשובה."""
     by_label = {lb: b for b in blocks for lb in b["labels"]}
-    names = [b["question"] for b in blocks]      # שאלה עם סעיף אחד: במחוון הוא "א", ובציונים התווית היא השאלה עצמה ("16")
-    by_label = {**{b["question"]: b for b in blocks if names.count(b["question"]) == 1 and len(b["letters"]) < 2}, **by_label}
     questions: dict[str, dict] = {}
     seen: dict[tuple, dict] = {}
     for q in per_question:

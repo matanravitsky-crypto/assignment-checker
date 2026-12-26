@@ -93,7 +93,8 @@ export const GRADE_CLAUDE = { model: "claude-opus-5-5", parallel: 5, sendSolutio
 export function gradeBody(a, ids, saved) {
   const c = (saved && saved.claude) || GRADE_CLAUDE, instr = saved && saved.instr != null ? saved.instr : GRADE_INSTR;
   return { course: a.courseFolder, assignment: a.folder, ids,
-    model: c.model, parallel: c.parallel, sendSolution: c.sendSolution, instructions: instr };
+    model: c.model, parallel: c.parallel, sendSolution: c.sendSolution, instructions: instr,
+    wholeAnswer: true };   // an answer that came back half written is asked for once more; the current site does not ask for it
 }
 
 // "לבדוק שוב עם Claude" (POST api/new/regrade): a graded or failed work that is not approved and not being graded now. A work

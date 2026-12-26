@@ -740,7 +740,9 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 job = actions.start_grading(root, course, assignment, ids, model=model, parallel=parallel,
                                             instructions=str(body.get("instructions") or "")[:5000],
-                                            send_solution=body.get("sendSolution", True) is not False)
+                                            send_solution=body.get("sendSolution", True) is not False,
+                                            # רק הממשק החדש שולח wholeAnswer (website/new/model/grading.js): מהאתר הזה הבדיקה כמו תמיד
+                                            **({"whole": True} if body.get("wholeAnswer") is True else {}))
             except grading.NoApiKey as e:
                 return self._json({"error": str(e), "noKey": True}, HTTPStatus.BAD_REQUEST)
             except grading.NoRubric as e:
@@ -956,7 +958,7 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     public_status.start()
     # הסקיל exercise-grader נבנה מהקוד של המחשב הזה, כך שכל אחד בצוות מקבל את הגרסה שב-main (dashboard/skills.py)
     skills.start()
-    # תיקיית העבודה של בניית מחוון (עמודי הסטודנטים שצוירו) מתנקה מעצמה אחרי 14 ימים בלי נגיעה (rubric/work.py)
+    # תיקיית העבודה של בניית מחוון באתר (~/.rubric-work-site, עמודי הסטודנטים שצוירו) מתנקה מעצמה אחרי 14 ימים בלי נגיעה (rubric/work.py)
     new_jobs.start_sweep()
     actions.refresh_status_soon()  # כבר עכשיו, כדי שהתשובה תהיה מוכנה כשהאתר נפתח
     url = f"http://localhost:{port}/"

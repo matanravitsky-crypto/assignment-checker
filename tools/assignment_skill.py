@@ -337,9 +337,11 @@ def supplement(source: Path, home: Path) -> list[str]:
     העבודה בוואן דרייב"). Also the course's settings from the site, as Course settings.json, always as they are now
     (they are the course's, never the brought rubric's own): grading of the brought folder then reads the assignment's
     course, as the package built from it does. A course with none: written only over an earlier copy, as none.
-    Refuses, before writing anything, a folder that is the assignment folder itself or lies inside the data folder:
+    With settings to write, refuses before writing anything a folder that is the assignment folder itself or lies inside the data folder:
     those are the site's (the site's grading never reads a copy of the settings there, course_rules.settings_for)."""
-    _brought_from_outside(source, home)
+    frozen, there = frozen_settings(home), source / course_rules.FROZEN
+    if frozen is not None or there.exists():
+        _brought_from_outside(source, home)
     added = []
     ped_home = next((home / d for d in paths.PEDAGOGY if (home / d).is_dir()), None)
     ped_src = next((source / d for d in paths.PEDAGOGY if (source / d).is_dir()), source / paths.PEDAGOGY[1])
@@ -353,7 +355,6 @@ def supplement(source: Path, home: Path) -> list[str]:
     if sol.is_file() and not (source / grade.SOLUTION).exists():
         (source / grade.SOLUTION).write_bytes(sol.read_bytes())
         added.append(grade.SOLUTION)
-    frozen, there = frozen_settings(home), source / course_rules.FROZEN
     if frozen is not None or there.exists():
         new = frozen if frozen is not None else _settings_json(_NO_SETTINGS)
         if not there.is_file() or there.read_bytes() != new:

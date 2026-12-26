@@ -57,10 +57,11 @@ test("gradeCount and gradeChips (website/app.js gradePickHTML)", () => {
   assert.deepStrictEqual(NM.gradeChips(100), [25, 50, 100]);
   assert.deepStrictEqual(NM.gradeChips(0), []);
 });
-test("gradeBody: the same body the current site sends, from its saved choices on this computer", () => {
+test("gradeBody: the body the current site sends, from its saved choices on this computer, and wholeAnswer", () => {
   const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
   const b = NM.gradeBody(A, ["0003"], {});
-  assert.deepStrictEqual(Object.keys(b), ["course", "assignment", "ids", "model", "parallel", "sendSolution", "instructions"]);
+  assert.deepStrictEqual(Object.keys(b), ["course", "assignment", "ids", "model", "parallel", "sendSolution", "instructions", "wholeAnswer"]);
+  assert.strictEqual(b.wholeAnswer, true);
   assert.strictEqual(b.model, "claude-opus-5-5");
   assert.strictEqual(b.parallel, 5);
   assert.strictEqual(b.sendSolution, true);

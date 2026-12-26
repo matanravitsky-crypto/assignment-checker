@@ -492,6 +492,17 @@ def test_regrade_validates_model_parallel_and_instructions_like_grade(server, ro
     assert _post(server, ids=["0001"], instructions="ש" * 5001)[0] == 202 and len(calls[-1]["instructions"]) == 5000
 
 
+def test_only_the_new_interface_asks_again_for_a_half_written_answer(server, root, calls):
+    """The current site's request starts exactly the run it always did (no `whole`); the new one's asks for it."""
+    _queue(root)
+    old = {**BODY, "ids": ["0001"], "model": "claude-x", "parallel": 2, "sendSolution": True, "instructions": "הנחיה"}  # website/app.js
+    assert call(server, "POST", "/api/grade", old, HDR)[0] == 202
+    assert calls[-1] == {"course": COURSE, "assignment": HW, "numbers": ["0001"], "model": "claude-x", "parallel": 2,
+                         "instructions": "הנחיה", "send_solution": True}
+    assert call(server, "POST", "/api/grade", {**old, "wholeAnswer": True}, HDR)[0] == 202 and calls[-1]["whole"] is True
+    assert _post(server, ids=["0001"])[0] == 202 and calls[-1]["whole"] is True
+
+
 def test_regrade_of_an_unknown_assignment_or_course_is_404(server, root, calls):
     assert call(server, "POST", "/api/new/regrade", {"course": COURSE, "assignment": "nope", "ids": ["0001"]}, HDR)[0] == 404
     assert call(server, "POST", "/api/new/regrade", {"course": "x/y/z", "assignment": HW, "ids": ["0001"]}, HDR)[0] == 404

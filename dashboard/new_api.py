@@ -101,7 +101,7 @@ def _regrade(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
         if theirs:
             return err("עבודות שבודק אחר לקח לא נבדקות שוב כאן: " + ", ".join(theirs), CONFLICT)
     try:
-        job = actions.start_grading(root, body["course"], body["assignment"], ids, others=others, **options)
+        job = actions.start_grading(root, body["course"], body["assignment"], ids, others=others, whole=True, **options)
     except grading.NoApiKey as e:
         return {"error": str(e), "noKey": True}, BAD
     except grading.NoRubric as e:

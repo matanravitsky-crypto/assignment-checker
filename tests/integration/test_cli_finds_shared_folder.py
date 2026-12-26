@@ -170,7 +170,7 @@ def test_the_server_starts_the_sweep_and_it_stays_in_the_home_folder(synced, mon
     from rubric import work
 
     _no_data_variable(monkeypatch)
-    poison = synced.parent / "home" / ".rubric-work"
+    poison = synced.parent / "home" / ".rubric-work-site"
     monkeypatch.setattr(work, "ROOT", poison)
     for module in (web_server.scheduler, web_server.updater, web_server.public_status, web_server.skills):
         monkeypatch.setattr(module, "start", lambda *a, **k: None)

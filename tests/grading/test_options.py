@@ -398,16 +398,18 @@ def test_a_filler_instead_of_a_feedback_is_asked_for_again_and_never_reaches_a_s
     good = answer()
     for filler in ("x", "...", "Test.", "?"):
         ask, asked = _asks(answer(feedback=filler), good)
-        g, _ = grading.grade_one(_written_pdf(), ctx(), ask)
+        g, _ = grading.grade_one(_written_pdf(), ctx(), ask, whole=True)
         assert g.feedback == "עבודה טובה." and len(asked) == 2
         assert "חזרה חלקית" in asked[1]["messages"][0]["content"][-1]["text"]
     ask, asked = _asks(answer(feedback="x"), answer(feedback="x"))
     with pytest.raises(grading.GradingError, match="חזרה חלקית גם"):
-        grading.grade_one(_written_pdf(), ctx(), ask)
+        grading.grade_one(_written_pdf(), ctx(), ask, whole=True)
     assert len(asked) == 2
     for whole in ("עבודה טובה.", "נכון.", ""):                             # short, or none at all: as before, one request
         ask, asked = _asks(answer(feedback=whole))
-        assert grading.grade_one(_written_pdf(), ctx(), ask)[0].feedback == whole and len(asked) == 1
+        assert grading.grade_one(_written_pdf(), ctx(), ask, whole=True)[0].feedback == whole and len(asked) == 1
+    ask, asked = _asks(answer(feedback="x"))                                # not asked for (the current site, the skill): as it always was
+    assert grading.grade_one(_written_pdf(), ctx(), ask)[0].feedback == "x" and len(asked) == 1
 
 
 def test_mistakes_with_no_note_at_all_are_asked_for_again_only_where_every_mistake_gets_a_note():

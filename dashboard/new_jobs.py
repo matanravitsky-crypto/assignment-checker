@@ -85,7 +85,8 @@ def active_ids() -> frozenset[str]:
 
 def sweep_once() -> list[str]:
     """One sweep of the local work folder (rubric/work.py: pages of an assignment nobody touched for 14 days), never
-    under a running job. The folder is `work.root()`: RUBRIC_WORK when it is set, else `~/.rubric-work`."""
+    under a running job. The folder is `work.root()`: RUBRIC_WORK when it is set, else `~/.rubric-work-site`
+    (the site's own: never the rubric-builder skill's `~/.rubric-work`)."""
     return work.sweep(active=active_ids())
 
 

@@ -60,7 +60,7 @@ def test_the_folder_is_under_the_root_of_this_test(work_root):
 
 def test_root_is_the_home_folder_when_nothing_overrides_it(monkeypatch):
     monkeypatch.delenv("RUBRIC_WORK")
-    assert work.root() == work.ROOT and work.ROOT.name == ".rubric-work"
+    assert work.root() == work.ROOT and work.ROOT.name == ".rubric-work-site"   # never the skill's ~/.rubric-work
 
 
 def test_delete_pages_says_whether_there_was_anything(work_root):

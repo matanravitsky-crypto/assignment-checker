@@ -3155,15 +3155,19 @@ def marks_to_page(marks: list[Mark], images: list[PageImage]) -> list[Mark]:
 
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
               crop: bool = CROP_DEFAULT, locate_ask: Ask | None = None,
-              copies: list[str] | None = None, long_page: bool = False, one_page: bool = False) -> tuple[Graded, bytes]:
+              copies: list[str] | None = None, long_page: bool = False, one_page: bool = False,
+              whole: bool = False) -> tuple[Graded, bytes]:
     """locate_ask: מעבר הזום (locate.py), שממקם מחדש כל מלבן על חיתוך מוגדל של העמוד. None = בלי.
     copies: מספרי העבודות שזהות לזו (grades.identical), שאז ציון הקורס שלה 0.
     long_page: כל העבודה הוגשה כדף אחד ארוך (one_long_page). כשהמטלה קבעה long_page = "not_graded" היא לא נבדקת:
-    Claude עדיין קורא אותה (מה הוגש קובע את ציון הקורס), והקוד מאפס את הניקוד ואת הסימונים."""
+    Claude עדיין קורא אותה (מה הוגש קובע את ציון הקורס), והקוד מאפס את הניקוד ואת הסימונים.
+    whole: תשובה שחזרה חלקית מתבקשת שוב (whole_answer). רק ריצות מהממשק החדש מבקשות את זה; בלי זה הבדיקה כמו שתמיד הייתה."""
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
-    raw = whole_answer(ask(build_request(ctx, images, model)), ctx, images, ask, model)
+    raw = ask(build_request(ctx, images, model))
+    if whole:
+        raw = whole_answer(raw, ctx, images, ask, model)
     raw = synced_answer(raw, ctx, images, ask, model)
     raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
@@ -3405,10 +3409,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                      model: str | None = None, parallel: int = DEFAULT_PARALLEL, instructions: str = "",
                      send_solution: bool | None = None, on_progress: Callable[[str, str], None] | None = None,
                      stop: threading.Event | None = None, who: str | None = None,
-                     others: bool = False) -> GradeReport:
+                     others: bool = False, whole: bool = False) -> GradeReport:
     """בודק הגשות של מטלה. numbers=None: כל מה שעוד לא נבדק.
     others: לבדוק גם הגשות שבודק אחר לקח (בדיקה חוזרת של תור הבדיקה הידנית, review_queue). הן נשארות רשומות עליו;
     הציון החדש נכתב בקובץ שלי, ובמיזוג הוא גובר כי הוא האחרון.
+    whole: לבקש שוב תשובה שחזרה חלקית (grade_one). הממשק החדש מבקש; האתר הקיים, `python -m grading` והסקיל לא.
     on_progress(number, "graded"/"failed"/"skipped"/"taken"), כש-"taken" = בודק אחר לקח אותה.
 
     stop: כשהוא מסומן, הגשות שעוד לא נשלחו ל-Claude לא נשלחות (rep.stopped), ואלה שבאמצע מסתיימות ונשמרות.
@@ -3455,7 +3460,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
     require_rubric(ctx)
     try:
         fingerprint = context_fingerprint(assignment_dir)  # once for the run: every note says which material graded it (item 21)
-    except OSError:
+    except Exception:  # noqa: BLE001 - only a stamp in the notes
         fingerprint = ""   # a file that cannot be read now (a OneDrive placeholder, a lock) never fails the run: the notes show as "unknown"
     names = student_names(assignment_dir)  # במחשב בלבד: לא נשלח ל-Claude
     marked = assignment_dir / paths.MARKED
@@ -3481,7 +3486,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         try:
             long_page = one_long_page(files[n], ctx.options["long_page_ratio"])
             g, out = grade_one(pdf, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask, copies=copies.get(n),
-                               long_page=long_page, one_page=page_count(files[n]) == 1)
+                               long_page=long_page, one_page=page_count(files[n]) == 1, whole=whole)
         except Exception as e:
             if is_limit(str(e)):
                 # נגמרה המכסה: עוצרים מיד, לפני שההגשה הבאה נשלחת. העבודה הזו לא "נכשלה", היא עוד לא נבדקה
@@ -3495,7 +3500,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             try:
                 def regrade(flat: bytes) -> tuple[Graded, bytes]:
                     return grade_one(flat, ctx, shared_ask, model, names.get(n), locate_ask=locate_ask,
-                                     copies=copies.get(n), long_page=long_page, one_page=page_count(files[n]) == 1)
+                                     copies=copies.get(n), long_page=long_page, one_page=page_count(files[n]) == 1, whole=whole)
                 g, out = release_check(files[n], pdf, out, g, ctx, regrade=regrade)
             except Exception as e:  # noqa: BLE001 - the check failing never holds a work back; it is written down
                 g.release += [f"הצ'קליסט לא רץ: {e}"]
@@ -3625,14 +3630,14 @@ def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask |
     long_page = one_long_page(files, ctx.options["long_page_ratio"])
     one_page = page_count(files) == 1
     g, out = grade_one(pdf, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
-                       one_page=one_page)
+                       one_page=one_page, whole=True)
     if skipped:
         g.review = " ".join(filter(None, [g.review, f"קבצים שלא נבדקו: {', '.join(skipped)}."]))
     if ctx.options["release_check"]:
         try:
             def regrade(flat: bytes) -> tuple[Graded, bytes]:
                 return grade_one(flat, ctx, ask, model, names, locate_ask=locate_ask, copies=copies, long_page=long_page,
-                                 one_page=one_page)
+                                 one_page=one_page, whole=True)
             g, out = release_check(files, pdf, out, g, ctx, regrade=regrade)
         except Exception as e:  # noqa: BLE001 - as in grade_assignment: the check failing never holds a work back
             g.release += [f"הצ'קליסט לא רץ: {e}"]
