@@ -104,7 +104,10 @@ code { font: 500 .88em var(--font-code); background: var(--sheet-2); border: 1px
 .nav-badge.running { background: none; color: var(--blue); padding: 0; }
 .nav-badge.running svg { width: 16px; height: 16px; }
 
-.sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 14px 8px 0; border-top: 1px solid var(--rule); }
+/* "לממשק החדש": יושב על קו ההפרדה של תחתית התפריט (absolute, 30 פיקסלים ברווח של 36), כך ששום דבר באתר לא זז בגללו */
+#new-site { position: absolute; top: -19px; left: 50%; transform: translateX(-50%); height: 30px; min-height: 0; padding: 0 14px; border-radius: 99px; font-size: 13px; white-space: nowrap; }
+#new-site[hidden] { display: none; }
+.sidebar-foot { position: relative; margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 14px 8px 0; border-top: 1px solid var(--rule); }
 .conn { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); text-decoration: none; padding: 2px 0; }
 .conn em { margin-inline-start: auto; font-style: normal; color: var(--warn); font-weight: 500; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
@@ -1036,7 +1039,7 @@ span.rv-arrow { visibility: hidden; }
 
 /* "סנכרון" בשורה העליונה: קורא מחדש את תיקיית OneDrive, והחלונית שמתחתיו אומרת מה השתנה ומה מצב OneDrive */
 .top-actions { position: relative; }
-#new-site[hidden], .sync-btn[hidden], .sync-pop[hidden] { display: none; }
+.sync-btn[hidden], .sync-pop[hidden] { display: none; }
 .sync-btn svg { width: 16px; height: 16px; }
 .sync-btn.busy svg { animation: spin 1s linear infinite; }
 .sync-pop {
