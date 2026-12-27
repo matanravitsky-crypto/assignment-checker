@@ -212,7 +212,8 @@ def _toc(m: dict, pages: dict | None) -> str:
 _FORMULA = re.compile(r'((?:[א-ת]-)?[("“]*)(\$[^$\n]+\$)([)"”]*[,.:;]*)')
 
 
-_C = "A-Za-z0-9₀-₉⁰¹²³⁴-⁹⁺⁻ᵗ′()=<>≠≤≥+\\-−–·×/∈∉⊆⊂∪∩⇒⇔→|^"      # תווים של נוסחה שנכתבה בלי $...$
+_C = r"^\sא-ת\"“”'׳״.,;:!?…—\u200e\u200f"      # תווים של נוסחה שנכתבה בלי $...$: כל תו שאינו אות עברית, רווח או פיסוק של משפט (לא רשימה סגורה: סימן חדש, כמו ±, לא שובר שורה; אריאל, 2026-12-21)
+_SYM = re.compile(r"[α-ωΑ-Ω∅∞∑∏√ℝℂℕℤℚ⊂⊃⊄⊆⊇⊈∈∉∪∩≠≤≥≈±∓]")      # סימן מתמטי שהופך רצף לנוסחה גם בלי אות לטינית (ℝ³, ∅, ⊄)
 _RUN = re.compile(rf"((?:[א-ת]-)?)([{_C}]+(?:(?:\s*[,;]\s*|\s+)[{_C}]+)*)")
 _RUN_END = re.compile(r"(?:\s+[\-−–]+)?[\s/,;(]*$")
 
@@ -232,11 +233,21 @@ def _auto_runs(text: str) -> tuple[str, list[tuple[str, str]]]:
             lead += 1
         while run.endswith(")") and run.count(")") > run.count("("):   # סוגר שסוגר סוגר עברי שמחוץ לנוסחה נשאר בחוץ, כדי שיתהפך נכון
             run = run[:-1]
-        stripped = m.group(2)[:lead] + run
-        tail = m.group(2)[len(stripped):]
         if lead and head:   # "ל-" שלפני סימן שנחתך: לא צמוד לנוסחה
             return m.group(0)
-        if not run or not (re.search(r"[A-Za-z]", run) or (re.search(r"\d", run) and re.search(r"[^\d\s.,()]", run)) or re.fullmatch(r"[+\-−–·×]{3,}", run)):
+        nxt = m.string[m.end():m.end() + 1]
+        if run.endswith(("-", "–", "−")) and re.match("[א-ת]", nxt):   # "det-ים": המקף שייך לסיומת העברית ולא לנוסחה, ולכן "ים-det" ולא "det-ים" (אריאל, 2026-12-21)
+            run = run[:-1].rstrip()
+        stripped = m.group(2)[:lead] + run
+        tail = m.group(2)[len(stripped):]
+        arrow = re.match(r"([⇒⇔⇐])\s+(\S.*)$", run)
+        if arrow and re.search(r"[א-ת]\s*$", m.string[:m.start() + lead]) and not head:   # "שונים ⇒ A=O": החץ לפני הנוסחה, אחרי מילה עברית, מחוץ לנוסחה. הקורא רואה מימין לשמאל, ולכן ⇒ הופך ל-⇐ (כמו בין שתי מילים עבריות)
+            glyph = _FLIP.get(arrow.group(1), arrow.group(1))
+            run = arrow.group(2)
+            if run and re.search(r"[A-Za-z]", run):
+                found.append((head, run))
+                return f"{m.group(2)[:lead]}{glyph} \x00{len(found) - 1}\x00{tail}"
+        if not run or not (re.search(r"[A-Za-z]", run) or _SYM.search(run) or (re.search(r"\d", run) and re.search(r"[^\d\s.,()]", run)) or re.fullmatch(r"[+\-−–·×]{3,}", run)):
             return m.group(0)
         found.append((head, run))
         return f"{m.group(2)[:lead]}\x00{len(found) - 1}\x00{tail}"
