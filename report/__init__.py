@@ -134,7 +134,7 @@ def view(assignment_dir: Path) -> dict:
     c = st.get("counts") or {}
     edits = _edits.read(Path(assignment_dir))
     return {"ready": bool(c.get("graded")), "graded": c.get("graded") or 0, "submitted": c.get("submitted") or 0,
-            "complete": is_complete(st), "questions": _model.view(st, blocks, edits, _merge.read(Path(assignment_dir))), "options": DEFAULT_OPTIONS,
+            "complete": is_complete(st), "questions": _model.view(st, blocks, edits, _merge.read(Path(assignment_dir)), _sources.report_texts(Path(assignment_dir))), "options": DEFAULT_OPTIONS,
             "saved": saved(assignment_dir), "summary": summary_view(assignment_dir), "edits_info": _edits.info(Path(assignment_dir)) if edits["mistakes"] else None}
 
 
@@ -201,6 +201,7 @@ def generate(assignment_dir: Path, options: dict | None = None, by: str | None =
         raise NothingToReport("אין עמוד פתיחה להפיק" if not opts["summary"] else "אין עדיין הערות בדיקה שאפשר לבנות מהן עמוד פתיחה")
     merges = _merge.ensure(a, st, blocks) if opts["detail"] and opts["mistakes"] else {}   # Claude מאחד הערות שהוא בטוח שהן אותה הערה
     model = _model.build(st, blocks, options, details=details, edits=edits, summary=sm, merges=merges,
+                         report_texts=_sources.report_texts(a),
                          texts=lambda b: _sources.question_text(a, b), solutions=lambda b: _sources.solution_text(a, b),
                          lookup=_sources.sheet_lookup(a))
     data = _pdf.build_pdf(model)

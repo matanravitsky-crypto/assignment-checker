@@ -59,6 +59,38 @@ def _md_letters(cell: str) -> list[str]:
     return re.findall(r"([א-ת])\s*[\d.]+", cell)
 
 
+_ROW_ID = re.compile(r"^[0-9A-Za-zא-ת]+(?:\.[0-9A-Za-zא-ת]+)+$")   # "6א.1", "7.3", "H.11"
+
+
+def report_texts(assignment_dir: Path) -> dict[str, str]:
+    """מזהה שורה במחוון -> הטקסט הקצר שלה לדוח, מהעמודה "לדוח" בטבלאות הטעויות של `פדגוגי/Rubric.md` (הצוות, 2026-12-18).
+    העמודה מזוהה לפי שם הכותרת, ובטבלה שבה היא אחרונה: התא שלה הוא מה שאחרי ה-`|` האחרון, כך ש-`|` בתוך נוסחה בתא אחר לא משבש אותה.
+    בלי קובץ, בלי עמודה כזו (מחוון ישן) או עם תא ריק: אין ערך, והדוח מציג את הניסוח של היום. מזהה שחוזר: הראשון."""
+    path = Path(assignment_dir) / paths.PEDAGOGY[1] / "Rubric.md"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    active = False
+    for line in lines:
+        line = line.strip()
+        if not (line.startswith("|") and line.endswith("|")):
+            active = False
+            continue
+        cells = line[1:-1].split("|")
+        if cells[0].strip() == "מזהה":
+            active = cells[-1].strip() == "לדוח"
+            continue
+        if not active or len(cells) < 2:
+            continue
+        rid = cells[0].strip().replace("`", "").replace("**", "")
+        text = re.sub(r"\s+", " ", cells[-1].replace("`", "").replace("**", "")).strip()
+        if _ROW_ID.match(rid) and text:
+            out.setdefault(rid, text)
+    return out
+
+
 def blocks_from_rubric_md(assignment_dir: Path) -> list[dict]:
     """בלוקים מ-`פדגוגי/Rubric.md` כשאין `rubric.json` (מחוון שנבנה בלי rubric-builder): שורות הטעות של כל סעיף, מהטבלאות
     שבהן המזהה הוא "<שאלה><סעיף>.<מספר>" (9א.1). שורה בלי אות סעיף (16.1) חלה על כל סעיפי השאלה, והסעיפים נלקחים
