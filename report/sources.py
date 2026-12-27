@@ -62,10 +62,11 @@ def _md_letters(cell: str) -> list[str]:
 _ROW_ID = re.compile(r"^[0-9A-Za-zא-ת]+(?:\.[0-9A-Za-zא-ת]+)+$")   # "6א.1", "7.3", "H.11"
 
 
-def report_texts(assignment_dir: Path) -> dict[str, str]:
+def report_texts(assignment_dir: Path, marks: bool = False) -> dict[str, str]:
     """מזהה שורה במחוון -> הטקסט הקצר שלה לדוח, מהעמודה "לדוח" בטבלאות הטעויות של `פדגוגי/Rubric.md` (הצוות, 2026-12-18).
     העמודה מזוהה לפי שם הכותרת, ובטבלה שבה היא אחרונה: התא שלה הוא מה שאחרי ה-`|` האחרון, כך ש-`|` בתוך נוסחה בתא אחר לא משבש אותה.
-    בלי קובץ, בלי עמודה כזו (מחוון ישן) או עם תא ריק: אין ערך, והדוח מציג את הניסוח של היום. מזהה שחוזר: הראשון."""
+    בלי קובץ, בלי עמודה כזו (מחוון ישן) או עם תא ריק: אין ערך, והדוח מציג את הניסוח של היום. מזהה שחוזר: הראשון.
+    `marks`: משאיר את הגרשיים האחוריים שסביב נוסחאות (האתר מציג לפיהם כל נוסחה משמאל לימין)."""
     path = Path(assignment_dir) / paths.PEDAGOGY[1] / "Rubric.md"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -85,7 +86,8 @@ def report_texts(assignment_dir: Path) -> dict[str, str]:
         if not active or len(cells) < 2:
             continue
         rid = cells[0].strip().replace("`", "").replace("**", "")
-        text = re.sub(r"\s+", " ", cells[-1].replace("`", "").replace("**", "")).strip()
+        cell = cells[-1].replace("**", "")
+        text = re.sub(r"\s+", " ", cell if marks else cell.replace("`", "")).strip()
         if _ROW_ID.match(rid) and text:
             out.setdefault(rid, text)
     return out

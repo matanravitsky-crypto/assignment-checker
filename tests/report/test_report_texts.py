@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import report
 from moodle import paths
 from report import model, render, sources
 
@@ -80,3 +81,18 @@ def test_arrow_after_a_hebrew_word_leaves_the_formula_and_turns():
 
 def test_a_reference_to_another_section_leaves_no_orphan_word():
     assert model.condense(model._display("10ג.1: כמו 10ב; הגורם 1/10 חסר, או טעות סימן/איבר בהופכית")) == "הגורם 1/10 חסר, או טעות סימן/איבר בהופכית"
+
+
+def test_the_site_gets_the_short_text_and_the_saved_statistics_stay_as_they_were(tmp_path):
+    a = _assignment(tmp_path, RUBRIC.replace('בלי מטריצה מפורשת', 'בלי `A=O`'))
+    st = _stats()
+    got = report.with_short_texts(st, a)
+    texts = [m["text"] for m in got["per_question"][0]["mistakes"]]
+    assert texts[0] == 'נכתב "קיימת" בלי `A=O`'                                  # באתר הגרשיים נשארים, לתצוגה משמאל לימין
+    assert texts[2].startswith("7.5:") and got["short_texts"]["7.3"] == texts[0]
+    assert st == _stats()                                                        # העותק השמור לא השתנה
+
+
+def test_statistics_without_the_column_are_unchanged(tmp_path):
+    st = _stats()
+    assert report.with_short_texts(st, tmp_path / "missing") is st

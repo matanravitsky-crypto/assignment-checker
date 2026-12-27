@@ -1038,7 +1038,7 @@ def stats_view(root: Path, course: str | None = None) -> list[dict]:
         if course and not paths.is_course(a, course):
             continue
         try:  # מטלה שהתיקיות שלה לא השתנו: מה שכבר נקרא (_memo). הקריאה של הכול לקחה 35 שניות בכל טעינה של האתר
-            out.append(_memo("stats", a, lambda a=a: stats.read(a)))
+            out.append(report.with_short_texts(_memo("stats", a, lambda a=a: stats.read(a)), a))   # ניסוח הטעות: עמודת "לדוח" במחוון
         except Exception as e:  # noqa: BLE001
             out.append({"key": stats.compute.assignment_key(paths.course_id_of(a), a.name), "course": paths.course_id_of(a),
                         "folder": a.name, "slot": stats.compute.slot(a.name), "error": str(e)})

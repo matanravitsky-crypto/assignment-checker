@@ -30,7 +30,7 @@ function statsDetail(A, E) {
       <td class="num">${q.unsure ? `<span class="st-warn">${q.unsure}</span>` : "0"}</td></tr>`).join("");
   const all = NM.topMistakes(E), top = all.slice(0, 15), most2 = top[0] ? top[0].count : 1;
   const qOf = (i) => { const q = (E.per_question || []).find((x) => x.index === i); return q ? q.label || `שאלה ${i}` : `שאלה ${i}`; };
-  const mk = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row"><span class="mk-text"><b>${pretty(m.text)}</b><small>${esc(qOf(m.q))}</small></span>
+  const mk = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row"><span class="mk-text"><b>${pretty(m.text).replace(/`([^`]+)`/g, '<bdi dir="ltr">$1</bdi>')}</b><small>${esc(qOf(m.q))}</small></span>
       <span class="track"><i style="width:${(m.count / most2) * 100}%"></i></span><span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
     ${all.length > top.length ? `<p class="hint">ועוד ${all.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
   return `<div class="stat-row">${tiles}</div>
