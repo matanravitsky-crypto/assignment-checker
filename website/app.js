@@ -1952,6 +1952,8 @@
     const id = /^\s*((?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?)\s*(?::|$)/.exec(text);
     return (id && short && short[id[1]]) || text;
   };
+  // בשורה של טעות מספר לבדו ("2ב") לא ברור: "שאלה 2ב"
+  const asQuestion = (label) => (/^\d/.test(label) ? `שאלה ${label}` : label);
   function mistakesHTML(A, short) {
     const list = mistakeStats(A);
     if (!list.length) return `<p class="muted empty-line">יופיע אחרי שיהיו עבודות בדוקות. Claude רושם לכל שאלה את סוגי הטעויות, ומכאן הרשימה.</p>`;
@@ -1960,7 +1962,7 @@
       const k = `${m.q}|${m.text}`, open = state.mistakeOpen === k;
       return `<li class="${open ? "open" : ""}">
         <button class="mk-row" data-mistake="${esc(k)}" aria-expanded="${open}">
-          <span class="mk-text"><b>${mistakeText(shortMistake(m.text, short))}</b><small>${esc((qs[m.q]?.req && window.RubricPoints.shortName(qs[m.q].req)) || `שאלה ${m.q + 1}`)}${m.ded > 0 ? ` · בדרך כלל −${fmt(m.ded)}` : ""}</small></span>
+          <span class="mk-text"><b>${mistakeText(shortMistake(m.text, short))}</b><small>${esc(asQuestion((qs[m.q]?.req && window.RubricPoints.shortName(qs[m.q].req)) || `שאלה ${m.q + 1}`))}${m.ded > 0 ? ` · בדרך כלל −${fmt(m.ded)}` : ""}</small></span>
           <span class="track"><i style="width:${(m.count / most) * 100}%"></i></span>
           <span class="mk-n num">${m.count}<small>${m.pct}%</small></span>
         </button>
@@ -2985,7 +2987,7 @@
           ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, "ציונים שאדם אישר")}
         </div>
         ${qs ? `<ol class="sq-list" aria-label="הצלחה לפי שאלה">${qs}</ol>` : ""}
-        ${top.length ? `<p class="hint">הטעויות הנפוצות: ${top.map((m) => `${mistakeText(m.text)} <small class="num">(${esc(m.ql)}, ${m.count})</small>`).join(" · ")}</p>` : ""}
+        ${top.length ? `<p class="hint">הטעויות הנפוצות: ${top.map((m) => `${mistakeText(m.text)} <small class="num">(${esc(asQuestion(m.ql))}, ${m.count})</small>`).join(" · ")}</p>` : ""}
       </div>
     </section>`;
   }
@@ -3080,7 +3082,7 @@
     const hardest = S.per_question.filter((q) => q.success_pct != null).sort((a, b) => a.success_pct - b.success_pct)[0];
     const live = cur() && `${cur().courseFolder}/Assignment ${cur().n - 1}` === S.key && mistakeStats(cur()).length ? cur() : null;
     const mkList = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row">
-        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(m.ql)}${m.in_rubric ? " · במחוון" : ""}${m.deduction > 0 ? ` · בדרך כלל −${fmt(m.deduction)}` : ""}</small></span>
+        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(asQuestion(m.ql))}${m.in_rubric ? " · במחוון" : ""}${m.deduction > 0 ? ` · בדרך כלל −${fmt(m.deduction)}` : ""}</small></span>
         <span class="track"><i style="width:${(m.count / mostM) * 100}%"></i></span>
         <span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
       ${mistakes.length > top.length ? `<p class="hint">ועוד ${mistakes.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
