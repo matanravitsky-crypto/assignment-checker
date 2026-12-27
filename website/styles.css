@@ -822,7 +822,7 @@ a.chip { text-decoration: none; }
 .mk-row:hover { background: var(--sheet-2); }
 .mk-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 .mk-text b { font-weight: 600; font-size: 14.5px; }
-.mk-text small { color: var(--ink-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-text small { color: var(--ink-3); font-size: 12.5px; }
 .mk-row .track i { background: var(--red); }
 .mk-n { display: flex; flex-direction: column; align-items: flex-end; font: 700 17px/1.1 var(--font-display); }
 .mk-n small { font: 500 12px var(--font-ui); color: var(--ink-3); }

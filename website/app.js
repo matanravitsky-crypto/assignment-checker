@@ -1952,21 +1952,37 @@
     const id = /^\s*((?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?)\s*(?::|$)/.exec(text);
     return (id && short && short[id[1]]) || text;
   };
-  // בשורה של טעות מספר לבדו ("2ב") לא ברור: "שאלה 2ב"
-  const asQuestion = (label) => (/^\d/.test(label) ? `שאלה ${label}` : label);
+  // בטבלת הטעויות הנפוצות: שורה אחת לכל סוג טעות, גם כשהוא בכמה שאלות. המספר הוא מקרים: עבודה שטעתה בשתי שאלות נספרת פעמיים
+  const mergeMistakes = (rows) => {
+    const byText = new Map();
+    rows.forEach((m) => byText.set(m.text, [...(byText.get(m.text) || []), m]));
+    return [...byText].map(([text, parts]) => {
+      parts.sort((a, b) => a.q - b.q);
+      return { text, parts, q: parts[0].q, count: parts.reduce((n, m) => n + m.count, 0) };
+    }).sort((a, b) => b.count - a.count || a.q - b.q);
+  };
+  // "שאלה 2ב" / "שאלות 6א, 6ג, 10": מספר לבדו ("2ב") לא ברור
+  const questionsOf = (labels) => {
+    const names = [...new Set(labels.map((l) => l.replace(/^שאלה\s+/, "")))];
+    return names.every((n) => /^\d/.test(n)) ? `${names.length > 1 ? "שאלות" : "שאלה"} ${names.join(", ")}` : [...new Set(labels)].join(", ");
+  };
+  // "בדרך כלל −X" רק כשזה אותו ניכוי בכל השאלות
+  const sameDeduction = (values) => (values[0] > 0 && values.every((v) => v === values[0]) ? values[0] : null);
   function mistakesHTML(A, short) {
-    const list = mistakeStats(A);
+    const list = mergeMistakes(mistakeStats(A).map((m) => ({ ...m, text: shortMistake(m.text, short) })));
     if (!list.length) return `<p class="muted empty-line">יופיע אחרי שיהיו עבודות בדוקות. Claude רושם לכל שאלה את סוגי הטעויות, ומכאן הרשימה.</p>`;
     const qs = rubric().questions, top = list.slice(0, 10), most = top[0].count;
+    const label = (m) => (qs[m.q]?.req && window.RubricPoints.shortName(qs[m.q].req)) || `שאלה ${m.q + 1}`;
     return `<ol class="mk-list">${top.map((m) => {
-      const k = `${m.q}|${m.text}`, open = state.mistakeOpen === k;
+      const k = m.text, open = state.mistakeOpen === k;
+      const ded = sameDeduction(m.parts.map((x) => x.ded)), ids = [...new Set(m.parts.flatMap((x) => x.ids))];
       return `<li class="${open ? "open" : ""}">
         <button class="mk-row" data-mistake="${esc(k)}" aria-expanded="${open}">
-          <span class="mk-text"><b>${mistakeText(shortMistake(m.text, short))}</b><small>${esc(asQuestion((qs[m.q]?.req && window.RubricPoints.shortName(qs[m.q].req)) || `שאלה ${m.q + 1}`))}${m.ded > 0 ? ` · בדרך כלל −${fmt(m.ded)}` : ""}</small></span>
+          <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map(label)))}${ded != null ? ` · בדרך כלל −${fmt(ded)}` : ""}</small></span>
           <span class="track"><i style="width:${(m.count / most) * 100}%"></i></span>
-          <span class="mk-n num">${m.count}<small>${m.pct}%</small></span>
+          <span class="mk-n num">${m.count}<small>מקרים</small></span>
         </button>
-        ${open ? `<div class="mk-works">${m.ids.map((id) => `<button class="work-tile mini" data-open="${id}" title="פתח את עבודה ${id}"><b class="num">${id}</b></button>`).join("")}</div>` : ""}
+        ${open ? `<div class="mk-works">${ids.map((id) => `<button class="work-tile mini" data-open="${id}" title="פתח את עבודה ${id}"><b class="num">${id}</b></button>`).join("")}</div>` : ""}
       </li>`;
     }).join("")}</ol>
     ${list.length > top.length ? `<p class="hint">ועוד ${list.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}`;
@@ -2971,7 +2987,7 @@
     const qs = S.per_question.map((q) => `<li><span class="sq-l">${esc(qName(q))}</span>
         <span class="track">${successBar(q.success_pct)}</span><b class="num">${pctCell(q.success_pct)}</b>
         <small class="muted">${q.mistakes[0] ? mistakeText(q.mistakes[0].text) : ""}</small></li>`).join("");
-    const top = S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) }))).sort((a, b) => b.count - a.count).slice(0, 3);
+    const top = mergeMistakes(S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) })))).slice(0, 3);
     return `<section class="panel a-stats" aria-label="הסטטיסטיקה של המטלה">
       <div class="panel-head"><h3>הסטטיסטיקה של המטלה</h3>
         <span class="meta">ממסד הנתונים בדרייב · חושב ${when(S.computed_at)}</span>
@@ -2987,7 +3003,7 @@
           ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, "ציונים שאדם אישר")}
         </div>
         ${qs ? `<ol class="sq-list" aria-label="הצלחה לפי שאלה">${qs}</ol>` : ""}
-        ${top.length ? `<p class="hint">הטעויות הנפוצות: ${top.map((m) => `${mistakeText(m.text)} <small class="num">(${esc(asQuestion(m.ql))}, ${m.count})</small>`).join(" · ")}</p>` : ""}
+        ${top.length ? `<p class="hint">הטעויות הנפוצות: ${top.map((m) => `${mistakeText(m.text)} <small class="num">(${esc(questionsOf(m.parts.map((x) => x.ql)))}, ${m.count} מקרים)</small>`).join(" · ")}</p>` : ""}
       </div>
     </section>`;
   }
@@ -3077,14 +3093,14 @@
         <td>${top ? `${mistakeText(top.text)} <small class="muted num">(${top.count}, ${top.pct}%)</small>` : `<span class="muted">—</span>`}</td>
       </tr>`;
     }).join("");
-    const mistakes = S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) }))).sort((a, b) => b.count - a.count || a.q - b.q);
+    const mistakes = mergeMistakes(S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) }))));
     const top = mistakes.slice(0, 15), mostM = top[0]?.count || 1;
     const hardest = S.per_question.filter((q) => q.success_pct != null).sort((a, b) => a.success_pct - b.success_pct)[0];
     const live = cur() && `${cur().courseFolder}/Assignment ${cur().n - 1}` === S.key && mistakeStats(cur()).length ? cur() : null;
     const mkList = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row">
-        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(asQuestion(m.ql))}${m.in_rubric ? " · במחוון" : ""}${m.deduction > 0 ? ` · בדרך כלל −${fmt(m.deduction)}` : ""}</small></span>
+        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map((x) => x.ql)))}${m.parts.some((x) => x.in_rubric) ? " · במחוון" : ""}${sameDeduction(m.parts.map((x) => x.deduction)) != null ? ` · בדרך כלל −${fmt(sameDeduction(m.parts.map((x) => x.deduction)))}` : ""}</small></span>
         <span class="track"><i style="width:${(m.count / mostM) * 100}%"></i></span>
-        <span class="mk-n num">${m.count}<small>${m.pct}%</small></span></div></li>`).join("")}</ol>
+        <span class="mk-n num">${m.count}<small>מקרים</small></span></div></li>`).join("")}</ol>
       ${mistakes.length > top.length ? `<p class="hint">ועוד ${mistakes.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
     return `<section class="st-detail" aria-live="polite">
       <div class="page-head st-detail-head"><div><h2>${esc(S.title || `הגשה ${S.slot}`)}</h2><p class="muted">${esc(course)}${S.moodle_id ? ` · מזהה מודל ${esc(S.moodle_id)}` : ""} · חושב ${when(S.computed_at)}${S.computed_by ? ` על ידי ${esc(S.computed_by)}` : ""}</p></div>
