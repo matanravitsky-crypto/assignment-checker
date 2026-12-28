@@ -32,10 +32,18 @@ export const histBars = (S) => {
   const H = ((S.grade || {}).histogram) || { bins: [], counts: [] }, max = Number(S.max_grade) || 0;
   return H.bins.map((b, i) => ({ from: b.from, to: b.to, count: H.counts[i] || 0, low: b.to <= 0.6 * max }));
 };
-// the common mistakes of every question together, most common first (then the question), at most n
+// the common mistakes of the assignment, one row per kind: the same wording in several questions is one row, with the
+// questions it was made in. The count is cases (a work that made it in two questions counts twice). Most common first
+// (then the question), at most n
 export const topMistakes = (S, n) => {
-  const all = ((S && S.per_question) || []).flatMap((q) => (q.mistakes || []).map((m) => ({ text: m.text, q: q.index, count: m.count, pct: m.pct })))
-    .sort((a, b) => b.count - a.count || a.q - b.q);
+  const byText = new Map();
+  ((S && S.per_question) || []).forEach((q) => (q.mistakes || []).forEach((m) => {
+    const e = byText.get(m.text) || { text: m.text, qs: [], count: 0 };
+    if (!e.qs.includes(q.index)) e.qs.push(q.index);
+    e.count += m.count;
+    byText.set(m.text, e);
+  }));
+  const all = [...byText.values()].map((e) => ({ ...e, qs: e.qs.sort((a, b) => a - b) })).sort((a, b) => b.count - a.count || a.qs[0] - b.qs[0]);
   return n == null ? all : all.slice(0, n);
 };
 const halfOf = (x) => Math.round(x * 2) / 2;

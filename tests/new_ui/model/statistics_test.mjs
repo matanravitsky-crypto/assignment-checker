@@ -64,13 +64,17 @@ test("histBars: from, to, count; bins up to 60 out of 100 are low", () => {
   const sixty = NM.histBars(statEntry("c", "Assignment 0", { max_grade: 60 }));   // the line follows the assignment's maximum: 36, so 20-40 is not low
   assert.deepStrictEqual(sixty.map((x) => x.low), [true, false, false, false, false]);
 });
-test("topMistakes: by count, then question, at most n, with the question and the share", () => {
+test("topMistakes: by count, then question, at most n, with the questions of each kind", () => {
   const S = statEntry("c", "Assignment 0");
   assert.deepStrictEqual(NM.topMistakes(S, 15), [
-    { text: "טעות חישוב", q: 1, count: 9, pct: 38 }, { text: "חסר נימוק", q: 2, count: 9, pct: 38 },
-    { text: "שכחו להוכיח", q: 1, count: 5, pct: 21 }]);
+    { text: "טעות חישוב", qs: [1], count: 9 }, { text: "חסר נימוק", qs: [2], count: 9 },
+    { text: "שכחו להוכיח", qs: [1], count: 5 }]);
   assert.deepStrictEqual(NM.topMistakes(S, 2).map((x) => x.text), ["טעות חישוב", "חסר נימוק"]);
   assert.deepStrictEqual(NM.topMistakes({ per_question: [] }, 15), []);
+});
+test("topMistakes: the same wording in several questions is one row, counted in cases", () => {
+  const S = { per_question: [{ index: 2, mistakes: [{ text: "כתיב", count: 4 }] }, { index: 1, mistakes: [{ text: "כתיב", count: 3 }, { text: "חישוב", count: 5 }] }] };
+  assert.deepStrictEqual(NM.topMistakes(S), [{ text: "כתיב", qs: [1, 2], count: 7 }, { text: "חישוב", qs: [1], count: 5 }]);
 });
 
 await run();

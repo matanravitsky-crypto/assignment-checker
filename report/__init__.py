@@ -32,7 +32,7 @@ from . import tex as _tex
 INTERFACE = {
     "": ["view", "generate", "saved", "saved_pdf", "is_complete", "filename", "DEFAULT_OPTIONS",
          "NothingToReport", "NoBrowser", "PdfFailed", "save_edits", "summary_view", "save_summary", "suggest_summary",
-         "reference", "save_reference_edit", "REFERENCE_FIELDS", "ask_claude"],
+         "reference", "save_reference_edit", "REFERENCE_FIELDS", "ask_claude", "with_short_texts"],
 }
 
 DEFAULT_OPTIONS = _model.DEFAULT_OPTIONS
@@ -40,6 +40,20 @@ REFERENCE_FIELDS = _reference_edits.FIELDS
 NothingToReport = _model.NothingToReport
 NoBrowser = _pdf.NoBrowser
 PdfFailed = _pdf.PdfFailed
+
+
+def with_short_texts(st: dict, assignment_dir: Path) -> dict:
+    """הסטטיסטיקה של מטלה לתצוגה באתר: ניסוח של טעות שמתחיל במזהה שיש לו טקסט קצר בעמודת "לדוח" מוחלף בו, ו-`short_texts`
+    (מזהה -> טקסט) מצורף לרשימה שהאתר מחשב בעצמו. מחזיר עותק: הסטטיסטיקה השמורה לא משתנה. בלי עמודה: `st` כמו שהוא."""
+    short = _sources.report_texts(Path(assignment_dir), marks=True)
+    if not short or not st.get("per_question"):
+        return st
+
+    def one(m: dict) -> dict:
+        rid = _model._rule_id(m.get("text"))
+        return {**m, "text": short[rid]} if rid in short else m
+    return {**st, "short_texts": short,
+            "per_question": [{**q, "mistakes": [one(m) for m in q.get("mistakes") or []]} for q in st["per_question"]]}
 
 
 def _inputs(assignment_dir: Path, st: dict | None = None) -> tuple[dict, list[dict], dict]:
