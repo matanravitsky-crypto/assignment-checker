@@ -16,7 +16,7 @@ INTERFACE = {
     "reviewed": "*", "course_settings": "*",
     # the pull
     "console_script": ["build", "build_upload", "since_ms", "grading_url"],
-    "ingest": ["ingest", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
+    "ingest": ["ingest", "keep_downloads", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "INCOMPLETE", "LIST",
                "NO_FOLDERS"],
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],
