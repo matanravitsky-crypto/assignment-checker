@@ -587,9 +587,7 @@ def test_pull_in_parts_keeps_every_number_and_adds_the_new_student(root, monkeyp
     # the download is kept on this computer only, never in the shared folder; the shared folder logs the pull
     old = f"{paths.DOWNLOAD_PREFIX} 2026-10-21 16-28.zip"  # the fixture's, from before downloads stayed local
     assert [p.name for p in (root / COURSE / HW).iterdir() if p.name.startswith(paths.DOWNLOAD_PREFIX)] == [old]
-    backup = tmp_path / "Moodle originals" / paths.BACKUP / COURSE / HW
-    kept = [p for p in backup.iterdir() if p.is_dir() and p.name.startswith(paths.DOWNLOAD_PREFIX)]
-    assert len(kept) == 1 and sorted(p.name for p in kept[0].iterdir()) == ["part 001.zip", "part 002.zip", "parts.json"]
+    assert not (tmp_path / "Moodle originals" / paths.BACKUP / COURSE / HW).exists()  # deleted once the pull ended well
     log = (root / COURSE / HW / paths.PULL_LOG).read_text(encoding="utf-8-sig").splitlines()
     assert log[0] == "pulled_at,by,students,new,files,parts,partial" and log[-1].split(",")[2:] == ["4", "1", "4", "2", ""]
     assert list(ingest.downloads_dir().iterdir()) == []  # every part was taken

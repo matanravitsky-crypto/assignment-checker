@@ -320,6 +320,7 @@ def test_ingest_takes_several_zips_downloaded_by_hand_and_numbers_once(tmp_path,
     """Three pages of the grading table, downloaded one by one; a student who is on two pages (the table moved
     between downloads) is numbered once. All three ZIPs are kept together, and the next pull keeps every number."""
     _seven_zip_or_skip()
+    monkeypatch.setenv("KEEP_DOWNLOADS", "on")
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("ASSIGNMENT_WORK", str(tmp_path / "work"))
     downloads = tmp_path / "Downloads"

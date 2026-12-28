@@ -123,9 +123,21 @@ def test_eight_pulls_in_a_row_overwrite_nothing(data, seed):
         assert not list(data.iterdir()), "something was left in Downloads"
         assert not [p for p in folder().rglob("*") if p.name.endswith(".tmp") or "(previous)" in p.name]
     assert not [p for p in folder().iterdir() if p.name.startswith(paths.DOWNLOAD_PREFIX)], "a download in OneDrive"
+    assert not paths.backup_dir(folder()).exists(), "the download of a pull that ended well stayed on the computer"
+    assert len(ingest.pulls(folder())) == 8  # every pull is in the shared folder's log
+
+
+def test_a_computer_that_asks_keeps_every_download(data, monkeypatch):
+    """KEEP_DOWNLOADS=on: as every computer did until 2026-12-28. A download kept in the same second as another gets
+    its own name, a ZIP and a folder of parts alike."""
+    monkeypatch.setenv("KEEP_DOWNLOADS", "on")
+    moodle = Moodle(data, 4)
+    for round_no in range(1, 9):
+        if round_no > 1:
+            moodle.change()
+        ingest.ingest(MID, moodle.download(in_parts=round_no % 2 == 0), COURSE, NAME)
     kept = [p for p in paths.backup_dir(folder()).iterdir() if p.name.startswith(paths.DOWNLOAD_PREFIX)]
     assert len(kept) == 8, "a download kept in the same minute as another overwrote it"
-    assert len(ingest.pulls(folder())) == 8  # every pull is in the shared folder's log
 
 
 def test_a_pull_that_fails_halfway_loses_nothing(data, monkeypatch):
@@ -149,6 +161,8 @@ def test_a_pull_that_fails_halfway_loses_nothing(data, monkeypatch):
     monkeypatch.setattr(anonymize.shutil, "copy2", copy_fails_at_the_third)
     with pytest.raises(PermissionError):
         ingest.ingest(MID, moodle.download(False), COURSE, NAME)
+    # the first pull ended well and its download is gone; the failed one keeps its download on this computer
+    assert len([p for p in paths.backup_dir(folder()).iterdir() if p.name.startswith(paths.DOWNLOAD_PREFIX)]) == 1
     # right after: the key as it was, and every file either as it was or the new one, none half written
     assert key() == before
     assert sorted(p.name for p in (folder() / paths.TO_GRADE).iterdir()) == sorted(files_before)

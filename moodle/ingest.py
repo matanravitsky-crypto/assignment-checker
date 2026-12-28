@@ -18,7 +18,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from moodle import anonymize, guide, lock, paths, pull_check
+from moodle import anonymize, guide, lock, paths, pull_check, settings
 from . import atomic
 
 SEVEN_ZIP_PATHS = [r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe",
@@ -356,8 +356,9 @@ def ingest(assignment_id: str, zip_path: Path | list[Path] | None = None,
     target = assignment_folder(assignment_id, first, course, name)
     anonymize.check_key(target)  # before anything moves: a broken key must leave the folder as it is
 
-    # Keep every download: a later one (after the due date) must not erase the first, even a minute later. Parts go
-    # together in a folder. On this computer only, never in the shared folder (names; GBs)
+    # The download moves out of Downloads to this computer's work folder (never the shared folder: names; GBs), each
+    # under its own stamp, parts together in a folder. A pull that fails leaves it there; one that ends well deletes
+    # it (drop_download)
     backup = paths.backup_dir(target)
     backup.mkdir(parents=True, exist_ok=True)
     stamp = _free_stamp(backup)
@@ -373,9 +374,9 @@ def ingest(assignment_id: str, zip_path: Path | list[Path] | None = None,
             shutil.move(first, kept_dir / "parts.json")
         zips = moved
     else:
-        kept = backup / f"{paths.DOWNLOAD_PREFIX} {stamp}.zip"
-        shutil.move(first, kept)
-        zips = [kept]
+        kept_zip = backup / f"{paths.DOWNLOAD_PREFIX} {stamp}.zip"
+        shutil.move(first, kept_zip)
+        zips = [kept_zip]
 
     original = paths.original_dir(target)
     if original.exists():
@@ -404,7 +405,34 @@ def ingest(assignment_id: str, zip_path: Path | list[Path] | None = None,
     pull_check.write_report(target, pull_check.read(target) or result)
     log_pull(target, rows, before, len(zips), partial=partial_of(first, kept_dir / "parts.json" if in_parts else None))
     guide.write_guides(paths.data_dir())
+    drop_download(kept_dir or zips[0])
     return rows
+
+
+def keep_downloads() -> bool:
+    """KEEP_DOWNLOADS=on in .env: this computer keeps every download after its pull, as all did until 2026-12-28."""
+    return settings.get("KEEP_DOWNLOADS", "off").lower() in ("on", "1", "yes", "true")
+
+
+def drop_download(download: Path) -> bool:
+    """Deletes the download of a pull that ended well (Ori, 2026-12-28: 2-3 GB a pull stayed on the puller's computer
+    for good, a second copy of what is already numbered in the shared folder and extracted in the work folder). Called
+    only after the pull's check held, the key was written and the pull was logged: a pull that fails keeps its download.
+    Never fails a pull: a file that cannot be deleted (open elsewhere) stays. True when it is gone."""
+    if keep_downloads():
+        return False
+    try:
+        if download.is_dir():
+            remove_tree(download)
+        else:
+            download.unlink()
+        for folder in (download.parent, *download.parent.parents):  # the empty folders that held only it
+            if folder.name == paths.BACKUP or any(folder.iterdir()):
+                break
+            folder.rmdir()
+    except OSError:
+        pass
+    return not download.exists()
 
 
 def _read_list(path: Path) -> dict:
@@ -431,7 +459,7 @@ def _log_unchanged(assignment_id: str, list_path: Path, course: str | None, name
     anonymize.check_key(target)
     backup = paths.backup_dir(target)
     backup.mkdir(parents=True, exist_ok=True)
-    shutil.move(list_path, backup / f"{paths.DOWNLOAD_PREFIX} {_free_stamp(backup)} (no changes).json")
+    drop_download(Path(shutil.move(list_path, backup / f"{paths.DOWNLOAD_PREFIX} {_free_stamp(backup)} (no changes).json")))
     rows = anonymize.existing_rows(target)
     files = pull_check.snapshot(target / paths.TO_GRADE, anonymize.is_numbered)
     pull_check.write(target, {"by": lock.me(), "ok": True, "nothing_changed": True,
