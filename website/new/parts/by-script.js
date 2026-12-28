@@ -49,9 +49,11 @@ export async function copyText(text) {
   }
 }
 // what to do on Moodle's page, step by step (website/app.js PASTE_STEPS, UPLOAD_PASTE_STEPS)
+// Chrome's keys: a Mac has no F12 for the developer tools (Option+Cmd+J opens the Console itself), and pastes with Cmd+V
+const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "");
 const pasteSteps = (third) => `<ol class="paste-steps">
-    <li>בלשונית של מודל שנפתחה: לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>.</li>
-    <li>מדביקים (<kbd>Ctrl</kbd>+<kbd>V</kbd>) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
+    <li>בלשונית של מודל שנפתחה: ${IS_MAC ? "לוחצים <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>J</kbd>. נפתחת הלשונית <b>Console</b>." : "לוחצים <kbd>F12</kbd> ובוחרים בלשונית <b>Console</b>."}</li>
+    <li>מדביקים (${IS_MAC ? "<kbd>Cmd</kbd>+<kbd>V</kbd>" : "<kbd>Ctrl</kbd>+<kbd>V</kbd>"}) ולוחצים <kbd>Enter</kbd>. בפעם הראשונה Chrome מבקש להקליד <span class="ltr">allow pasting</span> ואז <kbd>Enter</kbd>, ומדביקים שוב.</li>
     <li>${third}</li>
     <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
   </ol>`;
