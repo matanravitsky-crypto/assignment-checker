@@ -82,6 +82,7 @@
     loading: false,
     pullScript: null,  // הסקריפט להדבקה ב-console של מודל, אחרי "משוך": { assignmentId, script, url, full, limit, started }
     pullPick: null,  // מזהה המטלה שחלונית "כמה הגשות למשוך" פתוחה בה
+    pullBelow: false,  // "משוך" נלחץ בכפתור שליד שדה הקישור (ולא בראש העמוד): הסקריפט וההתקדמות נפתחים מתחתיו
     pullLimit: 0,  // כמה הגשות למשוך (0 = את כולן). לא נשמר בין ביקורים: הגבלה ששכחו הייתה מפתיעה את המשיכה הבאה
     teamCount: store.get("teamCount", 20),  // כמה עבודות פנויות לוקחים בלחיצה אחת
     gradePick: null,  // assignmentId שהחלונית "כמה לבדוק" של כפתור הבדיקה פתוחה בו
@@ -583,7 +584,7 @@
           ${stageButton(stage, { big: true })}
         </div>
       </section>
-      ${stage === "pull" ? `${readyPanelHTML("pull")}${pullBarHTML()}` : ""}
+      ${stage === "pull" ? `${readyPanelHTML("pull")}${pullBelow() ? "" : pullBarHTML()}` : ""}
       ${runStepsHTML(stage)}`;
   }
 
@@ -646,6 +647,11 @@
       <li>אם Chrome שואל אם לאפשר לאתר להוריד כמה קבצים: מאשרים.</li>
       <li>פס בראש העמוד של מודל מראה את ההתקדמות. לא סוגרים את הלשונית עד שהוא ירוק. כאן הכול ממשיך לבד.</li>
     </ol>`;
+  // איפה נפתחים הסקריפט וההתקדמות (אורי, 2026-12-28: "לחצתי והכול נפתח מתחתיי"): מי שלחץ "משוך" בכפתור שליד שדה
+  // הקישור, בתחתית העמוד של מטלה שעוד אין בה הגשות, רואה אותם מתחת לכפתור הזה. עד אז הם נפתחו רק בראש העמוד,
+  // מחוץ למסך, ונראה שהלחיצה לא עשתה כלום. מי שלחץ בכפתור שבראש העמוד רואה אותם שם, כמו קודם
+  const pullBelow = () => state.pullBelow && route() === "/pull" && state.tab.pull === "list" && !!cur() && !info(cur()).subs.length;
+  const showPullPanel = () => requestAnimationFrame(() => $(".pull-script, .pull-progress:not(.compact)")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   function pullScriptHTML() {
     const A = cur(), s = state.pullScript;
     if (!A || !s || s.assignmentId !== A.id || s.started) return "";
@@ -809,9 +815,10 @@
       ? `${esc(A.title)} עוד לא נמשכה. בפעם הראשונה המערכת צריכה לדעת איזו מטלה במודל זו: מדביקים כאן את הקישור לעמוד המטלה. מהפעם הבאה הוא כבר שמור.`
       : "";
     // מה עושים, בשלוש שורות: מי שנכנס בפעם הראשונה צריך לדעת רק את זה
+    const byScript = !!LOCAL.health?.pullByScript;  // Claude לא פותח את מודל: האדם מדביק סקריפט בעמוד ההגשות
     const how = `<ol class="how-to">
-        <li>כרום פתוח, עם התוסף Claude in Chrome. ההתחברות למודל קורית לבד</li>
-        <li>לוחצים "משוך הגשות" פעם אחת${A.empty ? ", אחרי שהדבקתם את הקישור" : ""}</li>
+        <li>${byScript ? "כרום פתוח ומחובר למודל" : "כרום פתוח, עם התוסף Claude in Chrome. ההתחברות למודל קורית לבד"}</li>
+        <li>לוחצים "משוך הגשות" פעם אחת${A.empty ? ", אחרי שהדבקתם את הקישור" : ""}${byScript ? ". ההוראות והסקריפט נפתחים כאן למטה" : ""}</li>
         <li>מחכים לבר: הוא מראה כמה נשאר. ההגשות נכנסות לתיקייה המשותפת ומופיעות כאן לכל הצוות</li>
       </ol>`;
     return `<div class="empty"><strong>עוד אין הגשות במטלה הזו</strong>${lead}${how}${idField}
@@ -1266,6 +1273,7 @@
       state.pullScript = { ...s, assignmentId: A.id, full, limit, started: false };
       if (route() !== "/pull") location.hash = "#/pull";
       render();
+      showPullPanel();
     } catch (e) {
       toast(e.message, ICON.warn);
     }
@@ -1400,7 +1408,7 @@
 
   function pullList() {
     const A = cur(), I = info(A);
-    if (!I.subs.length) return `${pullReportHTML()}<section class="panel">${emptyPulled()}</section>`;
+    if (!I.subs.length) return `${pullReportHTML()}<section class="panel">${emptyPulled()}</section>${pullBelow() ? pullBarHTML() : ""}`;
     const rows = I.subs.filter((s) => matches(s, state.query.pull)).sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
     return `${pullReportHTML()}
       <section class="panel">
@@ -3385,7 +3393,11 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     const runBtn = t.closest("[data-run]");
-    if (runBtn) { runStage(runBtn.dataset.run); return; }
+    if (runBtn) {
+      if (runBtn.dataset.run === "pull") state.pullBelow = !!runBtn.closest(".empty");
+      runStage(runBtn.dataset.run);
+      return;
+    }
     const pChip = t.closest("[data-pull-chip]");
     if (pChip) { state.pullLimit = Number(pChip.dataset.pullChip); render(); return; }
     if (state.pullPick && !t.closest(".pull-pick")) { state.pullPick = null; render(); }  // לחיצה מחוץ לחלונית סוגרת אותה
@@ -3524,7 +3536,7 @@
       if (a === "key-remove") saveOfficialKey(true);
       if (a === "open-inbox") openFolder("inbox");
       if (a === "pull-full") startPullFlow({ full: true });
-      if (a === "pull-pick-go") { state.pullPick = null; startPullFlow({ limit: state.pullLimit }); state.pullLimit = 0; }  // כמה למשוך נשמר בזרימה
+      if (a === "pull-pick-go") { state.pullPick = null; state.pullBelow = !!t.closest(".empty"); startPullFlow({ limit: state.pullLimit }); state.pullLimit = 0; }  // כמה למשוך נשמר בזרימה
       if (a === "pull-pick-close") { state.pullPick = null; render(); }
       if (a === "pull-script-go") pullScriptGo();
       if (a === "pull-script-copy") pullScriptCopy();
