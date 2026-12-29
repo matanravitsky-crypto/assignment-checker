@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import stats
-from moodle import claims, paths
+from moodle import claims, grades, paths
 
 from . import edits as _edits
 from . import merge as _merge
@@ -215,6 +215,7 @@ def generate(assignment_dir: Path, options: dict | None = None, by: str | None =
         raise NothingToReport("אין עמוד פתיחה להפיק" if not opts["summary"] else "אין עדיין הערות בדיקה שאפשר לבנות מהן עמוד פתיחה")
     merges = _merge.ensure(a, st, blocks) if opts["detail"] and opts["mistakes"] else {}   # Claude מאחד הערות שהוא בטוח שהן אותה הערה
     model = _model.build(st, blocks, options, details=details, edits=edits, summary=sm, merges=merges,
+                         comments_only=grades.course_feedback_only(a),
                          report_texts=_sources.report_texts(a),
                          texts=lambda b: _sources.question_text(a, b), solutions=lambda b: _sources.solution_text(a, b),
                          lookup=_sources.sheet_lookup(a))

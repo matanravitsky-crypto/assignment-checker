@@ -168,7 +168,22 @@
   const noRubric = () => rubric().missing || "";
   // שאלות שהניקוד בהן עובר את המחוון: נבדקו לפי חלוקה אחרת, ואסור לאשר אותן ככה
   const overRubric = (points) => rubric().questions.map((q, i) => ({ q, i, p: points?.[i] })).filter((x) => x.p > x.q.pts);
-  const rubricNoticeHTML = () => `<div class="notice rule-notice">${ICON.warn}<div><b>אין ציונים בלי מחוון.</b> ${esc(noRubric())}
+  // "רק הערות, בלי ציון" (הגדרות הקורס, feedbackOnly מהשרת): שום מסך של המטלה לא מראה ציון, ממוצע או נקודות. לכל סעיף יש
+  // רמה (תקין / יש מה לתקן / שגוי או חסר), כמו ה-✓ וה-✗ שעל העבודה (check_kind ב-grading/grade.py). הניקוד הפנימי רק מאחוריה
+  const noGrade = (A = cur()) => !!A?.feedbackOnly;
+  const LEVELS = { full: ["✓", "תקין"], half: ["✓✗", "יש מה לתקן"], zero: ["✗", "שגוי או חסר"] };
+  const levelOf = (p, max) => (p == null || !Number.isFinite(Number(p)) ? null : Number(p) >= max && max > 0 ? "full" : Number(p) <= 0 ? "zero" : "half");
+  const levelHTML = (p, max) => { const l = levelOf(p, max); return l ? `<span class="lvl ${l}" title="${LEVELS[l][1]}"><span aria-hidden="true">${LEVELS[l][0]}</span><span class="sr">${LEVELS[l][1]}</span></span>` : `<span class="muted">·</span>`; };
+  // כמה סעיפים תקינים בעבודה, במקום הציון
+  const okCount = (s) => (s.q || []).filter((v, i) => levelOf(v, rubric().questions[i]?.pts) === "full").length;
+  const okText = (s) => (s.q?.length ? `${okCount(s)} מתוך ${s.q.length} סעיפים תקינים` : "נבדקה");
+  // מה השלב עושה: בקורס של "רק הערות, בלי ציון" הבדיקה לא נותנת ציון
+  const stageDesc = (stage, A = cur()) => (stage === "grade" && noGrade(A) ? STAGES.grade.desc
+    .replace("Claude נותן ניקוד ומשפט לכל שאלה, כותב", "Claude כותב משפט על כל סעיף וקובע אם הוא תקין, יש בו מה לתקן או שהוא שגוי או חסר, כותב")
+    .replace("המערכת מחשבת את הציון, מציירת", "המערכת מציירת").replace(", ואת הציון בקובץ הציונים של הבודק", "") : STAGES[stage].desc);
+  const stageName = (stage, A = cur()) => (stage === "grade" && noGrade(A) ? "בדיקה והערות" : STAGES[stage].name);
+  const rubricNoticeHTML = () => noGrade() ? `<div class="notice rule-notice">${ICON.warn}<div><b>עוד אין מחוון הערות.</b> ${esc(noRubric())}
+    <span class="muted" style="display:block">בקורס הזה נותנים רק הערות, בלי ציון, ולכן לא צריך טבלת ניקוד.</span></div></div>` : `<div class="notice rule-notice">${ICON.warn}<div><b>אין ציונים בלי מחוון.</b> ${esc(noRubric())}
     <span class="muted" style="display:block">כדי לתת ציונים, שמים בתיקייה "פדגוגי" שבתיקיית המטלה את המחוון (Rubric.md) עם טבלת ניקוד לכל שאלה.</span></div></div>`;
   const pad = (n) => String(n).padStart(2, "0");
   const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -471,7 +486,7 @@
       const s = subs[i], f = dotFile(stage, s);
       const what = f?.marked ? "העבודה הבדוקה" : "ההגשה";
       return `<i class="d ${k} ${s.fresh ? "pop" : ""}" ${f ? `data-dl="${s.id}" data-stage="${stage}"` : ""}
-        title="עבודה ${esc(s.id)}${s.score != null ? ` · ${s.score}` : ""}${f ? `\nלחיצה כפולה מורידה את ${what}` : ""}"></i>`;
+        title="עבודה ${esc(s.id)}${s.score != null && !noGrade() ? ` · ${s.score}` : ""}${f ? `\nלחיצה כפולה מורידה את ${what}` : ""}"></i>`;
     }).join("");
   }
 
@@ -512,7 +527,7 @@
             <header class="stage-top">
               ${stageMark(st)}
               <div>
-                <h2>${S.name}</h2>
+                <h2>${stageName(st)}</h2>
                 <p class="stage-status ${ss.kind}">${ss.kind === "running" ? ICON.spin : ""}${esc(ss.text)}</p>
               </div>
             </header>
@@ -553,7 +568,8 @@
     const marks = I.graded.reduce((a, s) => a + (s.q || []).filter((v, i) => v < rubric().questions[i]?.pts).length, 0);
     const results = {
       pull: [`ZIP מ-${when(A.pulledAt)}`, "ה-ZIP שלם ונשמר במחשב שמשך", `${I.files} קבצים`, `${I.subs.length} הגשות, לכל הגשה מספר קבוע`],
-      grade: [`${rubric().questions.length} שאלות, ${A.maxGrade || 100} נקודות`, `${gradedNow} עבודות`, `${marks} הורדות ניקוד`, `ממוצע ${avg(I.graded.map((s) => s.score)) ?? "—"}`],
+      grade: noGrade(A) ? [`${rubric().questions.length} סעיפים`, `${gradedNow} עבודות`, `${marks} סעיפים עם מה לתקן`, `${gradedNow} עבודות עם הערות`]
+        : [`${rubric().questions.length} שאלות, ${A.maxGrade || 100} נקודות`, `${gradedNow} עבודות`, `${marks} הורדות ניקוד`, `ממוצע ${avg(I.graded.map((s) => s.score)) ?? "—"}`],
       ret: [`${I.returned.length} עבודות מסומנות`, `${I.returned.length} עבודות עלו`, "מודל קלט את אותו מספר קבצים"],
     }[stage];
     return `
@@ -562,7 +578,7 @@
           const st = live ? live[i] : done ? "done" : "pending";
           return `<li class="${st}">
             <span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>
-            <span class="rs-text"><b>${name}</b><small>${st === "done" ? esc(live && stage === "pull" ? run.notes?.[i] || "הושלם" : results[i])
+            <span class="rs-text"><b>${stage === "grade" && noGrade(A) && i === 3 ? "שמירת ההערות" : name}</b><small>${st === "done" ? esc(live && stage === "pull" ? run.notes?.[i] || "הושלם" : results[i])
               : st === "running" ? esc(stage === "pull" && run?.stage === "pull" ? pullView(run.pull).text : "רץ עכשיו…") : "ממתין"}</small></span>
           </li>`;
         }).join("")}
@@ -576,8 +592,8 @@
         ${stageMark(stage, "lg")}
         <div class="sh-text">
           <p class="sh-kicker">שלב ${S.no} מתוך 3</p>
-          <h1>${S.name}</h1>
-          <p>${S.desc}</p>
+          <h1>${stageName(stage)}</h1>
+          <p>${stageDesc(stage)}</p>
         </div>
         <div class="sh-side">
           <span class="stage-status ${ss.kind}">${ss.kind === "running" ? ICON.spin : ss.kind === "done" ? ICON.check : ""}${esc(ss.text)}</span>
@@ -737,6 +753,7 @@
     if (!LOCAL.on) return "";
     const all = D.assignments.filter((a) => a.courseId === state.courseId);
     const list = stage === "pull" ? all : all.filter((A) => A.subs.length);
+    const bare = list.length > 0 && list.every(noGrade);   // קורס של "רק הערות": בלי עמודת ממוצע
     const rows = list.map((A) => {
       const I = info(A), sel = A.id === state.assignmentId;
       const busy = (A.warnings || []).find((w) => w.startsWith(stage === "ret" ? "העלאה בתהליך" : "משיכה בתהליך"));
@@ -749,7 +766,7 @@
         const free = I.toGrade.filter((s) => !s.claim).length;
         const St = statOfAssignment(A);
         cells = `<td>${progressHTML(I.graded.length, I.ok.length)}</td>
-          <td class="num">${St?.counts?.graded ? fmt(St.grade.mean) : `<span class="muted">—</span>`}</td>
+          ${bare ? "" : `<td class="num">${St?.counts?.graded && !noGrade(A) ? fmt(St.grade.mean) : `<span class="muted">—</span>`}</td>`}
           <td class="col-hide-sm">${peopleHTML(A)}</td>
           <td>${free ? `<b class="num">${free}</b> פנויות` : `<span class="muted">${I.toGrade.length ? "הכל נלקח" : "הכל נבדק"}</span>`}</td>`;
       } else {
@@ -762,7 +779,7 @@
     }).join("");
     const head = {
       pull: "<th>בתיקייה</th><th>אחראי/ת</th>",
-      grade: `<th>נבדקו</th><th>ממוצע</th><th class="col-hide-sm">מי בודק</th><th>מה נשאר לקחת</th>`,
+      grade: `<th>נבדקו</th>${bare ? "" : "<th>ממוצע</th>"}<th class="col-hide-sm">מי בודק</th><th>מה נשאר לקחת</th>`,
       ret: `<th>להעלאה</th><th class="col-hide-sm">הוחזרו</th><th>אחראי/ת</th>`,
     }[stage];
     // מה עוד יש לעשות בשלב הזה, בכל הקורס
@@ -782,13 +799,13 @@
       },
     }[stage]();
     const empty = `<tr><td colspan="4"><div class="empty slim">${stage === "pull" ? "אין מטלות בקורס." : "עוד אין מטלות שנמשכו בקורס הזה."}</div></td></tr>`;
-    return `<section class="panel board" aria-label="${esc(STAGES[stage].name)} בכל המטלות">
+    return `<section class="panel board" aria-label="${esc(stageName(stage))} בכל המטלות">
       <div class="panel-head">
-        <h2>${esc(STAGES[stage].name)} בכל המטלות</h2>
+        <h2>${esc(stageName(stage))} בכל המטלות</h2>
         <div class="stats">${todo.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
         <span class="meta end">מתעדכן לבד מתיקיית OneDrive · לחיצה על שורה בוחרת מטלה</span>
       </div>
-      ${LOCAL.me && !LOCAL.me.set && stage !== "grade" ? `<p class="board-note">כדי לקחת משימות צריך שם: בוחרים אותו בשלב "בדיקה וציון".</p>` : ""}
+      ${LOCAL.me && !LOCAL.me.set && stage !== "grade" ? `<p class="board-note">כדי לקחת משימות צריך שם: בוחרים אותו בשלב "${stageName("grade")}".</p>` : ""}
       <div class="table-wrap"><table class="board-table">
         <thead><tr><th>מטלה</th>${head}</tr></thead>
         <tbody>${rows || empty}</tbody>
@@ -803,6 +820,7 @@
     return `<div class="who"><span class="ini num">${esc(String(s.id).slice(-2))}</span><div><b>${esc(s.name)}</b></div></div>`;
   }
   function scoreHTML(s) {
+    if (noGrade()) return s.score == null ? `<span class="score none">—</span>` : `<span class="ok-count num" title="${okText(s)}">${s.q?.length ? `${okCount(s)}<small>/${s.q.length}</small>` : "נבדקה"}</span>`;
     if (s.score == null) return `<span class="score none">—</span>`;
     return `<span class="score ${s.score < 60 ? "low" : ""}">${s.score}</span>`;
   }
@@ -896,7 +914,7 @@
     }
     if (b && b.assignmentId === A.id) {
       const notes = [];
-      if (b.not_approved?.length) notes.push(`לידיעה: ${b.not_approved.length} מהן עוד לא סומנו כמאושרות בקובצי הציונים.`);
+      if (b.not_approved?.length) notes.push(`לידיעה: ${b.not_approved.length} מהן עוד לא סומנו כמאושרות${noGrade(A) ? "" : " בקובצי הציונים"}.`);
       if (b.too_big?.length) notes.push(`גדולות מדי ולא ייכללו: ${numList(b.too_big)}`);
       if (b.resubmitted?.length) notes.push(`הוגשו מחדש אחרי הבדיקה ולא ייכללו: ${numList(b.resubmitted)}`);
       const noteList = notes.length ? `<ul class="report-lines send-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
@@ -1530,7 +1548,7 @@
           <div class="end">${searchBox("grade")}</div>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>הגשה</th><th>מצב</th><th>בודק/ת</th><th>ציון</th>${qs.map((q) => `<th class="col-hide qcol">ש${q.n}</th>`).join("")}<th class="col-hide-sm">הערות</th></tr></thead>
+          <thead><tr><th>הגשה</th><th>מצב</th><th>בודק/ת</th><th>${noGrade(A) ? "סעיפים תקינים" : "ציון"}</th>${qs.map((q) => `<th class="col-hide qcol">ש${q.n}</th>`).join("")}<th class="col-hide-sm">הערות</th></tr></thead>
           <tbody>${rows.map((s) => {
             const lost = s.q ? s.q.filter((v, i) => v < qs[i].pts).length : 0;
             return `<tr data-open="${s.id}" tabindex="0" class="clickable ${s.fresh ? "flash" : ""} ${isMine(s) ? "mine" : ""}" aria-label="פתח את העבודה של ${esc(s.name)}">
@@ -1538,7 +1556,7 @@
               <td>${statusPill(s)}</td>
               <td class="claim-cell">${claimCell(s)}</td>
               <td><span class="score-cell">${scoreHTML(s)}${editLinkHTML(s)}</span></td>
-              ${qs.map((q, i) => `<td class="col-hide qcol num">${s.q ? `<span class="qv ${s.q[i] < q.pts ? "lost" : ""}">${s.q[i]}</span>` : `<span class="muted">·</span>`}</td>`).join("")}
+              ${qs.map((q, i) => `<td class="col-hide qcol num">${s.q ? noGrade(A) ? levelHTML(s.q[i], q.pts) : `<span class="qv ${s.q[i] < q.pts ? "lost" : ""}">${s.q[i]}</span>` : `<span class="muted">·</span>`}</td>`).join("")}
               <td class="col-hide-sm">${s.issue ? `<span class="flag">${esc(s.issue)}</span>` : needsReview(s) ? `<span class="flag" title="${esc(s.failed || s.review)}">לבדיקה ידנית: ${esc(REVIEW_KIND[kindOf(s)][0])}</span>` : s.q ? (lost ? `<span class="pen-count">${ICON.pen}${plural(lost, "הערה אחת", "הערות")}</span>` : `<span class="muted">ללא הערות</span>`) : `<span class="muted">—</span>`}</td>
             </tr>`;
           }).join("") || `<tr><td colspan="${5 + qs.length}"><div class="empty slim">אין עבודות שמתאימות לסינון.</div></td></tr>`}
@@ -1567,7 +1585,7 @@
           <div class="end">${searchBox("ret")}</div>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>הגשה</th><th>ציון</th><th>מצב</th></tr></thead>
+          <thead><tr><th>הגשה</th><th>${noGrade() ? "סעיפים תקינים" : "ציון"}</th><th>מצב</th></tr></thead>
           <tbody>${list.map((s) => `
             <tr data-open="${s.id}" tabindex="0" class="clickable ${s.fresh ? "flash" : ""}">
               <td>${who(s)}</td>
@@ -1667,8 +1685,8 @@
       "הנחיות:",
       state.instr.grade,
       "",
-      `השאלות והניקוד (מתוך ${A.maxGrade || 100}):`,
-      ...R.questions.map((q) => `${q.req || `שאלה ${q.n}`}: ${q.pts} נק'${q.criteria ? `. ${q.criteria}` : ""}`),
+      noGrade(A) ? "השאלות (רק הערות, בלי ציון):" : `השאלות והניקוד (מתוך ${A.maxGrade || 100}):`,
+      ...R.questions.map((q) => `${q.req || `שאלה ${q.n}`}${noGrade(A) ? "" : `: ${q.pts} נק'`}${q.criteria ? `. ${q.criteria}` : ""}`),
       "",
       ...(A.officialKey ? ["המכוון הרשמי של המרצה מצורף, והבדיקה הולכת לפיו (הוא גובר על המחוון)."] : []),
       state.claude.sendSolution && A.solution ? "מצורפים: הפתרון הרשמי ועמודי ההגשה כתמונות." : "מצורפים: עמודי ההגשה כתמונות.",
@@ -1737,12 +1755,12 @@
           <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
         <div class="field"><label for="ok-text">טקסט המכוון${k?.files?.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
           <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את המכוון, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
-        <div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
+        ${noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
           ${qs.length ? qs.map((q) => `<div class="rubric-row">
               <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${q.points} נק׳</small>` : ""}</span>
               <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" value="${d.points[q.label] ?? ""}" placeholder="${q.points || ""}"><span>נק׳</span></span>
             </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
-          <p class="hint">${missing.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${esc(missing.map((q) => q.label).join(", "))}.` : "ריק = הניקוד מהמחוון."}</p></div>
+          <p class="hint">${missing.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${esc(missing.map((q) => q.label).join(", "))}.` : "ריק = הניקוד מהמחוון."}</p></div>`}
         <div class="row-start" style="gap:8px">
           <button class="btn primary small" data-act="key-save">${ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
           ${k ? `<button class="btn ghost small" data-act="key-remove">הוצא את המכוון מהבדיקה</button>` : ""}
@@ -1791,11 +1809,11 @@
             ${R.questions.map((q) => `
               <div class="rubric-row">
                 <span class="rq">שאלה ${q.n}</span>
-                <span class="rpts"><b class="num">${q.pts}</b><span>נק׳</span></span>
+                ${noGrade(A) ? "" : `<span class="rpts"><b class="num">${q.pts}</b><span>נק׳</span></span>`}
                 <span>${esc(q.req)}${q.criteria ? `<small class="muted" style="display:block">${esc(q.criteria)}</small>` : ""}</span>
               </div>`).join("")}
-            <div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>
-            <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>
+            ${noGrade(A) ? `<p class="hint">בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במחוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.</p>` : `<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>
+            <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>`}
             <div class="row-start"><button class="btn secondary small" data-act="open-folder">${ICON.folder}פתח את תיקיית המטלה</button></div>
           </div>
         </section>
@@ -1870,8 +1888,8 @@
           <div class="panel-head"><h3>מה הסטודנט מקבל</h3></div>
           <div class="panel-body">
             <dl class="fields">
-              <div><dt>קובץ משוב</dt><dd>העבודה שלו עם ההערות במקום של כל טעות, ובהתחלה עמוד עם הציון, הניקוד לכל שאלה והמשוב</dd></div>
-              <div><dt>הציון</dt><dd>עולה עם הקבצים, באותה לחיצה ובאותו אישור: אחרי שהקבצים עלו, Claude מוריד ממודל גיליון ציונים טרי, המערכת ממלאת אותו לפי מזהה המשתתף מאותם ציונים שב-"Grades for Moodle.csv", ו-Claude מעלה אותו ומאשר רק אם רשימת השינויים של מודל תואמת. גיליון הציונים של מודל יורד גם עם כל משיכה, ונשמר בתיקיית המטלה בלי שמות ובלי מיילים, ממולא תמיד בציונים העדכניים</dd></div>
+              <div><dt>קובץ משוב</dt><dd>העבודה שלו עם ההערות במקום של כל טעות, ובהתחלה עמוד עם ${noGrade() ? "✓ או ✗ לכל שאלה והמשוב, בלי ציון" : "הציון, הניקוד לכל שאלה והמשוב"}</dd></div>
+              ${noGrade() ? `<div><dt>ציון</dt><dd>אין. בקורס הזה נותנים רק הערות, ושום ציון לא עולה למודל</dd></div>` : `<div><dt>הציון</dt><dd>עולה עם הקבצים, באותה לחיצה ובאותו אישור: אחרי שהקבצים עלו, Claude מוריד ממודל גיליון ציונים טרי, המערכת ממלאת אותו לפי מזהה המשתתף מאותם ציונים שב-"Grades for Moodle.csv", ו-Claude מעלה אותו ומאשר רק אם רשימת השינויים של מודל תואמת. גיליון הציונים של מודל יורד גם עם כל משיכה, ונשמר בתיקיית המטלה בלי שמות ובלי מיילים, ממולא תמיד בציונים העדכניים</dd></div>`}
             </dl>
           </div>
         </section>
@@ -1934,9 +1952,8 @@
     return `<a class="stats-mini" href="#/stats" title="פתח את הסטטיסטיקה המלאה של המטלה">
       <span class="sm-icon" aria-hidden="true">${ICON.chart}</span>
       ${item("נבדקו", `${I.graded.length}<i>/${I.ok.length}</i>`)}
-      ${item("ממוצע", fmt(mean))}
-      ${item("חציון", fmt(median(g)))}
-      ${item("עוברים", pass != null ? `${pass}%` : "—")}
+      ${noGrade(A) ? item("מחכות לבדיקה", I.toGrade.length) + item("לבדיקה ידנית", A.subs.filter(needsReview).length)
+        : item("ממוצע", fmt(mean)) + item("חציון", fmt(median(g))) + item("עוברים", pass != null ? `${pass}%` : "—")}
       ${item("אושרו", `${approved}<i>/${I.graded.length}</i>`)}
       <span class="sm-more">לסטטיסטיקה המלאה<span aria-hidden="true">${ICON.chev}</span></span>
     </a>`;
@@ -1988,7 +2005,7 @@
     const label = (m) => (qs[m.q]?.req && window.RubricPoints.shortName(qs[m.q].req)) || `שאלה ${m.q + 1}`;
     return `<ol class="mk-list">${top.map((m) => {
       const k = m.text, open = state.mistakeOpen === k;
-      const ded = sameDeduction(m.parts.map((x) => x.ded)), ids = [...new Set(m.parts.flatMap((x) => x.ids))];
+      const ded = noGrade(A) ? null : sameDeduction(m.parts.map((x) => x.ded)), ids = [...new Set(m.parts.flatMap((x) => x.ids))];
       return `<li class="${open ? "open" : ""}">
         <button class="mk-row" data-mistake="${esc(k)}" aria-expanded="${open}">
           <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map(label)))}${ded != null ? ` · בדרך כלל −${fmt(ded)}` : ""}</small></span>
@@ -2029,12 +2046,13 @@
   function overviewHTML() {
     const list = D.assignments.filter((a) => a.courseId === state.courseId);
     const active = list.filter((A) => A.subs.length || A.id === state.assignmentId);
+    const bare = list.some((A) => A.subs.length) && list.filter((A) => A.subs.length).every(noGrade);
     const all = foldOpen("overview:all") || active.length === list.length;
     const mark = (done, txt) => `<span class="ov ${done ? "done" : ""}">${done ? ICON.check : ""}${txt}</span>`;
     const more = list.length > active.length || foldOpen("overview:all")
       ? `<button type="button" class="fold-more" data-fold="overview:all" data-fold-def="0" aria-expanded="${all}">${all ? "הצג רק מטלות עם הגשות" : `הצג את כל ${list.length} המטלות`}</button>` : "";
     return `<div class="table-wrap"><table class="overview">
-      <thead><tr><th>מטלה</th><th class="col-hide">מועד הגשה</th><th>משיכה</th><th>בדיקה</th><th>החזרה</th><th>ממוצע</th></tr></thead>
+      <thead><tr><th>מטלה</th><th class="col-hide">מועד הגשה</th><th>משיכה</th><th>בדיקה</th><th>החזרה</th>${bare ? "" : "<th>ממוצע</th>"}</tr></thead>
       <tbody>${(all ? list : active).map((A) => {
         const I = info(A);
         const sel = A.id === state.assignmentId;
@@ -2044,7 +2062,7 @@
           <td>${I.subs.length ? mark(I.done.pull, `${I.subs.length}`) : `<span class="muted">—</span>`}</td>
           <td>${I.subs.length ? mark(I.done.grade, `${I.graded.length}/${I.ok.length}`) : `<span class="muted">—</span>`}</td>
           <td>${I.subs.length ? mark(I.done.ret, `${I.returned.length}/${I.ok.length}`) : `<span class="muted">—</span>`}</td>
-          <td class="num">${avg(I.graded.map((s) => s.score)) ?? `<span class="muted">—</span>`}</td>
+          ${bare ? "" : `<td class="num">${(noGrade(A) ? null : avg(I.graded.map((s) => s.score))) ?? `<span class="muted">—</span>`}</td>`}
         </tr>`;
       }).join("")}</tbody>
     </table></div>${more}`;
@@ -2052,6 +2070,7 @@
 
   function rubricSummaryHTML() {
     // הרכיב עצמו ב-rubric-points.js: שאלה, הניקוד שלה, ומתחתיה הסעיפים
+    if (noGrade()) return `<ul class="rp">${rubric().questions.map((q, i) => `<li class="rp-q"><b>${esc(q.req || `שאלה ${i + 1}`)}</b></li>`).join("")}</ul>`;
     return window.RubricPoints.html(rubric().questions, esc);
   }
 
@@ -2270,20 +2289,22 @@
             <ul class="file-list">${s.files.map((f) => `<li>${ICON.file}<a href="${url(f)}" target="_blank" rel="noopener" dir="ltr">${esc(f.name)}</a>${f.marked ? `<span class="muted">מסומן</span>` : ""}</li>`).join("") || `<li class="muted">אין קבצים</li>`}</ul>
           </div>
           <div class="grade-card">
-            <h3 class="gc-title">ציון</h3>
+            <h3 class="gc-title">${noGrade() ? "הבדיקה" : "ציון"}</h3>
             ${busy ? `<p class="muted" style="margin:0">Claude בודק את העבודה עכשיו.</p>`
-              : s.score != null ? `<div class="grade-top"><span class="big num">${s.score}</span><span class="lbl"><b>${s.approved ? "מאושר" : "עוד לא אושר"}</b>מתוך ${cur().maxGrade || 100}</span></div>
-                ${s.q && s.q.length === qs.length && !noRubric() ? `<ul class="breakdown">${qs.map((q, i) => `<li><label>${esc(q.req || `שאלה ${q.n}`)}</label><span class="num ${s.q[i] > q.pts ? "over" : ""}" ${s.q[i] > q.pts ? `title="יותר מהניקוד של השאלה במחוון: צריך לבדוק מחדש"` : ""}>${s.q[i]} / ${q.pts}</span><span class="track"><i class="${s.q[i] < q.pts ? "short" : ""}" style="width:${Math.min(100, (s.q[i] / q.pts) * 100)}%"></i></span></li>`).join("")}</ul>` : ""}
+              : s.score != null ? `${noGrade() ? `<p style="margin:0"><b>${okText(s)}</b><br><span class="muted">${s.approved ? "אושרה" : "עוד לא אושרה"}</span></p>
+                  ${s.q && s.q.length === qs.length ? `<ul class="lvl-list">${qs.map((q, i) => `<li>${levelHTML(s.q[i], q.pts)}<span>${esc(q.req || `שאלה ${q.n}`)}</span></li>`).join("")}</ul>` : ""}`
+                : `<div class="grade-top"><span class="big num">${s.score}</span><span class="lbl"><b>${s.approved ? "מאושר" : "עוד לא אושר"}</b>מתוך ${cur().maxGrade || 100}</span></div>`}
+                ${!noGrade() && s.q && s.q.length === qs.length && !noRubric() ? `<ul class="breakdown">${qs.map((q, i) => `<li><label>${esc(q.req || `שאלה ${q.n}`)}</label><span class="num ${s.q[i] > q.pts ? "over" : ""}" ${s.q[i] > q.pts ? `title="יותר מהניקוד של השאלה במחוון: צריך לבדוק מחדש"` : ""}>${s.q[i]} / ${q.pts}</span><span class="track"><i class="${s.q[i] < q.pts ? "short" : ""}" style="width:${Math.min(100, (s.q[i] / q.pts) * 100)}%"></i></span></li>`).join("")}</ul>` : ""}
                 ${s.review ? `<p class="hint"><span class="flag" style="white-space: normal">${s.approved ? "נבדקה ידנית" : "לבדיקה ידנית"}: ${esc(s.review)}</span></p>` : ""}`
               : `<p class="muted" style="margin:0">עוד לא נבדקה.</p>`}
             ${busy ? "" : gradedWithHTML(s)}
-            <p class="hint">אחרי הבדיקה, העבודה עם ההערות נשמרת ב-"2 - Graded with comments" באותו מספר, והציון בקובץ הציונים של הבודק.</p>
+            <p class="hint">אחרי הבדיקה, העבודה עם ההערות נשמרת ב-"2 - Graded with comments" באותו מספר${noGrade() ? "" : ", והציון בקובץ הציונים של הבודק"}.</p>
           </div>
           ${s.feedback ? `<div class="grade-card"><h3 class="gc-title">משוב לסטודנט</h3><p style="margin:0; white-space: pre-line">${esc(s.feedback)}</p></div>` : ""}
         </aside>
       </div>
       <div class="drawer-foot"><span class="grow">${s.issue ? esc(s.issue) : "הקבצים שמורים בתיקיית OneDrive של המטלה."}</span>
-        ${s.score != null || s.failed ? `<a class="btn ${needsReview(s) ? "primary" : "secondary"}" href="#/review?n=${s.id}">${ICON.pen}${needsReview(s) ? "לבדיקה ידנית" : "ערוך ציון"}</a>` : ""}
+        ${s.score != null || s.failed ? `<a class="btn ${needsReview(s) ? "primary" : "secondary"}" href="#/review?n=${s.id}">${ICON.pen}${needsReview(s) ? "לבדיקה ידנית" : editWord()}</a>` : ""}
         ${canGrade && !busy ? `<button class="btn ${s.status === "pulled" ? "primary" : "secondary"}" data-act="grade-one" data-id="${s.id}">${s.status === "pulled" ? ICON.grade + "בדוק עכשיו" : ICON.redo + "בדיקה חוזרת"}</button>` : ""}
         <button class="btn secondary" data-act="open-folder">${ICON.folder}פתח את התיקייה</button></div>`;
   }
@@ -2368,6 +2389,7 @@
   }
   // "מה הוגש": כל שאלה ככפתור, ומתחתיה הציון שיעלה למודל. "הגשה לא תקינה" מאפס הכול
   function handedHTML(A, s, d) {
+    if (noGrade(A)) return "";
     const zeroAll = `<button type="button" class="link-btn" data-rv-zero-all title="0 בכל הסעיפים${A.coursePolicy ? ", ושום שאלה לא נחשבת כמוגשת" : ""}">הגשה לא תקינה: ציון 0</button>`;
     if (!A.coursePolicy || !d.handed) return `<div class="rq-block rv-handed"><h4>כל העבודה</h4><div class="rv-handed-acts">${zeroAll}</div></div>`;
     const groups = courseGroups(A);
@@ -2396,7 +2418,8 @@
   // עריכה של ציון קיים (לא אישור ראשון מהתור, ולא ציון ראשון לעבודה שנכשלה): חייבים לכתוב סיבה, כמו grade_edit.kind_of
   const isEdit = (s) => s.score != null && !needsReview(s);
   // לכל עבודה שנבדקה יש "ערוך ציון" ישר בשורה שלה בטבלה (וגם בחלונית העבודה), לכל אחד בצוות, לא משנה מי בדק
-  const editLinkHTML = (s) => (s.score == null ? "" : `<a class="row-edit" data-row-link href="#/review?n=${s.id}" title="${needsReview(s) ? "לבדיקה ידנית" : "ערוך ציון"} (עבודה ${s.id})">${ICON.pen}${needsReview(s) ? "לבדיקה" : "ערוך ציון"}</a>`);
+  const editWord = () => (noGrade() ? "ערוך הערות" : "ערוך ציון");
+  const editLinkHTML = (s) => (s.score == null ? "" : `<a class="row-edit" data-row-link href="#/review?n=${s.id}" title="${needsReview(s) ? "לבדיקה ידנית" : editWord()} (עבודה ${s.id})">${ICON.pen}${needsReview(s) ? "לבדיקה" : editWord()}</a>`);
 
   // יומן העריכות של הציון (api/grade-log): מי, מתי, מאיזה ציון לאיזה ולמה
   function gradeLog(A, s) {
@@ -2412,6 +2435,13 @@
   // שורה אחת לכל אירוע ביומן (datastore/ledger.py): בדיקה אוטומטית, כישלון, עריכה, שחזור. "עריכה התחילה" לא מוצגת
   function histLine(e) {
     const who = `${esc(e.by || "")} · ${esc(when(e.at))}`;
+    if (noGrade()) {
+      const failed = ["grade_edit_failed", "grade_failed"].includes(e.action);
+      const what = { grade_set: "בדיקה אוטומטית", grade_failed: "הבדיקה נכשלה", grade_replayed: "שוחזרה מהיומן" }[e.action]
+        || (e.kind === "first" ? "בדיקה ראשונה בידי אדם" : KIND_TEXT[e.kind] || "עריכה");
+      return `<div class="rv-hist-top"><span>${esc(what)} · ${who}</span></div>${e.reason ? `<p>${esc(e.reason)}</p>` : ""}
+        ${failed ? `<p class="rv-hist-err">${esc(e.error || "")}</p>` : ""}`;
+    }
     if (e.action === "grade_set") return `<div class="rv-hist-top"><b class="num">${esc(e.grade)}</b><span>בדיקה אוטומטית · ${who}</span></div>`;
     if (e.action === "grade_failed") return `<div class="rv-hist-top"><b class="num">—</b><span>הבדיקה נכשלה · ${who}</span></div>
         <p class="rv-hist-err">${esc(e.error || "")}</p>`;
@@ -2424,7 +2454,7 @@
   function historyHTML(A, s) {
     const log = (gradeLog(A, s) || []).filter((e) => e.action !== "grade_edit_intent");
     if (!log.length) return "";
-    return `<details class="rv-hist"><summary>היסטוריית הציון (${log.length})</summary><ol>${log.slice().reverse().map((e) => `
+    return `<details class="rv-hist"><summary>${noGrade(A) ? "היסטוריית הבדיקה" : "היסטוריית הציון"} (${log.length})</summary><ol>${log.slice().reverse().map((e) => `
       <li class="${["grade_edit_failed", "grade_failed"].includes(e.action) ? "failed" : ""}">${histLine(e)}</li>`).join("")}</ol></details>`;
   }
 
@@ -2520,15 +2550,16 @@
       ...(d.gone?.[i] ? { remove: true } : noteEdited(s, d, i) ? { text: d.notes[i].trim() } : {}) }));
   const boxArea = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
   const boxStyle = (b) => `left:${b.x0 / 10}%;top:${b.y0 / 10}%;width:${(b.x1 - b.x0) / 10}%;height:${(b.y1 - b.y0) / 10}%`;
-  const dedHTML = (m) => (m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : "");
+  const dedOf = (m) => (noGrade() ? 0 : m.deduct || 0);   // בלי ציונים: סימון הוא רק הערה
+  const dedHTML = (m) => (dedOf(m) > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : "");
 
   function markHTML(s, d, i) {
     const m = { ...s.marks[i], text: noteOf(s, i) }, sel = state.review.sel === i;
     // סימון קטן מעל סימון גדול, כדי שגדול לא יבלע את הלחיצות על מה שבתוכו; הנבחר מעל כולם
     const z = sel ? 55 : 1 + d.marks.filter((b) => boxArea(b) > boxArea(d.marks[i])).length;
     return `<div class="rv-mark ${sel ? "sel" : ""} ${markMoved(s, d, i) || noteEdited(s, d, i) ? "moved" : ""}" id="rv-mark-${i}" data-rv-mark="${i}" style="${boxStyle(d.marks[i])};z-index:${sel ? 55 : Math.min(50, z)}"
-      tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}" title="${esc(window.PlainMath.plain(m.text))}${m.deduct > 0 ? ` (−${fmt(m.deduct)})` : ""}">
-      <b class="rv-n num">${i + 1}${m.deduct > 0 ? `<i>−${fmt(m.deduct)}</i>` : ""}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
+      tabindex="0" role="button" aria-pressed="${sel}" aria-label="סימון ${i + 1}: ${esc(window.PlainMath.plain(m.text))}" title="${esc(window.PlainMath.plain(m.text))}${dedOf(m) > 0 ? ` (−${fmt(m.deduct)})` : ""}">
+      <b class="rv-n num">${i + 1}${dedOf(m) > 0 ? `<i>−${fmt(m.deduct)}</i>` : ""}</b><i class="rv-grip" data-rv-resize aria-hidden="true"></i></div>`;
   }
 
   // ההערה המלאה של סימון שנבחר, צמודה אליו: מה כתוב, לאיזה סעיף, כמה ירד, וקישור לשאלה ולפתרון
@@ -2538,7 +2569,7 @@
     const pos = `${b.y1 < 760 ? `top:calc(${b.y1 / 10}% + 10px)` : b.y0 > 240 ? `bottom:calc(${100 - b.y0 / 10}% + 10px)` : `top:calc(${b.y0 / 10}% + 14px)`};left:clamp(8px, calc(${(b.x0 + b.x1) / 20}% - 190px), calc(100% - 388px))`;
     return `<div class="rv-callout" style="${pos}">
       <div class="rv-co-head"><b class="rv-n num">${i + 1}</b><span>${esc(q?.req || m.part || "הערה")}</span>
-        ${m.deduct > 0 ? dedHTML(m) : `<em class="rv-ded zero">בלי הורדה</em>`}
+        ${dedOf(m) > 0 ? dedHTML(m) : noGrade() ? "" : `<em class="rv-ded zero">בלי הורדה</em>`}
         <button type="button" class="rv-x" data-rv-unsel aria-label="סגור את ההערה">${ICON.close}</button></div>
       ${editing ? `<div class="rv-co-edit">
           <textarea id="rv-note-ta" data-rv-note-text="${i}" rows="4" maxlength="500" dir="auto" aria-label="ההערה של סימון ${i + 1}">${esc(d.notes[i])}</textarea>
@@ -2547,7 +2578,7 @@
             ${noteEdited(s, d, i) ? `<button type="button" class="link-btn" data-rv-note-back="${i}">החזר לנוסח של Claude</button>` : ""}</div>
         </div>` : `<div class="rv-co-text">${mtNote(m.text)}</div>`}
       <div class="rv-co-foot">
-        ${editing ? `<span>ההערה נשמרת עם הציון, ומופיעה כך בעבודה שהסטודנט מקבל</span>` : `<span class="rv-co-acts">
+        ${editing ? `<span>ההערה נשמרת עם ${noGrade() ? "העבודה" : "הציון"}, ומופיעה כך בעבודה שהסטודנט מקבל</span>` : `<span class="rv-co-acts">
           <button type="button" class="link-btn" data-rv-note-edit="${i}">${noteEdited(s, d, i) ? "ערוך שוב" : "ערוך הערה"}</button>
           <button type="button" class="link-btn danger" data-rv-note-del="${i}">מחק הערה</button></span>
         ${markMoved(s, d, i) ? `<button type="button" class="link-btn" data-rv-reset="${i}">החזר למקום</button>` : `<span>גוררים כדי להזיז · הפינה משנה גודל</span>`}`}
@@ -2559,7 +2590,7 @@
     const m = { ...s.marks[i], text: noteOf(s, i) }, qi = markQuestion(m);
     return `<button type="button" class="rv-note ${state.review.sel === i ? "on" : ""} ${noteEdited(s, d, i) ? "edited" : ""}" data-rv-goto="${i}" data-y="${d.marks[i].y0}" data-note="${i}">
       <span class="rv-note-h"><b class="rv-n num">${i + 1}</b><span class="rv-note-q">${esc(qi >= 0 ? qLabel(qi) : m.part || "")}</span>
-        ${m.deduct > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : `<em class="rv-ded zero">בלי הורדה</em>`}</span>
+        ${dedOf(m) > 0 ? `<em class="rv-ded num">−${fmt(m.deduct)}</em>` : noGrade() ? "" : `<em class="rv-ded zero">בלי הורדה</em>`}</span>
       <span class="rv-note-t">${mtNote(m.text)}</span></button>`;
   }
 
@@ -2675,9 +2706,9 @@
       ${rubric().questions.map((q, i) => {
         const p = d.points[i], n = marksOfQuestion(s, i).length;
         const st = s.unsure?.[i] ? "unsure" : p > q.pts ? "over" : p < q.pts ? "lost" : "full";
-        const tip = `${s.unsure?.[i] ? "Claude לא בטוח. " : ""}${fmt(p)} מתוך ${q.pts}${n ? `, ${plural(n, "סימון אחד בעבודה", "סימונים בעבודה")}` : ""}`;
+        const tip = `${s.unsure?.[i] ? "Claude לא בטוח. " : ""}${noGrade() ? (LEVELS[levelOf(p, q.pts)] || ["", ""])[1] : `${fmt(p)} מתוך ${q.pts}`}${n ? `, ${plural(n, "סימון אחד בעבודה", "סימונים בעבודה")}` : ""}`;
         return `<button type="button" class="qm ${st} ${i === qi ? "on" : ""}" id="rv-qm-${i}" data-rv-q="${i}" ${i === qi ? 'aria-current="true"' : ""} title="${esc(tip)}">
-          <b>${esc(qLabel(i))}</b><span class="num"><i data-rv-qpts="${i}">${fmt(p)}</i>/${q.pts}</span>${n ? `<em class="num">${n}</em>` : ""}</button>`;
+          <b>${esc(qLabel(i))}</b>${noGrade() ? levelHTML(p, q.pts) : `<span class="num"><i data-rv-qpts="${i}">${fmt(p)}</i>/${q.pts}</span>`}${n ? `<em class="num">${n}</em>` : ""}</button>`;
       }).join("")}
     </nav>`;
   }
@@ -2783,7 +2814,10 @@
     const others = (s.marks || []).map((m, i) => i).filter((i) => !mine.includes(i) && !markGone(s, i));
     return `<div class="rq-block"><h4>מה Claude סימן בסעיף הזה</h4>
         ${mine.length ? `<div class="rv-mrows">${mine.map((i) => markRowHTML(s, i)).join("")}</div>` : `<p class="rv-nomarks">אין סימונים בעבודה בסעיף הזה.</p>`}</div>
-      <div class="rq-block"><h4>ניקוד</h4>
+      ${noGrade() ? `<div class="rq-block"><h4>מצב הסעיף</h4>
+        <div class="rv-levels" role="group" aria-label="מצב הסעיף">${Object.entries(LEVELS).map(([k, [sign, name]]) =>
+          `<button type="button" class="lv ${k}" data-rv-set="${qi}|${k}" aria-pressed="${levelOf(pts, q.pts) === k}"><b aria-hidden="true">${sign}</b>${name}</button>`).join("")}</div>
+        <p class="hint">מופיע לסטודנט כסימן ליד השאלה, בלי ציון ובלי נקודות.</p></div>` : `<div class="rq-block"><h4>ניקוד</h4>
         <div class="rq-score">
           <div class="stepper" dir="ltr">
             <button type="button" data-rv-step="${qi}|-0.5" aria-label="פחות חצי נקודה">−</button>
@@ -2795,12 +2829,12 @@
           <button type="button" class="link-btn" data-rv-set="${qi}|zero">אפס</button>
           ${s.q && s.q[qi] !== pts ? `<span class="rq-was">Claude נתן ${fmt(s.q[qi])}</span>` : ""}
         </div>
-      </div>
+      </div>`}
       ${opts.length ? `<div class="rq-block"><h4>הערות מוכנות</h4><div class="rq-chips" role="group" aria-label="הערות מוכנות">${opts.map((o) => {
         const on = d.picks[qi].includes(o.text);
         return `<button type="button" class="rc" data-rv-pick="${qi}" data-text="${esc(o.text)}" aria-pressed="${on}"
           title="${o.src === "rubric" ? "מהמחוון" : o.src === "common" ? `טעות נפוצה במטלה (${o.n} עבודות)` : "Claude מצא את זה בעבודה"}">
-          <span>${mt(o.text)}</span>${o.pts ? `<b class="num">−${fmt(o.pts)}</b>` : ""}</button>`;
+          <span>${mt(o.text)}</span>${o.pts && !noGrade() ? `<b class="num">−${fmt(o.pts)}</b>` : ""}</button>`;
       }).join("")}</div></div>` : ""}
       <div class="rq-block"><h4><label for="rv-c-${qi}">ההערה לסטודנט בסעיף הזה</label></h4>
         ${d.comments[qi] && !state.review.editing.has(`${dkey(s)}:${qi}`)
@@ -2858,7 +2892,8 @@
     const lost = qs.map((q, i) => i).filter((i) => d.points[i] < qs[i].pts);
     const changedQs = s.q ? qs.map((q, i) => i).filter((i) => d.points[i] !== s.q[i]).length : 0;
     const nMoved = movedMarks(s, d).length;
-    const sum = noRubric() ? "" : [
+    const level = noGrade(A), fix = qs.filter((q, i) => levelOf(d.points[i], q.pts) !== "full").length;
+    const sum = noRubric() ? "" : level ? (nMoved ? plural(nMoved, "סימון אחד שונה", "סימונים שונו") : "") : [
       lost.length ? `ירדו נקודות ${lost.length === 1 ? "בסעיף אחד" : `ב-${lost.length} סעיפים`}: ${lost.slice(0, 5).map((i) => esc(qs[i].req || i + 1)).join(", ")}${lost.length > 5 ? ` ועוד ${lost.length - 5}` : ""}` : "ניקוד מלא בכל הסעיפים",
       changedQs ? `שינית ניקוד ${changedQs === 1 ? "בסעיף אחד" : `ב-${changedQs} סעיפים`}` : s.q ? "הניקוד כמו ש-Claude נתן" : "",
       nMoved ? plural(nMoved, "סימון אחד שונה", "סימונים שונו") : "",
@@ -2873,7 +2908,7 @@
           <p>${s.failed ? esc(s.failed) : mt(s.review || "Claude ביקש שאדם יבדוק את העבודה.")}</p>
           ${k === "unreadable_file" ? `<p class="rv-origin"><b>הנזק נמצא בקובץ כמו שהוא שמור במודל, לא נוצר במערכת.</b> המערכת לא משנה קובצי הגשה: הקובץ כאן זהה בית בבית למה שהורד ממודל (נבדק בכל משיכה), והנזק מתגלה בבדיקת השלמות של הקובץ עצמו. העמודים שמוצגים כאן מצוירים מאותו קובץ, אחרי שחזור של מה שאפשר.
             ${origFiles(s)[0] ? `<a href="${fileUrl(origFiles(s)[0])}" target="_blank" rel="noopener">פתיחת הקובץ המקורי של הסטודנט</a> להשוואה.` : ""}</p>` : ""}
-          ${s.failed && /דיו/.test(s.failed) ? `<p class="rv-origin">המערכת לא הצליחה לצייר עמוד בלי לאבד חלק מהכתב, ולכן לא נתנה ציון. אפשר לתת ציון כאן לפי <a href="${origFiles(s)[0] ? fileUrl(origFiles(s)[0]) : "#"}" target="_blank" rel="noopener">הקובץ המקורי של הסטודנט</a>.</p>` : ""}
+          ${s.failed && /דיו/.test(s.failed) ? `<p class="rv-origin">המערכת לא הצליחה לצייר עמוד בלי לאבד חלק מהכתב, ולכן לא ${noGrade(A) ? "בדקה אותה. אפשר לבדוק אותה כאן" : "נתנה ציון. אפשר לתת ציון כאן"} לפי <a href="${origFiles(s)[0] ? fileUrl(origFiles(s)[0]) : "#"}" target="_blank" rel="noopener">הקובץ המקורי של הסטודנט</a>.</p>` : ""}
           </div>
           ${issueLong ? `<button type="button" class="link-btn rv-issue-more" data-rv-issue aria-expanded="${!!state.review.issueOpen}">${state.review.issueOpen ? "הצג פחות" : "הצג הכול"}</button>` : ""}
           ${s.failed && LOCAL.health?.claude ? `<button class="btn secondary small" data-act="grade-one" data-id="${s.id}" ${state.run[A.id] ? "disabled" : ""}>${ICON.redo}לבדוק שוב עם Claude</button>` : ""}
@@ -2897,9 +2932,9 @@
       <div class="rv-cols ${q ? "" : "one"} ${q && state.review.wide ? "wide" : ""}">
         <section class="rv-col rv-col-doc" aria-label="העבודה">${docHTML(A, s, d)}</section>
         ${q ? `${refColHTML(A, qi)}
-        <form class="rv-col rv-col-grade" data-rv-form="${s.id}" autocomplete="off" aria-label="ניקוד והערות">
-          <header class="rv-col-head"><div class="rv-col-t"><small>ניקוד והערות</small><h2>${esc(qLabel(qi))}${s.unsure?.[qi] ? `<em class="rq-flag">Claude לא בטוח</em>` : ""}</h2></div>
-            <span class="rq-pts num ${pts > q.pts ? "over" : pts < q.pts ? "lost" : ""}"><i data-rv-qpts="${qi}">${fmt(pts)}</i><small>/${q.pts}</small></span></header>
+        <form class="rv-col rv-col-grade" data-rv-form="${s.id}" autocomplete="off" aria-label="${level ? "הערות" : "ניקוד והערות"}">
+          <header class="rv-col-head"><div class="rv-col-t"><small>${level ? "הערות" : "ניקוד והערות"}</small><h2>${esc(qLabel(qi))}${s.unsure?.[qi] ? `<em class="rq-flag">Claude לא בטוח</em>` : ""}</h2></div>
+            ${level ? levelHTML(pts, q.pts) : `<span class="rq-pts num ${pts > q.pts ? "over" : pts < q.pts ? "lost" : ""}"><i data-rv-qpts="${qi}">${fmt(pts)}</i><small>/${q.pts}</small></span>`}</header>
           <div class="rv-pane" data-scroll="grade-${qi}">
             ${issue("side")}
             ${unsure.length > (s.unsure?.[qi] ? 1 : 0) ? `<p class="rv-unsure">Claude לא בטוח גם ב${unsure.filter((i) => i !== qi).map((i) => `<button type="button" class="link-btn" data-rv-q="${i}">${esc(qLabel(i))}</button>`).join(", ")}</p>` : ""}
@@ -2912,8 +2947,8 @@
           </div>
           <div class="rv-bar">
             ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>
-              <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך, השעה, הציון הקודם והחדש">${esc(d.reason)}</textarea></div>` : ""}
-            <div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span>${A.coursePolicy && d.handed ? `<span class="rv-course" title="במטלה הזו הציון שעולה למודל נקבע לפי השאלות שהוגשו">במודל <b class="num" id="rv-course-bar">${fmt(courseOf(A, s, d))}</b></span>` : ""}</div>
+              <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך${level ? " והשעה" : ", השעה, הציון הקודם והחדש"}">${esc(d.reason)}</textarea></div>` : ""}
+            ${level ? `<div class="rv-total" ${sum ? `title="${esc(sum)}"` : ""}><span>${fix ? plural(fix, "סעיף אחד עם מה לתקן", "סעיפים עם מה לתקן") : "כל הסעיפים תקינים"}</span></div>` : `<div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span>${A.coursePolicy && d.handed ? `<span class="rv-course" title="במטלה הזו הציון שעולה למודל נקבע לפי השאלות שהוגשו">במודל <b class="num" id="rv-course-bar">${fmt(courseOf(A, s, d))}</b></span>` : ""}</div>`}
             <button type="submit" class="btn primary" ${savingNow.has(`${A.id}:${s.id}`) || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${savingNow.has(`${A.id}:${s.id}`) ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
@@ -2947,12 +2982,13 @@
     if (location.hash === target) render(); else location.hash = target;
     try {
       const r = await api("api/review", { method: "POST", body });
+      const savedWord = noGrade(A) ? "העבודה נשמרה," : "הציון נשמר,";
       // מערכת ישנה במחשב (לפני הזזת הסימונים) שומרת את הציון ומתעלמת מהסימונים: אומרים את זה
-      if (moved.length && r.marks_moved == null) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בסימונים. היא מתעדכנת לבד תוך שעה.", ICON.warn);
-      else if (moved.some((m) => m.text || m.remove) && r.marks_moved < moved.length) toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה הערות שנערכו או נמחקו. היא מתעדכנת לבד תוך שעה.", ICON.warn);
+      if (moved.length && r.marks_moved == null) toast(`${savedWord} אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בסימונים. היא מתעדכנת לבד תוך שעה.`, ICON.warn);
+      else if (moved.some((m) => m.text || m.remove) && r.marks_moved < moved.length) toast(`${savedWord} אבל המערכת במחשב הזה ישנה ולא שמרה הערות שנערכו או נמחקו. היא מתעדכנת לבד תוך שעה.`, ICON.warn);
       delete state.review.edits[key];
       delete state.review.log[key];
-      toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
+      toast((noGrade(A) ? `עבודה ${id} נשמרה` : r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}` : `עבודה ${id} נשמרה: ${r.grade}`)
         + (r.not_updated?.length ? `. לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה)` : ""));
       // השרת החזיר את השורה של העבודה כמו שהיא עכשיו: מחליפים רק אותה. מערכת ישנה במחשב, בלי השורה: טוענים הכול
       const i = r.sub ? A.subs.findIndex((x) => x.id === id) : -1;
@@ -2992,13 +3028,14 @@
   const qName = (q) => (q.label && window.RubricPoints.shortName(q.label)) || `שאלה ${q.index}`;
   const statKeyOf = (A) => (A ? `${A.courseFolder}/Assignment ${A.n - 1}` : null);
   const statOfAssignment = (A) => statOf(statKeyOf(A));
+  const statNoGrade = (S) => noGrade(D.assignments.find((A) => statKeyOf(A) === S.key) || null);
   function assignmentStatsHTML(A) {
     const S = statOfAssignment(A);
     if (!S?.counts?.graded) return "";
-    const g = S.grade, k = S.counts;
+    const g = S.grade, k = S.counts, bare = noGrade(A), pctOf = (q) => (bare ? q.full_marks_pct : q.success_pct);
     const tile = (label, value, sub = "", cls = "") => `<div class="stat ${cls}"><span class="stat-l">${label}</span><b class="stat-v num">${value}</b>${sub ? `<span class="stat-s">${sub}</span>` : ""}</div>`;
     const qs = S.per_question.map((q) => `<li><span class="sq-l">${esc(qName(q))}</span>
-        <span class="track">${successBar(q.success_pct)}</span><b class="num">${pctCell(q.success_pct)}</b>
+        <span class="track">${successBar(pctOf(q))}</span><b class="num">${pctCell(pctOf(q))}</b>
         <small class="muted">${q.mistakes[0] ? mistakeText(q.mistakes[0].text) : ""}</small></li>`).join("");
     const top = mergeMistakes(S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) })))).slice(0, 3);
     return `<section class="panel a-stats" aria-label="הסטטיסטיקה של המטלה">
@@ -3009,13 +3046,12 @@
       <div class="panel-body">
         <div class="stat-row">
           ${tile("נבדקו", `${k.graded}<small>/${k.submitted}</small>`, k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "")}
-          ${tile("ממוצע", fmt(g.mean), `מתוך ${S.max_grade}`)}
-          ${tile("חציון", fmt(g.median), g.sd != null ? `סטיית תקן ${fmt(g.sd)}` : "")}
-          ${tile("עוברים", g.pass_pct != null ? `${g.pass_pct}%` : "—", `ציון ${fmt(0.6 * S.max_grade)} ומעלה`)}
+          ${bare ? "" : tile("ממוצע", fmt(g.mean), `מתוך ${S.max_grade}`) + tile("חציון", fmt(g.median), g.sd != null ? `סטיית תקן ${fmt(g.sd)}` : "")
+            + tile("עוברים", g.pass_pct != null ? `${g.pass_pct}%` : "—", `ציון ${fmt(0.6 * S.max_grade)} ומעלה`)}
           ${tile("לבדיקה ידנית", k.needs_review, "מקרים לאדם", k.needs_review ? "warn" : "ok")}
-          ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, "ציונים שאדם אישר")}
+          ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, bare ? "עבודות שאדם אישר" : "ציונים שאדם אישר")}
         </div>
-        ${qs ? `<ol class="sq-list" aria-label="הצלחה לפי שאלה">${qs}</ol>` : ""}
+        ${qs ? `${bare ? `<p class="hint">בכמה מהעבודות הסעיף תקין:</p>` : ""}<ol class="sq-list" aria-label="${bare ? "אחוז העבודות שהסעיף תקין בהן" : "הצלחה לפי שאלה"}">${qs}</ol>` : ""}
         ${top.length ? `<p class="hint">הטעויות הנפוצות: ${top.map((m) => `${mistakeText(m.text)} <small class="num">(${esc(questionsOf(m.parts.map((x) => x.ql)))}, ${m.count} מקרים)</small>`).join(" · ")}</p>` : ""}
       </div>
     </section>`;
@@ -3052,17 +3088,18 @@
     const showAll = foldOpen(allKey) || active.length === sorted.length;
     const more = sorted.length > active.length || foldOpen(allKey)
       ? `<button type="button" class="fold-more" data-fold="${esc(allKey)}" data-fold-def="0" aria-expanded="${showAll}">${showAll ? "הצג רק מטלות עם עבודות בדוקות" : `הצג את כל ${sorted.length} המטלות`}</button>` : "";
+    const inCourse = D.assignments.filter((A) => A.courseFolder === c.folder && A.subs.length), bare = inCourse.length > 0 && inCourse.every(noGrade);
     const rows = (showAll ? sorted : active).map((s) => {
-      const g = s.grade, k = s.counts, sel = s.key === state.statsKey, has = k.graded > 0;
+      const g = statNoGrade(s) ? {} : s.grade, k = s.counts, sel = s.key === state.statsKey, has = k.graded > 0;
       const review = k.needs_review ? `<span class="st-warn">${k.needs_review}</span>` : "0";
       return `<tr class="${has ? "clickable" : "muted"} ${sel ? "sel" : ""}" ${has ? `data-stats-key="${esc(s.key)}" tabindex="0"` : ""} ${sel ? 'aria-current="true"' : ""}>
         <td><b>${esc(s.title || `הגשה ${s.slot}`)}</b></td>
         <td class="num">${k.submitted || `<span class="muted">—</span>`}</td>
         <td class="num">${has ? `${k.graded}<small class="muted">/${k.submitted}</small>` : `<span class="muted">—</span>`}</td>
-        <td class="num">${numCell(g.mean)}</td>
+        ${bare ? "" : `<td class="num">${numCell(g.mean)}</td>
         <td class="num col-hide">${numCell(g.median)}</td>
         <td class="num col-hide">${numCell(g.sd)}</td>
-        <td class="num">${pctCell(g.pass_pct)}</td>
+        <td class="num">${pctCell(g.pass_pct)}</td>`}
         <td class="num">${has ? review : `<span class="muted">—</span>`}</td>
         <td class="num col-hide">${has ? `${k.approved}<small class="muted">/${k.graded}</small>` : `<span class="muted">—</span>`}</td>
         <td class="col-hide">${s.graders.by.map((x) => esc(x.name)).join(", ") || `<span class="muted">—</span>`}</td>
@@ -3071,12 +3108,13 @@
     return `<section class="panel st-course">
       <div class="panel-head"><h2>${esc(c.name)}${c.periodTitle ? ` · ${esc(c.periodTitle)}` : ""}</h2><span class="meta">לחיצה על מטלה פותחת את הפירוט שלה</span></div>
       <div class="table-wrap"><table class="st-table">
-        <thead><tr><th>מטלה</th><th>הוגשו</th><th>נבדקו</th><th>ממוצע</th><th class="col-hide">חציון</th><th class="col-hide">סטיית תקן</th><th>עוברים</th><th>לבדיקה ידנית</th><th class="col-hide">אושרו</th><th class="col-hide">בודקים</th></tr></thead>
+        <thead><tr><th>מטלה</th><th>הוגשו</th><th>נבדקו</th>${bare ? "" : `<th>ממוצע</th><th class="col-hide">חציון</th><th class="col-hide">סטיית תקן</th><th>עוברים</th>`}<th>לבדיקה ידנית</th><th class="col-hide">אושרו</th><th class="col-hide">בודקים</th></tr></thead>
         <tbody>${rows}</tbody></table></div>${more}
     </section>`;
   }
 
   function statsDetailHTML(S) {
+    const bare = statNoGrade(S), pctOf = (q) => (bare ? q.full_marks_pct : q.success_pct);
     const g = S.grade, k = S.counts, H = g.histogram, most = Math.max(...H.counts, 1);
     const cr = D.courses.find((c) => c.folder === S.course), course = cr ? `${cr.name}${cr.periodTitle ? ` · ${cr.periodTitle}` : ""}` : S.course;
     const tile = (label, value, sub = "", cls = "") => `<div class="stat ${cls}"><span class="stat-l">${label}</span><b class="stat-v num">${value}</b>${sub ? `<span class="stat-s">${sub}</span>` : ""}</div>`;
@@ -3096,11 +3134,11 @@
       const top = q.mistakes[0];
       return `<tr>
         <td><b>${esc(qName(q))}</b></td>
-        <td class="num">${numCell(q.points)}</td>
+        ${bare ? "" : `<td class="num">${numCell(q.points)}</td>`}
         <td class="num">${q.graded}</td>
-        <td class="num">${numCell(q.mean)}</td>
-        <td class="st-bar-cell"><span class="track">${successBar(q.success_pct)}</span><b class="num">${pctCell(q.success_pct)}</b></td>
-        <td class="num col-hide">${pctCell(q.full_marks_pct)}</td>
+        ${bare ? "" : `<td class="num">${numCell(q.mean)}</td>`}
+        <td class="st-bar-cell"><span class="track">${successBar(pctOf(q))}</span><b class="num">${pctCell(pctOf(q))}</b></td>
+        ${bare ? "" : `<td class="num col-hide">${pctCell(q.full_marks_pct)}</td>`}
         <td class="num col-hide">${pctCell(q.zero_pct)}</td>
         <td class="num">${q.unsure ? `<span class="st-warn">${q.unsure}</span>` : "0"}</td>
         <td>${top ? `${mistakeText(top.text)} <small class="muted num">(${top.count}, ${top.pct}%)</small>` : `<span class="muted">—</span>`}</td>
@@ -3108,10 +3146,10 @@
     }).join("");
     const mistakes = mergeMistakes(S.per_question.flatMap((q) => q.mistakes.map((m) => ({ ...m, q: q.index, ql: qName(q) }))));
     const top = mistakes.slice(0, 15), mostM = top[0]?.count || 1;
-    const hardest = S.per_question.filter((q) => q.success_pct != null).sort((a, b) => a.success_pct - b.success_pct)[0];
+    const hardest = S.per_question.filter((q) => pctOf(q) != null).sort((a, b) => pctOf(a) - pctOf(b))[0];
     const live = cur() && `${cur().courseFolder}/Assignment ${cur().n - 1}` === S.key && mistakeStats(cur()).length ? cur() : null;
     const mkList = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row">
-        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map((x) => x.ql)))}${m.parts.some((x) => x.in_rubric) ? " · במחוון" : ""}${sameDeduction(m.parts.map((x) => x.deduction)) != null ? ` · בדרך כלל −${fmt(sameDeduction(m.parts.map((x) => x.deduction)))}` : ""}</small></span>
+        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map((x) => x.ql)))}${m.parts.some((x) => x.in_rubric) ? " · במחוון" : ""}${!bare && sameDeduction(m.parts.map((x) => x.deduction)) != null ? ` · בדרך כלל −${fmt(sameDeduction(m.parts.map((x) => x.deduction)))}` : ""}</small></span>
         <span class="track"><i style="width:${(m.count / mostM) * 100}%"></i></span>
         <span class="mk-n num">${m.count}<small>מקרים</small></span></div></li>`).join("")}</ol>
       ${mistakes.length > top.length ? `<p class="hint">ועוד ${mistakes.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
@@ -3120,24 +3158,23 @@
         <button class="btn secondary" data-report-open="${esc(S.course)}|${esc(S.folder)}|${esc(S.title || "")}">${ICON.file}הפקת דוח לסגל</button></div>
       <div class="stat-row compact">
         ${tile("נבדקו", `${k.graded}<small>/${k.submitted}</small>`, k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "")}
-        ${tile("ממוצע", fmt(g.mean), `מתוך ${S.max_grade}`)}
-        ${tile("חציון", fmt(g.median), g.sd != null ? `סטיית תקן ${fmt(g.sd)}` : "")}
-        ${tile("עוברים", g.pass_pct != null ? `${g.pass_pct}%` : "—", `ציון ${fmt(0.6 * S.max_grade)} ומעלה`)}
+        ${bare ? "" : tile("ממוצע", fmt(g.mean), `מתוך ${S.max_grade}`) + tile("חציון", fmt(g.median), g.sd != null ? `סטיית תקן ${fmt(g.sd)}` : "")
+          + tile("עוברים", g.pass_pct != null ? `${g.pass_pct}%` : "—", `ציון ${fmt(0.6 * S.max_grade)} ומעלה`)}
         ${tile("לבדיקה ידנית", k.needs_review, k.failed ? `${k.failed} נכשלו` : "מקרים לאדם", k.needs_review ? "warn" : "ok")}
-        ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, "ציונים שאדם אישר")}
+        ${tile("אושרו", `${k.approved}<small>/${k.graded}</small>`, bare ? "עבודות שאדם אישר" : "ציונים שאדם אישר")}
       </div>
       ${kinds ? `<div class="chips st-kinds">${kinds}</div>` : ""}
       <div class="st-folds">
-        ${foldHTML("stats:hist", { title: "התפלגות ציונים", def: true,
+        ${bare ? "" : foldHTML("stats:hist", { title: "התפלגות ציונים", def: true,
           sum: g.n ? `${g.n} ציונים · מינימום ${numCell(g.min)} · מקסימום ${numCell(g.max)} · ${g.full_marks} ציון מלא` : "אין ציונים",
           body: () => (g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`) })}
         ${foldHTML("stats:mistakes", { title: "טעויות נפוצות",
           sum: mistakes.length ? `${mistakes.length} סוגים · הנפוצה: ${mistakeText(mistakes[0].text)} (${mistakes[0].count})` : "אין טעויות רשומות",
           body: () => (live ? mistakesHTML(live, S.short_texts) : mkList) })}
         ${foldHTML("stats:questions", { title: "לפי שאלה",
-          sum: hardest ? `${S.per_question.length} שאלות · הקשה ביותר: ${esc(qName(hardest))} (${pctCell(hardest.success_pct)} הצלחה)` : "אין מחוון, אז אין ניקוד לפי שאלה",
+          sum: hardest ? `${S.per_question.length} שאלות · הקשה ביותר: ${esc(qName(hardest))} (${bare ? `תקינה ב-${pctCell(pctOf(hardest))} מהעבודות` : `${pctCell(hardest.success_pct)} הצלחה`})` : bare ? "עוד אין נתונים לפי שאלה" : "אין מחוון, אז אין ניקוד לפי שאלה",
           body: () => `${S.over_rubric ? `<p class="hint">${S.over_rubric} עבודות עם ניקוד מחוץ למחוון לא נספרות כאן.</p>` : ""}<div class="table-wrap"><table class="st-table st-q">
-          <thead><tr><th>שאלה</th><th>ניקוד</th><th>נבדקו</th><th>ממוצע</th><th>הצלחה</th><th class="col-hide">ניקוד מלא</th><th class="col-hide">אפס</th><th>לא בטוח</th><th>הטעות הנפוצה ביותר</th></tr></thead>
+          <thead><tr><th>שאלה</th>${bare ? `<th>נבדקו</th><th>תקין</th><th class="col-hide">שגוי או חסר</th>` : `<th>ניקוד</th><th>נבדקו</th><th>ממוצע</th><th>הצלחה</th><th class="col-hide">ניקוד מלא</th><th class="col-hide">אפס</th>`}<th>לא בטוח</th><th>הטעות הנפוצה ביותר</th></tr></thead>
           <tbody>${qRows || `<tr><td colspan="9" class="muted">אין מחוון, אז אין ניקוד לפי שאלה.</td></tr>`}</tbody></table></div>` })}
       </div>
       <p class="hint">בודקים: ${S.graders.by.map((x) => `${esc(x.name)} (${x.graded})`).join(", ") || "—"}</p>
@@ -3154,7 +3191,7 @@
         <div class="page-head">
           <div>
             <h1>${A.title}</h1>
-            <p>${esc(course().name)}. מועד הגשה ${dueText(A)}. ${rubric().questions.length} שאלות, ${A.maxGrade || 100} נקודות.</p>
+            <p>${esc(course().name)}. מועד הגשה ${dueText(A)}. ${noGrade(A) ? (noRubric() ? "רק הערות, בלי ציון." : `${plural(rubric().questions.length, "סעיף אחד", "סעיפים")}, רק הערות, בלי ציון.`) : `${rubric().questions.length} שאלות, ${A.maxGrade || 100} נקודות.`}</p>
             ${A.notes ? `<p class="muted">${esc(A.notes)}</p>` : ""}
           </div>
         </div>
@@ -3169,7 +3206,7 @@
             body: () => overviewHTML(),
           })}
           ${foldHTML("home:rubric", {
-            title: "מחוון", sum: noRubric() ? "עוד אין מחוון" : `${rubric().questions.length} שאלות · ${A.maxGrade || 100} נקודות`,
+            title: "מחוון", sum: noRubric() ? "עוד אין מחוון" : noGrade(A) ? `${plural(rubric().questions.length, "סעיף אחד", "סעיפים")} · רק הערות` : `${rubric().questions.length} שאלות · ${A.maxGrade || 100} נקודות`,
             body: () => rubricSummaryHTML(),
             link: `<a class="end link" href="#/grade" data-goto-tab="grade:instr">פרטים</a>`,
           })}
@@ -3294,7 +3331,8 @@
     rb.title = waiting ? `${waiting} עבודות מחכות לבדיקה ידנית` : "";
     const I = info(A), run = state.run[A.id];
     $$(".nav-stage").forEach((a) => {
-      const st = a.dataset.stage, done = I.done[st];
+      const st = a.dataset.stage, done = I.done[st], name = $(".nav-name", a);
+      if (name) name.textContent = stageName(st, A);
       a.classList.toggle("done", done);
       $(".nav-step", a).innerHTML = done ? ICON.check : `<span>${STAGES[st].no}</span>`;
       // רק סימן "רץ עכשיו". את המספרים רואים בלוח הבקרה
@@ -3449,7 +3487,10 @@
     const set = t.closest("[data-rv-set], [data-rv-step]");
     if (set && rvs) {
       const [qi, how] = (set.dataset.rvSet || set.dataset.rvStep).split("|"), q = rubric().questions[qi], d = draft(rvs);
-      if (how === "full") { d.points[qi] = q.pts; d.picks[qi] = []; d.comments[qi] = ""; }
+      // "יש מה לתקן": חצי, אלא אם הסעיף כבר חלקי. הערה שנכתבה נשארת, כי בלי ציון ההערה היא כל המשוב
+      if (how === "half") { if (levelOf(d.points[qi], q.pts) !== "half") d.points[qi] = half(q.pts / 2) || q.pts / 2; }
+      else if (noGrade()) { d.points[qi] = how === "full" ? q.pts : 0; }
+      else if (how === "full") { d.points[qi] = q.pts; d.picks[qi] = []; d.comments[qi] = ""; }
       else if (how === "zero") { d.points[qi] = 0; d.picks[qi] = []; d.comments[qi] = d.comments[qi] || "השאלה לא נמצאה בהגשה."; }
       else d.points[qi] = Math.min(q.pts, Math.max(0, half(d.points[qi] + Number(how))));
       d.changed = true;
@@ -4409,7 +4450,7 @@
       const rep = await api("api/tasks", { method: "POST", body: JSON.stringify({ course: A.courseFolder, assignment: A.folder, stage: TASK_STAGE[stage], take }) });
       A.owners = { ...A.owners, [TASK_STAGE[stage]]: rep.owner };
       render();
-      toast(take ? `${STAGES[stage].name} של ${A.title} אצלך עכשיו` : `${STAGES[stage].name} של ${A.title} שוחררה`);
+      toast(take ? `${stageName(stage, A)} של ${A.title} אצלך עכשיו` : `${stageName(stage, A)} של ${A.title} שוחררה`);
     } catch (e) {
       toast(e.message, ICON.warn);
     }

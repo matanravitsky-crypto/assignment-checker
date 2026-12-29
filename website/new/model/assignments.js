@@ -22,6 +22,7 @@ export const countsOf = (a) => {
 // Grading takes them, so the server's noRubric is ""; the rubric stage is not done yet, unless works were graded so
 export const POINTS_ONLY = "יש רק ניקוד לכל סעיף, עוד אין מחוון.";
 export const pointsOnly = (a) => !!a && !a.noRubric && !a.officialKey && !(a.rubricFile && a.rubricFile.pdf) && (a.rubric || []).length > 0
+  && !(a.feedbackOnly && a.rubricFile && a.rubricFile.md)   // a rubric of comments may be the text of Rubric.md alone
   && a.rubric.every((q) => !q.criteria && !(q.deductions || []).length);
 
 // each stage: "done" | "now" | "wait"

@@ -639,6 +639,11 @@ The database is connected (2026-11-10): `DatabaseTarget` gets `datastore/ledger.
 `StatsTarget` rebuilds `Statistics/<year>/<semester>/<course>/Assignment N.json`. A target with `optional = True` (the statistics: derived,
 rebuilt by the next reader) does not stop an edit when it fails; it is logged as `not_updated`.
 
+**A course with no grade at all** (Calculus 1 and Discrete Mathematics; Noa, 2026-12-28): the course setting "רק הערות, בלי ציון"
+(mode `none`; `feedbackOnly` in `/api/state`). No screen, report or log shows a grade, an average or points; each section is ✓, ✓✗
+or ✗ (`noGrade` in `website/app.js`, `website/new/model/levels.js`). Its rubric needs no points, only comments and the list of
+questions; the 10 / 5 / 0 behind the sign are internal (`course_rules.LEVELS`). A new screen or number must check `noGrade` first.
+
 `python -m moodle upload` takes it from there.
 
 ## Working in git

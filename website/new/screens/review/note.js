@@ -25,7 +25,7 @@ function chipsHTML(A, s, qi, busy) {
   const list = NM.readyComments(A, qi, s);
   if (!list.length) return "";
   return `<div class="chips-box"><label>הערות מוכנות</label><div class="chips" role="group" aria-label="הערות מוכנות לסעיף">${list.map((c, i) =>
-    `<button type="button" class="chip ${c.src}" data-act="chip" data-i="${i}" ${busy ? "disabled" : ""} title="${esc(CHIP_SRC[c.src])}${c.n ? `, ${c.n} עבודות` : ""}">${pretty(c.text)}${Number(c.pts) ? ` <b class="num">−${num(c.pts)}</b>` : ""}${c.n ? ` <small class="num">×${c.n}</small>` : ""}</button>`).join("")}</div></div>`;
+    `<button type="button" class="chip ${c.src}" data-act="chip" data-i="${i}" ${busy ? "disabled" : ""} title="${esc(CHIP_SRC[c.src])}${c.n ? `, ${c.n} עבודות` : ""}">${pretty(c.text)}${Number(c.pts) && !NM.noGrade(A) ? ` <b class="num">−${num(c.pts)}</b>` : ""}${c.n ? ` <small class="num">×${c.n}</small>` : ""}</button>`).join("")}</div></div>`;
 }
 function pickChip(i) {
   const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
@@ -41,7 +41,11 @@ function pickChip(i) {
 export function noteEditHTML(A, s, x) {
   const e = S.work.edit, rubric = A.rubric || [], busy = S.work.busy, qi = questionOfEdit(A, s, e), q = rubric[qi];
   let after = "";
-  if (q) {
+  const bare = NM.noGrade(A);
+  if (q && bare) {
+    const pts = NM.pointsAfterEdits(A, s, NM.draftEdits(s, draftOf(A, s, e)));
+    after = `אחרי השמירה, ${esc(q.label)}: <b>${NM.LEVELS[NM.levelOf(pts[qi], q.points)][1]}</b>`;
+  } else if (q) {
     const pts = NM.pointsAfterEdits(A, s, NM.draftEdits(s, draftOf(A, s, e))), was = Number((s.q || [])[qi]) || 0;
     const grade = NM.gradeFor(A, pts);
     after = pts[qi] !== was || (s.score != null && grade !== Number(s.score))
@@ -53,8 +57,12 @@ export function noteEditHTML(A, s, x) {
     <textarea id="ne-text" rows="3" placeholder="מה הסטודנט צריך לדעת" ${busy ? "disabled" : ""}>${esc(e.text)}</textarea>
     ${e.add ? `<label for="ne-q">סעיף</label><select id="ne-q" ${busy ? "disabled" : ""}>${qi < 0 ? `<option value="-1" selected>בחרו סעיף</option>` : ""}${rubric.map((r, i) => `<option value="${i}" ${i === qi ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select>` : ""}
     ${e.add && q ? chipsHTML(A, s, qi, busy) : ""}
-    <label>נקודות שירדו בגלל ההערה</label>
-    ${q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
+    <label>${bare ? "מה ההערה אומרת על הסעיף" : "נקודות שירדו בגלל ההערה"}</label>
+    ${bare && q && canPoints() ? `<div class="rv-levels" role="group" aria-label="מה ההערה אומרת על הסעיף">${Object.entries(NM.NOTE_LEVELS).map(([k, name]) =>
+        `<button type="button" class="lv ${k}" data-act="pts" data-level="${k}" aria-pressed="${NM.noteLevel(e.deduct, q.points) === k}" ${busy ? "disabled" : ""}>${name}</button>`).join("")}</div>`
+      : bare && !q ? `<p class="ne-after">${e.add ? "קודם בוחרים סעיף." : `הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.`}</p>`
+      : bare ? `<p class="ne-after">את מצב הסעיף משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
+      : q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
       : q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
       <small>מתוך ${num(q.points)} בסעיף. 0 = הערה בלי הורדה</small></div>`
       : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
@@ -90,12 +98,12 @@ export function placeNote(paper, ev) {
   render();
   $("#ne-text")?.focus();
 }
-function stepPoints(by) {
+function stepPoints(by, level) {
   const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
   if (!e || W.busy || !s || !canPoints()) return;
   const q = (A.rubric || [])[questionOfEdit(A, s, e)];
   if (!q) return;
-  e.deduct = NM.stepDeduct(e.deduct, by, q.points);
+  e.deduct = level ? Number(q.points) - NM.levelPoints(level, q.points, Number(q.points) - e.deduct) : NM.stepDeduct(e.deduct, by, q.points);
   render();
 }
 function saveNote() {
@@ -116,14 +124,14 @@ function saveNote() {
     if (why) { toast(why, ICON.warn); $("#ne-rm-text")?.focus(); return; }
     remark = NM.remarkBody(A, { text: e.rm.text, number: s.id, q: (A.rubric || [])[questionOfEdit(A, s, e)]?.label }, "review");
   }
-  saveWork(d, e.add ? "ההערה שלך נוספה לעבודה." : (Number(m.deduct) || 0) !== e.deduct
+  saveWork(d, e.add ? "ההערה שלך נוספה לעבודה." : !NM.noGrade(A) && (Number(m.deduct) || 0) !== e.deduct
     ? `ההורדה שונתה מ-${num(Number(m.deduct) || 0)} ל-${num(e.deduct)}.` : "ההערה עודכנה.", remark);
 }
 function deleteNote() {
   const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;
   if (!e || e.add || W.busy || !s) return;
   const ded = Number(s.marks[e.i].deduct) || 0;
-  saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded ? `, ו${ded === 1 ? "הנקודה חזרה" : ded === 0.5 ? "חצי הנקודה חזר" : `-${num(ded)} הנקודות חזרו`} לסעיף` : ""}.`);
+  saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded && !NM.noGrade(A) ? `, ו${ded === 1 ? "הנקודה חזרה" : ded === 0.5 ? "חצי הנקודה חזר" : `-${num(ded)} הנקודות חזרו`} לסעיף` : ""}.`);
 }
 function saveHanded() {
   const W = S.work, A = W && asg(W.aid), s = curSub(), hd = W && s && S.hd[workKey(W.aid, W.id)];
@@ -203,7 +211,7 @@ export const hooks = {
   acts: {
     place() { const W = S.work; if (W && !W.busy && !W.edit) placing(!W.placing); },
     "note-edit": (btn) => openEdit(btn.dataset.key),
-    pts: (btn) => stepPoints(Number(btn.dataset.d)),
+    pts: (btn) => stepPoints(Number(btn.dataset.d), btn.dataset.level),
     chip: (btn) => pickChip(Number(btn.dataset.i)),
     "note-save": () => saveNote(),
     "note-cancel"() { const W = S.work; if (W && !W.busy) { W.edit = null; W.sel = null; releaseBase(); render(); } },

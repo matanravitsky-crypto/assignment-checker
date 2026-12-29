@@ -6,7 +6,7 @@ import { render } from "../../core/router.js";
 import { mayNot } from "../../core/session.js";
 import { asgOf, cur, myName, S } from "../../core/state.js";
 import { store } from "../../core/store.js";
-import { blockBanner, denyBanner, heroHTML, KIND, panel, runStepsHTML, usageHTML } from "../../core/ui.js";
+import { stageTitle, blockBanner, denyBanner, heroHTML, KIND, panel, runStepsHTML, usageHTML } from "../../core/ui.js";
 import { chooseView } from "../../parts/choose.js";
 import { feedbackOnlyOf, settingsOf } from "../../parts/course-policy.js";
 import { readyPanelHTML } from "../../parts/ready.js";
@@ -57,10 +57,11 @@ function teamHTML(A, I) {
 function basisHTML(A) {
   const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), rf = A.rubricFile || {};
   const key = A.officialKey, cs = settingsOf(A), saved = savedGrade(), body = NM.gradeBody(A, [], saved);
+  const bare = NM.noGrade(A);
   const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
   const rubricText = A.noRubric ? `אין: ${esc(A.noRubric)}`
     : NM.pointsOnly(A) ? `${rubric.length} שאלות, ${total} נקודות · ${esc(NM.POINTS_ONLY)}`
-    : rubric.length ? `${rubric.length} שאלות, ${total} נקודות${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
+    : rubric.length ? `${bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
   const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
     key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
   const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}`
@@ -106,7 +107,7 @@ function gradeView() {
     ["קריאת המחוון, המכוון וההגדרות", job ? "done" : ran ? "done" : "pending"],
     ["בדיקת העבודות ב-Claude", job ? "running" : ran ? "done" : "pending", job ? `${p.done} מתוך ${p.total}` : ran && I.toGrade ? `נבדקו ${n.graded} מתוך ${n.pulled}` : ""],
     ["סימון ההערות על ה-PDF", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
-    ["שמירת הציונים", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
+    [NM.noGrade(A) ? "שמירת ההערות" : "שמירת הציונים", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
   ];
   const left = NM.gradeLeft(job, Date.now());
   const progress = job ? `<section class="panel report send-panel" aria-live="polite">
@@ -116,7 +117,7 @@ function gradeView() {
         <div class="send-bar" role="progressbar" aria-label="התקדמות הבדיקה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><i style="width:${p.pct}%"></i></div>
         <p class="hint">${left ? "" : `בדרך כלל 1–4 דקות לעבודה${p.total > 1 ? ": הראשונה נבדקת לבד, והשאר אחריה כמה ביחד" : ""}. `}הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
       </div></section>` : "";
-  return `${heroHTML(3, "בדיקה וציון", "כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ציון, הערה במקום של כל טעות ומשוב קצר. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.", kind, side, "grade")}
+  return `${heroHTML(3, stageTitle(A, "grade"), `כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ${NM.noGrade(A) ? "" : "ציון, "}הערה במקום של כל טעות ומשוב קצר${NM.noGrade(A) ? ", בלי ציון" : ""}. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.`, kind, side, "grade")}
     <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
     ${toReview ? `<div class="row-end">${toReview}</div>` : ""}
     ${runStepsHTML("שלבי הבדיקה", steps)}

@@ -9,7 +9,7 @@ import { render } from "../../core/router.js";
 import { mayNot, person } from "../../core/session.js";
 import { cur, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
-import { denyBanner } from "../../core/ui.js";
+import { denyBanner, levelHTML } from "../../core/ui.js";
 import { chooseView } from "../../parts/choose.js";
 import { regradeQueueHTML } from "../../parts/regrade.js";
 import { editedTitle, kindTitle, maxOf, rvOf, seenSet, selSet, visibleWorks, workKey } from "../../parts/works.js";
@@ -102,25 +102,25 @@ function reviewView() {
   if (S.work && S.work.aid === A.id && (A.subs || []).some((s) => s.id === S.work.id)) return workView();
   const W = NM.reviewable(A), n = NM.countsOf(A);
   if (!W.length) return `<div class="page-head"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div></div>
-    <section class="panel"><div class="empty"><strong>עוד אין עבודות בדוקות בהגשה הזו</strong>אחרי הבדיקה, כל העבודות יופיעו כאן עם ממוצע וחציון, ותוכלו לעבור עליהן ולתקן.
+    <section class="panel"><div class="empty"><strong>עוד אין עבודות בדוקות בהגשה הזו</strong>אחרי הבדיקה, כל העבודות יופיעו כאן${NM.noGrade(A) ? "" : " עם ממוצע וחציון"}, ותוכלו לעבור עליהן ולתקן.
       <div style="margin-top:14px;display:flex;gap:10px;justify-content:center"><a class="btn secondary" href="#home">ללוח הבקרה</a></div></div></section>`;
   loadReviewed(A);
-  const V = rvOf(A), seen = seenSet(A), sel = selSet(V), R = S.reviewed, g = NM.gradesOf(A), max = maxOf(A);
+  const V = rvOf(A), seen = seenSet(A), sel = selSet(V), R = S.reviewed, g = NM.gradesOf(A), max = maxOf(A), bare = NM.noGrade(A);
   const counts = Object.fromEntries(NM.FILTERS.map((k) => [k, NM.filterWorks(W, { filter: k, query: "", seen, sel }).length]));
   const list = visibleWorks(A), shown = list.slice(0, V.show), seenN = W.filter((s) => seen.has(s.id)).length;
   const allSel = shown.length > 0 && shown.every((s) => V.sel[s.id]);
   const rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label));
-  return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${lgBtn("rvStats")}</span></header>
+  return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${bare ? "" : lgBtn("rvStats")}</span></header>
     ${uploadBanner(A)}
     ${regradeQueueHTML(A)}
-    ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי בעבודה מכאן מעדכן את הציון ואת ה-PDF במערכת, והוא יעלה למודל בהחזרה הבאה.</div></div>` : ""}
+    ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי בעבודה מכאן מעדכן את ${bare ? "ההערות" : "הציון"} ואת ה-PDF במערכת, והוא יעלה למודל בהחזרה הבאה.</div></div>` : ""}
     <div class="rv-stats">
-      <div class="stat"><span class="stat-l">ממוצע</span><span class="stat-v num">${NM.mean(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
-      <div class="stat"><span class="stat-l">חציון</span><span class="stat-v num">${NM.median(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
+      ${bare ? "" : `<div class="stat"><span class="stat-l">ממוצע</span><span class="stat-v num">${NM.mean(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
+      <div class="stat"><span class="stat-l">חציון</span><span class="stat-v num">${NM.median(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>`}
       <div class="rv-progress"><div class="rv-progress-top"><b>${R.loading ? "טוען מה שעברת עליו…" : `עברת על ${seenN} מתוך ${W.length}`}</b><small>${counts.person} שהמערכת התלבטה בהן · ${counts.edited} שנערכו</small></div>
         <div class="rv-meter"><i style="width:${W.length ? (100 * seenN) / W.length : 0}%"></i></div></div>
     </div>
-    ${lgBox("rvStats", true)}
+    ${bare ? "" : lgBox("rvStats", true)}
     ${denyBanner(mayNot("upload"))}
     ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נטען על מה עברת.</b> ${esc(R.error)}. הסינונים "עברתי" ו"עוד לא עברתי" ריקים עד שזה נטען.</div><button class="btn secondary small" data-act="reviewed-retry">לנסות שוב</button></div>` : ""}
     <section class="panel">
@@ -137,15 +137,15 @@ function reviewView() {
       ${sel.size ? `<div class="sel-bar">נבחרו <b>${sel.size}</b> עבודות להעלאה חלקית · <button type="button" class="link" data-act="sel-clear">ניקוי הבחירה</button></div>` : ""}
       <div class="table-wrap"><table class="rv-table"><thead><tr>
         <th class="cb"><input type="checkbox" data-sel-all ${allSel ? "checked" : ""} aria-label="סמן את כל העבודות שמוצגות"></th>
-        <th>עבודה</th><th>ציון</th><th>סעיפים שירדו בהם נקודות</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>
+        <th>עבודה</th><th>${bare ? "סעיפים תקינים" : "ציון"}</th><th>${bare ? "סעיפים עם מה לתקן" : "סעיפים שירדו בהם נקודות"}</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>
         ${shown.map((s) => {
           const lost = rubric.map((q, i) => (s.q && Number(s.q[i]) < Number(q.points) ? short[i] : "")).filter(Boolean);
-          const low = s.score != null && Number(s.score) < 0.6 * max;
+          const [ok, all] = NM.okSections(A, s), low = !bare && s.score != null && Number(s.score) < 0.6 * max;
           return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="פתיחת עבודה ${esc(s.id)}">
             <td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></td>
             <td class="wn">${esc(s.id)}</td>
-            <td class="gr ${low ? "low" : ""} num">${s.score != null ? `${esc(s.score)}<small>/${max}</small>` : `<span class="muted">—</span>`}</td>
-            <td><div class="lost-qs">${lost.map((x) => `<span>${esc(x)}</span>`).join("") || `<span class="muted" style="background:none;color:var(--ink-3)">—</span>`}</div></td>
+            <td class="gr ${low ? "low" : ""} num">${s.score != null && bare ? (all ? `${ok}<small>/${all}</small>` : "—") : s.score != null ? `${esc(s.score)}<small>/${max}</small>` : `<span class="muted">—</span>`}</td>
+            <td><div class="lost-qs">${lost.map((x) => `<span>${esc(x)}${bare ? ` ${levelHTML(s.q[short.indexOf(x)], rubric[short.indexOf(x)].points)}` : ""}</span>`).join("") || `<span class="muted" style="background:none;color:var(--ink-3)">—</span>`}</div></td>
             <td class="num">${(s.marks || []).length}</td>
             <td>${NM.needsPerson(s) ? `<span class="flag-i" title="${esc(s.failed || s.review || "")}">${ICON.flag}${esc(kindTitle(s))}</span>`
               : NM.flagged(s) ? `<span class="kind-was" title="${esc(s.failed || s.review || "")}">סומנה: ${esc(kindTitle(s))}</span>` : ""}</td>

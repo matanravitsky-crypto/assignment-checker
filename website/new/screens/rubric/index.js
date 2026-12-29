@@ -48,7 +48,7 @@ function rubricView() {
   const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
   const only = NM.pointsOnly(A);
   const kind = A.noRubric || only || (!rubric.length && !k) ? "todo" : "done";
-  const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${rubric.length} שאלות, ${total} נקודות` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
+  const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${NM.noGrade(A) ? `${rubric.length} סעיפים, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
   const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
   return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
     ${rbReadyHTML(A)}${rbHTML(A)}
@@ -99,15 +99,15 @@ function rubricPanel(A) {
   const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0);
   const rows = rubric.map((q) => `<div class="rubric-row">
       <span class="rq">${esc(q.label)}</span>
-      <span class="rpts"><b class="num">${esc(q.points)}</b><span>נק׳</span></span>
+      ${NM.noGrade(A) ? "" : `<span class="rpts"><b class="num">${esc(q.points)}</b><span>נק׳</span></span>`}
       <span>${q.criteria ? esc(q.criteria) : ""}</span></div>`).join("");
-  const body = A.noRubric ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אין ציונים.</b> ${esc(A.noRubric)}</div></div>`
-    : rubric.length ? `${rows}<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>`
+  const body = A.noRubric ? `<div class="banner warn">${ICON.warn}<div><b>${NM.noGrade(A) ? "עוד אין מחוון הערות." : "אין מחוון, ולכן אין ציונים."}</b> ${esc(A.noRubric)}</div></div>`
+    : rubric.length ? `${rows}${NM.noGrade(A) ? "" : `<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>`}`
     : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
   return panel("המחוון", `<div class="panel-body">${body}
-      <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}</p>
+      <p class="hint">${NM.noGrade(A) ? `בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במחוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.` : `כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}`}</p>
       <p class="hint">בונים מחוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../#/">באתר הנוכחי</a>.</p>
-      <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, הניקוד והציון המרבי, דף התרגיל והפתרון הרשמי.</p></div>`,
+      <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, ${NM.noGrade(A) ? "" : "הניקוד והציון המרבי, "}דף התרגיל והפתרון הרשמי.</p></div>`,
     { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
 }
 

@@ -122,6 +122,27 @@ class NoRubric(GradingError):
     """למטלה אין מחוון עם ניקוד לכל שאלה, אז אסור לתת ציונים."""
 
 
+# A Rubric.md that is still the empty template: with no points asked of it, nothing else would stop a run that goes by it
+_TEMPLATE = re.compile(r"תבנית ריקה|טיוטה מתבנית")
+
+
+def _comments_rubric_missing(d: dict, files: list[Path], qs: list[Question]) -> str:
+    """In a course of "only comments, no grade": why the assignment can't be checked yet, "" when it has a rubric of
+    comments. The rubric needs no points; it does need the list of questions, and a rubric: in the details (known mistakes,
+    criteria or text) or a Rubric.md / מחוון.md in the pedagogy folder that is not the empty template."""
+    rubric = d.get("rubric")
+    in_details = bool(isinstance(rubric, str) and rubric.strip() or isinstance(rubric, dict) and str(rubric.get("notes") or "").strip()
+                      or any(q.criteria or q.deductions for q in qs))
+    texts = [pedagogy_text([f]) for f in files if re.search(r"rubric|מחוון", f.stem, re.I)]
+    if any(_TEMPLATE.search(t) for t in texts):
+        return f"המחוון בתיקייה \"{paths.PEDAGOGY[1]}\" הוא עדיין תבנית ריקה. כשמחוון ההערות יהיה מוכן, שמים אותו במקומו."
+    if not in_details and not texts:
+        return f"עוד אין מחוון הערות למטלה. כשהוא מוכן, שמים אותו בתיקייה \"{paths.PEDAGOGY[1]}\" (Rubric.md). לא צריך בו ניקוד."
+    if not (isinstance(rubric, dict) and rubric.get("questions")) and not question_labels(d):
+        return "חסרה רשימת השאלות של המטלה: ממלאים אותה ב\"פרטי המטלה\" בממשק החדש. לא צריך ניקוד."
+    return ""
+
+
 class ClaudeLimit(Exception):
     """Claude הגיע למגבלת השימוש (או לקצב). זו לא בעיה של עבודה מסוימת: הבדיקה נעצרת, ושום עבודה לא מסומנת כנכשלה."""
 
@@ -425,16 +446,25 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
     except _options.BadOptions as e:  # שגיאת כתיב לא בודקת מטלה שלמה לפי ברירת המחדל
         raise GradingError(f"ב-{paths.INFO} יש אפשרות בדיקה שגויה, ולכן לא בדקתי: {e}") from e
     course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
+    comments_only, levels = grades.feedback_only(d, course), ""
+    if comments_only:
+        opts = {**opts, "manual_review": "unreadable"}  # a doubt in points nobody sees is not a reason to call a person
+        if no_rubric:  # no points for every question: expected here. Every question gets the same hidden scale
+            no_rubric = "" if key else _comments_rubric_missing(d, files, qs)
+            if not no_rubric:  # refused: the questions stay as they were read
+                for q in qs:
+                    q.points = course_rules.LEVEL_POINTS
+                levels = course_rules.LEVELS
     return Context(
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
         rules=[str(r) for r in d.get("submission_rules") or []], rubric_text=_options.course_rules(rubric_text, opts),
         instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""),
-                                                    course_rules.for_assignment(assignment_dir), instructions)
+                                                    course_rules.for_assignment(assignment_dir), levels, instructions)
                                if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
         no_rubric=no_rubric, policy=grades.course_policy(d, course), options=opts,
-        feedback_only=grades.feedback_only(d, course),
+        feedback_only=comments_only,
     )
 
 

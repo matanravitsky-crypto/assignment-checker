@@ -349,6 +349,20 @@ def test_activity_log_comes_from_the_folder(root):
     assert log["return"]["actor"] == "matan (PC)" and log["return"]["at"] == "2026-10-22T10:00"
     assert "נועה" not in json.dumps(log, ensure_ascii=False)
 
+
+def test_a_course_of_comments_only_says_so_and_its_log_has_no_grades(root):
+    """קורס של "רק הערות, בלי ציון": האתר מקבל feedbackOnly, ובשורות של הבדיקה ביומן אין ציון."""
+    from moodle import course_settings
+    a_dir = root / COURSE / HW
+    assert hw(actions.state(root))["feedbackOnly"] is False
+    course_settings.save(a_dir.parent, "matan", {"moodle": {"mode": "none"}})
+    with (a_dir / paths.GRADES).open("w", encoding="utf-8", newline="") as fh:
+        fh.write("number,grade,feedback\n0001,90,טוב\n0002,,\n")
+    a = hw(actions.state(root))
+    assert a["feedbackOnly"] is True
+    texts = [x["text"] for x in a["log"] if x["kind"] == "grade"]
+    assert texts == ["נבדקו 1 עבודות"] and not any("ציון" in t or "ציונים" in t for t in texts)
+
 # ---------- כל אחד יכול למשוך: נעילה והתנגשויות ----------
 def _ok_ingest(assignment_id, *a, **k):
     return folder_view.Assignment(paths.find_assignment(assignment_id)).key_rows()

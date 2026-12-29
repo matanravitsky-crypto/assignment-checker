@@ -18,7 +18,7 @@ ASSIGNMENT_KEYS = sorted([
     "id", "courseId", "course", "courseFolder", "folder", "title", "n", "due", "questions", "questionLabels",
     "pulledAt", "returnedAt", "moodleId", "gradedAt", "rubric", "noRubric", "maxGrade", "coursePolicy", "solution",
     "rubricFile", "officialKey", "notes", "rules", "warnings", "subs", "log", "owners", "copying", "gradesToSend",
-    "empty", "sig"])  # "sig" is added to each view when /api/state is built
+    "empty", "feedbackOnly", "sig"])  # "sig" is added to each view when /api/state is built
 
 
 def test_reviewed_round_trip(server):

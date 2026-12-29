@@ -155,9 +155,9 @@ def render(m: dict, rich, histogram) -> str:
     g, c = m["grade"], m["counts"]
     meta = " · ".join(x for x in (   # בלי שם הקורס: הוא בכותרת (אריאל, 2026-12-09)
         f'{c["graded"]:,} הגשות', f'הבדיקה עודכנה לאחרונה ב-{esc(m["data_date"])}' if m.get("data_date") else "",
-        f'ממוצע {_num(g.get("mean"))}', f'חציון {_num(g.get("median"))}') if x)
+        *(() if m.get("comments_only") else (f'ממוצע {_num(g.get("mean"))}', f'חציון {_num(g.get("median"))}'))) if x)
     lead = _lines(sm["headline"], rich) + _lines(sm["intro"], rich)
-    hist = histogram(g, m["max_grade"])
+    hist = "" if m.get("comments_only") else histogram(g, m["max_grade"])
     number = re.sub(r"^הגשה\s+(\d+)", lambda k: f"הגשה מספר {k.group(1)}", m["title"])
     title = " - ".join(x for x in (esc(m["course"]), rich(number)) if x)   # "אלגברה לינארית להנדסה - הגשה מספר 4 - שם המטלה"
     first = _problems(sm, rich, _places(m)) + _less(sm, rich)   # הבעיות המרכזיות נקראות ראשונות, ועמוד הגרפים אחריהן (2026-12-17)

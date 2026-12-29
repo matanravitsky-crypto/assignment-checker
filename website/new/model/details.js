@@ -86,10 +86,10 @@ export function parsePages(text) {
   return out.length && out.length <= 200 ? out : null;
 }
 // what the rubric builder (plan B) needs, from the details view and the material view
-export function materialsReady(v, mat) {
+export function materialsReady(v, mat, noPoints = false) {
   const labels = (v && v.labels) || [];
   const sheet = !!(mat && mat.sheets && mat.sheets.length), solution = !!(mat && mat.solution);
   const points = labels.length > 0 && (v.points || []).every((p) => Number(p.points) > 0) && !!v.pointsConfirmed;
-  const missing = [!sheet && "דף התרגיל", !solution && "הפתרון הרשמי", !points && "ניקוד מאושר לכל סעיף"].filter(Boolean);
+  const missing = [!sheet && "דף התרגיל", !solution && "הפתרון הרשמי", !points && !noPoints && "ניקוד מאושר לכל סעיף"].filter(Boolean);
   return { sheet, solution, points, missing };
 }

@@ -1,6 +1,6 @@
 """Try the new interface (website/new) against the real server, on a made-up folder (tests/new_ui/fake_folder.py).
 
-    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]] [--moodle PORT]
+    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]] [--moodle PORT] [--comments-only]
 
 Builds the folder in a temp dir, in the year/semester layout (2025-2026 and 2026-2027, A/B/C; about a minute: the 24
 works are graded by the real grading code with a fake Claude),
@@ -31,6 +31,8 @@ so it holds in every semester; an editor's actions narrowed with --can, e.g. gra
 person in the server's own sessions. Opening
 http://localhost:8766/test-sign-in puts that session in the browser (as auth.js keeps it) and goes on to /new/;
 without it, /new/ shows the sign-in screen.
+--comments-only makes the course Linear Algebra of 2026-2027 one of "רק הערות, בלי ציון" (its course settings, mode "none"), to
+see every screen with no grade.
 --moodle PORT (e.g. 8767) also serves a made-up Moodle (tests/new_ui/fake_moodle.py) at another address, and only then the
 upload script is built, for that address: "העלאה למודל" runs to its end, with the script pasted into the console of the
 page the button opened. Only the upload: a pull is still refused.
@@ -334,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="--access: the course NAME of a manager, editor or viewer (every semester of it)")
     ap.add_argument("--can", default=None, help="--access editor: only these actions, e.g. grade,review")
     ap.add_argument("--moodle", type=int, default=None, metavar="PORT", help="also serve a made-up Moodle here, so the upload script can run")
+    ap.add_argument("--comments-only", action="store_true", help='Linear Algebra of 2026-2027 gives only comments, no grade (its settings, mode "none")')
     args = ap.parse_args(argv)
     if REAL_PORT in (args.port, args.moodle):
         print(f"פורט {REAL_PORT} שמור למערכת האמיתית במחשב הזה. אפשר כל פורט אחר, למשל {PORT}.", file=sys.stderr)
@@ -343,16 +346,17 @@ def main(argv: list[str] | None = None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="bodek-new-ui-"))
     try:
         return _serve(tmp, args.port, None if args.no_name else NAME, args.access and (args.access, args.course, can),
-                      args.claude, args.moodle)
+                      args.claude, args.moodle, args.comments_only)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # Ctrl+C or an error; a process that is killed leaves it in %TEMP%
 
 
-def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none", moodle: int | None = None) -> int:
+def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, claude: str = "none", moodle: int | None = None,
+           comments_only: bool = False) -> int:
     isolate(tmp, name)
 
     from dashboard import actions, web_server
-    from moodle import paths, shared_folder
+    from moodle import course_settings, paths, shared_folder
     from tests.new_ui import fake_folder
 
     patch(tmp, claude, moodle is not None)
@@ -365,6 +369,8 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, cla
     if not inside(root, tmp) or built.resolve() != root.resolve() or paths.data_dir().resolve() != root.resolve():
         print(f"עצירה: נבנתה {built}, והשרת קורא את {root} ({paths.data_dir()}).", file=sys.stderr)
         return 1
+    if comments_only:
+        course_settings.save(root / "2026-2027" / "A" / "Linear Algebra", NAME, {"moodle": {"mode": "none"}})
     web_server.connect_stores()
     actions._use_root(root)
     handler = web_server.Handler

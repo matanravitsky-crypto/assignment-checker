@@ -52,7 +52,7 @@ function detailsView() {
       <button type="button" class="btn ghost small" data-act="details-del-q" data-i="${i}" ${lockedQ ? "disabled" : ""} title="הסרת הדף">${ICON.trash}</button></div>`).join("");
   const questions = panel("הסעיפים", `<div class="panel-body">${no ? denyBanner(no) : ""}
       ${lockedQ ? `<div class="banner">${ICON.warn}<div>${esc(lockedQ)} שום עבודה לא נבדקת מחדש מעצמה.</div></div>` : ""}
-      <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. הסעיפים של כל שאלה (א, ב, ג) והניקוד שלהם נקבעים במחוון.</p>
+      <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. הסעיפים של כל שאלה (א, ב, ג) והניקוד שלהם נקבעים במחוון.${NM.noGrade(A) ? " בקורס הזה נותנים רק הערות, ולכן אין כאן ניקוד או ציון מרבי." : ""}</p>
       <div id="det-q">${qRows}</div>
       <div class="row-start" style="gap:8px"><button type="button" class="btn secondary small" data-act="details-add-q" ${lockedQ ? "disabled" : ""}>${ICON.plus}דף שאלות</button></div></div>`);
   const rules = panel("כללי ההגשה", `<div class="panel-body">
@@ -63,12 +63,12 @@ function detailsView() {
       <label class="sr" for="det-max">ציון מרבי</label>
       <input id="det-max" type="number" min="1" max="1000" step="any" dir="ltr" data-det="max" value="${esc(d.maxGrade)}" style="width:8em">
       <p class="hint">הציון הסופי נקבע לפי הנקודות שהתקבלו חלקי סכום הנקודות, כפול הציון המרבי. אין בונוס: אי אפשר לקבל יותר ממנו.</p></div>`);
-  const ready = NM.materialsReady(v, D.mat || {});
+  const bare = NM.noGrade(A), ready = NM.materialsReady(v, D.mat || {}, bare);
   const readyLine = ready.missing.length && v.pedagogyRubric ? "" : ready.missing.length ? `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מחוון: ${esc(ready.missing.join(", "))}.</div></div>`
-    : `<div class="banner">${ICON.check}<div>יש דף תרגיל, פתרון רשמי וניקוד מאושר.</div></div>`;
+    : `<div class="banner">${ICON.check}<div>${bare ? "יש דף תרגיל ופתרון רשמי." : "יש דף תרגיל, פתרון רשמי וניקוד מאושר."}</div></div>`;
   return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}${readyLine}
     <div class="split wide-first">
-      <div class="stack">${questions}${rules}${max}<div id="det-points-box">${detPointsHTML(A)}</div>${detSaveHTML(A)}</div>
+      <div class="stack">${questions}${rules}${bare ? "" : `${max}<div id="det-points-box">${detPointsHTML(A)}</div>`}${detSaveHTML(A)}</div>
       <div class="stack">${detSheetHTML(A)}${detSolutionHTML(A)}</div>
     </div>`;
 }

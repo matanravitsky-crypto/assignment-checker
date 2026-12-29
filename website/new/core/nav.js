@@ -6,7 +6,7 @@ import { ICON } from "./icons.js";
 import { route } from "./registry.js";
 import { person } from "./session.js";
 import { course, cur, S, sel, shortTitle } from "./state.js";
-import { STAGES } from "./ui.js";
+import { STAGES, stageTitle } from "./ui.js";
 
 export function renderNav() {
   const A = cur(), r = route(), st = A ? NM.stageOf(A) : {}, n = A ? NM.countsOf(A) : { review: 0 };
@@ -14,8 +14,8 @@ export function renderNav() {
   $("#nav").innerHTML = `${item("courses", ICON.grid, "הקורסים שלי")}
     ${A ? `${item("home", ICON.dash, "לוח בקרה")}
     <p class="nav-group">מסלול הבדיקה · ${esc(shortTitle(A))}</p>
-    ${STAGES.map(([k, name, href], i) => `<a href="#${href}" class="nav-stage ${st[k] === "done" ? "done" : ""}" ${r === href ? 'aria-current="page"' : ""}>
-      <span class="nav-step">${st[k] === "done" ? ICON.check : `<span>${i + 1}</span>`}</span>${name.replace(" למודל", "")}
+    ${STAGES.map(([k, , href], i) => `<a href="#${href}" class="nav-stage ${st[k] === "done" ? "done" : ""}" ${r === href ? 'aria-current="page"' : ""}>
+      <span class="nav-step">${st[k] === "done" ? ICON.check : `<span>${i + 1}</span>`}</span>${stageTitle(A, k).replace(" למודל", "")}
       ${k === "review" && n.review ? `<span class="nav-badge warn" title="מחכות לאדם">${n.review}</span>` : ""}</a>`).join("")}
     ${NM.sees(person(), "stats", A.courseFolder) ? item("stats", ICON.chart, "סטטיסטיקה") : ""}` : ""}
     ${course() ? `<p class="nav-group">הקורס</p>

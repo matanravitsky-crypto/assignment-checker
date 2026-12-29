@@ -28,7 +28,7 @@ export function halfPoint(v, max) {
 export function firstCheck(a, d) {
   for (const [i, q] of ((a && a.rubric) || []).entries()) {
     const p = d.points[i];
-    if (typeof p !== "number" || !Number.isFinite(p)) return `חסר ניקוד ל${q.label}.`;
+    if (typeof p !== "number" || !Number.isFinite(p)) return a.feedbackOnly ? `עוד לא נבחר מצב ל${q.label}.` : `חסר ניקוד ל${q.label}.`;
     if (p < 0 || p > Number(q.points)) return `הניקוד של ${q.label} צריך להיות בין 0 ל-${q.points}.`;
   }
   return "";
