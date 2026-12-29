@@ -386,3 +386,66 @@ def test_build_tries_the_last_rename_again_only_when_asked(data, tmp_path, monke
     with pytest.raises(PermissionError):                       # the default is one try: as it always was
         S.build("3438638", install_to=tmp_path / "skills")
     assert len(refused) == 1
+
+# ---------- a whole skill (Calculus 1, 2026-12-29): copied as it is, only when the repo knows its exact files ----------
+def _whole(data, tmp_path, monkeypatch):
+    mine = tmp_path / "mine" / "grade-calculus-7"
+    (mine / "scripts" / "__pycache__").mkdir(parents=True)
+    (mine / "SKILL.md").write_text("half a ✓", encoding="utf-8")
+    (mine / "scripts" / "run.py").write_text("print(1)", encoding="utf-8")
+    (mine / "scripts" / "__pycache__" / "run.pyc").write_bytes(b"x")
+    (mine / S.MANIFEST).write_text(json.dumps({"kind": S.KIND, "skill": mine.name, "version": 3, "source": "C:/me"}),
+                                   encoding="utf-8")
+    course = data / "2026-2027" / "A" / "Calculus 1"
+    course.mkdir(parents=True, exist_ok=True)
+    out = S.pack_whole(mine, course)
+    known = tmp_path / "whole_skills.json"
+    monkeypatch.setattr(S, "WHOLE_SKILLS", known)
+    return Path(out["package"]), out["sha256"], known
+
+
+def _of(out):
+    return next(r for r in out if r["skill"] == "grade-calculus-7")
+
+
+def test_a_whole_skill_is_installed_as_it_is(data, tmp_path, monkeypatch):
+    package, sha, known = _whole(data, tmp_path, monkeypatch)
+    known.write_text(json.dumps({"grade-calculus-7": sha}), encoding="utf-8")
+    home = tmp_path / "teammate"
+    assert _of(S.install_all(home, data))["action"] == "installed"
+    assert (home / "grade-calculus-7" / "SKILL.md").read_text(encoding="utf-8") == "half a ✓"
+    assert "C:/me" not in (home / "grade-calculus-7" / S.MANIFEST).read_text(encoding="utf-8")
+    assert _of(S.install_all(home, data))["action"] == "up_to_date"
+    (home / "grade-calculus-7" / "SKILL.md").write_text("old", encoding="utf-8")
+    assert _of(S.install_all(home, data))["action"] == "updated"
+    assert package not in S.all_packages(data)   # code older than this never assembles it from the skeleton
+
+
+def test_a_whole_skill_the_repo_does_not_know_is_not_installed(data, tmp_path, monkeypatch):
+    package, sha, known = _whole(data, tmp_path, monkeypatch)
+    home = tmp_path / "teammate"
+    assert _of(S.install_all(home, data))["action"] == "error"
+    known.write_text(json.dumps({"grade-calculus-7": sha}), encoding="utf-8")
+    (package / "skill" / "scripts" / "run.py").write_text("print(2)", encoding="utf-8")   # changed in the folder
+    assert _of(S.install_all(home, data))["action"] == "error"
+    assert not (home / "grade-calculus-7").exists()
+
+
+def test_a_whole_skill_never_replaces_one_made_by_hand(data, tmp_path, monkeypatch):
+    package, sha, known = _whole(data, tmp_path, monkeypatch)
+    known.write_text(json.dumps({"grade-calculus-7": sha}), encoding="utf-8")
+    hand = tmp_path / "teammate" / "grade-calculus-7"
+    hand.mkdir(parents=True)
+    (hand / "SKILL.md").write_text("by hand", encoding="utf-8")
+    assert _of(S.install_all(tmp_path / "teammate", data))["action"] == "kept"
+    assert (hand / "SKILL.md").read_text(encoding="utf-8") == "by hand"
+
+
+def test_a_newer_whole_skill_of_the_computer_that_builds_it_is_kept(data, tmp_path, monkeypatch):
+    package, sha, known = _whole(data, tmp_path, monkeypatch)
+    known.write_text(json.dumps({"grade-calculus-7": sha}), encoding="utf-8")
+    home = tmp_path / "teammate"
+    S.install_all(home, data)
+    m = home / "grade-calculus-7" / S.MANIFEST
+    m.write_text(json.dumps({**json.loads(m.read_text(encoding="utf-8")), "version": 4}), encoding="utf-8")
+    assert _of(S.install_all(home, data))["action"] == "kept"

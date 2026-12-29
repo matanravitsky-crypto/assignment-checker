@@ -25,6 +25,7 @@ Two halves, kept apart on purpose:
     python tools/assignment_skill.py check <moodle id>     the rubric (or the course's settings) changed since the build?
     python tools/assignment_skill.py list                  every package, its version, up to date or behind
     python tools/assignment_skill.py install               assemble every package into ~/.claude/skills (new or changed)
+    python tools/assignment_skill.py whole <skill folder> <moodle id>   a skill with marks of its own, copied as it is
 
 Never in a package or a skill: a submission, a grade, a name or the key table.
 """
@@ -490,14 +491,106 @@ def install_one(package: Path, skills: Path | None = None) -> str:
     return action
 
 
+# ---------- a whole skill: one that marks in its own way (Calculus 1: half a ✓, "טוב מאוד") ----------
+# The skeleton here has no such marks, so a skill assembled from it would grade that course wrongly. Until it does, the
+# team that built the skill brings it whole: <course>/Grading skills/<name>/ holds WHOLE (its kind) and skill/ (every
+# file of it), and it is copied as it is. Its code runs on every computer, so only the exact files the repo knows are
+# installed: WHOLE_SKILLS (reviewed, with the repo) names each one with the hash of all its files. A computer whose
+# code is older than this does not know the kind, and leaves such a package alone.
+WHOLE = "WHOLE.json"
+WHOLE_KIND = "whole-grading-skill"
+WHOLE_SKILLS = Path(__file__).with_name("whole_skills.json")
+
+
+def tree_sha(folder: Path) -> str:
+    """One hash of every file of a skill, names and bytes (without what python leaves behind when it runs)."""
+    folder, h = Path(folder), hashlib.sha256()
+    files = {f.relative_to(folder).as_posix(): f for f in folder.rglob("*")
+             if f.is_file() and "__pycache__" not in f.parts and f.name != "news-shown.txt"}
+    for rel in sorted(files):
+        h.update(f"{rel}\0{_sha(files[rel])}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def whole_known() -> dict[str, str]:
+    try:
+        known = json.loads(WHOLE_SKILLS.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    return known if isinstance(known, dict) else {}
+
+
+def pack_whole(skill: Path, course: Path) -> dict:
+    """Puts a skill built on this computer into the course's Grading skills folder, whole. Returns its hash: until
+    WHOLE_SKILLS says the same one, no computer installs it."""
+    skill = Path(skill)
+    m = _manifest(skill)
+    if m is None or not (skill / "SKILL.md").is_file():
+        raise SystemExit(f"{skill} is not a grading skill this tool built")
+    dest = Path(course) / paths.GRADING_SKILLS / skill.name
+    if dest.exists() and any(dest.iterdir()) and not (dest / WHOLE).is_file():
+        raise SystemExit(f"{dest} exists and is not a whole skill: not touching it")
+    tmp = dest.with_name(dest.name + ".tmp")
+    if tmp.exists():
+        _rmtree(tmp)
+    shutil.copytree(skill, tmp / "skill", copy_function=shutil.copyfile,
+                    ignore=shutil.ignore_patterns("__pycache__", "news-shown.txt"))
+    inside = {**m, "source": None}   # a folder of the computer it was built on
+    (tmp / "skill" / MANIFEST).write_bytes((json.dumps(inside, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    sha = tree_sha(tmp / "skill")
+    (tmp / WHOLE).write_text(json.dumps({"kind": WHOLE_KIND, "skill": skill.name, "version": m["version"],
+                                         "sha256": sha}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if dest.exists():
+        _rmtree(dest)
+    tmp.rename(dest)
+    return {"skill": skill.name, "package": str(dest), "version": m["version"], "sha256": sha}
+
+
+def install_whole(package: Path, skills: Path | None = None) -> str:
+    """Copies a whole skill as it is, when its files are exactly the ones WHOLE_SKILLS names. The same answers as
+    install_one."""
+    package, name = Path(package), Path(package).name
+    want = whole_known().get(name)
+    skills = Path(skills) if skills else Path.home() / ".claude" / "skills"
+    dest = skills / name
+    if dest.exists() and any(dest.iterdir()) and not _ours(dest):
+        return "kept"
+    if want and dest.exists() and tree_sha(dest) == want:
+        return "up_to_date"
+    if not want or tree_sha(package / "skill") != want:
+        raise SystemExit("the files in the shared folder are not the ones the code knows (tools/whole_skills.json): "
+                         "not installed")
+    if dest.exists() and (_manifest(dest) or {}).get("version", 0) > (_manifest(package / "skill") or {}).get("version", 0):
+        return "kept"   # the computer that builds it, already on a newer version that was not published
+    action = "updated" if dest.exists() else "installed"
+    tmp = skills / (name + ".tmp")
+    if tmp.exists():
+        _rmtree(tmp)
+    skills.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(package / "skill", tmp, copy_function=shutil.copyfile)
+    if tree_sha(tmp) != want:   # it changed while it was copied (a sync in the middle)
+        _rmtree(tmp)
+        raise SystemExit("the skill changed while it was copied: not installed, the next start tries again")
+    if dest.exists():
+        _rmtree(dest)
+    tmp.rename(dest)
+    return action
+
+
+def whole_packages(data: Path | None = None) -> list[Path]:
+    root = Path(data) if data else paths.data_dir()
+    return sorted(p.parent for p in root.glob(f"*/*/*/{paths.GRADING_SKILLS}/*/{WHOLE}"))
+
+
 def install_all(skills: Path | None = None, data: Path | None = None) -> list[dict]:
     """Every rubric package of the data folder, assembled into ~/.claude/skills when new or changed. A package that
     fails (any error: a broken file in it too) is reported as "error" and the ones after it are still installed."""
     out = []
     home = Path(skills) if skills else Path.home() / ".claude" / "skills"
-    for package in all_packages(data):
+    todo = [(p, install_one) for p in all_packages(data)] + [(p, install_whole) for p in whole_packages(data)]
+    for package, install in todo:
         try:
-            out.append({"skill": package.name, "action": install_one(package, skills), "path": str(home / package.name)})
+            out.append({"skill": package.name, "action": install(package, skills), "path": str(home / package.name)})
         except (Exception, SystemExit) as e:  # noqa: BLE001  (one broken package never stops the others)
             out.append({"skill": package.name, "action": "error", "error": str(e) or type(e).__name__})
     return out
@@ -522,9 +615,15 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("id")
     sub.add_parser("list")
     sub.add_parser("install")
+    w = sub.add_parser("whole")
+    w.add_argument("skill", type=Path)
+    w.add_argument("id")
     a = p.parse_args(argv)
     if a.cmd == "build":
         print(json.dumps(build(a.id, a.name, a.by, a.triggers, draft=a.draft, source=a.source), ensure_ascii=False, indent=1))
+        return 0
+    if a.cmd == "whole":
+        print(json.dumps(pack_whole(a.skill, paths.assignment_dir(a.id).parent), ensure_ascii=False, indent=1))
         return 0
     if a.cmd == "check":
         want = str(paths.read_info(paths.assignment_dir(a.id)).get("id"))
