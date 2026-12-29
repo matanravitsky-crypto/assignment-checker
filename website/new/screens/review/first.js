@@ -35,8 +35,10 @@ export function handedHTML(A, s, can) {
       ${hd ? `<div class="fb-dirty"><span>מה שסימנת כמוגש עוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="rv-handed-save" ${dis}>שמור מה הוגש</button><button type="button" class="link" data-act="rv-handed-undo" style="background:none;border:0;padding:0" ${W_busy()}>ביטול</button></div>` : ""}</div>`;
 }
 const W_busy = () => (S.work && S.work.busy ? "disabled" : "");
+const savesNow = (A) => (NM.noGrade(A) ? `"שמור בדיקה" שומר מיד במערכת: ההערות, ה-PDF המסומן והמשוב מתעדכנים, והעבודה נרשמת כמאושרת בשמך.`
+  : `"שמור ציון" שומר מיד במערכת, כמו "שמור" בבדיקה הידנית באתר הנוכחי: הציון, ה-PDF המסומן והמשוב מתעדכנים, והציון נרשם כמאושר בשמך.`);
 export function firstGradeHTML(A, s) {
-  const d = firstOf(A, s), rubric = A.rubric || [], busy = S.work.busy, max = maxOf(A);
+  const d = firstOf(A, s), rubric = A.rubric || [], busy = S.work.busy, max = maxOf(A), bare = NM.noGrade(A);
   const course = NM.courseOf(A, s, d), groups = NM.courseGroups(A);
   const ready = !NM.firstCheck(A, d);
   const handed = A.coursePolicy && d.handed ? `<div class="fg-handed"><b>מה הוגש</b> <small class="muted">קובע את הציון במודל</small>
@@ -46,25 +48,26 @@ export function firstGradeHTML(A, s) {
       }).join("")}<button type="button" class="link" data-act="fg-handed" data-g="all" style="background:none;border:0;padding:0" ${busy ? "disabled" : ""}>הכול הוגש</button></div>
       <p class="hint">הציון שיעלה למודל: <b class="num" id="fg-course">${course == null ? "—" : num(course)}</b> מתוך ${esc(max)}${s.courseWhy && !d.handedChanged ? ` · ${esc(s.courseWhy)}` : ""}. במטלה הזו הציון במודל נקבע לפי השאלות שהוגשו, לא לפי הניקוד.</p></div>` : "";
   return `<div class="first-grade" id="first-grade">
-      <div class="banner wk-msg" style="margin:0 0 10px">${ICON.warn}<div><b>ציון ראשון.</b> לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה). הציון ניתן כאן, כמו בבדיקה הידנית באתר הנוכחי: ניקוד לכל סעיף, הערה לכל סעיף ומשוב.</div></div>
-      <div class="wk-grade"><span class="big num" id="fg-total">${ready ? num(NM.gradeFor(A, d.points)) : "—"}</span><span class="of">/ ${max}</span></div>
+      <div class="banner wk-msg" style="margin:0 0 10px">${ICON.warn}<div>${bare ? `<b>בדיקה ידנית.</b> הבדיקה האוטומטית של העבודה הזו נכשלה או לא הסתיימה. בוחרים מצב לכל סעיף, ואפשר להוסיף הערה לכל סעיף ומשוב.` : `<b>ציון ראשון.</b> לעבודה הזו עוד אין ניקוד לכל סעיף (הבדיקה שלה נכשלה או לא הסתיימה). הציון ניתן כאן, כמו בבדיקה הידנית באתר הנוכחי: ניקוד לכל סעיף, הערה לכל סעיף ומשוב.`}</div></div>
+      <div class="wk-grade" ${bare ? "hidden" : ""}><span class="big num" id="fg-total">${ready ? num(NM.gradeFor(A, d.points)) : "—"}</span><span class="of">/ ${max}</span></div>
       ${rubric.map((r, i) => `<div class="fg-q" style="padding:8px 0;border-bottom:1px solid var(--rule)">
         <div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${esc(r.label)}</b>
-          <span class="rpts"><input type="number" min="0" max="${esc(r.points)}" step="0.5" style="width:80px" data-fg-pt="${i}" aria-label="ניקוד ל${esc(r.label)}, מ-0 עד ${esc(r.points)}" value="${d.points[i] == null ? "" : esc(d.points[i])}" ${busy ? "disabled" : ""}><span>/ ${num(r.points)}</span></span></div>
+          ${bare ? `<select data-fg-pt="${i}" aria-label="המצב של ${esc(r.label)}" ${busy ? "disabled" : ""}>${d.points[i] == null ? `<option value="" selected>בחרו מצב</option>` : ""}${Object.entries(NM.LEVELS).map(([k, [sign, name]]) =>
+            `<option value="${NM.levelPoints(k, r.points, d.points[i])}" ${NM.levelOf(d.points[i], r.points) === k ? "selected" : ""}>${sign} ${name}</option>`).join("")}</select>` : `<span class="rpts"><input type="number" min="0" max="${esc(r.points)}" step="0.5" style="width:80px" data-fg-pt="${i}" aria-label="ניקוד ל${esc(r.label)}, מ-0 עד ${esc(r.points)}" value="${d.points[i] == null ? "" : esc(d.points[i])}" ${busy ? "disabled" : ""}><span>/ ${num(r.points)}</span></span>`}</div>
         <textarea rows="2" data-fg-comment="${i}" aria-label="הערה ל${esc(r.label)}" placeholder="הערה לסעיף (לא חובה)" style="margin-top:6px;width:100%;box-sizing:border-box" ${busy ? "disabled" : ""}>${esc(d.comments[i])}</textarea></div>`).join("")}
       ${handed}
       <div class="wk-fb"><label for="fg-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="fg-fb" rows="3" data-fg-fb ${busy ? "disabled" : ""}>${esc(d.feedback)}</textarea></div>
       <div class="row-start" style="gap:8px">
-        <button type="button" class="btn primary" data-act="fg-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : "שמור ציון"}</button>
-        <button type="button" class="link" data-act="fg-zero" style="background:none;border:0;padding:0" title="0 בכל הסעיפים${A.coursePolicy ? ", ושום שאלה לא נחשבת כמוגשת" : ""}" ${busy ? "disabled" : ""}>הגשה לא תקינה: ציון 0</button></div>
-      <p class="hint" id="fg-check">${esc(NM.firstCheck(A, d) || `"שמור ציון" שומר מיד במערכת, כמו "שמור" בבדיקה הידנית באתר הנוכחי: הציון, ה-PDF המסומן והמשוב מתעדכנים, והציון נרשם כמאושר בשמך.`)}</p>
+        <button type="button" class="btn primary" data-act="fg-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : bare ? "שמור בדיקה" : "שמור ציון"}</button>
+        <button type="button" class="link" data-act="fg-zero" style="background:none;border:0;padding:0" title="${bare ? "כל הסעיפים שגויים או חסרים" : "0 בכל הסעיפים"}${A.coursePolicy ? ", ושום שאלה לא נחשבת כמוגשת" : ""}" ${busy ? "disabled" : ""}>הגשה לא תקינה${bare ? "" : ": ציון 0"}</button></div>
+      <p class="hint" id="fg-check">${esc(NM.firstCheck(A, d) || savesNow(A))}</p>
     </div>`;
 }
 // the parts of the form that follow a number typed, without drawing the page again (the field keeps its caret)
 function firstLive(A, s, d) {
   const bad = NM.firstCheck(A, d), tot = $("#fg-total"), chk = $("#fg-check");
   if (tot) tot.textContent = bad ? "—" : num(NM.gradeFor(A, d.points));
-  if (chk) chk.textContent = bad || `"שמור ציון" שומר מיד במערכת, כמו "שמור" בבדיקה הידנית באתר הנוכחי: הציון, ה-PDF המסומן והמשוב מתעדכנים, והציון נרשם כמאושר בשמך.`;
+  if (chk) chk.textContent = bad || savesNow(A);
 }
 // "שמור ציון": POST api/review with the form (NM.firstBody), on the work as the system has it now
 async function saveFirst() {
@@ -158,7 +161,7 @@ export const hooks = {
     "fg-handed": (btn) => { firstSet((A, d) => NM.handedSet(A, d, btn.dataset.g)); },
     "fg-zero"() {
       if (!firstSet((A, d) => NM.firstZero(d))) return;
-      toast("הציון אופס. כדאי לכתוב במשוב הכללי למה ההגשה לא תקינה, ואז לשמור");
+      toast(`${NM.noGrade(firstOpen().A) ? "כל הסעיפים סומנו כשגויים או חסרים" : "הציון אופס"}. כדאי לכתוב במשוב הכללי למה ההגשה לא תקינה, ואז לשמור`);
       $("#fg-fb")?.focus({ preventScroll: true });
     },
   },

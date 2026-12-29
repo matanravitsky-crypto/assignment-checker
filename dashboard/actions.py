@@ -2179,13 +2179,14 @@ def _last_download(a: folder_view.Assignment) -> str | None:
     return (_downloads(a) or [None])[-1]
 
 
-def _activity(a: folder_view.Assignment, log: list[dict]) -> list[dict]:
-    """יומן הפעילות של המטלה, רק ממה שבאמת קרה בתיקייה: משיכות, עדכון קובצי הציונים והעלאות למודל. בלי שמות של סטודנטים."""
+def _activity(a: folder_view.Assignment, log: list[dict], comments_only: bool = False) -> list[dict]:
+    """יומן הפעילות של המטלה, רק ממה שבאמת קרה בתיקייה: משיכות, עדכון קובצי הציונים והעלאות למודל. בלי שמות של סטודנטים.
+    comments_only: קורס של "רק הערות, בלי ציון", אז גם ביומן אין ציונים."""
     out = [{"at": at, "kind": "pull", "text": "נמשכו הגשות ממודל"} for at in _downloads(a)]
     for f in moodle_grades.files(a.dir):  # Grades.csv, וקובץ לכל בודק
         n = sum(1 for r in moodle_grades.read_file(f).values() if r.get("grade"))
         out.append({"at": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes"),
-                    "kind": "grade", "text": f"{f.name} עודכן: {n} ציונים"})
+                    "kind": "grade", "text": f"נבדקו {n} עבודות" if comments_only else f"{f.name} עודכן: {n} ציונים"})
     uploads: dict[tuple[str, str], dict] = {}
     for r in log:  # שורה לכל קובץ שעלה. מקבצים לפי ה-ZIP והדקה
         at = (r.get("uploaded_at") or "")[:16]
@@ -2199,6 +2200,10 @@ def _activity(a: folder_view.Assignment, log: list[dict]) -> list[dict]:
         why = (e.get("reason") or "").strip()
         why = f": {why[:120]}" if why else ""
         failed = e.get("action") == grade_edit.ACTION_FAILED
+        if comments_only:
+            out.append({"at": (e.get("at") or "")[:16], "kind": "error" if failed else "grade", "actor": e.get("by") or "",
+                        "text": f"עריכת ההערות בעבודה {e.get('number')} " + ("לא הושלמה" if failed else "נשמרה") + why})
+            continue
         out.append({"at": (e.get("at") or "")[:16], "kind": "error" if failed else "grade", "actor": e.get("by") or "",
                     "text": (f"עריכת הציון של עבודה {e.get('number')} לא הושלמה" if failed
                              else f"ציון עבודה {e.get('number')}: {e.get('from') or '—'} ← {e.get('to')}") + why})
@@ -2296,6 +2301,8 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
         "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                    for q in ctx.questions],
+        # "רק הערות, בלי ציון" (הגדרות הקורס): האתר לא מראה ציון, ממוצע או נקודות בשום מסך של המטלה
+        "feedbackOnly": ctx.feedback_only,
         "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "coursePolicy": _course_policy(ctx), "solution": (a.dir / grading.SOLUTION).is_file(),
         "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
         "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
@@ -2304,7 +2311,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
                     + [f"עותק כפול של יומן ההעלאה: {c}" for c in upload_log.log_conflicts(a.dir)]
                     + ([f"משיכה בתהליך: {who_pull}"] if (who_pull := _fresh_lock_holder(a.dir / LOCK_FILE)) else [])
                     + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
-        "subs": subs, "log": _activity(a, log), "owners": owners, "copying": copying_state(a.dir),
+        "subs": subs, "log": _activity(a, log, ctx.feedback_only), "owners": owners, "copying": copying_state(a.dir),
         "gradesToSend": _grades_to_send(a.dir, returned),
         # תיקייה שהאתר פתח מראש ועוד לא נמשכה: אין לה מזהה מודל. המשיכה הראשונה מקבלת אותו (new_assignment)
         "empty": not d.get("id") and not subs,

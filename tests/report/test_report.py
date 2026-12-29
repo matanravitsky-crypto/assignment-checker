@@ -432,3 +432,13 @@ def test_reference_to_another_rubric_row_is_not_shown():
 def test_long_dashes_become_short_in_the_whole_report():
     out = render._short_dashes("טעות — דוגמה, 0–10, ו-−1 ו—")
     assert "—" not in out and "–" not in out and "0-10" in out and "−1" in out
+
+
+def test_a_course_of_comments_only_has_a_report_with_no_grade():
+    st = stats_fixture()
+    for x in st["per_question"]:
+        x["full_marks_pct"] = 40
+    html = render.render(model.build(st, blocks_fixture(), None, details={"title": "הגשה 7"}, comments_only=True), katex=False).split("<body")[1]
+    assert "תקין אצל 40% מהעבודות" in html
+    for word in ("ממוצע", "חציון", "התפלגות", "נקודות", "ניקוד"):
+        assert word not in html, word

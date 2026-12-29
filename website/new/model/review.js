@@ -201,7 +201,7 @@ export function gradeFor(a, pts) {
 // why nothing of this work can be saved from here ("" = something can): no rubric, being graded
 export function baseBlock(a, sub) {
   const rubric = (a && a.rubric) || [];
-  if (a && a.noRubric) return `אין ציונים בלי מחוון: ${a.noRubric}`;
+  if (a && a.noRubric) return a.feedbackOnly ? a.noRubric : `אין ציונים בלי מחוון: ${a.noRubric}`;
   if (!rubric.length) return "למטלה אין מחוון עם ניקוד לכל סעיף, ולכן אין כאן ניקוד לשמור.";
   if (sub.status === "grading") return "העבודה נבדקת עכשיו במחשב הזה. אפשר לשמור אחרי שהבדיקה שלה מסתיימת.";
   return "";

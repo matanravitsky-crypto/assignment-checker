@@ -23,9 +23,12 @@ function loadStats() {
 }
 function statsDetail(A, E) {
   const k = E.counts || {}, g = E.grade || {}, bars = NM.histBars(E), most = Math.max(...bars.map((b) => b.count), 1);
-  const tiles = NM.statsTiles(E).map((t) => `<div class="stat ${t.warn ? "warn" : ""}"><span class="stat-l">${esc(t.label)}</span><b class="stat-v num">${esc(t.value)}</b>${t.sub ? `<span class="stat-s">${esc(t.sub)}</span>` : ""}</div>`).join("");
+  const bare = NM.noGrade(A);
+  const tiles = NM.statsTiles(E, bare).map((t) => `<div class="stat ${t.warn ? "warn" : ""}"><span class="stat-l">${esc(t.label)}</span><b class="stat-v num">${esc(t.value)}</b>${t.sub ? `<span class="stat-s">${esc(t.sub)}</span>` : ""}</div>`).join("");
   const hist = `<div class="dist" role="img" aria-label="התפלגות ציונים">${bars.map((b, i) => `<div class="bar ${b.low ? "low" : ""} ${b.count ? "" : "zero"}"><span class="v num">${b.count || ""}</span><i style="height:${(b.count / most) * 100}%"></i><span class="l num">${esc(`${b.from}–${i === bars.length - 1 ? b.to : b.to - (Number.isInteger(b.to) ? 1 : 0)}`)}</span></div>`).join("")}</div>`;
-  const qRows = (E.per_question || []).map((q) => `<tr><td><b>${esc(q.label || `שאלה ${q.index}`)}</b></td><td class="num">${num(q.points)}</td><td class="num">${num(q.mean)}</td>
+  const qRows = (E.per_question || []).map((q) => bare ? `<tr><td><b>${esc(q.label || `שאלה ${q.index}`)}</b></td>
+      <td><span class="track"><i style="width:${q.full_marks_pct ?? 0}%"></i></span></td><td class="num">${q.full_marks_pct == null ? "—" : `${q.full_marks_pct}%`}</td>
+      <td class="num">${q.zero_pct == null ? "—" : `${q.zero_pct}%`}</td></tr>` : `<tr><td><b>${esc(q.label || `שאלה ${q.index}`)}</b></td><td class="num">${num(q.points)}</td><td class="num">${num(q.mean)}</td>
       <td><span class="track"><i style="width:${q.success_pct ?? 0}%"></i></span></td><td class="num">${q.success_pct == null ? "—" : `${q.success_pct}%`}</td>
       <td class="num">${q.unsure ? `<span class="st-warn">${q.unsure}</span>` : "0"}</td></tr>`).join("");
   const all = NM.topMistakes(E), top = all.slice(0, 15), most2 = top[0] ? top[0].count : 1;
@@ -38,8 +41,8 @@ function statsDetail(A, E) {
       <span class="track"><i style="width:${(m.count / most2) * 100}%"></i></span><span class="mk-n num">${m.count}<small>מקרים</small></span></div></li>`).join("")}</ol>
     ${all.length > top.length ? `<p class="hint">ועוד ${all.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
   return `<div class="stat-row">${tiles}</div>
-    ${panel("התפלגות ציונים", `<div class="panel-body">${g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`}</div>`, { meta: g.n ? `${g.n} ציונים · מינימום ${num(g.min)} · מקסימום ${num(g.max)}` : "", cls: "st-panel" })}
-    ${qRows ? panel("לפי שאלה", `<div class="table-wrap"><table class="st-table"><thead><tr><th>שאלה</th><th>נקודות</th><th>ממוצע</th><th>הצלחה</th><th></th><th>לא בטוח</th></tr></thead><tbody>${qRows}</tbody></table></div>`, { cls: "st-panel" }) : ""}
+    ${bare ? "" : panel("התפלגות ציונים", `<div class="panel-body">${g.n ? hist : `<p class="muted empty-line">אין ציונים.</p>`}</div>`, { meta: g.n ? `${g.n} ציונים · מינימום ${num(g.min)} · מקסימום ${num(g.max)}` : "", cls: "st-panel" })}
+    ${qRows ? panel("לפי שאלה", `<div class="table-wrap"><table class="st-table"><thead><tr><th>שאלה</th>${bare ? "<th>תקין</th><th></th><th>שגוי או חסר</th>" : "<th>נקודות</th><th>ממוצע</th><th>הצלחה</th><th></th><th>לא בטוח</th>"}</tr></thead><tbody>${qRows}</tbody></table></div>`, { cls: "st-panel" }) : ""}
     ${panel("הטעויות הנפוצות", `<div class="panel-body">${mk}</div>`, { meta: "15 הנפוצות ביותר", cls: "st-panel" })}`;
 }
 function statsView() {
@@ -54,7 +57,7 @@ function statsView() {
   }
   const E = NM.statsOf(S.stats, A);
   if (E && E.error) return `${head}<div class="notice">${ICON.warn}<div>הסטטיסטיקה של ההגשה לא חושבה. ${esc(E.error)}</div></div>`;
-  if (!E || !(E.counts && E.counts.graded)) return `${head}<section class="rv-empty">${ICON.check}<b>עוד אין עבודות בדוקות</b><p>אחרי הבדיקה הראשונה יופיעו כאן הממוצע, ההתפלגות והטעויות הנפוצות.</p></section>${usageHTML()}`;
+  if (!E || !(E.counts && E.counts.graded)) return `${head}<section class="rv-empty">${ICON.check}<b>עוד אין עבודות בדוקות</b><p>אחרי הבדיקה הראשונה יופיעו כאן ${NM.noGrade(A) ? "כמה סעיפים היו תקינים" : "הממוצע, ההתפלגות"} והטעויות הנפוצות.</p></section>${usageHTML()}`;
   return `${head}<p class="muted">חושב ${esc(when(E.computed_at))}${E.computed_by ? ` על ידי ${esc(E.computed_by)}` : ""}</p>${statsDetail(A, E)}${usageHTML()}`;
 }
 

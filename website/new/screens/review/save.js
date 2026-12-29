@@ -72,13 +72,13 @@ export async function saveWork(d, okMsg, remark) {
 
 // a save the system answered: the toasts, and the work's row from the answer (website/app.js saveReview)
 export async function saved(aid, id, body, r, okMsg, again) {
-  const A = asg(aid), key = workKey(aid, id);
+  const A = asg(aid), key = workKey(aid, id), bare = NM.noGrade(A), kept = bare ? "העבודה נשמרה" : "הציון נשמר";
   const short = again ? "" : NM.marksShort(body.marks.length, r);
-  if (short === "old") toast("הציון נשמר, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בהערות. היא מתעדכנת לבד תוך שעה.", ICON.warn);
-  else if (short) toast(`הציון נשמר, אבל המערכת במחשב הזה שמרה רק ${r.marks_moved} מתוך ${body.marks.length} השינויים בהערות (אולי היא ישנה; היא מתעדכנת לבד תוך שעה). כדאי לפתוח את העבודה ולבדוק את ההערות.`, ICON.warn);
+  if (short === "old") toast(`${kept}, אבל המערכת במחשב הזה ישנה ולא שמרה את השינויים בהערות. היא מתעדכנת לבד תוך שעה.`, ICON.warn);
+  else if (short) toast(`${kept}, אבל המערכת במחשב הזה שמרה רק ${r.marks_moved} מתוך ${body.marks.length} השינויים בהערות (אולי היא ישנה; היא מתעדכנת לבד תוך שעה). כדאי לפתוח את העבודה ולבדוק את ההערות.`, ICON.warn);
   // by submission: the grade that goes to Moodle is the course grade, not the rubric's
   const course = A && A.coursePolicy ? (r.course_grade ?? (r.sub ? r.sub.courseGrade : null)) : null;
-  toast((r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}.` : `עבודה ${id} נשמרה: ${r.grade}.`)
+  toast((bare ? `עבודה ${id} נשמרה.` : r.from != null && String(r.from) !== String(r.grade) ? `עבודה ${id}: הציון שונה מ-${r.from} ל-${r.grade}.` : `עבודה ${id} נשמרה: ${r.grade}.`)
     + (course != null ? ` למודל עולה ${num(course)}.` : "")
     + (okMsg ? ` ${okMsg}` : "") + (r.not_updated && r.not_updated.length ? ` לא עודכן עכשיו: ${r.not_updated.join(", ")} (יתעדכן בפעם הבאה).` : ""));
   if (r.sub && A) A.subs = A.subs.map((x) => (x.id === id ? r.sub : x)); else await load();

@@ -9,7 +9,7 @@ import { render } from "../../core/router.js";
 import { mayNot } from "../../core/session.js";
 import { asg, myName, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
-import { denyBanner } from "../../core/ui.js";
+import { denyBanner, levelHTML } from "../../core/ui.js";
 import { gradeRunOf, otherGradeRun } from "../../parts/runs.js";
 import { boxStyle, canPoints, editedTitle, kindTitle, maxOf, pagesQ, seenSet, visibleWorks, workKey } from "../../parts/works.js";
 import { curSub, fbOf, FRESH } from "./draft.js";
@@ -33,7 +33,7 @@ function notesOf(A, s) {
 }
 
 export function workView() {
-  const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A);
+  const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A), bare = NM.noGrade(A);
   const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
   const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s), pg = pagesFor(A, s.id);
   const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
@@ -48,8 +48,8 @@ export function workView() {
     const editing = W.edit && W.edit.key === x.key, ded = Number(x.m.deduct) || 0;
     return `<div class="note ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-note="${x.key}">
       <div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>${x.mine ? `<span class="note-who">שלך</span>` : ""}
-        <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span>
-        ${editing || !canEdit || W.edit ? "" : `<button type="button" class="plus" data-act="note-edit" data-key="${x.key}" title="שינוי ההערה: טקסט ונקודות" aria-label="שינוי הערה ${x.n}">${ICON.plus}</button>`}</div>
+        ${bare ? "" : `<span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span>`}
+        ${editing || !canEdit || W.edit ? "" : `<button type="button" class="plus" data-act="note-edit" data-key="${x.key}" title="שינוי ההערה${bare ? "" : ": טקסט ונקודות"}" aria-label="שינוי הערה ${x.n}">${ICON.plus}</button>`}</div>
       ${editing ? noteEditHTML(A, s, x) : `<p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p>`}</div>`;
   };
   const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, s.id), page: p, v: pg.v });
@@ -79,9 +79,9 @@ export function workView() {
         <span class="muted" style="font-size:13px">${at >= 0 ? `${at + 1} מתוך ${W.ids.length}` : ""}</span>
         ${next ? `<button type="button" class="rv-arrow next" data-goto="${esc(next)}" aria-label="העבודה הבאה">${ICON.chev}</button>` : `<span class="rv-arrow"></span>`}</div>
     </div>
-    ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>${esc(NM.partialTitle(NM.partialSaved(R)))}</b> ${esc(R.why)}
+    ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>${bare ? "נשמר חלקית: חלק מהמקומות עוד לא עודכנו." : esc(NM.partialTitle(NM.partialSaved(R)))}</b> ${esc(R.why)}
       <div class="row" style="margin-top:8px"><button type="button" class="btn primary small" data-act="resave" ${W.busy ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}שמור שוב</button>
-      <span class="muted" style="font-size:13px">נשלח שוב אותו ניקוד, אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
+      <span class="muted" style="font-size:13px">נשלחים שוב ${bare ? "" : "אותו ניקוד, "}אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
     ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${W.notice ? `<div class="banner wk-msg" role="status">${ICON.warn}<div>${esc(W.notice)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${denyBanner(noRv)}
@@ -90,7 +90,7 @@ export function workView() {
       : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
     ${rubric.length ? `<div class="rv-map" style="margin-bottom:10px"><span class="rv-map-t">סעיפים</span>${rubric.map((r, i) => {
       const c = notes.filter((x) => NM.questionOf(A, x.m.part) === i).length, lost = q[i] != null && Number(q[i]) < Number(r.points);
-      return `<span class="qm ${lost ? "lost" : "full"}" title="${esc(r.label)}"><b>${esc(short[i])}</b><span class="num">${num(q[i])}/${num(r.points)}</span>${c ? `<em>${c}</em>` : ""}</span>`;
+      return `<span class="qm ${lost ? "lost" : "full"}" title="${esc(r.label)}"><b>${esc(short[i])}</b>${bare ? levelHTML(q[i], r.points) : `<span class="num">${num(q[i])}/${num(r.points)}</span>`}${c ? `<em>${c}</em>` : ""}</span>`;
     }).join("")}</div>` : ""}
     <div class="wk-cols">
       <section class="rv-col wk-main">
@@ -103,12 +103,13 @@ export function workView() {
           ${historyHTML(A, s)}</div>
       </section>
       <aside class="rv-col wk-side">
-        <div class="rv-col-head"><div class="rv-col-t"><small>ציון</small><h2>הציון של העבודה</h2></div><span style="margin-inline-start:auto">${lgBtn("wkGrade")}</span></div>
-        ${lgBox("wkGrade")}
+        <div class="rv-col-head"><div class="rv-col-t"><small>${bare ? "הערות" : "ציון"}</small><h2>${bare ? "מצב הסעיפים" : "הציון של העבודה"}</h2></div><span style="margin-inline-start:auto">${lgBtn(bare ? "wkLevels" : "wkGrade")}</span></div>
+        ${lgBox(bare ? "wkLevels" : "wkGrade")}
         <div class="rv-pane">
-          ${first ? (noRv ? `<fieldset class="plain-set" disabled>${firstGradeHTML(A, s)}</fieldset>` : firstGradeHTML(A, s)) : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>
+          ${first ? (noRv ? `<fieldset class="plain-set" disabled>${firstGradeHTML(A, s)}</fieldset>` : firstGradeHTML(A, s)) : `${bare ? "" : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>`}
           ${rubric.length ? `<ul class="q-rows real">${rubric.map((r, i) => {
             const v = Number(q[i]), has = q[i] != null && Number.isFinite(v), lost = has && v < Number(r.points);
+            if (bare) return `<li class="by-level"><b>${esc(r.label)}</b><span>${levelHTML(q[i], r.points)} ${esc((NM.LEVELS[NM.levelOf(q[i], r.points)] || ["", ""])[1])}</span></li>`;
             return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
           }).join("")}</ul>` : ""}
           ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
@@ -116,10 +117,10 @@ export function workView() {
           <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
             ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
           ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || W.edit || W.placing || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
-            <p class="hint" style="margin:0">הציון וההערות של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
+            <p class="hint" style="margin:0">${bare ? "ההערות" : "הציון וההערות"} של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
           <div class="wk-done">
             <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. הציון נשמר ב"שמור ציון" שלמעלה.` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
+            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
           </div>
         </div>
       </aside>

@@ -49,6 +49,15 @@ NO_POINTS = ('- בקורס הזה הסטודנטים מקבלים רק את הה
              'points ו-deduct בתשובה נקבעים כרגיל: הצוות עדיין רואה את הציונים.')
 
 
+# A rubric of comments only, with no points (Noa, 2026-12-28): the code gives every question LEVEL_POINTS and Claude places
+# it on three levels. Nobody sees the numbers: they become the ✓ / ✓✗ / ✗ on the work (grade.check_kind)
+LEVEL_POINTS = 10
+LEVELS = ('- במחוון של המטלה הזו אין ניקוד, רק הערות, וזה תקין. points הוא רמה פנימית שאף אחד לא רואה כמספר, ורק אחד '
+          'משלושה ערכים: 10 = הסעיף תקין (גם כשיש בו הערת ניסוח קטנה, עם deduct 0), 5 = הדרך נכונה בעיקרה ויש טעות או '
+          'נימוק חסר שצריך לתקן, 0 = הסעיף חסר, או שהטעות בו מהותית. סכום ה-deduct של הסימונים בסעיף הוא 10 פחות points. '
+          'מה נחשב טעות ומה כתוב בהערה נקבע רק לפי המחוון.')
+
+
 def _lines(text: str) -> list[str]:
     """The text's lines, without the blank ones at its start and end."""
     lines = text.splitlines()

@@ -5,7 +5,7 @@ import { dots, esc, plural, when } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
 import { render } from "../../core/router.js";
 import { course, cur, periodText, S } from "../../core/state.js";
-import { KIND, panel, STAGES, usageHTML } from "../../core/ui.js";
+import { KIND, panel, STAGES, stageTitle, usageHTML } from "../../core/ui.js";
 import { chooseView } from "../../parts/choose.js";
 import { integrityHTML } from "../../parts/integrity.js";
 import { reportBtn } from "../../parts/report.js";
@@ -19,7 +19,7 @@ function homeView() {
   if (!A || !c) return chooseView();
   const n = NM.countsOf(A), st = NM.stageOf(A), rubric = A.rubric || [];
   const total = rubric.reduce((s, q) => s + (Number(q.points) || 0), 0);
-  const g = NM.gradesOf(A);
+  const g = NM.gradesOf(A), bare = NM.noGrade(A);
   const text = {
     pull: st.pull === "done" ? `נמשכו ${when(A.pulledAt)}` : A.empty ? "עוד אין להגשה תיקייה" : "עוד לא נמשכו הגשות",
     rubric: st.rubric === "done" ? (rubric.length ? "יש מחוון" : "יש מכוון") : A.empty ? "אחרי המשיכה" : "עוד אין מחוון",
@@ -30,26 +30,26 @@ function homeView() {
     pull: `<div class="stage-count num">${n.pulled}<small>הגשות נמשכו</small></div><div class="dots" title="כל ריבוע הוא עבודה שנמשכה">${dots(n.pulled, n.pulled)}</div>`,
     rubric: A.empty ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div>`
       : A.noRubric ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div><p class="stage-note">${esc(A.noRubric)}</p>`
-      : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? `סעיפים · ${total} נקודות` : "המכוון של המרצה"}</small></div>${NM.pointsOnly(A) ? `<p class="stage-note">${esc(NM.POINTS_ONLY)}</p>` : ""}`,
+      : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? bare ? "סעיפים · רק הערות" : `סעיפים · ${total} נקודות` : "המכוון של המרצה"}</small></div>${NM.pointsOnly(A) ? `<p class="stage-note">${esc(NM.POINTS_ONLY)}</p>` : ""}`,
     grade: `<div class="stage-count num">${n.graded}<small>מתוך ${n.pulled} נבדקו</small></div><div class="dots">${dots(n.pulled, n.graded)}</div>`,
     review: `<div class="stage-count num">${n.returned}<small>מתוך ${n.graded} הוחזרו</small></div><div class="dots">${dots(n.graded, n.returned)}</div>
       ${n.review && n.graded > n.returned ? `<p class="stage-warn">${ICON.flag}${plural(n.review, "עבודה אחת מחכה", "מחכות")} לאדם</p>` : ""}`,
   };
   const go = { pull: [ICON.pull, "לעמוד המשיכה"], rubric: [ICON.rubric, "לעמוד המחוון"], grade: [ICON.grade, "לעמוד הבדיקה"], review: [ICON.eye, "לסקירה ולהעלאה"] };
   const head = A.empty ? `${esc(c.name)}, ${esc(periodText())}. ההגשה עוד לא נמשכה: אין לה עדיין מזהה מודל.`
-    : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${rubric.length ? `${rubric.length} שאלות, ${total} נקודות.` : "עוד אין מחוון."}`;
+    : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${A.noRubric || !rubric.length ? "עוד אין מחוון." : bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}.` : `${rubric.length} שאלות, ${total} נקודות.`}${bare ? " רק הערות, בלי ציון." : ""}`;
   return `<div class="page-head"><div><h1>${esc(A.title)}</h1><p>${head}</p></div>
       <span style="margin-inline-start:auto">${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
-    <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, name, href], i) => `
+    <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, , href], i) => `
       <article class="stage" data-state="${KIND[st[k]]}">
         ${i ? `<span class="stage-arrow" aria-hidden="true">${ICON.chev}</span>` : ""}
         <header class="stage-top"><span class="stage-mark ${st[k] === "done" ? "done" : ""}">${st[k] === "done" ? ICON.check : i + 1}</span>
-          <div><h2>${name}</h2><p class="stage-status ${KIND[st[k]]}">${esc(text[k])}</p></div></header>
+          <div><h2>${stageTitle(A, k)}</h2><p class="stage-status ${KIND[st[k]]}">${esc(text[k])}</p></div></header>
         ${body[k]}
         <footer class="stage-foot"><a class="btn ${st[k] === "now" ? "primary" : "secondary"}" href="#${href}">${go[k][0]}${go[k][1]}</a></footer>
       </article>`).join("")}
     </section>
-    <p class="hint" style="margin:10px 0 0"><a class="link" href="#details">פרטי המטלה</a>: סעיפים, ניקוד, ציון מרבי, דף התרגיל והפתרון הרשמי.</p>
+    <p class="hint" style="margin:10px 0 0"><a class="link" href="#details">פרטי המטלה</a>: סעיפים, ${bare ? "" : "ניקוד, ציון מרבי, "}דף התרגיל והפתרון הרשמי.</p>
     ${usageHTML()}
     ${n.graded ? `<div class="row-start" style="margin-top:14px">${reportBtn(A)}<a class="btn ghost" href="#stats">${ICON.chart}סטטיסטיקה</a></div>` : ""}
     ${integrityHTML(A)}
@@ -58,15 +58,15 @@ function homeView() {
     ${n.graded ? `<a class="stats-mini" href="#review" style="margin-top:18px">
       <span class="sm-icon" aria-hidden="true">${ICON.chart}</span>
       <span class="sm-item"><b class="num">${n.graded}<i>/${n.pulled}</i></b><small>נבדקו</small></span>
-      <span class="sm-item"><b class="num">${NM.mean(g) ?? "—"}</b><small>ממוצע</small></span>
-      <span class="sm-item"><b class="num">${NM.median(g) ?? "—"}</b><small>חציון</small></span>
+      ${bare ? "" : `<span class="sm-item"><b class="num">${NM.mean(g) ?? "—"}</b><small>ממוצע</small></span>
+      <span class="sm-item"><b class="num">${NM.median(g) ?? "—"}</b><small>חציון</small></span>`}
       <span class="sm-item"><b class="num">${n.review}</b><small>מחכות לאדם</small></span>
       <span class="sm-item"><b class="num">${n.approved}<i>/${n.graded}</i></b><small>אושרו</small></span>
       <span class="sm-more">לסקירה<span aria-hidden="true">${ICON.chev}</span></span></a>` : ""}
     ${activityHTML(A)}`;
 }
 // the activity log of the assignment (its state's `log`), newest first: the last 10, or all with "הכול"
-const ACT_KIND = { pull: "משיכה", grade: "ציון", return: "העלאה", error: "שגיאה" };
+const ACT_KIND = { pull: "משיכה", grade: "בדיקה", return: "העלאה", error: "שגיאה" };
 function activityHTML(A) {
   const all = NM.activity(A), shown = S.actAll ? all : all.slice(0, 10);
   const body = shown.length ? `<ul class="act-list">${shown.map((e) => `<li><span class="when num">${esc(when(e.at))}</span><span class="tag ${e.kind === "error" ? "warn" : ""}">${esc(ACT_KIND[e.kind] || e.kind || "")}</span>

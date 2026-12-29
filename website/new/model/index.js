@@ -35,6 +35,7 @@ export {
   MOODLE_ORIGIN, RELAY_PATH, relayAsk, gradesOnlyText, gradesOnly,
 } from "./upload.js";
 export { statsOf, statsTiles, histBars, topMistakes, gradesOf, mean, median } from "./statistics.js";
+export { noGrade, LEVELS, levelOf, levelPoints, noteLevel, NOTE_LEVELS, okSections } from "./levels.js";
 export { activity } from "./activity.js";
 export { syncLines, syncWarn } from "./sync.js";
 export { integrityOf, INTEGRITY_LEVEL } from "./integrity.js";

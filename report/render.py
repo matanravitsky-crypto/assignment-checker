@@ -181,9 +181,9 @@ def _cover(m: dict) -> str:
 <dl class="meta">
 <div><dt>תאריך הפקת הדוח</dt><dd>{esc(m["today"])}</dd></div>
 </dl>
-{"" if summed else f'<div class="tiles">{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{tile("ממוצע", _num(g.get("mean")), f"מתוך {_num(m["max_grade"])}")}{tile("חציון", _num(g.get("median")))}</div>'}
+{"" if summed else f'<div class="tiles">{tile("הוגשו", c["submitted"])}{tile("נבדקו", c["graded"], "הדוח מבוסס עליהן")}{"" if m.get("comments_only") else tile("ממוצע", _num(g.get("mean")), f"מתוך {_num(m["max_grade"])}") + tile("חציון", _num(g.get("median")))}</div>'}
 {basis}
-{"" if summed else _histogram(g, m["max_grade"])}
+{"" if summed or m.get("comments_only") else _histogram(g, m["max_grade"])}
 </header>"""
 
 
@@ -194,8 +194,10 @@ def _link(anchor: str, label: str) -> str:
 
 def _toc(m: dict, pages: dict | None) -> str:
     """תוכן העניינים היחיד בדוח (עד 2026-12-17 היה גם אחד קצר לפניו). כל תא בשורה הוא קישור, ולכן אפשר ללחוץ בכל מקום בשורה."""
+    bare = m.get("comments_only")   # "רק הערות, בלי ציון": בלי עמודת ניקוד
+
     def row(cls: str, anchor: str, name: str, points, pct, key: str) -> str:
-        return (f'<tr class="{cls}"><td>{_link(anchor, esc(name))}</td><td class="n">{_link(anchor, _num(points))}</td>'
+        return (f'<tr class="{cls}"><td>{_link(anchor, esc(name))}</td>{"" if bare else f'<td class="n">{_link(anchor, _num(points))}</td>'}'
                 f'<td>{_link(anchor, _bar(pct))}</td><td class="n">{_link(anchor, _page(pages, key))}</td></tr>')
 
     rows = []
@@ -204,8 +206,8 @@ def _toc(m: dict, pages: dict | None) -> str:
         rows += [row("urow", f"u{qi}_{ui}", u["title"], u["points"], u["success_pct"], f"U{qi}_{ui}") for ui, u in enumerate(q["units"], 1)]
     return ('<section class="toc"><h2>תוכן עניינים</h2>'
             '<p class="small">אפשר ללחוץ על כל שורה כדי לקפוץ לשאלה או לסעיף.</p>'   # מעל הטבלה (אריאל, 2-12-2026)
-            '<table><thead><tr><th>שאלה / סעיף</th><th class="n">ניקוד</th>'
-            f'<th>אחוז הצלחה</th><th class="n">עמוד</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+            f'<table><thead><tr><th>שאלה / סעיף</th>{"" if bare else '<th class="n">ניקוד</th>'}'
+            f'<th>{"תקין" if bare else "אחוז הצלחה"}</th><th class="n">עמוד</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
             + "</section>")
 
 
@@ -328,8 +330,13 @@ def _final(answers: list[str]) -> str:
     return f'<div class="box sol"><h4>תשובת המרצה</h4>{lines}</div>'
 
 
+def _right_line(pct) -> str:
+    """השורה מתחת לכותרת בקורס של "רק הערות, בלי ציון": בלי ניקוד ובלי ממוצע."""
+    return f"תקין אצל {_pct(pct)} מהעבודות"
+
+
 def _unit(u: dict, qi: int, ui: int, opts: dict) -> str:
-    stats = f'ניקוד {_num(u["points_each"])}{" לכל סעיף" if len(u["letters"]) > 1 else ""} · ממוצע {_num(u["mean"])} מתוך {_num(u["points"])} · הצלחה {_pct(u["success_pct"])}'
+    stats = _right_line(u["success_pct"]) if u["points"] is None else f'ניקוד {_num(u["points_each"])}{" לכל סעיף" if len(u["letters"]) > 1 else ""} · ממוצע {_num(u["mean"])} מתוך {_num(u["points"])} · הצלחה {_pct(u["success_pct"])}'
     parts = [f'<section class="unit" id="u{qi}_{ui}"><span class="mk">@@U{qi}_{ui}@@</span><h3>{esc(u["title"] if u["title"].startswith(u["qname"]) else f'{u["qname"]} · {u["title"]}')}</h3><p class="muted">{stats}</p>']
     many = len(u["letters"]) > 1
     for p in u["parts"]:   # מגיליון התרגילים של המרצה: נוסח ופתרון לכל סעיף
@@ -363,8 +370,10 @@ def _question(q: dict, qi: int, opts: dict) -> str:
         sections = ('<p class="q-succ"><b>אחוזי הצלחה לפי סעיף:</b> '
                     + " · ".join(f'{esc(s["name"])} {_pct(s["success_pct"])}' for s in q["sections"]) + "</p>")
     stem = f'<div class="box"><h4>השאלה</h4><p>{tex.to_html(q["stem"])}</p></div>' if q.get("stem") else ""
+    score = (_right_line(q["success_pct"]) if q["points"] is None
+             else f'{_num(q["points"])} נקודות · ממוצע {_num(q["mean"])} · הצלחה כוללת {_pct(q["success_pct"])}')
     head = (f'<div class="q-head"><span class="mk">@@Q{qi}@@</span><h2>{esc(q["name"])}</h2>'
-            f'<p class="muted">{_num(q["points"])} נקודות · ממוצע {_num(q["mean"])} · הצלחה כוללת {_pct(q["success_pct"])}</p>{sections}{stem}</div>')
+            f'<p class="muted">{score}</p>{sections}{stem}</div>')
     return f'<section class="question" id="q{qi}">{head}{"".join(_unit(u, qi, ui, opts) for ui, u in enumerate(q["units"], 1))}</section>'
 
 

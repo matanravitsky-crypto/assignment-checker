@@ -16,6 +16,10 @@ export const panel = (title, body, { lg, meta = "", end = "", cls = "" } = {}) =
     <div class="panel-head"><h3>${title}</h3>${meta ? `<span class="meta">${meta}</span>` : ""}<span class="end" style="display:flex;gap:8px;align-items:center">${end}${lg ? lgBtn(lg) : ""}</span></div>
     ${lg ? lgBox(lg) : ""}${body}</section>`;
 
+// the name of a stage in this assignment, and a section's level: "רק הערות, בלי ציון" (model/levels.js)
+export const stageTitle = (A, k) => (k === "grade" && NM.noGrade(A) ? "בדיקה והערות" : STAGES.find((x) => x[0] === k)[1]);
+export const levelHTML = (p, max) => { const l = NM.levelOf(p, max); return l ? `<span class="lvl ${l}" title="${NM.LEVELS[l][1]}"><span aria-hidden="true">${NM.LEVELS[l][0]}</span><span class="sr">${NM.LEVELS[l][1]}</span></span>` : `<span class="muted">—</span>`; };
+
 // the cost of grading so far (state.usage = dashboard/usage.summary): one line, an API equivalent and not a bill
 export const usageHTML = () => { const t = NM.usageLine(S.state && S.state.usage); return t ? `<p class="usage-line">${ICON.chart}<span>${esc(t)}</span></p>` : ""; };
 

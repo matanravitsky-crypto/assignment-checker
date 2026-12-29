@@ -16,16 +16,17 @@ export const median = (xs) => {
 export const statsOf = (list, a) => ((list || []).find((s) => a && s.course === a.courseFolder && s.folder === a.folder)) || null;
 const statNum = (x) => (x == null || !Number.isFinite(Number(x)) ? "—" : String(Number(x)));
 // the six tiles of the screen, as the current site's statsDetailHTML words them
-export function statsTiles(S) {
+export function statsTiles(S, bare = false) {
   const g = S.grade || {}, k = S.counts || {}, max = Number(S.max_grade) || 0;
-  return [
+  const tiles = [
     { label: "נבדקו", value: `${k.graded ?? 0}/${k.submitted ?? 0}`, sub: k.submitted ? `${Math.round((100 * k.graded) / k.submitted)}% מההגשות` : "", warn: false },
     { label: "ממוצע", value: statNum(g.mean), sub: `מתוך ${statNum(max)}`, warn: false },
     { label: "חציון", value: statNum(g.median), sub: g.sd != null ? `סטיית תקן ${statNum(g.sd)}` : "", warn: false },
     { label: "עוברים", value: g.pass_pct != null ? `${g.pass_pct}%` : "—", sub: `ציון ${statNum(0.6 * max)} ומעלה`, warn: false },
     { label: "לבדיקה ידנית", value: String(k.needs_review ?? 0), sub: k.failed ? `${k.failed} נכשלו` : "מקרים לאדם", warn: (k.needs_review || 0) > 0 },
-    { label: "אושרו", value: `${k.approved ?? 0}/${k.graded ?? 0}`, sub: "ציונים שאדם אישר", warn: false },
+    { label: "אושרו", value: `${k.approved ?? 0}/${k.graded ?? 0}`, sub: bare ? "עבודות שאדם אישר" : "ציונים שאדם אישר", warn: false },
   ];
+  return bare ? tiles.filter((t) => !["ממוצע", "חציון", "עוברים"].includes(t.label)) : tiles;   // "רק הערות, בלי ציון"
 }
 // the grade histogram: a bin that ends at 60% of the maximum or lower is low (red)
 export const histBars = (S) => {

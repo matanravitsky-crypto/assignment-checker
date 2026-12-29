@@ -487,10 +487,19 @@ def _date(value) -> str:
         return str(value)
 
 
+def _right(qs: list[dict]) -> tuple[None, None, int | None]:
+    """כמו `_success` כשאין ציונים: רק אחוז העבודות שהסעיפים תקינים בהן (הממוצע של הסעיפים)."""
+    got = [q["full_marks_pct"] for q in qs if q.get("full_marks_pct") is not None]
+    return None, None, round(sum(got) / len(got)) if got else None
+
+
 def build(stats: dict, blocks: list[dict], options: dict | None = None, *, details: dict | None = None,
           today: date | None = None, texts=None, solutions=None, lookup=None, edits: dict | None = None,
-          summary: dict | None = None, merges: dict | None = None, report_texts: dict[str, str] | None = None) -> dict:
+          summary: dict | None = None, merges: dict | None = None, report_texts: dict[str, str] | None = None,
+          comments_only: bool = False) -> dict:
     """מודל הדוח. report_texts: `sources.report_texts` (הטקסט הקצר של כל שורת טעות). merges: `merge.read` (מזהה סעיף -> קבוצות איחוד). lookup(שם שאלה) = `sources.sheet_lookup`: הנוסח והפתרון של המרצה מגיליון התרגילים (שאלה וסעיפיה).
+    comments_only: קורס של "רק הערות, בלי ציון" (`grades.feedback_only`): הדוח בלי ציון, ממוצע, התפלגות ונקודות, ואחוז ההצלחה
+    הוא אחוז העבודות שהסעיף תקין בהן.
     בלעדיו (או כשהגיליון לא נמצא) texts / solutions: הכותרת והתשובה מהמחוון."""
     opts = {**DEFAULT_OPTIONS, **(options or {})}
     counts = stats.get("counts") or {}
@@ -506,9 +515,11 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
         for u in q["units"]:
             if chosen is not None and u["id"] not in chosen:
                 continue
-            mean, pts, pct = _success(u["qs"])
+            mean, pts, pct = _right(u["qs"]) if comments_only else _success(u["qs"])
             m = (apply_edits(unit_mistakes(u["qs"], u["block"], u["letters"], (merges or {}).get(u["id"]), by_id, report_texts), ((edits or {}).get("mistakes") or {}).get(u["id"]))
                  if opts["mistakes"] else {"shown": [], "has_other": False, "show_type": False, "show_deduction": False})
+            if comments_only:
+                m = {**m, "show_deduction": False}
             answer, solution = solutions(u["block"]) if (solutions and u["block"] and not sheet) else ("", "")
             final = opts["solution"] and opts["solution_mode"] == "final"   # רק התשובה המסומנת, אם יש
             parts = [{"letter": letter, "text": sheet["parts"][letter]["text"] if opts["question_text"] else "",
@@ -527,9 +538,10 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
         if not units:
             continue
         allq = [x for u in q["units"] if (chosen is None or u["id"] in chosen) for x in u["qs"]]
-        mean, pts, pct = _success(allq)
+        mean, pts, pct = _right(allq) if comments_only else _success(allq)
         questions.append({"name": q["name"], "stem": sheet["text"] if sheet and opts["question_text"] else "", "mean": mean, "points": pts, "success_pct": pct, "units": units,
-                          "sections": [{"name": letter, "points": x.get("points"), "mean": x.get("mean"), "success_pct": x.get("success_pct")}
+                          "sections": [{"name": letter, "points": x.get("points"), "mean": x.get("mean"),
+                                        "success_pct": x.get("full_marks_pct" if comments_only else "success_pct")}
                                        for u in units for letter, x in zip(u["letters"], _qs(q, u["id"]))]})
     if not questions:
         raise NothingToReport("לא נבחר אף סעיף לדוח")
@@ -539,7 +551,7 @@ def build(stats: dict, blocks: list[dict], options: dict | None = None, *, detai
         "counts": {"submitted": counts.get("submitted") or 0, "graded": counts.get("graded") or 0,
                    "pending": counts.get("pending") or 0, "needs_review": counts.get("needs_review") or 0,
                    "approved": counts.get("approved") or 0},
-        "grade": stats.get("grade") or {}, "max_grade": stats.get("max_grade"),
+        "grade": stats.get("grade") or {}, "max_grade": stats.get("max_grade"), "comments_only": comments_only,
         "summary": summary if opts["summary"] else None, "data_date": _date(stats.get("computed_at")),
         "questions": questions,
         "options": opts,

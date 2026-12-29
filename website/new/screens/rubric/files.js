@@ -43,12 +43,12 @@ export function keyPanel(A) {
         <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
       <div class="field"><label for="ok-text">טקסט המכוון${k && k.files && k.files.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
         <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את המכוון, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
-      <div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
+      ${NM.noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
         ${qs.length ? qs.map((q) => `<div class="rubric-row">
             <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${esc(q.points)} נק׳</small>` : ""}</span>
             <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" aria-label="ניקוד ל${esc(q.label)}" value="${esc(d.points[q.label] ?? "")}" placeholder="${esc(q.points || "")}"><span>נק׳</span></span>
           </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
-        <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>
+        <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>`}
       </fieldset>
       ${no ? denyBanner(no) : `<div class="row-start" style="gap:8px">
         <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
