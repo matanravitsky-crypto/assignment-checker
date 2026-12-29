@@ -75,7 +75,7 @@ class GradeEdit:
 
     @property
     def new_grade(self) -> str:
-        return g_._pts(self.graded.grade)
+        return g_.grade_text(self.graded.grade)
 
     @property
     def old_grade(self) -> str | None:
@@ -368,7 +368,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
             updated.append(t.name)
         activity_log.record(assignment_dir, ACTION, by, **base, updated=updated,
                             **({"not_updated": not_updated} if not_updated else {}))
-    out = {"number": n, "grade": graded.grade, "from": edit.old_grade, "updated": updated}
+    out = {"number": n, "grade": edit.new_grade if graded.grade is None else graded.grade, "from": edit.old_grade, "updated": updated}
     if not_updated:
         out["not_updated"] = [_label(x["target"], targets) for x in not_updated]
     if marks:  # האתר שלח סימונים שהשתנו: כמה מהם נשמרו (מערכת ישנה לא עונה על זה, והאתר אומר שהם לא נשמרו)

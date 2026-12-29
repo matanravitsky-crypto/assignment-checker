@@ -38,7 +38,7 @@ import pymupdf
 
 from copying import check as copying
 from grading import grade as grading, grade_edit
-from moodle import moodle_verify
+from moodle import moodle_verify, schema
 from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, new_folders, send_grades, upload_log)
@@ -2603,7 +2603,10 @@ def add_course(root: Path, year, semester, name, title, count, start=None) -> di
     return done
 
 
-def _score(raw: str | None) -> float | int | None:
+def _score(raw: str | None) -> float | int | str | None:
+    """The grade for the site; NO_GRADE (a checked work with no grade) stays a text: not None, so the work is checked."""
+    if (raw or "").strip() == schema.NO_GRADE:
+        return schema.NO_GRADE
     try:
         x = float(raw)
     except (TypeError, ValueError):

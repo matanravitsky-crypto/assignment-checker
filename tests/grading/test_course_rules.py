@@ -30,7 +30,7 @@ FREE = "- מה שהצוות כתב על הקורס במילים שלו:"
 # for them names points; the points themselves are given as always (the team sees them)
 NO_POINTS = ('- בקורס הזה הסטודנטים מקבלים רק את ההערות, בלי ציון: ב-comment וב-mistakes של כל סעיף, ב-text של כל '
              'הערה וב-feedback לא מזכירים נקודות, ניכויים או ציון (לא "-2", לא "ירדו 3 נקודות", לא "ציון", לא "מתוך 10"). '
-             'points ו-deduct בתשובה נקבעים כרגיל: הצוות עדיין רואה את הציונים.')
+             'לא מחושב ציון לעבודה: points ו-deduct הם רק סימון פנימי של מה תקין ומה לתקן בכל סעיף.')
 NONE = {"mode": "none", "fixed": None, "table": []}
 OTHER_MODES = [{"mode": "grade", "fixed": None, "table": []}, {"mode": "fixed", "fixed": 100, "table": []},
                {"mode": "share", "fixed": None, "table": []},
