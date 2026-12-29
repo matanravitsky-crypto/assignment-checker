@@ -31,6 +31,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import asdict, dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -2212,6 +2213,31 @@ def _activity(a: folder_view.Assignment, log: list[dict], comments_only: bool = 
     return out
 
 
+READ_AHEAD = 8   # כמה קבצים נקראים בבת אחת: רוב הזמן של קריאה ראשונה הוא המתנה לפתיחת קבצים ב-OneDrive
+
+
+def _read_ahead(a_dir: Path, marked: dict[str, list[Path]], marked_stats: dict, notes_stats: dict) -> None:
+    """קורא מראש, כמה קבצים במקביל, את ההערות ואת החתימות של העבודות המסומנות אל המטמונים שלהן (cached_notes,
+    cached_hash). מה שכבר במטמון ולא השתנה לא נקרא. שגיאה כאן לא נזרקת: הקריאה הרגילה תפגוש אותה במקומה."""
+    uploaded = upload_log.last_hashes(a_dir)
+    jobs = [(cached_hash, (f, marked_stats)) for files in marked.values() for f in files
+            if f.name in uploaded and (_hashes.get(str(f)) or ())[:2] != marked_stats.get(f.name)]
+    for name, st in notes_stats.items():
+        path = a_dir / paths.NOTES / name
+        if path.suffix == ".json" and (_notes.get(str(path)) or ())[:2] != st:
+            jobs.append((cached_notes, (a_dir, path.stem, notes_stats)))
+    if len(jobs) < 2 * READ_AHEAD:
+        return
+
+    def one(job) -> None:
+        try:
+            job[0](*job[1])
+        except Exception:
+            pass
+    with ThreadPoolExecutor(READ_AHEAD, thread_name_prefix="read-ahead") as pool:
+        list(pool.map(one, jobs))
+
+
 def _subs(root: Path, a: folder_view.Assignment, grading_now: set, only: str | None = None) -> tuple[list[dict], set[str]]:
     """השורות של ההגשות במטלה (או רק של only), ואילו מספרים כבר הוחזרו למודל. כל תיקייה נקראת פעם אחת (dir_stats)."""
     marked, results = grading.marked_files(a.dir), grading.read_grades(a.dir)
@@ -2219,6 +2245,8 @@ def _subs(root: Path, a: folder_view.Assignment, grading_now: set, only: str | N
         marked = {n: files for n, files in marked.items() if n == only}
     sub_stats, marked_stats = dir_stats(a.submissions), dir_stats(a.dir / paths.MARKED)
     notes_stats = dir_stats(a.dir / paths.NOTES)
+    if only is None:
+        _read_ahead(a.dir, marked, marked_stats, notes_stats)
     # הוחזרה = הועלתה למודל בפועל: כל הקבצים המסומנים של המספר זהים למה שביומן ההעלאה
     returned = returned_numbers(a.dir, marked, marked_stats)
     by_number: dict[str, list[tuple[Path, tuple[int, int]]]] = {}
@@ -2443,6 +2471,19 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
     return {"root": str(root), "courses": courses, "periods": periods, "assignments": out, "me": me(),
             "moodle": False, "claude": quick_via() is not None, "claudeVia": quick_via(), "grading": grade_status(), "sending": send_status(), "copyCheck": copying_status(),
             "usage": grading_usage.summary(root)}
+
+
+def warm_state_soon(root: Path) -> threading.Thread:
+    """קורא את התיקייה ברקע כשהמערכת עולה. אחרי עדכון המטלות השמורות בדיסק לא תקפות (_VIEW_CODE), והקריאה המלאה
+    חיכתה עד שמישהו פתח את האתר, שנראה תקוע (נועה, 2026-12-29). מי שנכנס באמצע מחכה לקריאה הזו (_state_lock)."""
+    def run() -> None:
+        try:
+            state(root)
+        except Exception:  # הטעינה של האתר תקרא שוב ותגיד מה לא בסדר
+            pass
+    t = threading.Thread(target=run, name="warm-state", daemon=True)
+    t.start()
+    return t
 
 
 RUBRIC_PDF = paths.RUBRIC_PDF

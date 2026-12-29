@@ -960,6 +960,8 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
     skills.start()
     # תיקיית העבודה של בניית מחוון באתר (~/.rubric-work-site, עמודי הסטודנטים שצוירו) מתנקה מעצמה אחרי 14 ימים בלי נגיעה (rubric/work.py)
     new_jobs.start_sweep()
+    if root:
+        actions.warm_state_soon(root)  # הקריאה הראשונה של התיקייה, לפני שמישהו פותח את האתר
     actions.refresh_status_soon()  # כבר עכשיו, כדי שהתשובה תהיה מוכנה כשהאתר נפתח
     url = f"http://localhost:{port}/"
     print(f"\nבודק חכם פועל: {url}\nכדי לעצור: Ctrl+C או לסגור את החלון.")

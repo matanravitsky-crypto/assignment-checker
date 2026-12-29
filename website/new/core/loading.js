@@ -33,6 +33,7 @@ export function load() {
   loadP = (async () => {
     try {
       await signIn();
+      if (S.loading) { S.reading = true; render(); }        // connected: from here on the wait is for the folder (gate.js)
       const next = await NA.state(NA.haveOf(S.state));
       S.state = NA.mergeState(S.state, next);
       each("gone");
@@ -45,7 +46,7 @@ export function load() {
       S.error = e;
     } finally {
       loadP = null;
-      S.loading = false;
+      S.loading = S.reading = false;
       render();
     }
   })();
