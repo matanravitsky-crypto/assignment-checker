@@ -437,6 +437,7 @@ main { margin-inline: auto; }
 .login-card .gate-cancel { width: 100%; margin-top: 8px; }
 .gate-why { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; font-weight: 600; color: var(--warn); }
 .gate-why.muted { color: var(--ink-3); font-weight: 500; }
+.gate-hint { margin: 0; color: var(--ink-3); }
 .gate-why span { white-space: pre-line; }
 .fb-text { margin: 0 0 10px; white-space: pre-line; }          /* the feedback as the student gets it: a line each */
 .gate-why svg, .gate-error svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
