@@ -72,8 +72,8 @@ export function rbSamplesHTML(r) {
     : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>בדיקת ניסיון: ${rows.length === 1 ? "עבודה אחת נבדקה" : `${rows.length} עבודות נבדקו`} לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}. לוחצים על עבודה כדי לראות אותה עם הסימונים.</div></div>
       <div class="samples">${rows.map((x) => {
         const res = results.find((y) => y.number === x.number) || {};
-        return `<button type="button" class="sample" data-act="sm-open" data-n="${esc(x.number)}" aria-label="עבודה ${esc(x.number)}, ציון ${esc(num(x.grade))}">
-          <span class="sn">עבודה ${esc(x.number)}</span><span class="sg num">${esc(num(x.grade))}<small> / ${esc(num(res.max_grade ?? 100))}</small></span>
+        return `<button type="button" class="sample" data-act="sm-open" data-n="${esc(x.number)}" aria-label="עבודה ${esc(x.number)}${NM.noGrade(cur()) ? "" : `, ציון ${esc(num(x.grade))}`}">
+          <span class="sn">עבודה ${esc(x.number)}</span>${NM.noGrade(cur()) ? "" : `<span class="sg num">${esc(num(x.grade))}<small> / ${esc(num(res.max_grade ?? 100))}</small></span>`}
           <span class="ss">${x.flagged ? "⚑ " : ""}${x.notes === 1 ? "הערה אחת" : `${x.notes} הערות`} · לפתוח</span></button>`;
       }).join("")}</div>`
     : `<p class="lead-line" style="margin:0 0 6px">עוד לא נבדקו עבודות לדוגמה לפי הטיוטה הזו.</p>`;
@@ -94,7 +94,7 @@ function smWorkHTML(A, r, res) {
   const noteCard = (x) => {
     const ded = Number(x.m.deduct) || 0;
     return `<div class="note"><div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>
-      <span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span></div><p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p></div>`;
+      ${NM.noGrade(A) ? "" : `<span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span>`}</div><p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p></div>`;
   };
   const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, res.number), page: p, v: pg.v });
   const onPage = (p) => marks.filter((x) => x.page === p);
@@ -114,7 +114,7 @@ function smWorkHTML(A, r, res) {
     const t = M.text[smKey(i)] || "", why = NM.remarkCheck(t), lost = pts[i] != null && Number(pts[i]) < Number(q.points);
     const comment = (res.comments || [])[i], unsure = (res.unsure || [])[i];
     return `<div class="note" style="border-inline-start-color:${lost ? "var(--red)" : "var(--ok)"}">
-      <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span><span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
+      <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span>${NM.noGrade(A) ? `<span>${(NM.LEVELS[NM.levelOf(pts[i], q.points)] || ["—"])[0]}</span>` : `<span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>`}${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
       ${comment ? `<p>${noteHTML(comment)}</p>` : ""}
       ${rmOpen(S.rb.data || {}).filter((x) => x.source === "sample" && x.number === res.number && x.q === q.label).map((x) => `<p class="hint" dir="auto">${ICON.check} ההערה שלכם: ${noteHTML(x.text)}</p>`).join("")}
       <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במחוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
@@ -123,9 +123,9 @@ function smWorkHTML(A, r, res) {
   return `<div class="wk-head">
       <button type="button" class="wk-back" data-act="sm-back">${ICON.back}לכל העבודות לדוגמה</button>
       <h1>עבודה ${esc(res.number)}</h1><span class="st todo">לפי הטיוטה, לקריאה בלבד</span>
-      <span class="num" dir="ltr" style="margin-inline-start:auto;font-weight:700">${esc(num(res.grade))} / ${esc(num(res.max_grade ?? 100))}</span>
+      ${NM.noGrade(A) ? "" : `<span class="num" dir="ltr" style="margin-inline-start:auto;font-weight:700">${esc(num(res.grade))} / ${esc(num(res.max_grade ?? 100))}</span>`}
     </div>
-    <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. הציון לא נשמר בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המחוון שבשלב האישור.</p>
+    <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. ${NM.noGrade(A) ? "התוצאה לא נשמרת" : "הציון לא נשמר"} בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המחוון שבשלב האישור.</p>
     ${res.review || res.not_graded ? `<div class="rv-issue" style="margin-bottom:10px"><span class="rv-kind">⚑ הבדיקה הייתה שולחת אותה לאדם</span><p>${esc(res.not_graded || res.review)}</p></div>` : ""}
     ${res.feedback ? `<p class="hint fb-text"><b>המשוב לסטודנט:</b>\n${noteHTML(res.feedback.trim())}</p>` : ""}
     <div class="notes" style="margin-bottom:12px">${qCards}</div>

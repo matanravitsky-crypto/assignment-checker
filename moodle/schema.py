@@ -63,6 +63,11 @@ def _iso(s: str) -> bool:
         return False
 
 
+# What the "grade" column holds for a checked work of a course of "only comments, no grade" (Noa, 2026-12-29: no grade is
+# computed at all). Not a number, so nothing can average it or send it to Moodle, and not blank, so the work counts as checked
+NO_GRADE = "ללא ציון"
+
+
 def valid_grade(row: dict | None, max_grade: float | None = None) -> float | None:
     """הציון כמספר אם הוא חוקי (מספרי, 0 עד המרבי), אחרת None. למי שמעלה ציונים למודל או סופר אותם."""
     if not row:
@@ -92,7 +97,7 @@ def check_grade_row(row: dict, *, max_grade: float | None = None, question_point
         out.append(Problem("bad_number", "מספר הגשה לא תקין", REJECT, where, None))  # never echo the bad value, not even as the number
         return out
     raw = str(row.get("grade") or "").strip()
-    if raw:
+    if raw and raw != NO_GRADE:
         g = _num(raw)
         if g is None:
             out.append(Problem("grade_not_numeric", f"עבודה {n}: הציון אינו מספר", REJECT, where, n))
@@ -232,5 +237,5 @@ def summarize(problems: list[Problem]) -> dict:
             "info": sum(p.level == INFO for p in problems)}
 
 
-__all__ = ["Problem", "Invalid", "REJECT", "WARN", "INFO", "require", "valid_grade", "parse_points", "check_grade_row",
+__all__ = ["Problem", "NO_GRADE", "Invalid", "REJECT", "WARN", "INFO", "require", "valid_grade", "parse_points", "check_grade_row",
            "check_notes", "check_details", "check_key_rows", "summarize", "field"]

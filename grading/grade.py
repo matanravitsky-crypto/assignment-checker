@@ -60,7 +60,7 @@ from typing import Callable
 
 import pymupdf
 
-from moodle import claims, claude_code, grades, paths, settings
+from moodle import claims, claude_code, grades, paths, schema, settings
 
 from . import course_rules, damaged, inflate, mathtext, rescue
 from . import options as _options
@@ -800,10 +800,18 @@ def _round_half_up(x: float) -> float:
     return math.floor(x * 2 + 0.5) / 2  # לחצי נקודה
 
 
-def compute_grade(points: list[float], ctx: Context) -> float:
+def compute_grade(points: list[float], ctx: Context) -> float | None:
+    """The grade by the rubric; None in a course of comments only, where no grade is computed (Noa, 2026-12-29)."""
+    if ctx.feedback_only:
+        return None
     full = sum(q.points for q in ctx.questions)
     raw = sum(points) / full * ctx.max_grade if full else 0
     return math.floor(raw + 0.5)
+
+
+def grade_text(grade: float | None) -> str:
+    """The grade as the grades files and the ledger write it: schema.NO_GRADE when none was computed."""
+    return schema.NO_GRADE if grade is None else _pts(grade)
 
 
 def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
@@ -1259,7 +1267,7 @@ def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     counts it as usual."""
     n = len(ctx.questions)
     g.points, g.comments, g.mistakes, g.unsure = [0.0] * n, [""] * n, [[] for _ in range(n)], [False] * n
-    g.grade, g.feedback, g.marks, g.lost = 0, "", [], []
+    g.grade, g.feedback, g.marks, g.lost = None if ctx.feedback_only else 0, "", [], []
     g.places = [Mark(0, 0, 0, 0, 0, q.label) for q in ctx.questions]
     g.firsts = [""] * n
     g.right_lines = []
@@ -3678,12 +3686,12 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             tmp.write_bytes(out)
             tmp.replace(marked / f"{n}.pdf")
             at = _now()
-            grades.update_own(assignment_dir, n, {**rows.get(n, {}), "number": n, "grade": _pts(g.grade), "feedback": g.feedback,
+            grades.update_own(assignment_dir, n, {**rows.get(n, {}), "number": n, "grade": grade_text(g.grade), "feedback": g.feedback,
                                                   "points": ";".join(_pts(p) for p in g.points), "approved": "", "review": g.review,
                                                   "graded_at": at, "graded_by": who,
                                                   "course_grade": "" if g.course is None else _pts(g.course)},
                               who=who, max_grade=ctx.max_grade, question_points=[q.points for q in ctx.questions])
-            _ledger(assignment_dir, "grade_set", who, number=n, grade=_pts(g.grade), points=";".join(_pts(p) for p in g.points),
+            _ledger(assignment_dir, "grade_set", who, number=n, grade=grade_text(g.grade), points=";".join(_pts(p) for p in g.points),
                     review=bool(g.review), model=model, graded_at=at)
             return True
 

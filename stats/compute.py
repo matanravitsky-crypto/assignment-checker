@@ -18,7 +18,7 @@ import math
 import re
 from collections import Counter
 
-from moodle import grades
+from moodle import grades, schema
 
 VERSION = 1
 MAX_GRADE_LIMIT = 1000      # ציון מרבי מעל זה הוא טעות בפרטי המטלה
@@ -137,6 +137,8 @@ def compute(*, course: str, folder: str, moodle_id: str | None, title: str, max_
     all_scores = {n: s for n, r in graded.items() if (s := _num(r.get("grade"))) is not None}
     valid = {n: graded[n] for n, s in all_scores.items() if 0 <= s <= max_grade}
     scores = [all_scores[n] for n in valid]
+    # a course of comments only: no grade, and its works still count for each question
+    valid |= {n: r for n, r in graded.items() if str(r.get("grade")).strip() == schema.NO_GRADE}
     approved = sum(1 for r in graded.values() if grades.is_approved(r))
     queue = {n: r for n, r in by_number.items() if (r.get("review") or "").strip() and not grades.is_approved(r)}
     kinds = Counter()

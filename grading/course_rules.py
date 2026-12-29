@@ -46,7 +46,7 @@ FREE = "- מה שהצוות כתב על הקורס במילים שלו:"
 # given as always, for the team
 NO_POINTS = ('- בקורס הזה הסטודנטים מקבלים רק את ההערות, בלי ציון: ב-comment וב-mistakes של כל סעיף, ב-text של כל '
              'הערה וב-feedback לא מזכירים נקודות, ניכויים או ציון (לא "-2", לא "ירדו 3 נקודות", לא "ציון", לא "מתוך 10"). '
-             'points ו-deduct בתשובה נקבעים כרגיל: הצוות עדיין רואה את הציונים.')
+             'לא מחושב ציון לעבודה: points ו-deduct הם רק סימון פנימי של מה תקין ומה לתקן בכל סעיף.')
 
 
 # A rubric of comments only, with no points (Noa, 2026-12-28): the code gives every question LEVEL_POINTS and Claude places
