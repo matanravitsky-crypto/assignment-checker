@@ -397,7 +397,9 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
                     if changed is not None else [])
                  + _check_notes(a)
                  + worksheet_notes
-                 + [f"הקבצים נשמרו ב-\"{paths.TO_GRADE}\". ה-ZIP של מודל נשמר רק במחשב הזה, ב-\"{paths.BACKUP}\"."]
+                 + [f"הקבצים נשמרו ב-\"{paths.TO_GRADE}\". "
+                    + (f"ה-ZIP של מודל נשמר רק במחשב הזה, ב-\"{paths.BACKUP}\"." if moodle_ingest.keep_downloads()
+                       else "ההורדה ממודל נמחקה מהמחשב הזה אחרי שהמשיכה נבדקה.")]
                  + ([f"{without_file} סטודנטים בטבלת ההגשות במודל הגיעו בלי קובץ (לא הגישו קובץ, או שמודל לא שלח אותו)."]
                     if without_file else [])
                  + ([f"בטבלת ההגשות במודל הופיעו רק {listed} סטודנטים, ובטבלת המפתח יש {known}. אף אחד לא נמחק ואף מספר לא השתנה, "

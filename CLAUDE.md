@@ -134,8 +134,10 @@ Exercise Checking System/                  the data folder (the synced one, foun
 
 Moodle originals/                          on the downloader's computer only (ASSIGNMENT_WORK)
   <year>/<semester>/<course>/<assignment>/   the extracted ZIP: one folder per student, "<full name>_<participant id>_assignsubmission_file"
-  Backup - Moodle downloads/<year>/<semester>/<course>/<assignment>/   every download exactly as Moodle gave it ("Moodle download <date>.zip",
-                           or a "Moodle download <date>/" folder of parts). Never in OneDrive: names, and 2-3 GB a pull
+  Backup - Moodle downloads/<year>/<semester>/<course>/<assignment>/   a download exactly as Moodle gave it ("Moodle download <date>.zip",
+                           or a "Moodle download <date>/" folder of parts), only while its pull runs or after it failed:
+                           a pull that ends well deletes its download (Ori, 2026-12-28; `ingest.drop_download`;
+                           `KEEP_DOWNLOADS=on` in `.env` keeps them, as before). Never in OneDrive: names, and 2-3 GB a pull
 ```
 
 The extracted ZIP never goes to OneDrive: students' file names break its sync (see below). It can be rebuilt
@@ -372,7 +374,8 @@ There is **no Moodle API**. Claude in Chrome works in the user's own logged-in C
   the phase at its pace so far, shown as "נשארו בערך N דקות").
   The site asks `/api/changes` every 5 seconds (when visible and idle) and reloads when the folder changed, so a pull on another PC shows up through OneDrive without a refresh. `ingest.gather_parts` takes the
   list only if every part is there with its exact size, checks each, extracts all into one originals folder and numbers once;
-  the parts are kept in `Moodle download <date>/` under `Backup - Moodle downloads` on the puller's computer, and the pull is
+  the parts wait in `Moodle download <date>/` under `Backup - Moodle downloads` on the puller's computer and are deleted
+  when the pull ends well (kept with `KEEP_DOWNLOADS=on`), and the pull is
   logged in the assignment's `Pull log.csv`. Run for real on 3438636 on 2026-10-23: 566 students in 15 parts, every
   earlier number kept. The download shares the "one Chrome job at a time" guard with the connection check and the upload.
 - **A pull after a pull asks only for what changed.** `actions._since` takes the last row of `Pull log.csv` minus an hour and
