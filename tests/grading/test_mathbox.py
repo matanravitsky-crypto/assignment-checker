@@ -58,6 +58,16 @@ def test_calculus_notation_is_drawn(text, drawn):
     assert shape(text) == drawn
 
 
+@pytest.mark.parametrize("text, formula", [
+    ("( )', צריך להיות lim", "( )′"), ("כתבת ()' כאן", "()′"), ("הנגזרת ( )'' שגויה", "( )″"), ("כתבת (...)' כאן", "(...)′"),
+    ("כתבת [ ]' כאן", "[ ]′"), ("שגוי: ( )' = cosx כאן", "( )′ = cosx"), ("שגוי: ( )'=(-x·sinx)/x", "( )′="),
+])
+def test_the_prime_of_empty_brackets_is_on_their_right(text, formula):
+    """Noa, 2026-12-29: "( )'" in a note was drawn with its ′ on the left."""
+    first = next(s for s, math in rtl.segments(rtl._with_matrices(grade.plain(text))) if math)
+    assert "".join(getattr(rtl._MAT.get(c), "body", c) for c in first).startswith(formula)
+
+
 @pytest.mark.parametrize("text", ["ו/או", "8/12/2026", "a/b/c", "1/2(x+1)", "'x' ולא 'y'", "המסלול א/ב", "f(x"])
 def test_what_is_not_clear_stays_as_it_was_written(text):
     assert shape(text) == text

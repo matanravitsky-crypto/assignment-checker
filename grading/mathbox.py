@@ -97,7 +97,7 @@ class Root:
 
 @dataclass
 class Name:
-    """An indeterminate form in quotation marks: text, in one piece."""
+    """An indeterminate form in quotation marks, or empty brackets: text, in one piece."""
     body: str
 
     def width(self, F) -> float:
@@ -242,9 +242,19 @@ def _script_box(small: str, register, lift: float = 0.0) -> str:
     return register(repr(obj), lambda: obj)
 
 
+# Brackets with nothing in them but a space or dots, as a student writes the derivative of all that is above: "( )'". With
+# no letter in them they were taken for Hebrew, and the ′ went to their left (Noa, 2026-12-29, Calculus 1)
+_EMPTY = re.compile(r"(?<!['\"״׳′])[(\[][ .…_□]*[)\]](?:[′″‴]|'{1,3}(?!\w))?")
+
+
+def _empty(m: re.Match) -> Name:
+    return Name(re.sub("'+$", lambda p: _PRIMES[len(p.group(0))], m.group(0)))
+
+
 def build(s: str, register, quoted: bool = False) -> str:
     """The text with every construct as a box character. register(source, make) -> the character (rtl._register)."""
     s = _NAME.sub(lambda m: register(m.group(0), lambda: Name(m.group(0))), s)
+    s = _EMPTY.sub(lambda m: register(m.group(0), lambda: _empty(m)), s)
     if not _CUES.search(s):
         return s
 
