@@ -1,5 +1,7 @@
 """Calculus notation in the notes (grading/mathbox.py) and equalities that stay on one line: Noa's remarks on the first
 notes of Calculus 1, 2026-12-29."""
+import math
+
 import pymupdf
 import pytest
 
@@ -90,7 +92,9 @@ def test_an_equality_is_never_cut_between_lines(width):
 
 
 def test_the_hebrew_side_goes_down_with_its_sign():
-    for width in range(60, 200, 7):
+    # from the width that holds the word with its equality: the fonts of Windows, Linux and the Mac differ in it
+    least = math.ceil(rtl.width("שהגבול = 3", 12)) + 2
+    for width in range(least, 200, 7):
         for line in rtl.layout("קיבלת כאן שהגבול = 3 וזה נכון", width / 12).lines:
             first = line[0][0].text if line else ""
             assert not first.startswith("="), width
