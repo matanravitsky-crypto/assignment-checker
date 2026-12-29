@@ -221,13 +221,13 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         unseen_pages(g, len(images), all_read)
     g.marks = grade.marks_to_page(g.marks, images)
     g.places = grade.marks_to_page(g.places, images)
+    g.right_lines = grade.marks_to_page(g.right_lines, images)
     submission = (work / SUBMISSION).read_bytes()
     zoom = "off"
     asker = ask() if ask and not g.not_graded else None
     if asker is not None:
-        from . import locate
         before = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
-        g.marks, g.places = locate.relocate_all(submission, g.marks, g.places, g.firsts, asker, grade.Mark)
+        grade.zoom_marks(submission, g, asker)
         after = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)

@@ -330,6 +330,8 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
                            places=[g_.Mark(**m) for m in note.get("places") or []
                                    if isinstance(m, dict) and set(m) == {"page", "x0", "y0", "x1", "y1", "text"}],
                            submitted=[x is True for x in note.get("submitted") or []], typed=note.get("typed") is True)
+        graded.right_lines = [g_.Mark(**{k: m[k] for k in (*_BOX_KEYS, "part")}) for m in note.get("right_lines") or []
+                              if isinstance(m, dict) and _BOX_KEYS | {"part"} <= set(m)]
         # ציון הקורס לא תלוי בניקוד (מה שהוגש, מוקלדת, העתקה): העמוד הראשון שמצויר מחדש אומר את אותו ציון קורס
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")

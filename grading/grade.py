@@ -189,7 +189,8 @@ class Context:
     # הכרעות של המטלה שסותרות את ברירת המחדל של השלד (grading_options ב-Assignment details.json; options.py)
     options: dict = field(default_factory=lambda: dict(_options.DEFAULTS))
     # "רק הערות, בלי ציון" (course_settings mode "none", grades.feedback_only): the marked PDF shows no grade and no
-    # points. Only the drawing reads it; what is sent to Claude is the same in every mode
+    # points, a wrong line and the right answer of one part get a ✗ and a ✓ of their own (right_lines), and Claude gets
+    # course_rules.COMMENTS_ONLY with its rules. Every other mode is asked exactly as before
     feedback_only: bool = False
 
 
@@ -549,12 +550,21 @@ SYSTEM = _options.fill(_SYSTEM_TEMPLATE)
 
 def system_for(ctx: "Context | None" = None) -> str:
     """The grading rules for this assignment: SYSTEM, with the sentences its grading_options replace (options.py)."""
-    return SYSTEM if ctx is None or _options.is_default(ctx.options) else _options.fill(_SYSTEM_TEMPLATE, ctx.options)
+    if ctx is None:
+        return SYSTEM
+    rules = SYSTEM if _options.is_default(ctx.options) else _options.fill(_SYSTEM_TEMPLATE, ctx.options)
+    return rules + "\n" + course_rules.COMMENTS_ONLY if ctx.feedback_only else rules
 
 
 def schema_for(ctx: "Context | None" = None) -> dict:
     """The answer's schema for this assignment: SCHEMA, with the fields its grading_options add."""
-    return SCHEMA if ctx is None else _options.schema(SCHEMA, ctx.options)
+    if ctx is None:
+        return SCHEMA
+    out = _options.schema(SCHEMA, ctx.options)
+    if ctx.feedback_only:   # the right line that gets a ✓ of its own (course_rules.COMMENTS_ONLY)
+        out = {**out, "properties": {**out["properties"], "right_lines": RIGHT_LINES},
+               "required": [*out["required"], "right_lines"]}
+    return out
 
 
 # למה עבודה צריכה בדיקה ידנית. האתר מציג אותן בעברית ומסנן לפיהן (ושם גם failed: הבדיקה האוטומטית נכשלה)
@@ -591,6 +601,12 @@ SCHEMA = {
     "required": ["questions", "feedback", "annotations", "typed", "needs_review", "review_reason", "review_kind"],
     "additionalProperties": False,
 }
+
+RIGHT_LINES = {"type": "array", "items": {
+    "type": "object",
+    "properties": {"part": {"type": "string"}, "page": {"type": "integer"}, "x0": {"type": "number"}, "y0": {"type": "number"},
+                   "x1": {"type": "number"}, "y1": {"type": "number"}, "text": {"type": "string"}},
+    "required": ["part", "page", "x0", "y0", "x1", "y1", "text"], "additionalProperties": False}}
 
 
 def _pts(x: float) -> str:
@@ -777,6 +793,7 @@ class Graded:
     margins: dict = field(default_factory=dict)  # page -> the share of the marked page's width the work takes (a margin was added on its right for the notes)
     release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר
     blocked: list[str] = field(default_factory=list)         # מה שהצ'קליסט לא הצליח לתקן: העבודה לא יוצאת (9.12)
+    right_lines: list = field(default_factory=list)   # "רק הערות": the right answer of a part with a mistake on the way (Mark)
 
 
 def _round_half_up(x: float) -> float:
@@ -845,6 +862,12 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
             if ctx.options["anchors"]:
                 mark.anchor = " ".join(str(a.get("anchor") or "").split())
             marks.append(mark)
+    right = []
+    for a in (data.get("right_lines") or []) if ctx.feedback_only else []:
+        line = _box(a, pages, " ".join(str(a.get("text") or "").split())) if isinstance(a, dict) else None
+        if line is not None:
+            line.part = part_label(a.get("part"), [q.label for q in ctx.questions])
+            right.append(line)
     if ids:  # a mark that rests on a row is counted under that row, also when the part's `mistakes` forgot it
         index = {" ".join(q.label.split()): i for i, q in enumerate(ctx.questions)}
         for mark in marks:
@@ -859,6 +882,7 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     comments = solved_not_missing(comments, points, [q.points for q in ctx.questions], submitted)
     g = Graded(points, [plain(c) for c in comments], compute_grade(points, ctx), plain(str(data.get("feedback") or "").strip()),
                marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
+    g.right_lines = right
     if ctx.options["typed_rule"] == "not_written" and g.typed:  # G.12 (3.12.2026): a solution the student did not write
         set_not_graded(g, ctx, _options.NOT_GRADED_TYPED)
     elif ctx.options["typed_rule"] == "not_written" and data.get("pasted") is True:
@@ -1238,6 +1262,7 @@ def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     g.grade, g.feedback, g.marks, g.lost = 0, "", [], []
     g.places = [Mark(0, 0, 0, 0, 0, q.label) for q in ctx.questions]
     g.firsts = [""] * n
+    g.right_lines = []
     if g.review_kind == "uncertain":  # a doubt in points that are no longer given
         g.review, g.review_kind = "", ""
     g.not_graded = why
@@ -1334,7 +1359,12 @@ _AMBIGUOUS = re.compile(r"(^|[.:;!?\n]\s*|-\s+|,\s+)(" + "|".join(_INSTEAD) + r"
 _PREFIX_NEG = re.compile(r"(?<![֐-׿])([ובהלמכש])-(-[^\s,;:.!?)]+)")
 
 
+# an indeterminate form is a name, not a number: "0/0" in quotation marks (Noa, 2026-12-29, L'Hôpital in Calculus 1)
+_INDETERMINATE = re.compile(r'(?<![\w"״“/)^.,∞·])(0/0|[-+±]?∞/[-+±]?∞|0[·*]∞)(?![\w"״”/(^!∞·]|[.,]\d)')
+
+
 def plain(text: str) -> str:
+    text = _INDETERMINATE.sub(r'"\1"', text)
     text = _AMBIGUOUS.sub(lambda m: m.group(1) + _INSTEAD[m.group(2)], text)
     text = _PREFIX_NEG.sub(lambda m: f"{m.group(1)}-({m.group(2)})", text)
     # A^-1 -> A⁻¹, I_2 -> I₂: the notes, the comments and the feedback in math notation (Nadav, 2026-12-05)
@@ -1924,6 +1954,8 @@ def _note_size(text: str, size: float, page: pymupdf.Rect, box: pymupdf.Rect) ->
     from . import rtl
     k = _big(page)
     width = min(max(box.width, 190 * k), page.width * 0.5, page.width - 8)
+    # an equality is never cut between two lines (Noa, 2026-12-29): the note is as wide as its longest one
+    width = min(max(width, rtl.equality_width(text, size) + NOTE_EDGE * k), page.width - 8)
     return width, rtl.measure(str(text), width - NOTE_EDGE * k, size, lh=1.25, labels=True) + 4 * k
 
 
@@ -2078,6 +2110,11 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     # a note narrower than a readable column wraps into one word a line (hw5 0632 p1, 2026-12-08): only when nothing else
     least = NOTE_MIN_WIDTH * _big(page)
     cands = [c for c in cands if c[0].width >= least] or cands
+    from . import rtl
+    whole = rtl.equality_width(text, 1.0)   # a place too narrow for the note's longest equality would cut it
+    if whole:
+        cands = ([c for c in cands if c[0].width >= whole * size * (1 - c[1]) + NOTE_EDGE * _big(page)]
+                 or [c for c in cands if c[0].width >= whole * size * NOTE_FLOOR + NOTE_EDGE * _big(page)] or cands)
     fits = [(r, s) for r, s in cands if r in inside]
     pool = fits or [(_clamp(r, inside), s) for r, s in cands]
     # never over the student's writing while a clean place exists, however far: a far note gets a number instead of a
@@ -2095,6 +2132,9 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     # no divider between them, and 15ב's note went up into 15א (hw5 0390 p8, 8.12)
     if band is not None:
         near = [c for c in near if _in_band(c[0], band)] or near
+    # on the page itself while it has room, also when it got a margin for another note (Noa, 2026-12-29)
+    if own < page.width - 1:
+        near = [c for c in near if c[0].x1 <= own - 2] or near
     pool = near or clean or pool
     return min(pool, key=lambda c: cost(c[0]) + NOTE_COST["small"] * c[1])[0]  # בשוויון נשארת הראשונה: מתחת למלבן
 
@@ -2143,23 +2183,27 @@ def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, i
     width): the `keep` free places nearest the box. Free = no handwriting zone, no pasted picture, no other note,
     badge or box."""
     margin = 4 * _big(page)
-    w, h = _note_size(text, size, page, box)
-    if w > page.width - 2 * margin or h > page.height - 2 * margin:
-        return []
+    base = _note_size(text, size, page, box)[0]
     busy = list(taken or []) + list(boxes or [])
     found = []
-    y = max(box.y0 - 0.3 * page.height, margin)
-    stop = min(box.y1 + 0.3 * page.height, page.height - margin - h)
-    step_y, step_x = max(h / 2, 8), max(w / 4, 20)
-    while y <= stop:
-        x = margin
-        while x <= page.width - margin - w:
-            r = pymupdf.Rect(x, y, x + w, y + h)
-            norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
-            if ink.written(*norm) < 0.01 and ink.pasted(*norm) < 0.02 and not any(r.intersects(t) for t in busy):
-                found.append(r)
-            x += step_x
-        y += step_y
+    # three shapes (one until 2026-12-29): a wide and low note fits between two lines of writing, a narrow one beside
+    # short lines, and the page gets a margin only when none of them has a place
+    for w in dict.fromkeys((base, min(base * 1.6, page.width - 2 * margin), max(base * 0.7, NOTE_MIN_WIDTH * _big(page)))):
+        h = rtl_measure(text, w, size)
+        if w > page.width - 2 * margin or h > page.height - 2 * margin:
+            continue
+        y = max(box.y0 - 0.3 * page.height, margin)
+        stop = min(box.y1 + 0.3 * page.height, page.height - margin - h)
+        step_y, step_x = max(h / 2, 8), max(w / 4, 20)
+        while y <= stop:
+            x = margin
+            while x <= page.width - margin - w:
+                r = pymupdf.Rect(x, y, x + w, y + h)
+                norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+                if ink.written(*norm) < 0.01 and ink.pasted(*norm) < 0.02 and not any(r.intersects(t) for t in busy):
+                    found.append(r)
+                x += step_x
+            y += step_y
     return sorted(found, key=lambda r: _gap(r, box))[:keep]
 
 
@@ -2346,7 +2390,7 @@ def _number(page: pymupdf.Page, at: pymupdf.Point, n: int, r: float) -> pymupdf.
 
 def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, list[pymupdf.Rect]] | None = None,
                  lines: dict[int, list[pymupdf.Rect]] | None = None, inks: dict[int, Ink | None] | None = None, tags: dict | None = None,
-                 over: set | None = None) -> list[str]:
+                 over: set | None = None, half: set[str] | None = None) -> list[str]:
     """מצייר את הסימונים: מצמיד כל מלבן לכתב היד, וכותב את ההערה במקום פנוי. משנה את g.marks למה שצויר באמת
     (מלבנים מוצמדים, בלי סימונים שאין להם כתב בסביבה). מחזיר את ההערות שלא היה להן איפה להיצמד.
     קודם מוצמדים כל המלבנים, ורק אז נכתבות ההערות: הערה לא מכסה מלבן אדום של טעות אחרת, ולא חוצה קו הפרדה (lines)."""
@@ -2405,6 +2449,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
             page.insert_text(pymupdf.Point(x, box.y0 + fs * 0.9) * page.derotation_matrix, tag, fontname="hebo",
                              fontsize=fs, color=RED, rotate=page.rotation, overlay=True)
             taken.setdefault(mark.page, []).append(spot)
+    if half:
+        _line_signs(doc, g, placed, half, taken, inks)
     numbers: dict[int, int] = {}
     for mark, box in placed:
         if not mark.text:
@@ -2500,6 +2546,66 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
 
 
 GREEN, ORANGE = (0, 0.55, 0.1), (0.95, 0.5, 0)
+
+# a mark that says something is missing stands where the step should have been: no line there is wrong
+_NOTHING_WRONG = re.compile(r"^\s*(?:חסר|הערה:|ראו )")
+
+
+def half_parts(g: "Graded", ctx: "Context") -> set[str]:
+    """In a course of comments only: the parts that are neither right nor wrong as a whole, whose lines get signs."""
+    if not ctx.feedback_only:
+        return set()
+    return {" ".join(q.label.split()) for q, p in zip(ctx.questions, g.points) if check_kind(p, q.points) == "half"}
+
+
+def _line_signs(doc: pymupdf.Document, g: Graded, placed: list, half: set[str], taken: dict[int, list[pymupdf.Rect]],
+                inks: dict[int, Ink | None]) -> None:
+    """A small ✗ beside every wrong line of a part that is partly right, and a ✓ beside its right answer (Noa,
+    2026-12-29: one sign for the whole part did not say that the mistake was on the way and the answer is right). The
+    part's own sign stays by its number. Several marks on one line get one ✗; a line with a mistake never gets a ✓."""
+    red = [("cross", m.page, box) for m, box in placed if m.deduct > 0 and " ".join(m.part.split()) in half
+           and not _NOTHING_WRONG.match(m.text or "")]
+    all_red = [(m.page, box) for m, box in placed if m.deduct > 0]
+    green = []
+    for m in g.right_lines:
+        if " ".join(m.part.split()) not in half or not 1 <= m.page <= len(doc):
+            continue
+        ink = _page_ink(doc, inks, m.page)
+        refined = refine_box(ink, (m.x0, m.y0, m.x1, m.y1))
+        if refined is None:
+            continue
+        shown = doc[m.page - 1].rect
+        box = pymupdf.Rect(refined[0] / 1000 * shown.width, refined[1] / 1000 * shown.height,
+                           refined[2] / 1000 * shown.width, refined[3] / 1000 * shown.height)
+        if not any(p == m.page and box.intersects(b) for p, b in all_red):
+            green.append(("check", m.page, box))
+    seen: list[tuple[str, int, pymupdf.Rect]] = []
+    for kind, number, box in red + green:
+        if any(k == kind and p == number and min(b.y1, box.y1) - max(b.y0, box.y0) > 0.6 * min(b.height, box.height)
+               for k, p, b in seen):
+            continue
+        seen.append((kind, number, box))
+        page = doc[number - 1]
+        shown, ink = page.rect, _page_ink(doc, inks, number)
+        scale = page_scale(shown)
+        d, gap = 17 * scale, 4 * scale
+        edge = _own_width(shown)
+        cy = (box.y0 + box.y1 - d) / 2
+        spots = [(x, y) for k in range(6) for x in (box.x1 + gap + k * d * 0.8, box.x0 - gap - d - k * d * 0.8)
+                 for y in (cy, box.y0, box.y1 - d)] + [(box.x1 - d, box.y0 - d - 2), (box.x0, box.y0 - d - 2)]
+        busy = taken.setdefault(number, [])
+        reds = [b for p, b in all_red if p == number]
+
+        def cost(i: int, r: pymupdf.Rect) -> float:
+            if r.x0 < 3 or r.y0 < 3 or r.x1 > edge - 3 or r.y1 > shown.height - 3:
+                return 99.0
+            dens = ink.density(r.x0 / shown.width * 1000, r.y0 / shown.height * 1000, r.x1 / shown.width * 1000,
+                               r.y1 / shown.height * 1000) if ink is not None and ink.usable else 0.0
+            return 30 * dens + (9 if any(r.intersects(t) for t in busy + reds) else 0) + 0.01 * i
+        rects = [pymupdf.Rect(x, y, x + d, y + d) for x, y in spots]
+        i, r = min(enumerate(rects), key=lambda t: cost(*t))
+        if cost(i, r) < 9:   # no free place beside the line: the part's sign and the note say it
+            busy.append(_badge(page, r.x0, r.y0, d, kind, scale * 0.75))
 
 
 def deduct_tags(g: "Graded", ctx: "Context") -> dict[int, str]:
@@ -2736,7 +2842,8 @@ def _crowded(pdf: bytes, g: Graded, ctx: Context, archive) -> set[int]:
             _work_tool(doc, trial, inks)
             lines = _dividers(doc, trial, ctx, inks)
             badges = _place_checks(doc, trial, ctx, lines, inks)
-            _place_marks(doc, trial, archive, badges, lines, inks, tags=deduct_tags(trial, ctx), over=over)
+            _place_marks(doc, trial, archive, badges, lines, inks, tags=deduct_tags(trial, ctx), over=over,
+                         half=half_parts(trial, ctx))
             return {p for p in over if 1 <= p <= len(doc) and doc[p - 1].rotation == 0}
     except Exception:  # noqa: BLE001 - only an improvement: the page is drawn as it is
         return set()
@@ -2777,7 +2884,7 @@ def mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) ->
     shares: dict[int, float] = {}
     if crowded:
         pdf, shares = _with_margin(pdf, crowded)
-        _rescale(g.marks + g.places, shares)
+        _rescale(g.marks + g.places + g.right_lines, shares)
     g.margins = shares
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         inks: dict[int, Ink | None] = {}  # מסכת הדיו של כל עמוד, לפני שמשהו צויר עליו
@@ -2787,9 +2894,10 @@ def mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) ->
             _work_tool(doc, g, inks)
             lines = _dividers(doc, g, ctx, inks)
             badges = _place_checks(doc, g, ctx, lines, inks)
-            unplaced = _place_marks(doc, g, archive, badges, lines, inks, tags=deduct_tags(g, ctx))
+            unplaced = _place_marks(doc, g, archive, badges, lines, inks, tags=deduct_tags(g, ctx),
+                                    half=half_parts(g, ctx))
         finally:
-            _rescale(g.marks + g.places, shares, back=True)
+            _rescale(g.marks + g.places + g.right_lines, shares, back=True)
             _drawing.widths = {}
         _summary_page(doc, g, ctx, archive, g.lost + unplaced)
         doc.subset_fonts()
@@ -2893,6 +3001,8 @@ def graded_notes(g: Graded, model: str, via: str = "", fingerprint: str = "") ->
                        **({"note": m.note} if m.note else {}), **({"link": m.link} if m.link else {})} for m in g.marks],
             **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
+            **({"right_lines": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "part": m.part}
+                                for m in g.right_lines]} if g.right_lines else {}),
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
             **({"technical_note": g.technical_note} if g.technical_note else {}),
@@ -3183,6 +3293,17 @@ def marks_to_page(marks: list[Mark], images: list[PageImage]) -> list[Mark]:
     return out
 
 
+def zoom_marks(pdf: bytes, g: Graded, ask: Ask) -> None:
+    """The zoom pass (locate.py) over the marks and the parts' starts, and over the right lines (right_lines) in the same
+    request: each is looked for by what is written in it."""
+    from . import locate
+    n = len(g.marks)
+    asked = g.marks + [replace(m, text=f"נכון: {m.text}" if m.text else "") for m in g.right_lines]
+    moved, g.places = locate.relocate_all(pdf, asked, g.places, g.firsts, ask, Mark)
+    g.marks = moved[:n]
+    g.right_lines = [replace(old, x0=m.x0, y0=m.y0, x1=m.x1, y1=m.y1) for old, m in zip(g.right_lines, moved[n:])]
+
+
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
               crop: bool = CROP_DEFAULT, locate_ask: Ask | None = None,
               copies: list[str] | None = None, long_page: bool = False, one_page: bool = False,
@@ -3209,9 +3330,9 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
         set_not_graded(g, ctx, _options.NOT_GRADED_ONE_PAGE)  # הצוות, 7.12: כל העבודה בעמוד אחד, גם כשהוא לא ארוך
     g.marks = marks_to_page(g.marks, images)
     g.places = marks_to_page(g.places, images)
+    g.right_lines = marks_to_page(g.right_lines, images)
     if locate_ask is not None and not g.not_graded:
-        from . import locate
-        g.marks, g.places = locate.relocate_all(pdf, g.marks, g.places, g.firsts, locate_ask, Mark)
+        zoom_marks(pdf, g, locate_ask)
     scrub_graded(g, names or [])
     course_grade(g, ctx, copies)
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:

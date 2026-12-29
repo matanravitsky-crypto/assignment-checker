@@ -106,7 +106,7 @@ def _stack(page: pymupdf.Page, rect: pymupdf.Rect, items: list[dict], lh: float)
         size = it["size"] * s
         lay = rtl.layout(it["text"], rect.width / size, it.get("bold", False))
         rtl.write(page, pymupdf.Rect(rect.x0, y, rect.x1, y + 1), lay, size, it["color"], bold=it.get("bold", False), lh=lh)
-        y += len(lay.lines) * size * lh
+        y += rtl.height(lay, size, lh)
 
 
 def _lost(it: dict) -> str:
@@ -358,6 +358,12 @@ def _notice(page: pymupdf.Page, pen: _Pen, top: float, g: Graded, not_graded: st
     return band.y1
 
 
+def _joined(notes: list[str]) -> str:
+    """Several notes of one part in one line: "א; ב.", never "א.; ב." (Noa, 2026-12-29). A note said twice, once."""
+    notes = list(dict.fromkeys(notes))
+    return "; ".join([n.rstrip(" .;,") for n in notes[:-1]] + notes[-1:])
+
+
 def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra: list[str] | None = None) -> None:
     """עמוד ראשון חדש: הציון בטבעת, מפת השאלות, איפה ירדו נקודות, המשוב (ואחריו הערות שלא היה להן מקום על העבודה).
     בקורס של "רק הערות, בלי ציון" (ctx.feedback_only): _comments_page, בלי ציון ובלי נקודות."""
@@ -379,7 +385,7 @@ def summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra:
         if m.deduct or not text or text.startswith("ראו הערה"):
             continue
         said.setdefault(" ".join(str(m.part or "").split()), []).append(text.removeprefix("הערה:").strip())
-    notes = sorted([({**it, "comment": "; ".join(said[" ".join(it["label"].split())])}, None) for it in items
+    notes = sorted([({**it, "comment": _joined(said[" ".join(it["label"].split())])}, None) for it in items
                     if it["kind"] == "full" and said.get(" ".join(it["label"].split()))] +
                    [(it, t) for it, t in notes if not said.get(" ".join(it["label"].split()))], key=lambda n: n[0]["i"])
     frac = g.grade / ctx.max_grade if ctx.max_grade else 0
@@ -488,7 +494,7 @@ def _comments_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extr
             continue
         mine = said.get(" ".join(it["label"].split()))
         if mine:
-            notes.append({**it, "comment": "; ".join(mine)})
+            notes.append({**it, "comment": _joined(mine)})
         elif it["i"] < len(g.mistakes) and g.mistakes[it["i"]] and it["comment"]:
             notes.append(it)
 
@@ -574,7 +580,7 @@ def _lines(page, x0: float, x1: float, y: float, text: str, size: float, color: 
     lay = rtl.layout(text, (x1 - x0) / size, bold)
     if draw:
         rtl.write(page, pymupdf.Rect(x0, y, x1, y + 1), lay, size, color, bold=bold, align=align, lh=LH)
-    return len(lay.lines) * size * LH
+    return rtl.height(lay, size, LH)   # a line with a fraction or a lim is taller
 
 
 def _table(page, rect: pymupdf.Rect, y: float, rows: list[tuple], s: float, draw: bool) -> float:

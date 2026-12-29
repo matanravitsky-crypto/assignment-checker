@@ -92,13 +92,16 @@ def test_a_skill_package_reads_its_frozen_copy(course):
     assert grade.load_context(course / HW).feedback_only is True
 
 
-def test_the_grader_is_asked_as_in_mode_grade_with_the_no_points_line_only(course):
+def test_the_grader_is_asked_as_in_mode_grade_with_the_rules_of_comments_only(course):
     course_settings.save(course, "נועה", {"moodle": {"mode": "grade"}})
     plain = grade.load_context(course / HW, "הנחיה של הריצה")
     course_settings.save(course, "נועה", {"moodle": {"mode": "none"}})
     none = grade.load_context(course / HW, "הנחיה של הריצה")
     assert none.feedback_only and not plain.feedback_only
-    assert grade.system_for(none) == grade.system_for(plain) == grade.SYSTEM
+    assert grade.system_for(plain) == grade.SYSTEM and grade.schema_for(plain) == grade.SCHEMA
+    # and the rules of a course of comments only, with the right lines in the answer (Noa, 2026-12-29)
+    assert grade.system_for(none) == grade.SYSTEM + "\n" + course_rules.COMMENTS_ONLY
+    assert "right_lines" in grade.schema_for(none)["required"]
     assert none.instructions == "\n".join(["הנחיה של המטלה", course_rules.TITLE, course_rules.NO_POINTS,
                                             "הנחיה של הריצה"])
     # everything else is the same request, byte for byte

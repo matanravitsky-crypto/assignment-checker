@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pymupdf
 
+from . import mathbox
+
 # אותו ביטוי כמו grade._MATH (tests/grading/test_rtl.py בודקת שהם זהים). "| t∈ℂ" בתחילת ביטוי שייך לו:
 # בלי זה ה-"|" נשאר בצד העברי, ו-"נשמט התחום \"| t∈ℂ\"" הוצג כ-t∈ℂ" |" (2026-11-16, 0093)
 MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
@@ -173,6 +175,9 @@ class Matrix:
     def height(self) -> float:   # at size 1 of the note
         return len(self.rows) * MAT_PITCH * MAT_ENTRY + 0.2
 
+    def ext(self) -> tuple[float, float]:   # above and below the baseline
+        return self.height() / 2 + MAT_AXIS, self.height() / 2 - MAT_AXIS
+
 
 # a single row with an augmented bar, numbers and letters only: "(0 -1 5 | 4)"
 _ROW = re.compile(r"(\()\s*((?:-?[\w.²]+\s+)*-?[\w.²]+\s*\|\s*-?[\w.²]+)\s*(\))")
@@ -222,8 +227,9 @@ _DET = re.compile(r"(det\s*\(|\|)\s*([^()\[\]|\u0590-\u05FF;\n]+(?:;[^()\[\]|\u0
 # round brackets (drawn without them) or one run of letters and digits; "-" and "+" end it, so "-2/t" is minus 2/t.
 # An arrow or ~ ends it too (the user, 9.12, hw5 0962 15ב: "R₂/3→R₂" was drawn as R₂ over "3→R₂").
 _SIDE = r"(?:\(([^()\u0590-\u05FF/\n]{1,16})\)|([^\s/()\[\]{}|\u0590-\u05FF.,;:=+\-−<>≠≤≥·*→←⇒⇔↔~\U000F0000-\U000FFFFF]{1,10}))"
+# never a piece of a longer one: "f'(x)/g'(x)", "e^(2x)/3", "√(x)/2" are mathbox's (2026-12-29)
 # a minus right before it (not after a number: "0-2/t") goes with it, or it shows on the fraction's far side in Hebrew
-_FRACTION = re.compile(r"(?:(?<![\w)\]])([-−]))?(?<![/\w)])" + _SIDE + r"/" + _SIDE + r"(?![\w(/])")
+_FRACTION = re.compile(r"(?:(?<![\w)\]])([-−]))?(?<![/\w)'′″√∛∜^_\]])" + _SIDE + r"/" + _SIDE + r"(?![\w(/'′″^_])")
 FRAC_SIZE = 0.78   # the numerator and the denominator, of the note's size
 FRAC_GAP = 0.12    # between the bar and each of them, of the note's size
 
@@ -239,6 +245,14 @@ class Fraction:
 
     def height(self) -> float:   # at size 1 of the note
         return 2 * (FRAC_SIZE * 0.95 + FRAC_GAP)
+
+    def ext(self) -> tuple[float, float]:   # above and below the baseline
+        return self.height() / 2 + MAT_AXIS, self.height() / 2 - MAT_AXIS
+
+
+def box_ext(c: str) -> tuple[float, float]:
+    """How far the box of this private character goes above and below the baseline, at size 1."""
+    return _MAT[c].ext()
 
 
 def _register(src: str, make) -> str:
@@ -261,6 +275,8 @@ def _parse_fraction(m: re.Match) -> "Fraction | None":
     den = (m.group(4) or m.group(5) or "").strip()
     if not num or not den or not all(drawable(c) for c in num + den):
         return None
+    if re.search(r"[\^_√∛∜'\"״]", num + den):   # "e^x/2": mathbox reads both sides; "0/0" in quotation marks is a name
+        return None
     if re.fullmatch(r"\d+", num) and re.fullmatch(r"\d{3,}", den):   # a date or a number like 1/2026 stays text
         return None
     return Fraction(num, den, "-" if m.group(1) else "")
@@ -278,7 +294,7 @@ def _with_matrices(text: str) -> str:
         text = _ROW.sub(sub, text)
     if "/" in text:
         text = _FRACTION.sub(_fraction_sub, text)
-    return text
+    return mathbox.build(text, _register)
 
 
 # A number over a number and then a letter: "1/3w₁", "2/3w₁-1/3w₂" is the coefficient 1/3 times w₁, as students and
@@ -299,14 +315,22 @@ def _fraction_sub(m: re.Match) -> str:
     return _register(m.group(0), lambda: _parse_fraction(m))
 
 
-def _line_matrix(line) -> float:
-    """The height (size 1) of the tallest matrix or fraction in a line of a layout, 0 when it has none."""
-    return max((_MAT[c].height() for w in line for p in w for c in p.text if c in _MAT), default=0.0)
+def line_ext(line, lh: float) -> tuple[float, float]:
+    """How far a line of a layout goes above and below its baseline, at size 1: the text's own line height, and more
+    where a matrix, a fraction or another box needs it."""
+    F = _fonts()
+    up = (lh - (F.asc - F.desc)) / 2 + F.asc
+    down = lh - up
+    for c in (c for w in line for p in w for c in p.text if c in _MAT):
+        u, d = _MAT[c].ext()
+        room = 0.225 if isinstance(_MAT[c], (Matrix, Fraction)) else 0.12
+        if u + room > up or d + room > down:   # an exponent that fits in the line leaves it as it is
+            up, down = max(up, u + room), max(down, d + room)
+    return up, down
 
 
 def line_height(line, size: float, lh: float) -> float:
-    m = _line_matrix(line)
-    return max(size * lh, (m + 0.45) * size) if m else size * lh
+    return sum(line_ext(line, lh)) * size
 
 
 def height(lay: "Layout", size: float, lh: float = 1.25) -> float:
@@ -357,7 +381,7 @@ def _fonts() -> _Fonts:
 def drawable(c: str) -> bool:
     """Whether a font on this computer has the character (glyph falls back to the Hebrew font, which draws a box)."""
     F = _fonts()
-    return any(f.has_glyph(ord(c)) for f in [F.regular] + F.fallbacks)
+    return c in _MAT or any(f.has_glyph(ord(c)) for f in [F.regular] + F.fallbacks)
 
 
 # ---------- פריסה ----------
@@ -376,6 +400,7 @@ class Layout:
     indents: list[float] = field(default_factory=list)             # כמה כל שורה מוזחת מהקצה הימני (שורת המשך של הערה עם תווית)
     widths: list[float] = field(default_factory=list)              # רוחב כל שורה, בגודל 1
     space: float = 0.0
+    broken: bool = False   # an equality was cut between lines: it is wider than the whole line
 
 
 def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
@@ -438,31 +463,41 @@ def _words(par: str, bold: bool, math: bool) -> list[list[Piece]]:
     return words
 
 
-def _math_breaks(s: str) -> list[str]:
-    """A formula's pieces for wrapping: at its spaces and after its "=" signs, never inside a bracket (the user, 9.12,
-    hw5 0856 8ד: "det(AᵗA)=det(Aᵗ)det(A)=(det A)²" wrapped as "(det" / "A)²")."""
+_RELATION = "=≠≤≥<>≈≡→"
+_SIGN = _RELATION + "+-−·×/∙"
+
+
+def _math_breaks(s: str, hard: bool = False) -> list[str]:
+    """A formula's pieces for wrapping, never inside a bracket (the user, 9.12, hw5 0856 8ד: "det(AᵗA)=det(Aᵗ)det(A)=
+    (det A)²" wrapped as "(det" / "A)²"). An equality stays on one line (Noa, 2026-12-29, Calculus 1): the formula breaks
+    at a space after a comma, a semicolon or an implication, and at any other space only when neither of its sides has a
+    sign beside it and nothing in it is an equality. hard: also at its spaces and after its "=" signs, for an equality
+    wider than a whole line at the smallest size."""
     out, cur, depth = [], "", 0
-    for c in s:
+    single = not any(c in "=≠≤≥<>≈≡" for c in s)
+    for i, c in enumerate(s):
         depth = max(depth + (c in "([{") - (c in ")]}"), 0)
         if c == " " and depth == 0:
-            out.append(cur)
-            cur = ""
-            continue
+            left, right = s[:i].rstrip()[-1:], s[i:].lstrip()[:1]
+            if hard or left in ",;⇒⟹⇔" or right in "⇒⟹⇔" or single and left not in _SIGN and right not in _SIGN:
+                out.append(cur)
+                cur = ""
+                continue
         cur += c
-        if c == "=" and depth == 0:
+        if hard and c == "=" and depth == 0:
             out.append(cur)
             cur = ""
     out.append(cur)
     return [x for x in out if x]
 
 
-def _split(word: list[Piece], bold: bool) -> list[list[Piece]]:
+def _split(word: list[Piece], bold: bool, hard: bool = False) -> list[list[Piece]]:
     """מילה רחבה מהשורה: נשברת ברווחים שבתוך הביטויים המתמטיים שלה."""
     F = _fonts()
     out: list[list[Piece]] = []
     cur: list[Piece] = []
     for p in word:
-        parts = _math_breaks(p.text) if p.ltr and p.run >= 0 else [p.text]
+        parts = _math_breaks(p.text, hard) if p.ltr and p.run >= 0 else [p.text]
         for j, s in enumerate(parts):
             if j:
                 out.append(cur)
@@ -482,6 +517,32 @@ def _join(line: list[list[Piece]], space: float) -> list[list[Piece]]:
         else:
             out.append(list(word))
     return out
+
+
+def _carry(line: list[list[Piece]], word: list[Piece], space: float, room: float) -> list[list[Piece]]:
+    """The last word of the line when it is one side of an equality whose sign opens the next word, or when the line
+    ends with the sign itself; [] when nothing should go down with `word`."""
+    if len(line) < 2:
+        return []
+    last = line[-1]
+    if last[0].bold or not (word[0].text[:1] and word[0].text[0] in _RELATION or last[-1].text[-1:] in _RELATION):
+        return []
+    n = 2 if len(line) > 2 and "".join(p.text for p in last) in _RELATION and not line[-2][0].bold else 1
+    total = sum(p.w for w in line[-n:] for p in w) + sum(p.w for p in word) + n * space
+    return line[-n:] if total <= room else []
+
+
+def equality_width(text: str, size: float, bold: bool = False) -> float:
+    """The narrowest width (points) that keeps every equality of the text on one line; 0 when it has none."""
+    text = _with_matrices(str(text))
+    best = 0.0
+    for par in text.split("\n"):
+        for word in _words(par, bold, True):
+            parts = _split(word, bold)
+            for part in parts:
+                if any(c in p.text for p in part for c in "=≠≤≥<>≈≡"):
+                    best = max(best, sum(p.w for p in part))
+    return best * size + 0.5 if best else 0.0
 
 
 def _label_width(text: str, labels: bool) -> float:
@@ -518,11 +579,22 @@ def layout(text: str, width: float, bold: bool = False, math: bool = True, label
             ww = sum(p.w for p in word)
             room = width - (hang if lines else 0.0)   # שורת המשך צרה יותר: היא מוזחת מתחת לטקסט
             if cur and cw + space + ww > room + 1e-6:
-                lines.append(cur)
+                # "הגבול = 3": the side in Hebrew goes down with its "=", when the two fit in a line together
+                carry = _carry(cur, word, space, width - hang)
+                lines.append(cur[:len(cur) - len(carry)])
                 cur, cw = [], 0.0
+                queue[:0] = [*carry, word]
+                if carry:
+                    word = queue.pop(0)
+                    cur, cw = [word], sum(p.w for p in word)
+                    continue
+                queue.pop(0)
                 room = width - hang
             if not cur and ww > room + 1e-6:
                 parts = _split(word, bold)
+                if len(parts) < 2:   # an equality wider than a whole line
+                    parts = _split(word, bold, hard=True)
+                    out.broken = out.broken or len(parts) > 1
                 if len(parts) > 1:
                     queue[:0] = parts
                     continue
@@ -554,12 +626,17 @@ def fit(text: str, rect: pymupdf.Rect, size: float, bold: bool = False, lh: floa
         min_size: float = 4.0, labels: bool = False) -> tuple[float, Layout] | None:
     """הגודל הגדול ביותר (עד size) שבו הטקסט נכנס למלבן, והפריסה שלו. None אם גם min_size לא נכנס."""
     s = size
+    cut = None   # the biggest size that fits only by cutting an equality: used when no smaller readable one keeps it whole
     while s >= min_size:
         lay = layout(text, rect.width / s, bold, math, labels)
         if height(lay, s, lh) <= rect.height + 0.01 and max(lay.widths, default=0) * s <= rect.width + 0.01:
-            return s, lay
+            if not lay.broken:
+                return s, lay
+            cut = cut or (s, lay)
+        if cut and s < 0.75 * size:
+            break
         s *= 0.93
-    return None
+    return cut
 
 
 def balance(text: str, width: float, size: float, bold: bool = False, math: bool = True, labels: bool = False) -> Layout:
@@ -572,7 +649,8 @@ def balance(text: str, width: float, size: float, bold: bool = False, math: bool
     lo, hi = 0.3 * width, width
     for _ in range(14):
         mid = (lo + hi) / 2
-        if len(layout(text, mid / size, bold, math, labels).lines) <= n:
+        got = layout(text, mid / size, bold, math, labels)
+        if len(got.lines) <= n and (lay.broken or not got.broken):   # never cuts an equality to even the lines
             hi = mid
         else:
             lo = mid
@@ -623,26 +701,26 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
 
     strokes: list[tuple] = []   # the brackets and bars of the matrices, in the page as shown
 
-    def matrix(x: float, y: float, mat: Matrix) -> float:
+    def matrix(x: float, y: float, mat: Matrix, size: float) -> float:
         es = size * MAT_ENTRY
         w, h = mat.width(F) * size, mat.height() * size
         top, bot = y - MAT_AXIS * size - h / 2, y - MAT_AXIS * size + h / 2
         b, pad = MAT_BRACKET * size, 0.12 * size
         x0, x1 = x + pad, x + w - pad
         if mat.det:
-            strokes.append(("poly", [(x0 + b * 0.5, top), (x0 + b * 0.5, bot)]))
-            strokes.append(("poly", [(x1 - b * 0.5, top), (x1 - b * 0.5, bot)]))
+            strokes.append((size, "poly", [(x0 + b * 0.5, top), (x0 + b * 0.5, bot)]))
+            strokes.append((size, "poly", [(x1 - b * 0.5, top), (x1 - b * 0.5, bot)]))
         elif mat.square:
-            strokes.append(("poly", [(x0 + b * 0.7, top), (x0, top), (x0, bot), (x0 + b * 0.7, bot)]))
-            strokes.append(("poly", [(x1 - b * 0.7, top), (x1, top), (x1, bot), (x1 - b * 0.7, bot)]))
+            strokes.append((size, "poly", [(x0 + b * 0.7, top), (x0, top), (x0, bot), (x0 + b * 0.7, bot)]))
+            strokes.append((size, "poly", [(x1 - b * 0.7, top), (x1, top), (x1, bot), (x1 - b * 0.7, bot)]))
         else:
-            strokes.append(("curve", (x0 + b, top), (x0 - b * 0.15, top + h * 0.25), (x0 - b * 0.15, bot - h * 0.25), (x0 + b, bot)))
-            strokes.append(("curve", (x1 - b, top), (x1 + b * 0.15, top + h * 0.25), (x1 + b * 0.15, bot - h * 0.25), (x1 - b, bot)))
+            strokes.append((size, "curve", (x0 + b, top), (x0 - b * 0.15, top + h * 0.25), (x0 - b * 0.15, bot - h * 0.25), (x0 + b, bot)))
+            strokes.append((size, "curve", (x1 - b, top), (x1 + b * 0.15, top + h * 0.25), (x1 + b * 0.15, bot - h * 0.25), (x1 - b, bot)))
         cols = mat.col_widths(F)
         cx = x0 + b
         for j, cw in enumerate(cols):
             if mat.bar == j and j:
-                strokes.append(("poly", [(cx, top + 0.1 * size), (cx, bot - 0.1 * size)]))  # in the middle of two gaps
+                strokes.append((size, "poly", [(cx, top + 0.1 * size), (cx, bot - 0.1 * size)]))  # in the middle of two gaps
                 cx += MAT_GAP * es
             for i, row in enumerate(mat.rows):
                 cell = row[j]
@@ -655,7 +733,7 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
             cx += cw * es + MAT_GAP * es
         return w
 
-    def fraction(x: float, y: float, fr: Fraction) -> float:
+    def fraction(x: float, y: float, fr: Fraction, size: float) -> float:
         fs = size * FRAC_SIZE
         w = fr.width(F) * size
         if fr.sign:
@@ -663,7 +741,7 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
             tw.append(at(x, y), fr.sign, font=font, fontsize=size)
             x, w = x + gw * size, w - gw * size
         axis = y - MAT_AXIS * size
-        strokes.append(("poly", [(x + 0.08 * size, axis), (x + w - 0.08 * size, axis)]))
+        strokes.append((size, "poly", [(x + 0.08 * size, axis), (x + w - 0.08 * size, axis)]))
         for part, base in ((fr.num, axis - FRAC_GAP * size + F.desc * fs),
                            (fr.den, axis + FRAC_GAP * size + 0.72 * fs)):
             xx = x + (w - F.width(part, False) * fs) / 2
@@ -673,23 +751,38 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
                 xx += gw * fs
         return fr.width(F) * size
 
-    def put(x: float, y: float, c: str, heavy: bool = False) -> float:
+    class pen:   # what a box of mathbox draws with
+        @staticmethod
+        def text(x: float, y: float, s: str, size: float) -> None:
+            for c in s:
+                x += put(x, y, c, size=size)
+
+        @staticmethod
+        def line(points: list, size: float) -> None:
+            strokes.append((size, "poly", points))
+
+        @staticmethod
+        def curve(points: list, size: float) -> None:
+            strokes.append((size, "curve", *points))
+
+    def put(x: float, y: float, c: str, heavy: bool = False, size: float = size) -> float:
         if c in _MAT:
             obj = _MAT[c]
-            return fraction(x, y, obj) if isinstance(obj, Fraction) else matrix(x, y, obj)
+            if isinstance(obj, Fraction):
+                return fraction(x, y, obj, size)
+            if isinstance(obj, Matrix):
+                return matrix(x, y, obj, size)
+            obj.draw(pen, F, x, y, size)
+            return obj.width(F) * size
         font, w = F.glyph(c, bold or heavy)
         tw.append(at(x, y), c, font=font, fontsize=size)
         return w * size
 
-    line_h = size * lh
     top = rect.y0
     for k, (line, w1) in enumerate(zip(lay.lines, lay.widths)):
-        lh_k = line_height(line, size, lh)
-        if lh_k > line_h:   # a line with a matrix: the matrix's middle on the line's middle
-            base = top + lh_k / 2 + MAT_AXIS * size
-        else:
-            base = top + (line_h - (F.asc - F.desc) * size) / 2 + F.asc * size
-        top += lh_k
+        up, down = line_ext(line, lh)
+        base = top + up * size
+        top += (up + down) * size
         w = w1 * size
         x = rect.x1 if align == "right" else rect.x0 + w if align == "left" else (rect.x0 + rect.x1 + w) / 2
         x -= (lay.indents[k] if k < len(lay.indents) else 0.0) * size
@@ -715,9 +808,9 @@ def write(page: pymupdf.Page, rect: pymupdf.Rect, lay: Layout, size: float, colo
     else:
         tw.write_text(page, color=_rgb(color))
     d = page.derotation_matrix
-    for st in strokes:
+    for thick, *st in strokes:
         pts = [pymupdf.Point(*q) * d for q in (st[1] if st[0] == "poly" else st[1:])]
         if st[0] == "poly":
-            page.draw_polyline(pts, color=_rgb(color), width=0.07 * size, overlay=True)
+            page.draw_polyline(pts, color=_rgb(color), width=0.07 * thick, overlay=True)
         else:
-            page.draw_bezier(*pts, color=_rgb(color), width=0.07 * size, overlay=True)
+            page.draw_bezier(*pts, color=_rgb(color), width=0.07 * thick, overlay=True)

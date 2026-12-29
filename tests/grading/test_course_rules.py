@@ -233,7 +233,7 @@ def test_only_comments_reaches_the_request_and_the_grading_rules_stay(course):
     assert ctx.instructions == "\n".join(["הנחיה של המטלה", TITLE, NO_POINTS, "הנחיה של הריצה"])
     system = grade.build_request(ctx, [])["system"]
     assert NO_POINTS in system[1]["text"]
-    assert system[0]["text"] == grade.system_for(ctx) == grade.SYSTEM
+    assert system[0]["text"] == grade.system_for(ctx) == grade.SYSTEM + "\n" + course_rules.COMMENTS_ONLY
 
 
 @pytest.mark.parametrize("moodle", OTHER_MODES)
