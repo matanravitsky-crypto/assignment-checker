@@ -33,7 +33,7 @@ export function integrityHTML(A) {
         <div class="row-start"><button class="btn secondary" data-act="integrity-fix-no">סגור</button></div>`;
   } else {
     act = I.fixable ? `<div class="row-start"><button class="btn secondary" data-act="integrity-fix" ${wait ? "disabled" : ""}>${wait ? ICON.spin : ICON.check}תיקון</button>
-        ${no ? `<span class="hint">${esc(no)}</span>` : `<span class="hint">קודם יוצג מה בדיוק ישתנה, ורק אחרי "לתקן" זה ישתנה.</span>`}</div>`
+        ${no ? `<span class="hint">${esc(no)}</span>` : ""}</div>`
       : `<p class="hint" style="margin:0">אין כאן מה שהמערכת יכולה לתקן לבד: אדם צריך לבדוק.</p>`;
   }
   return `<div style="margin-top:18px">${panel(`${ICON.warn} ${esc(I.text)}`, `<div class="panel-body">

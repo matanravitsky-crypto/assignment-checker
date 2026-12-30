@@ -59,8 +59,8 @@ export function studentHTML(A, s, got, notes, can) {
   const { info } = got, W = S.work;
   if (!info) return `<div class="rv-page loading">${ICON.spin}טוען את העבודה כמו שהסטודנט יקבל אותה…</div>`;
   const blind = info.boxes && notes.some((x) => !x.mine) && !Object.keys(info.spots).length;
-  const lines = [blind && can ? "העבודה נשמרה לפני שהמערכת התחילה לרשום איפה עומדת כל הערה, ולכן לוחצים כאן על המסגרת האדומה כדי לפתוח הערה. אחרי השמירה הבאה אפשר יהיה ללחוץ גם על ההערות עצמן ולהזיז אותן." : "",
-    !info.boxes ? "עמודי הקובץ המסומן לא תואמים לעמודים שהוגשו, ולכן כאן רק צופים. משנים הערות בתצוגה \"המקור, הערות בצד\"." : ""].filter(Boolean);
+  const lines = [blind && can ? "בעבודה הזו פותחים הערה בלחיצה על המסגרת האדומה." : "",
+    !info.boxes ? "כאן רק צופים. משנים הערות בתצוגה \"המקור, הערות בצד\"." : ""].filter(Boolean);
   const may = can && info.boxes;
   const pages = Array.from({ length: info.n }, (_, k) => k + 1).map((p) => {
     const page = NM.workPage(info, p), share = page ? NM.shareOf(info, page) : 1, size = info.sizes[p - 1];

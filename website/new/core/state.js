@@ -95,7 +95,6 @@ const SEL_KEYS = ["courseId", "assignmentId", "year", "semester", "picking", "me
 export const sel = () => Object.fromEntries(SEL_KEYS.map((k) => [k, S[k]]));
 export const setSel = (x) => { SEL_KEYS.forEach((k) => { S[k] = x[k] === undefined ? null : x[k]; }); S.picking = !!S.picking; };
 export const period = () => NM.viewPeriod(S.state, sel());
-export const periodText = () => NM.periodTitle(period());
 export const courseAsgs = (cid = S.courseId) => (course(cid) || { assignments: [] }).assignments;
 export const asg = (id) => (S.state ? S.state.assignments.find((a) => a.id === id) : null);
 export const pulledOf = NM.pulledOf;  // has works in its folder

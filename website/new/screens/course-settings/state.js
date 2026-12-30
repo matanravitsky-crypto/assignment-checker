@@ -7,7 +7,7 @@ import { render } from "../../core/router.js";
 import { course, S } from "../../core/state.js";
 
 // the course settings page: the two lines it says on both tabs and under "לפי החלק שהוגש" (the plan's Task 10, verbatim)
-export const CS_SCOPE = "ההגדרות חלות על כל עבודה שנבדקת מעכשיו בקורס הזה. עבודות שכבר נבדקו לא משתנות עד שבודקים אותן שוב. הציון במודל לפי ההגדרה נכנס בהעלאה הבאה.";
+export const CS_SCOPE = "חל על כל עבודה שנבדקת מעכשיו. הציון במודל: מההעלאה הבאה.";
 
 // One form per course folder (S.csEdit), on both tabs, saved whole by "שמור" (POST api/new/course-settings): the
 // server writes it as my file in the course's "Course settings" folder and answers with what is in effect now
@@ -17,7 +17,7 @@ export const CS_ROUTES = ["course-settings", "course-free"];
 export const CS_FIRST = "קודם שומרים או מבטלים את השינויים בהגדרות הקורס.";
 export const LEARN_FIRST = "קודם מוסיפים או מבטלים את הכלל הפתוח.";
 // grading reads the course settings once, when a run starts (grading.load_context before its loop)
-export const SAVED_NEXT = "בדיקה שכבר רצה, כאן או אצל מישהו אחר בצוות, ממשיכה עם ההגדרות שהיו כשהתחילה. החדשות חלות מהבדיקה הבאה.";
+export const SAVED_NEXT = "הן חלות מהבדיקה הבאה; בדיקה שכבר רצה ממשיכה עם הקודמות.";
 export const SAVED = `ההגדרות נשמרו. ${SAVED_NEXT}`;
 export const courseFolder = () => { const c = course(); return c ? c.folder || ((c.assignments || [])[0] || {}).courseFolder || null : null; };
 export const csOf = (folder = courseFolder()) => (folder ? S.csEdit[folder] || null : null);

@@ -19,7 +19,7 @@ export function rbSkillHTML(r, approved) {
   return `<div class="rb-skill" role="group" aria-label="סקיל הבדיקה">
     ${fail ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line"><b>הסקיל לא נבנה.</b> ${esc(fail)}${(r.job && r.job.kind === "approve") ? "<br>האישור נשאר בתוקף." : ""}</div></div>` : ""}
     <div class="banner ${behind || s.error ? "warn" : ""}" role="status">${behind || s.error ? ICON.warn : ICON.check}<div id="rb-skill-line">${esc(line)}</div>${button}</div>
-    ${approved && !s.published ? `<p class="hint">${esc(NM.publishNote(s))}</p>` : ""}</div>`;
+    ${NM.publishNote(s) ? `<p class="hint">${esc(NM.publishNote(s))}</p>` : ""}</div>`;
 }
 // calibration from the works the current rubric graded (rubric/calibration.py): the line, its cost, and "לכיול ←" after a yes
 export const rbNextHTML = () => (!cur() || NM.countsOf(cur()).graded ? "" : `<p style="margin:0 0 12px"><a class="btn primary" href="#grade">${ICON.grade}לשלב הבא: הבדיקה ←</a></p>`);   // nothing graded yet: this is what comes now
@@ -36,7 +36,7 @@ export function rbCalibrationHTML(r) {
     : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
   return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
     <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : st === "waiting" ? ICON.clock : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
-    ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות לשלב השאלות ונכנסות למכוון רק ב"כן".</p>` : ""}
+    ${st === "ready" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי של Claude שלך</p>` : ""}
     ${NM.calibrationUncounted(c) ? `<p class="hint" id="rb-calibration-uncounted">${esc(NM.calibrationUncounted(c))}</p>` : ""}</div>`;
 }
 const rbCalibrate = () => {
@@ -52,8 +52,7 @@ const rbPublish = () => {
 // "פתיחה לעריכה" (a draft from the rubric as delivered) for an approved or a delivered rubric; a delivered one can also be approved as it is
 export const rbReopenHTML = (r, asIs) => `${rbJobError(r)}<div class="rb-acts">
     <button class="btn secondary" data-act="rb-open" ${S.rb.busy ? "disabled" : ""}>פתיחה לעריכה</button>
-    ${asIs ? `<button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
-  <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למכוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמכוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
+    ${asIs ? `<button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>`;
 
 export const hooks = {
   acts: {

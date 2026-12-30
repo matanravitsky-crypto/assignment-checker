@@ -106,13 +106,13 @@ test("a file says at its top what it is, and is short enough to read at once", (
 });
 
 // ---------- "מה קורה כאן" ----------
-test("every 'מה קורה כאן' a screen asks for is written, and the ones of the rubric, the details and the free text take 4 lines at most", async () => {
+test("every 'מה קורה כאן' a screen asks for is written, in 4 lines at most", async () => {
   const { LG } = await load("core/help-texts.js");
   const used = new Set([...SCREENS.matchAll(/lg(?:Btn|Box)\(\s*["']([\w-]+)["']/g), ...SCREENS.matchAll(/\blg:\s*["']([\w-]+)["']/g)].map((m) => m[1]));
   assert.ok(used.size > 30, "the patterns no longer match how the screens ask");
   assert.deepStrictEqual([...used].filter((k) => !LG[k]), []);
   for (const [k, [title, lines]] of Object.entries(LG)) {
-    assert.ok(title && lines.length >= 1 && lines.length <= (/^rubric[A-Z]|^details$|^understand$/.test(k) ? 4 : 7), `${k}: ${lines.length} lines`);
+    assert.ok(title && lines.length >= 1 && lines.length <= 4, `${k}: ${lines.length} lines`);
   }
 });
 test("every step of the rubric has a panel and a text", async () => {

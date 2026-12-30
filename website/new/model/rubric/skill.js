@@ -16,9 +16,8 @@ export function skillLine(s) {
 export const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המכוון של המטלה (לבנות שוב).`;
 // before the approve click: a FIRST publish writes the team's standard grading options into the assignment's details; one that
 // already has a skill keeps its rules (assignment_skill.build / standard_options)
-export const SKILL_FIRST = "הסקיל של המטלה הזו עוד לא פורסם. הפרסום הראשון כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות: הערות שלמות במקומן, בדיקה ידנית רק כשהספק בניקוד גדול, עמוד ארוך אחד לא נבדק, ועוד.";
-export const SKILL_KEEPS = "למטלה הזו כבר יש סקיל מפורסם: הוא נבנה מחדש עם אותם כללי בדיקה, בלי לשנות אותם.";
-export const publishNote = (s) => (s && s.published ? SKILL_KEEPS : SKILL_FIRST);
+export const SKILL_FIRST = "הפרסום הראשון של הסקיל כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות.";
+export const publishNote = (s) => (s && s.published ? "" : SKILL_FIRST);
 // the button of the approved phase: the first build of the skill is "פרסום הסקיל" and asks a yes that says it writes the standard options;
 // a rebuild is "לבנות שוב" and asks nothing (it keeps the assignment's rules)
 export const publishLabel = (s) => (s && s.published ? "לבנות שוב" : "פרסום הסקיל");

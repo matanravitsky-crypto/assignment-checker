@@ -45,8 +45,7 @@ export function workView() {
         ${next ? `<button type="button" class="rv-arrow next" data-goto="${esc(next)}" aria-label="העבודה הבאה">${ICON.chev}</button>` : `<span class="rv-arrow"></span>`}</div>
     </div>
     ${R ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div><b>${bare ? "נשמר חלקית: חלק מהמקומות עוד לא עודכנו." : esc(NM.partialTitle(NM.partialSaved(R)))}</b> ${esc(R.why)}
-      <div class="row" style="margin-top:8px"><button type="button" class="btn primary small" data-act="resave" ${W.busy ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}שמור שוב</button>
-      <span class="muted" style="font-size:13px">נשלחים שוב ${bare ? "" : "אותו ניקוד, "}אותו משוב ואותן הערות. הערה שכבר נשמרה לא תתווסף פעמיים.</span></div></div></div>` : ""}
+      <div class="row" style="margin-top:8px"><button type="button" class="btn primary small" data-act="resave" ${W.busy ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}שמור שוב</button></div></div></div>` : ""}
     ${W.error ? `<div class="banner warn wk-msg" role="alert">${ICON.warn}<div>${esc(W.error)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${W.notice ? `<div class="banner wk-msg" role="status">${ICON.warn}<div>${esc(W.notice)}</div><button type="button" class="icon-act" data-act="msg-close" aria-label="סגירת ההודעה">${ICON.close}</button></div>` : ""}
     ${denyBanner(noRv)}
@@ -74,15 +73,14 @@ export function workView() {
             if (bare) return `<li class="by-level" data-act="sec-go" data-i="${i}">${goTo(r, i)}<span>${levelHTML(q[i], r.points)} ${esc((NM.LEVELS[NM.levelOf(q[i], r.points)] || ["", ""])[1])}</span></li>`;
             return `<li class="${lost ? "lost" : ""}" data-act="sec-go" data-i="${i}">${goTo(r, i)}<span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
           }).join("")}</ul>` : ""}
-          ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
           ${A.coursePolicy ? handedHTML(A, s, canEdit && !held) : ""}
-          <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
+          <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
             ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !held ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
           ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || held || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
-            <p class="hint" style="margin:0">${bare ? "ההערות" : "הציון וההערות"} של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
+            <p class="hint" style="margin:0">מחליף את ${bare ? "ההערות" : "הציון וההערות"}</p></div>` : ""}
           <div class="wk-done">
             <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || held || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : held ? esc(heldBy()) : esc(left)}</p>
+            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? (bare ? `הבדיקה נשמרת ב"שמור בדיקה".` : `הציון נשמר ב"שמור ציון".`) : held ? esc(heldBy()) : esc(left)}</p>
           </div>
         </div>
       </aside>

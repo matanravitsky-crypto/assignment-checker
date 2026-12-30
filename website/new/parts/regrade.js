@@ -54,7 +54,7 @@ export function regradeQueueHTML(A) {
     <button class="btn primary small" data-act="regrade-queue-yes" ${running ? "disabled" : ""}${why}>${ICON.grade}כן, לבדוק שוב</button>
     <button class="btn ghost small" data-act="regrade-queue-no">ביטול</button></div>`;
   return `<div class="rq-bar"><button class="btn secondary" data-act="regrade-queue" ${running ? "disabled" : ""}${why}>${ICON.grade}בדוק שוב את כל התור (${Q.queue.length})</button>
-    <span class="hint">עבודות שנכשלו או שמחכות לבדיקה ידנית, בבדיקה חדשה של Claude</span></div>`;
+    <span class="hint">נכשלו או מחכות לבדיקה ידנית</span></div>`;
 }
 
 // "N עבודות לא מאושרות נבדקו במכוון קודם" (item 21, the grade page and the approved rubric): read again when the assignment changed
@@ -85,7 +85,7 @@ export function stalePanelHTML(A) {
   const why = running ? ` title="רצה עכשיו בדיקה. אפשר להמשיך כשהיא תסתיים."` : "";
   const unknown = (d.unknown || []).length
     ? `<label class="check"><input type="checkbox" data-act="stale-unknown" ${T.unknown ? "checked" : ""}> ${NM.STALE_UNKNOWN} (${d.unknown.length})</label>` : "";
-  const holders = held.length ? `<p class="hint">${held.map(([who, k]) => `${esc(who)}: ${k}`).join(" · ")}. העבודות האלה נשארות אצל מי שלקח אותן.</p>` : "";
+  const holders = held.length ? `<p class="hint">${held.map(([who, k]) => `${esc(who)}: ${k}`).join(" · ")}</p>` : "";
   const ask = T.confirm && ids.length
     ? `<div class="banner" role="alertdialog" aria-label="בדיקה חוזרת במכוון החדש">${ICON.warn}<div><b>${esc(NM.staleAsk(ids.length, d.perWorkUsd))}</b></div>
         <button class="btn primary small" data-act="stale-yes" ${running ? "disabled" : ""}${why}>${ICON.grade}כן, לבדוק שוב ${ids.length}</button>
@@ -96,7 +96,7 @@ export function stalePanelHTML(A) {
   return `<section class="panel stale-panel" aria-label="עבודות שנבדקו במכוון קודם"><div class="panel-body">
     <p class="send-line">${ICON.warn}<b>${esc(line || `${d.unknown.length} עבודות לא מאושרות בלי רישום של המכוון שבדק אותן`)}</b></p>
     ${holders}${unknown}${none}
-    <div class="rq-bar">${button}<span class="hint">רק עבודות שלי ועבודות חופשיות. שום דבר לא נבדק בלי "כן".</span></div>${ask}</div></section>`;
+    ${button ? `<div class="rq-bar">${button}</div>` : ""}${ask}</div></section>`;
 }
 
 const askQueue = (on) => { if (S.rq) { S.rq.confirm = on; render(); } };

@@ -102,7 +102,7 @@ function reviewView() {
   if (S.work && S.work.aid === A.id && (A.subs || []).some((s) => s.id === S.work.id)) return workView();
   const W = NM.reviewable(A), n = NM.countsOf(A);
   if (!W.length) return `<div class="page-head"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div></div>
-    <section class="panel"><div class="empty"><strong>עוד אין עבודות בדוקות בהגשה הזו</strong>אחרי הבדיקה, כל העבודות יופיעו כאן${NM.noGrade(A) ? "" : " עם ממוצע וחציון"}, ותוכלו לעבור עליהן ולתקן.
+    <section class="panel"><div class="empty"><strong>עוד אין עבודות בדוקות בהגשה הזו</strong>
       <div style="margin-top:14px;display:flex;gap:10px;justify-content:center"><a class="btn secondary" href="#home">ללוח הבקרה</a></div></div></section>`;
   loadReviewed(A);
   const V = rvOf(A), seen = seenSet(A), sel = selSet(V), R = S.reviewed, g = NM.gradesOf(A), max = maxOf(A), bare = NM.noGrade(A);
@@ -110,31 +110,28 @@ function reviewView() {
   const list = visibleWorks(A), shown = list.slice(0, V.show), seenN = W.filter((s) => seen.has(s.id)).length;
   const allSel = shown.length > 0 && shown.every((s) => V.sel[s.id]);
   const rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label));
-  return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}: ${W.length === 1 ? "העבודה הבדוקה" : `כל ${W.length} העבודות הבדוקות`}. עוברים, מתקנים ומוסיפים הערות.</p></div><span style="margin-inline-start:auto">${bare ? "" : lgBtn("rvStats")}</span></header>
+  return `<header class="rv-top"><div><h1>סקירה והעלאה למודל</h1><p>${esc(A.title)}</p></div><span style="margin-inline-start:auto">${lgBtn("rvTable")}</span></header>${lgBox("rvTable", true)}
     ${uploadBanner(A)}
     ${regradeQueueHTML(A)}
-    ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי בעבודה מכאן מעדכן את ${bare ? "ההערות" : "הציון"} ואת ה-PDF במערכת, והוא יעלה למודל בהחזרה הבאה.</div></div>` : ""}
+    ${n.graded && n.returned >= n.graded ? `<div class="done-banner">${ICON.check}<div><b>כל העבודות הבדוקות הוחזרו למודל.</b>שינוי מכאן יעלה למודל בהחזרה הבאה.</div></div>` : ""}
     <div class="rv-stats">
       ${bare ? "" : `<div class="stat"><span class="stat-l">ממוצע</span><span class="stat-v num">${NM.mean(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>
       <div class="stat"><span class="stat-l">חציון</span><span class="stat-v num">${NM.median(g) ?? "—"}</span><span class="stat-s">מתוך ${max}</span></div>`}
-      <div class="rv-progress"><div class="rv-progress-top"><b>${R.loading ? "טוען מה שעברת עליו…" : `עברת על ${seenN} מתוך ${W.length}`}</b><small>${counts.person} שהמערכת התלבטה בהן · ${counts.edited} שנערכו</small></div>
+      <div class="rv-progress"><div class="rv-progress-top"><b>${R.loading ? "טוען מה שעברת עליו…" : `עברת על ${seenN} מתוך ${W.length}`}</b></div>
         <div class="rv-meter"><i style="width:${W.length ? (100 * seenN) / W.length : 0}%"></i></div></div>
     </div>
-    ${bare ? "" : lgBox("rvStats", true)}
     ${denyBanner(mayNot("upload"))}
-    ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נטען על מה עברת.</b> ${esc(R.error)}. הסינונים "עברתי" ו"עוד לא עברתי" ריקים עד שזה נטען.</div><button class="btn secondary small" data-act="reviewed-retry">לנסות שוב</button></div>` : ""}
+    ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>לא נטען על מה עברת.</b> ${esc(R.error)}</div><button class="btn secondary small" data-act="reviewed-retry">לנסות שוב</button></div>` : ""}
     <section class="panel">
       <div class="rv-tools">
         <label class="search">${ICON.search}<input id="rv-q" type="search" placeholder="מספר עבודה" value="${esc(V.q)}" inputmode="numeric" aria-label="חיפוש לפי מספר עבודה"></label>
         <div class="chips">${NM.FILTERS.map((k) => `<button type="button" class="chip" data-filter="${k}" aria-pressed="${V.filter === k}">${k === "person" ? "⚑ " : ""}${RV_FILTERS[k]}<span class="c">${counts[k]}</span></button>`).join("")}</div>
-        <span class="end">${lgBtn("rvTable")}
+        <span class="end">
           ${V.finished ? `<span class="tag ok">סיימת · <button type="button" class="link" data-act="unfinish" style="background:none;border:0;padding:0">ביטול</button></span>`
             : `<button class="btn secondary" data-act="finish">${ICON.check}סיימתי</button>`}
-          ${upButtonHTML(A, V)}
-          ${lgBtn("rvUpload")}</span>
+          ${upButtonHTML(A, V)}</span>
       </div>
-      ${lgBox("rvTable")}${lgBox("rvUpload")}
-      ${sel.size ? `<div class="sel-bar">נבחרו <b>${sel.size}</b> עבודות להעלאה חלקית · <button type="button" class="link" data-act="sel-clear">ניקוי הבחירה</button></div>` : ""}
+      ${sel.size ? `<div class="sel-bar">נבחרו <b>${sel.size}</b> עבודות · <button type="button" class="link" data-act="sel-clear">ניקוי הבחירה</button></div>` : ""}
       <div class="table-wrap"><table class="rv-table"><thead><tr>
         <th class="cb"><input type="checkbox" data-sel-all ${allSel ? "checked" : ""} aria-label="סמן את כל העבודות שמוצגות"></th>
         <th>עבודה</th><th>${bare ? "סעיפים תקינים" : "ציון"}</th><th>${bare ? "סעיפים עם מה לתקן" : "סעיפים שירדו בהם נקודות"}</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>

@@ -7,7 +7,7 @@ import { ICON } from "../../core/icons.js";
 import { route } from "../../core/registry.js";
 import { render } from "../../core/router.js";
 import { guard, mayNot } from "../../core/session.js";
-import { course, courseAsgs, myName, periodText, S, sel, setSel } from "../../core/state.js";
+import { course, courseAsgs, myName, S, sel, setSel } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { denyBanner } from "../../core/ui.js";
 import { chooseView } from "../../parts/choose.js";
@@ -27,7 +27,7 @@ function csBarHTML(E) {
   const no = mayNot("settings");
   if (no) return `<div class="cs-bar" id="cs-bar">${denyBanner(no)}</div>`;  // the form is read only (courseSettingsView)
   const dirty = csDirtyOf(E), C = E.conflict;
-  const status = E.busy ? "שומר…" : dirty ? "יש שינויים שעוד לא נשמרו" : "אין שינויים שלא נשמרו";
+  const status = E.busy ? "שומר…" : dirty ? "יש שינויים שעוד לא נשמרו" : "";
   const cls = ["cs-bar", dirty && "dirty", (dirty || C || E.error || E.notice) && "stick"].filter(Boolean).join(" ");
   return `<div class="${cls}" id="cs-bar">
       ${C ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>${esc(C.by || "מישהו בצוות")} שמר/ה את הגדרות הקורס${C.at ? ` ב-${esc(whenLtr(C.at))}` : ""}, אחרי שהדף נפתח.</b> השינויים שלך עוד לא נשמרו.</div>
@@ -52,11 +52,11 @@ function courseSettingsView() {
   const lines = ready ? NM.freeLines(E.draft.free.text).length : 0;
   const savedBy = !ready ? "" : E.base.at
     ? `<span class="muted cs-saved">נשמר לאחרונה על ידי ${esc(E.base.by || "—")}, ${esc(whenLtr(E.base.at))}</span>`
-    : `<span class="muted cs-saved">עוד לא נשמרו הגדרות לקורס הזה</span>`;
+    : "";
   const body = E.loading ? `<div class="banner">${ICON.spin}<div>טוען את הגדרות הקורס…</div></div>`
     : E.loadError ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>ההגדרות לא נטענו.</b> ${esc(E.loadError)}.</div><button class="btn secondary small" data-act="cs-retry">לנסות שוב</button></div>`
-    : `<fieldset class="plain-set" ${mayNot("settings") ? "disabled" : ""}>${free ? csFreeHTML(E, c) : csSettingsHTML(E)}</fieldset>${csBarHTML(E)}`;
-  return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${esc(c.name)}, ${esc(periodText())}. ${CS_SCOPE}</p></div>
+    : `<fieldset class="plain-set" ${mayNot("settings") ? "disabled" : ""}>${free ? csFreeHTML(E) : csSettingsHTML(E)}</fieldset>${csBarHTML(E)}`;
+  return `<div class="page-head"><div><h1>הגדרות הקורס</h1><p>${CS_SCOPE}</p></div>
       <span class="cs-head-side">${savedBy}${lgBtn("csScope")}</span></div>
     ${lgBox("csScope", true)}
     <div class="tabs cs-tabs" role="tablist">

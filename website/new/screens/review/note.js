@@ -38,7 +38,7 @@ function pickChip(i) {
 }
 
 // "the note is not good, and why": the system learns it, for the whole course (a proposal for a rule) or for this assignment's rubric
-const TEACH = { course: ["לכל הקורס", "הצעה לכלל. אחרי אישור בהגדרות הקורס, כל בדיקה חדשה פועלת לפיו."], rubric: ["רק במטלה הזו", "הערה על המכוון של המטלה, לוועדה במסך המכוון."] };
+const TEACH = { course: ["לכל הקורס", "הצעה לכלל. בתוקף אחרי אישור בהגדרות הקורס."], rubric: ["רק במטלה הזו", "הערה על המכוון של המטלה."] };
 const teachTo = (e) => (e.rm && TEACH[e.rm.to] ? e.rm.to : "course");
 function teachHTML(e, busy) {
   const on = !!(e.rm && e.rm.on), to = teachTo(e), dis = busy ? "disabled" : "";
@@ -77,7 +77,7 @@ export function noteEditHTML(A, s, x) {
       : "הציון לא משתנה.";
   }
   return `<div class="note-edit">
-    <label for="ne-text">טקסט ההערה (כך יופיע על העבודה)</label>
+    <label for="ne-text">טקסט ההערה</label>
     <textarea id="ne-text" rows="3" placeholder="מה הסטודנט צריך לדעת" ${busy ? "disabled" : ""}>${esc(e.text)}</textarea>
     ${e.add ? `<label for="ne-q">סעיף</label><select id="ne-q" ${busy ? "disabled" : ""}>${qi < 0 ? `<option value="-1" selected>בחרו סעיף</option>` : ""}${rubric.map((r, i) => `<option value="${i}" ${i === qi ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select>` : ""}
     ${e.add && q ? chipsHTML(A, s, qi, busy) : ""}
@@ -88,7 +88,7 @@ export function noteEditHTML(A, s, x) {
       : bare ? `<p class="ne-after">את מצב הסעיף משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
       : q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
       : q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
-      <small>מתוך ${num(q.points)} בסעיף. 0 = הערה בלי הורדה</small></div>`
+      <small>מתוך ${num(q.points)}</small></div>`
       : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
       : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במכוון, ולכן כאן משנים רק את הטקסט.</p>`}
     ${after ? `<p class="ne-after ne-sum">${after}</p>` : ""}

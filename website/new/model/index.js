@@ -87,7 +87,7 @@ export {
 } from "./rubric/remarks.js";
 export {
   publishLabel, publishAsk, SKILL_AT_APPROVAL, skillsBehindLine, skillLine, skillChange, publishNote, skillFailure,
-  SKILL_FIRST, SKILL_KEEPS,
+  SKILL_FIRST,
 } from "./rubric/skill.js";
 export { proposalLine, learnedMay, WAITING_FOR_MANAGER } from "./rubric/learned.js";
 export { CALIBRATE_COST, calibrationState, calibrationLine, calibrationUncounted, calibrateAsk } from "./rubric/calibration.js";

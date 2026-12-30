@@ -54,7 +54,7 @@ test("statsTiles: the six labels in order, and 'לבדיקה ידנית' warns w
   assert.deepStrictEqual(t.map((x) => !!x.warn), [false, false, false, false, true, false]);
   const none = NM.statsTiles(statEntry("c", "Assignment 0", { counts: { submitted: 30, graded: 24, approved: 24, needs_review: 0, failed: 0 } }));
   assert.strictEqual(none[4].warn, false);
-  assert.strictEqual(none[4].sub, "מקרים לאדם");
+  assert.strictEqual(none[4].sub, "");
 });
 test("histBars: from, to, count; bins up to 60 out of 100 are low", () => {
   const b = NM.histBars(statEntry("c", "Assignment 0"));

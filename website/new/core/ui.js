@@ -1,4 +1,4 @@
-// The pieces every screen is built from: a panel, the head of a stage, a list of steps, a banner.
+// The pieces every screen is built from: a panel, the head of a stage, a banner.
 import * as NM from "../model/index.js";
 import { lgBox, lgBtn } from "./help.js";
 import { esc } from "./html.js";
@@ -23,18 +23,13 @@ export const levelHTML = (p, max) => { const l = NM.levelOf(p, max); return l ? 
 // the cost of grading so far (state.usage = dashboard/usage.summary): one line, an API equivalent and not a bill
 export const usageHTML = () => { const t = NM.usageLine(S.state && S.state.usage); return t ? `<p class="usage-line">${ICON.chart}<span>${esc(t)}</span></p>` : ""; };
 
-// the prototype's stage head (heroHTML), and the steps under it
-export function heroHTML(no, title, desc, kind, side, lg) {
+// the head of a stage's page (heroHTML)
+export function heroHTML(no, title, kind, side, lg) {
   return `<section class="stage-hero" data-state="${kind}">
       <span class="stage-mark lg ${kind === "done" ? "done" : ""}">${kind === "done" ? ICON.check : no}</span>
-      <div class="sh-text"><p class="sh-kicker">שלב ${no} מתוך 4 &nbsp;${lgBtn(lg)}</p><h1>${title}</h1><p>${desc}</p></div>
+      <div class="sh-text"><p class="sh-kicker">שלב ${no} מתוך 4 &nbsp;${lgBtn(lg)}</p><h1>${title}</h1></div>
       <div class="sh-side">${side}</div>
     </section>${lgBox(lg, true)}`;
-}
-export function runStepsHTML(label, steps) {
-  return `<ol class="run-steps" aria-label="${label}">${steps.map(([t, st, note], i) => `<li class="${st}">
-      <span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>
-      <span class="rs-text"><b>${t}</b><small>${esc(note || (st === "done" ? "הושלם" : st === "running" ? "רץ עכשיו…" : "ממתין"))}</small></span></li>`).join("")}</ol>`;
 }
 // who did how many ("מתן 12", "אורי 8"): NM.pulledBy, NM.takenBy. `none`: what to say when nobody did
 export const peopleHTML = (list, none = "—") => (list.length ? `<span class="who-n">${list.map((p) => `<span class="claim ${p.mine ? "mine" : ""}">${p.mine ? "את/ה" : esc(p.who)} <b class="num">${p.n}</b></span>`).join("")}</span>`

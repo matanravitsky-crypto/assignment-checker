@@ -16,10 +16,9 @@ test("skillLine: two packages of one assignment list each changed file once", ()
   const s = { names: ["a", "b"], published: true, behind: { a: ["x.md"], b: ["x.md", "y.md"] } };
   assert.strictEqual(NM.skillLine(s), "הסקיל מאחור: x.md, y.md");
 });
-test("publishNote: a first publish says it writes the standard options, a published one says it keeps its rules", () => {
+test("publishNote: a first publish says it writes the standard options, a published one says nothing", () => {
   assert.ok(NM.publishNote({ published: false }).includes("אפשרויות הבדיקה הרגילות") && NM.publishNote(undefined).includes("אפשרויות הבדיקה הרגילות"));
-  assert.ok(NM.publishNote({ published: false }).includes("הערות שלמות במקומן"));
-  assert.ok(NM.publishNote({ published: true }).includes("בלי לשנות אותם") && !NM.publishNote({ published: true }).includes("אפשרויות הבדיקה הרגילות"));
+  assert.strictEqual(NM.publishNote({ published: true }), "");
 });
 test("skillFailure: a failed publish after an approval is the approval's result; a failed rebuild is the job's error; nothing while it runs", () => {
   assert.strictEqual(NM.skillFailure({ job: { kind: "approve", running: false, error: "", result: { skill: { error: "x" } } } }), "x");

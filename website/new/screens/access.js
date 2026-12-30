@@ -65,8 +65,7 @@ function accAddHTML() {
     ${d.role !== "admin" && (full || cs.length > 1) ? `<div class="acc-line"><span class="acc-label">באילו קורסים</span><div class="acc-chips">
       ${cs.map((c) => accChip("draft-course", "", c, accTitle(c), d.courses.includes(c))).join("")}</div>
       ${full ? '<span class="acc-hint">בלי בחירה: כל הקורסים.</span>' : ""}</div>` : ""}
-    <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>הוסף</button>
-      <span class="muted">הכול ניתן לשינוי בכל רגע, בכרטיס שלו למטה.</span></div>
+    <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>הוסף</button></div>
   </form>`;
 }
 function accCourseHTML() {
@@ -78,8 +77,7 @@ function accCourseHTML() {
         <label>שם התיקייה באנגלית<input id="acc-c-name" name="name" type="text" dir="ltr" maxlength="60" required value="${esc(c.name)}" placeholder="Calculus 1"></label>
         <label>המייל של מנהל הקורס (אפשר גם אחר כך)<input id="acc-c-manager" name="manager" type="email" dir="ltr" value="${esc(c.manager)}" placeholder="name@bgu.ac.il"></label>
       </div>
-      <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>צור קורס</button>
-        <span class="muted">נוצרת תיקייה ריקה לקורס בתיקייה המשותפת. המטלות שלו נוצרות במשיכה הראשונה.</span></div>
+      <div class="acc-btns"><button class="btn primary" type="submit" ${ACC.busy ? "disabled" : ""}>צור קורס</button></div>
     </form></details>`;
 }
 function accLogRows() {
@@ -98,7 +96,7 @@ function accessView() {
   }
   const d = ACC.data, full = d.full, people = NM.accPeople(d);
   return `<div class="page-head"><div><h1>הרשאות</h1>
-      <p>${full ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של הכתובת הזאת. לוחצים על תפקיד או קורס כדי לשנות, והשינוי נשמר מיד."
+      <p>${full ? "נכנס למערכת רק מי שמופיע כאן, עם חשבון Google של הכתובת הזאת. כל שינוי נשמר מיד."
                : `הבודקים של ${d.courses.map((c) => esc(accTitle(c))).join(", ")}. רק מי שמופיע כאן נכנס לקורס, עם חשבון Google של הכתובת הזאת.`}</p></div></div>
     ${ACC.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(ACC.error)}</div></div>` : ""}
     ${accAddHTML()}

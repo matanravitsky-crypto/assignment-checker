@@ -114,7 +114,7 @@ export function rbApproveFoot(r, T) {
   const dirty = tbDirty() ? [{ text: "יש שינויים שלא נשמרו: שומרים לפני האישור", blocking: true }] : [];
   return `<div class="tb-gates">${[...dirty, ...gates].map((g) => `<p class="${g.blocking ? "warn-text" : "hint"}" style="margin:4px 0">${g.blocking ? ICON.warn : ICON.check} ${esc(g.text)}</p>`).join("")}</div>
     ${rbJobError(r)}
-    <p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>
+    ${NM.publishNote(r.skill) ? `<p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>` : ""}
     <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
       <button class="btn ghost" data-act="rb-step" data-step="samples" ${S.rb.busy ? "disabled" : ""}>← ל-5 עבודות לדוגמה</button>
       <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המכוון ובניית סקיל הבדיקה</button></div>`;

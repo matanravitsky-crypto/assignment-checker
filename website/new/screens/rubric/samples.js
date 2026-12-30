@@ -44,14 +44,14 @@ function smBlock(r, n) {
 }
 export function rbSamplesHTML(r) {
   const A = cur(), M = S.sm, sv = r.samples || {}, j = r.job || {};
-  const head = rbDraftHTML(r, "עבודות (קודם כול כאלה שהבנייה לא קראה) נבדקות כאן לפי הטיוטה, בדיוק כמו שהבדיקה תבדוק אותן אחרי האישור. שום ציון לא נשמר ושום דבר לא נכתב לתיקיית המטלה.");
+  const head = rbDraftHTML(r, "בדיקת ניסיון לפי הטיוטה. שום ציון לא נשמר.");
   if (j.running && j.kind === "samples") {
     const line = j.message || "בודקים עבודות לדוגמה…";
     const bar = j.total ? `<progress max="${esc(j.total)}" value="${esc(j.current)}" aria-label="${esc(line)}"></progress>` : "";
     const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: העבודות שכבר התחילו מסתיימות ונשמרות, ואחרות לא מתחילות.</p>`
       : `<div class="rb-acts"><button class="btn secondary small" data-act="sm-stop" ${S.rb.busy ? "disabled" : ""}>עצירה</button></div>`;
     return `${head}<div class="banner" role="status">${ICON.spin}<div>${esc(line)}</div></div>${bar}${stop}
-      <p class="hint">אפשר לצאת מהעמוד: הבדיקה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
+      <p class="hint">אפשר לצאת מהעמוד.</p>`;
   }
   const data = A && M.aid === A.id ? M.data : null, results = (data && data.results) || [];
   const open = M.open && results.find((x) => x.number === M.open);
@@ -69,7 +69,7 @@ export function rbSamplesHTML(r) {
     ran === "stopped" ? `<p class="hint">הבדיקה נעצרה לפני שכל העבודות נבדקו.</p>` : "",
   ].join("");
   const grid = M.loading && !data ? `<div class="banner">${ICON.spin}<div>קורא את העבודות לדוגמה…</div></div>`
-    : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>בדיקת ניסיון: ${rows.length === 1 ? "עבודה אחת נבדקה" : `${rows.length} עבודות נבדקו`} לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}. לוחצים על עבודה כדי לראות אותה עם הסימונים.</div></div>
+    : rows.length ? `<div class="banner" style="margin-bottom:12px">${ICON.check}<div>${rows.length === 1 ? "עבודה אחת נבדקה" : `${rows.length} עבודות נבדקו`} לפי הטיוטה${sv.by ? `, ${esc(sv.by)}` : ""}${sv.at ? ` ב-${esc(when(sv.at))}` : ""}</div></div>
       <div class="samples">${rows.map((x) => {
         const res = results.find((y) => y.number === x.number) || {};
         return `<button type="button" class="sample" data-act="sm-open" data-n="${esc(x.number)}" aria-label="עבודה ${esc(x.number)}${NM.noGrade(cur()) ? "" : `, ציון ${esc(num(x.grade))}`}">
@@ -78,9 +78,9 @@ export function rbSamplesHTML(r) {
       }).join("")}</div>`
     : `<p class="lead-line" style="margin:0 0 6px">עוד לא נבדקו עבודות לדוגמה לפי הטיוטה הזו.</p>`;
   const run = `<div class="rb-run" style="margin-top:14px">
-      ${next.length ? `<p class="hint" style="margin:0">${rows.length ? "ריצה חדשה תחליף את הקודמת. " : ""}ייבדקו ${next.length === 1 ? "עבודה" : `${next.length} עבודות`}: ${next.map((n) => `<span class="num">${esc(n)}</span>`).join(", ")}</p>
+      ${next.length ? `<p class="hint" style="margin:0">ייבדקו ${next.length === 1 ? "עבודה" : `${next.length} עבודות`}: ${next.map((n) => `<span class="num">${esc(n)}</span>`).join(", ")}</p>
       ${NM.samplesSeenLine(sv) ? `<p class="hint">${esc(NM.samplesSeenLine(sv))}</p>` : ""}
-      <p class="hint">עלות: <b><bdi>${esc(NM.SAMPLE_COST)}</bdi></b>, מהמנוי של Claude שלך (נשאלים לפני).</p>` : ""}
+      <p class="hint">עלות: <b><bdi>${esc(NM.SAMPLE_COST)}</bdi></b>, מהמנוי של Claude שלך</p>` : ""}
       <div class="rb-acts"><button class="btn ${rows.length ? "secondary" : "primary"}" data-act="sm-run" ${why ? `disabled title="${esc(why)}"` : ""}>${rows.length ? "לבדוק שוב" : `לבדוק ${next.length === 1 ? "עבודה אחת" : `${next.length} עבודות`} לדוגמה`}</button>${why ? `<span class="hint" style="margin:0">${esc(why)}</span>` : ""}</div></div>`;
   return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לשאלות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", !!rows.length]])}`;
 }
@@ -125,7 +125,6 @@ function smWorkHTML(A, r, res) {
       <h1>עבודה ${esc(res.number)}</h1><span class="st todo">לפי הטיוטה, לקריאה בלבד</span>
       ${NM.noGrade(A) ? "" : `<span class="num" dir="ltr" style="margin-inline-start:auto;font-weight:700">${esc(num(res.grade))} / ${esc(num(res.max_grade ?? 100))}</span>`}
     </div>
-    <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. ${NM.noGrade(A) ? "התוצאה לא נשמרת" : "הציון לא נשמר"} בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המכוון שבשלב האישור.</p>
     ${res.review || res.not_graded ? `<div class="rv-issue" style="margin-bottom:10px"><span class="rv-kind">⚑ הבדיקה הייתה שולחת אותה לאדם</span><p>${esc(res.not_graded || res.review)}</p></div>` : ""}
     ${res.feedback ? `<p class="hint fb-text"><b>המשוב לסטודנט:</b>\n${noteHTML(res.feedback.trim())}</p>` : ""}
     <div class="notes" style="margin-bottom:12px">${qCards}</div>

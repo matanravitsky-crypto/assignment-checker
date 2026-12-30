@@ -49,7 +49,7 @@ export function rbStartHTML(r, A) {
   const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
   const rows = m.items.map((i) => `<li class="${i.ok ? "ok" : "missing"}"><span class="rb-n">${i.ok ? ICON.check : ICON.warn}</span>
       <span>${esc(i.label)}</span>${i.ok ? "" : `<a class="link" href="${i.link}">להשלים</a>`}</li>`).join("");
-  const w = r.work || {}, text = rbYText(n), y = NM.buildY(text, n), why = rbBlock(r);
+  const text = rbYText(n), y = NM.buildY(text, n), why = rbBlock(r);
   const chips = NM.buildChips(n).map((c) => `<button class="chip" type="button" data-act="rb-y" data-rb-chip="${esc(c.y)}" data-y="${esc(c.y)}" aria-pressed="${String(c.y) === text.trim()}">${esc(c.label)}</button>`).join("");
   const form = n >= 5 ? `<div class="field rb-y"><label for="rb-y">כמה עבודות לתת לוועדה</label>
       <div class="row-start" style="gap:8px"><input id="rb-y" type="number" min="5" max="${esc(n)}" value="${esc(text)}" inputmode="numeric" style="width:90px"><span class="muted">מתוך ${esc(n)} שנמשכו</span>${chips}</div></div>` : "";
@@ -60,8 +60,7 @@ export function rbStartHTML(r, A) {
     <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>` : ""}
     <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון מעבודות</button>
       ${why && m.ready ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
-    ${rbImportZoneHTML(false)}
-    ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
+    ${rbImportZoneHTML(false)}`;
 }
 // the yes before a build: the cost first (whoever clicks pays), then the question
 const rbBuild = (y, again) => {
@@ -79,17 +78,15 @@ export function rbBuildingHTML(r) {
   const stop = S.rb.stopAsked ? `<p class="hint">העצירה התבקשה: הבנייה נעצרת אחרי התפקיד שרץ עכשיו, ומה שהסתיים נשמר.</p>`
     : `<div class="rb-acts"><button class="btn secondary small" data-act="rb-stop" ${S.rb.busy ? "disabled" : ""}>עצירה</button></div>`;
   return `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(line)}</div></div>${bar}${stop}
-    <p class="hint">אפשר לצאת מהעמוד: הבנייה ממשיכה, והדף מתעדכן כשחוזרים.</p>`;
+    <p class="hint">אפשר לצאת מהעמוד.</p>`;
 }
 export function rbInterruptedHTML(r) {
   const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0, block = rbRunBlock(r);
   return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}${y ? `, שנבנית מ-${esc(y)} עבודות` : ""}.</small></div></div>
     <div class="rb-acts"><button class="btn primary" data-act="rb-resume" ${block || !y ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
-    ${block ? `<p class="hint">${esc(block)}</p>` : ""}
-    <p class="hint">ההמשך רץ שוב רק את מה שלא הסתיים, באותו מספר עבודות${y ? ` (${esc(y)})` : ""}, מהמנוי שלך. לבנות מחדש ממספר אחר: זורקים את הטיוטה.</p>`;
+    ${block ? `<p class="hint">${esc(block)}</p>` : ""}`;
 }
-export const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>
-  <p class="hint">ריצה אחת בכל פעם. כשהיא מסתיימת הדף מתעדכן מעצמו.</p>`;
+export const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>`;
 
 export const hooks = {
   input(t) {

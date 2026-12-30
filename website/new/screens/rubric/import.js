@@ -25,8 +25,7 @@ export function rbImportZoneHTML(restart, title) {
     ${why ? `<p class="warn-text" role="alert" style="margin:6px 0">${ICON.warn} ${esc(why)}</p>` : ""}
     ${f && !why ? `<p class="rb-cost lead-line" id="imp-cost" style="margin:8px 0 4px"><b>עלות:</b> ${esc(NM.importCostLine(f.name, f.size))}</p>` : ""}
     <div class="rb-acts"><button class="btn secondary" data-act="rb-import" data-restart="${restart ? 1 : 0}" ${off ? "disabled" : ""} title="${esc(block)}">תמלול המכוון והפיכתו לטיוטה</button>
-      ${block ? `<span class="hint" id="imp-why">${esc(block)}</span>` : ""}</div>
-    <p class="hint">Claude מתמלל את הקובץ מילה במילה, Python בודק אותו ומתאים את הניקוד לפרטי המטלה. הקובץ המקורי נשמר ונמסר יחד עם המכוון.</p></div>`;
+      ${block ? `<span class="hint" id="imp-why">${esc(block)}</span>` : ""}</div></div>`;
 }
 // why an import cannot run here now: only Claude Code of this computer (the build's materials are not needed: the rubric is brought in)
 const rbImportBlock = () => (readyStep().step !== "ok" ? "Claude Code לא מוכן במחשב הזה (למעלה)" : S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "");
@@ -53,7 +52,7 @@ export function rbImportingHTML(r) {
   const j = r.job && r.job.kind === "import" ? r.job : null, d = r.draft || {};
   if (j && j.running) {
     const line = NM.jobLine(j) || "מתמללים את המכוון…";
-    return `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(line)}</div></div><p class="hint">הריצה במחשב הזה. אפשר לצאת מהעמוד ולחזור.</p>`;
+    return `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(line)}</div></div><p class="hint">אפשר לצאת מהעמוד.</p>`;
   }
   const err = j && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>`
     : `<div class="banner warn" role="status">${ICON.warn}<div>הייבוא של ${esc(d.source || "הקובץ")} לא הסתיים. אפשר להעלות שוב.</div></div>`;
@@ -77,18 +76,17 @@ export function rbImportedHTML(r, T, head) {
   const warns = (D.warnings || []).length ? `<div class="banner" role="status">${ICON.warn}<div>${D.warnings.map(esc).join("<br>")}</div></div>` : "";
   const writes = NM.importWritesLine(D), writesLine = writes ? `<div class="banner" role="status">${ICON.check}<div>${esc(writes)}</div></div>` : "";
   const diff = rows.filter((x) => x.kind === "differs");
-  const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>ניקוד שונה מהפרטים (${diff.map((x) => `${esc(x.label)}: ${esc(x.got)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
+  const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>ניקוד שונה מהפרטים (${diff.map((x) => `${esc(x.label)}: ${esc(x.got)} במקום ${esc(x.expected)}`).join("; ")}). באישור הניקוד ישתנה.</div></div>` : "";
   const orig = D.file ? `<a class="link" href="${esc(NA.fileUrl(D.file))}" target="_blank" rel="noopener">הקובץ המקורי (${esc(D.source || "")})</a>` : "";
   const pdf = D.pdf ? `<a class="link" href="${esc(NA.fileUrl(D.pdf) + "&v=" + (D.pdfAt || ""))}" target="_blank" rel="noopener">ה-PDF של המכוון</a>`
-    : `<span class="hint">המכוון לא היה PDF: אחרי האישור אין PDF לאנשים (ה-PDF הקודם, אם יש, עובר לארכיון)</span>`;
+    : `<span class="hint">אחרי האישור לא יהיה PDF של המכוון</span>`;
   return `${head}${problems}${warns}${writesLine}${diffLine}
     <div class="tb-bar">${orig}${pdf}<span id="tb-dirty" class="warn-text" ${impDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span></div>
     <h4 style="margin:12px 0 6px">הניקוד במכוון מול פרטי המטלה</h4>
     <table class="tb-q" style="width:100%"><thead><tr><th>שאלה</th><th>במכוון</th><th>היום</th><th></th></tr></thead><tbody>${tr}</tbody></table>
     ${unsure}
     <label class="tb-note" style="margin-top:12px">Rubric.md (התמלול, אפשר לתקן)<textarea class="tb-in" id="imp-md" rows="16" dir="auto">${esc(text)}</textarea></label>
-    <div class="rb-acts"><button class="btn secondary small" data-act="imp-save" ${S.rb.busy || !impDirty() ? "disabled" : ""}>שמירה</button>
-      <span class="hint">שמירה קוראת מחדש את טבלת הניקוד שבטקסט ומסירה שמות.</span></div>
+    <div class="rb-acts"><button class="btn secondary small" data-act="imp-save" ${S.rb.busy || !impDirty() ? "disabled" : ""}>שמירה</button></div>
     ${rbRemarksHTML(r)}${rbApproveFoot(r, T)}`;
 }
 

@@ -9,7 +9,7 @@ test("buildDefaultY: none below 5, 30 at most, and 11 works stay for the new gra
   assert.deepStrictEqual([NM.buildDefaultY(12), NM.buildDefaultY(20)], [5, 9]);
   assert.strictEqual(NM.buildLeftLine(30, 200), "");
   assert.strictEqual(NM.buildLeftLine(9, 20), "");
-  assert.ok(NM.buildLeftLine(20, 20).includes("לא ירוץ") && NM.buildLeftLine(18, 20).includes("נשארות 2 עבודות") && NM.buildLeftLine(19, 20).includes("נשארת עבודה אחת"));
+  assert.ok(NM.buildLeftLine(20, 20).includes("לא יישארו") && NM.buildLeftLine(18, 20).includes("נשארות 2 עבודות") && NM.buildLeftLine(19, 20).includes("נשארת עבודה אחת"));
   assert.strictEqual(NM.samplesSeenLine({ next: ["0001", "0002"], seen: [] }), "");
   assert.ok(NM.samplesSeenLine({ next: ["0001", "0002"], seen: ["0001", "0002"] }).startsWith("כולן שימשו גם לבנייה"));
   assert.ok(NM.samplesSeenLine({ next: ["0001", "0002"], seen: ["0002"] }).startsWith("אחת מהן שימשה גם לבנייה"));

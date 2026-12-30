@@ -34,7 +34,7 @@ export function copyingHTML(A) {
   const meta = rep && rep.checkedAt ? `נבדק ${esc(when(rep.checkedAt))}${rep.by ? ` על ידי ${esc(rep.by)}` : ""}` : "";
   return `<div style="margin-top:18px">${panel("העתקות", `<div class="panel-body">${warn}
       ${err ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(err)}</div></div>` : ""}
-      <p class="lead-line" style="margin:0 0 10px" ${v.state === "running" ? `aria-live="polite"` : ""}>${esc(v.text)}</p>${pairs}
+      ${v.text ? `<p class="lead-line" style="margin:0 0 10px" ${v.state === "running" ? `aria-live="polite"` : ""}>${esc(v.text)}</p>` : ""}${pairs}
       <div class="row-start"><button class="btn ${v.state === "never" || v.state === "stale" ? "primary" : "secondary"}" data-act="copying-go" ${busy ? "disabled" : ""}${why}>${v.state === "running" ? ICON.spin : ICON.eye}${v.state === "never" ? "בדוק העתקות" : "בדוק העתקות שוב"}</button>
         ${strong ? `<span class="hint">זוג חשוד הוא סיבה לבדוק, לא הוכחה.</span>` : ""}</div></div>`,
     { lg: "copying", meta })}</div>`;

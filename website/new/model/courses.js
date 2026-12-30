@@ -115,8 +115,8 @@ export const periodTitle = (p) => (p ? `${SEM_TITLE[p.semester] || p.semester} $
 export function chooseLine(state, sel) {
   const here = viewPeriod(state, sel), where = periodTitle(here), inPeriod = coursesIn(state, here);
   const c = inPeriod.find((x) => x.id === sel.courseId);
-  if (!inPeriod.length) return [`אין עדיין קורסים ב${where}`, "אפשר לבחור שנה או סמסטר אחרים למעלה. קורס חדש נפתח באתר הנוכחי, בכפתור ״הוספה״."];
-  if (!c) return ["יש לבחור קורס", `${where}: בוחרים קורס מהרשימה למעלה או מהכרטיסים.`];
-  if (c.assignments.length) return ["יש לבחור מטלה", `${c.name}, ${where}: בוחרים מטלה מהרשימה למעלה או מהטבלה.`];
-  return [`ב${c.name} עוד אין מטלות`, "מטלות נוספות לקורס באתר הנוכחי, בכפתור ״הוספה״."];
+  if (!inPeriod.length) return [`אין עדיין קורסים ב${where}`, "קורס נפתח ב״הקורסים שלי״, בכפתור ״עריכת קורסים״."];
+  if (!c) return ["יש לבחור קורס", ""];
+  if (c.assignments.length) return ["יש לבחור מטלה", ""];
+  return [`ב${c.name} עוד אין מטלות`, "מטלות נפתחות ב״הקורסים שלי״, בכפתור ״עריכת קורסים״."];
 }

@@ -21,7 +21,7 @@ test("copyingView: never ran, running, stale, done; the policy warning", () => {
 test("copyingView: the texts say what the person needs, and the warning goes only when the check is fresh", () => {
   const run = { running: true, course: A0.courseFolder, assignment: A0.folder, done: 3, total: 24 };
   assert.strictEqual(NM.copyingView({ ...A0, copying: null }, run).text, "נבדקו 3 מתוך 24…");
-  assert.strictEqual(NM.copyingView({ copying: null }, null).text, "בדיקת ההעתקות עוד לא רצה במטלה הזו.");
+  assert.strictEqual(NM.copyingView({ copying: null }, null).text, "");
   assert.strictEqual(NM.copyingView({ copying: rep }, null).text, rep.summary);
   assert.strictEqual(NM.copyingView({ copying: { ...rep, stale: true } }, null).text, "הגיעו הגשות או שינויים מאז הבדיקה האחרונה: " + rep.summary);
   const policy = { perQuestion: "any" };
