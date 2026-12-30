@@ -50,7 +50,7 @@ export const S = {
 
   // ----- stage 3: the grading (screens/grade/) -----
   // the pick ("כמה לבדוק") open on an assignment, how many, and the run of this computer (GET api/grade)
-  grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
+  grade: { map: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
   ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },   // parts/ready.js: is Claude Code ready on this computer (GET api/ready)
   rq: null,                                                 // parts/regrade.js: the manual queue, {aid, sig, queue, error, confirm} (GET api/new/regrade)
   stale: null,                                              // parts/regrade.js: the works graded with an older rubric, {aid, sig, data, error, loading, confirm, unknown} (GET api/new/rubric/stale)

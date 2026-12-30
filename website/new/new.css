@@ -870,3 +870,18 @@ tr.slot-empty td b { font-weight: 500; }
 .instr-fold { margin-top: 12px; }
 .instr-fold summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
 .instr-fold summary .muted { font-weight: 400; margin-inline-start: 6px; }
+
+/* "מה לבדוק עכשיו": a number of works, or the ones pointed at on the map (screens/grade/pick.js) */
+.gp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.gp-picked { margin: 12px 0 0; background: var(--blue-soft); border-radius: var(--r-md); padding: 10px 14px; }
+.gt-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; max-height: 340px; overflow: auto; padding: 2px; }
+.gt-map .hint { grid-column: 1 / -1; margin: 0; }
+.gt { display: grid; place-items: center; min-height: 40px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); font: 500 14px var(--font-ui); font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer; }
+.gt:hover:not(:disabled) { border-color: var(--blue); }
+.gt.mine { border-color: var(--blue); }
+.gt[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+.gt.graded { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.gt.failed:not([aria-pressed="true"]) { border-color: var(--red); color: var(--red); }
+.gt.held, .gt.grading { cursor: default; background: var(--sheet-2); color: var(--ink-3); border-color: var(--rule); }
+.gt.grading { border-style: dashed; border-color: var(--blue); }
+#grade-find { font: inherit; font-size: 15px; width: 150px; padding: 7px 12px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }

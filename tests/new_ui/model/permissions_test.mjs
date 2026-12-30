@@ -46,7 +46,7 @@ test("actDenied: the buttons of each thing, and only them", () => {
   assert.strictEqual(NM.actDenied(m, "key-save"), NM.denied(m, "key"));
   assert.strictEqual(NM.actDenied(m, "pull-pick"), NM.denied(m, "pull"));
   assert.strictEqual(NM.actDenied(m, "send-confirm"), NM.denied(m, "upload"));
-  for (const a of ["grade-pick", "claim-next", "note-save", "wk-done", "cs-undo", "cs-retry", "wk-back", "retry", "rename"]) {
+  for (const a of ["grade-picked", "claim-next", "note-save", "wk-done", "cs-undo", "cs-retry", "wk-back", "retry", "rename"]) {
     assert.strictEqual(NM.actDenied(m, a), "", a);
   }
   assert.ok(NM.actDenied(ME.viewer, "wk-done") && NM.actDenied(ME.viewer, "note-save") && NM.actDenied(ME.viewer, "grade-go"));

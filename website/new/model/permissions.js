@@ -49,7 +49,7 @@ export const admin = (me) => !me || me.role === "admin";
 export const ACT_THING = {};
 for (const [thing, acts] of Object.entries({
   pull: ["pull-take", "pull-release", "pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-  grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
+  grade: ["grade-go", "grade-tile", "grade-picked", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
   upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
     "grades-flow", "grades-confirm"],
   key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],

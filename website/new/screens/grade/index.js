@@ -1,8 +1,7 @@
 // Stage 3 (#grade): how many to grade, who took what, and what the grading goes by.
 import * as NM from "../../model/index.js";
-import { $, esc, ltrHTML, plural, when } from "../../core/html.js";
+import { esc, ltrHTML, plural, when } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
-import { render } from "../../core/router.js";
 import { mayNot } from "../../core/session.js";
 import { asgOf, cur, myName, S } from "../../core/state.js";
 import { store } from "../../core/store.js";
@@ -12,30 +11,8 @@ import { feedbackOnlyOf, settingsOf } from "../../parts/course-policy.js";
 import { readyPanelHTML } from "../../parts/ready.js";
 import { stalePanelHTML } from "../../parts/regrade.js";
 import { gradeRunOf, otherGradeRun, runsOf, savedGrade } from "../../parts/runs.js";
-import { gradeGo } from "./run.js";
+import { hooks as pick, pickPanelHTML } from "./pick.js";
 import { hooks as run } from "./run.js";
-
-// "כמה לבדוק עכשיו?" (website/app.js gradePickHTML): first my works not graded yet, then free ones, taken by the server
-function gradePlan(I) {
-  const max = I.canTake, n = NM.gradeCount(S.grade.count, max), mine = I.myLeft.length;
-  const more = Math.max(0, n - mine), others = I.toGrade - max;
-  const plan = more
-    ? `${mine ? `${plural(mine, "עבודה אחת כבר שלך", "עבודות כבר שלך")}, ו-` : ""}${plural(more, "עבודה פנויה אחת תסומן", "עבודות פנויות ייבחרו באקראי ויסומנו")} עליך כשהבדיקה מתחילה.`
-    : `ייבדקו ${n === 1 ? "עבודה אחת" : `${n} עבודות`} מתוך ${mine} שכבר שלך. לא נלקחות עבודות חדשות.`;
-  return `${plan} ${others > 0 ? `${others} עבודות שמישהו אחר לקח לא ייבדקו כאן.` : ""} מי שבודק במחשב אחר רואה את הסימון תוך כמה שניות, ולא יבדוק אותן.`;
-}
-function gradePickHTML(A, I) {
-  const max = I.canTake, n = NM.gradeCount(S.grade.count, max);
-  return `<div class="grade-pick" role="dialog" aria-label="כמה עבודות לבדוק">
-    <label class="team-count">כמה לבדוק עכשיו? <input type="number" id="grade-count" min="1" max="${max}" value="${n}"></label>
-    <div class="chips">${NM.gradeChips(max).map((c) => `<button type="button" class="chip" data-grade-chip="${c}" aria-pressed="${c === n}">${c === max ? `הכל (${c})` : c}</button>`).join("")}</div>
-    <p class="hint" id="grade-plan">${gradePlan(I)}</p>
-    <div class="gp-act">
-      <button class="btn primary small" data-act="grade-go">${ICON.grade}<span id="grade-go-n">בדוק ${n}</span></button>
-      <button class="btn ghost small" data-act="grade-pick-close">ביטול</button>
-    </div>
-  </div>`;
-}
 
 function teamHTML(A, I) {
   const free = I.free, count = Math.max(1, Math.min(S.grade.teamCount || 1, free || 1)), busy = S.grade.claimBusy;
@@ -50,7 +27,6 @@ function teamHTML(A, I) {
         <button class="btn primary small" data-act="claim-next" ${free && !busy ? "" : "disabled"}>${busy ? ICON.spin : ""}סמן אותן עליי</button>
         ${I.mine.left ? `<button class="btn secondary small" data-act="release-mine" ${busy ? "disabled" : ""}>שחרר ${plural(I.mine.left, "עבודה אחת שלי", "עבודות שלי")} שלא נבדקו</button>` : ""}
       </div>
-      <p class="team-note">הסימון נשמר בתיקיית OneDrive ומגיע לשאר הצוות תוך כמה שניות עד דקה. "בדוק" שואל כמה עבודות לבדוק, משלים מהפנויות, והן מסומנות עליך כשהבדיקה מתחילה.</p>
     </div>`, { lg: "gradeTeam", meta: `בודק/ת במחשב הזה: <b>${esc(myName())}</b>`, cls: "team" });
 }
 
@@ -82,12 +58,10 @@ function gradeView() {
   const p = job ? NM.gradeProgress(job) : null, other = otherGradeRun(A), stopping = G.stopping || !!(job && job.stopping);
   const kind = job ? "running" : KIND[NM.stageOf(A).grade];
   const off = NM.gradeOff(S.state, S.health), block = NM.runBlock("grade", runsOf(A)), no = mayNot("grade");
-  const can = !!I.canTake && !A.noRubric && !other && !G.busy && !off && !block && !no;
+  const why = no || (A.noRubric ? "אין מכוון" : off ? "אין חיבור ל-Claude" : other ? "רצה עכשיו בדיקה של מטלה אחרת" : block || (G.busy ? "מתחיל…" : ""));
   const status = job ? `${ICON.spin}${esc(p.text)}` : I.toGrade ? `${plural(I.toGrade, "עבודה אחת מחכה", "עבודות מחכות")} לבדיקה`
     : n.pulled ? `${ICON.check}${n.graded >= n.pulled ? "הכל נבדק" : "אין עבודות שמחכות לבדיקה"}` : "עוד אין עבודות";
-  const btn = job
-    ? `<button class="btn danger lg" data-act="grade-stop" ${stopping ? "disabled" : ""} title="העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו. השאר יחכו ללחיצה הבאה על 'בדוק'">${stopping ? ICON.spin : ICON.stop}${stopping ? "עוצר…" : "עצור בדיקה"}</button>`
-    : `<span class="pick-wrap"><button class="btn ${can ? "primary" : "secondary"} lg" data-act="grade-pick" aria-expanded="${G.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}${off ? ` title="${esc(NM.GRADE_NO_KEY)}"` : ""}>${G.busy ? ICON.spin : ICON.grade}${G.busy ? "מתחיל…" : off && I.canTake ? "צריך מפתח Claude" : I.canTake ? "בדוק עבודות" : I.toGrade ? "הכל אצל אחרים" : "אין מה לבדוק"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && G.pick === A.id ? gradePickHTML(A, I) : ""}</span>`;
+  const btn = job ? `<button class="btn danger lg" data-act="grade-stop" ${stopping ? "disabled" : ""} title="העבודות שכבר נשלחו ל-Claude יסתיימו ויישמרו. השאר יחכו">${stopping ? ICON.spin : ICON.stop}${stopping ? "עוצר…" : "עצור בדיקה"}</button>` : "";
   const toReview = n.graded ? `<a class="btn ${!I.toGrade && !job ? "primary" : "secondary"}" href="#review">${ICON.eye}לסקירה של ${n.graded === 1 ? "העבודה הבדוקה" : `${n.graded} העבודות הבדוקות`} ←</a>` : "";
   const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
   const otherA = other && asgOf(G.job.course, G.job.assignment);
@@ -118,70 +92,20 @@ function gradeView() {
         <p class="hint">${left ? "" : `בדרך כלל 1–4 דקות לעבודה${p.total > 1 ? ": הראשונה נבדקת לבד, והשאר אחריה כמה ביחד" : ""}. `}הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
       </div></section>` : "";
   return `${heroHTML(3, stageTitle(A, "grade"), `כל עבודה נבדקת לפי המכוון, מכוון המרצה והגדרות הקורס, ומקבלת ${NM.noGrade(A) ? "" : "ציון, "}הערה במקום של כל טעות ומשוב קצר${NM.noGrade(A) ? ", בלי ציון" : ""}. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.`, kind, side, "grade")}
-    <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
+    <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}${pickPanelHTML(A, I, !job, why)}
     ${toReview ? `<div class="row-end">${toReview}</div>` : ""}
     ${runStepsHTML("שלבי הבדיקה", steps)}
     <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>
     </div>`;
 }
 
-// how many, typed: the button, the words under the box and the chips follow the number with no new drawing
-function gradeCountTyped(t) {
-  S.grade.count = Math.max(1, parseInt(t.value, 10) || 1);
-  store.set("gradeCount", S.grade.count);
-  const A = cur(), n = Math.min(S.grade.count, Number(t.max) || S.grade.count);
-  const go = $("#grade-go-n"), plan = $("#grade-plan");
-  if (go) go.textContent = `בדוק ${n}`;
-  if (A && plan) plan.textContent = gradePlan(NM.gradeInfo(A, myName()));
-  document.querySelectorAll("[data-grade-chip]").forEach((c) => c.setAttribute("aria-pressed", Number(c.dataset.gradeChip) === n));
-}
-
 export const hooks = [{
   views: { grade: gradeView },
-  start() {                                                 // what this computer chose last (the current site's keys)
-    S.grade.count = store.get("gradeCount", 100);
-    S.grade.teamCount = store.get("teamCount", 20);
-  },
-  moved() { S.grade.pick = null; },
-  closeWindow() {
-    if (!S.grade.pick) return false;
-    S.grade.pick = null; render();
-    return true;
-  },
-  click(t) {
-    const chip = t.closest("[data-grade-chip]");
-    if (chip) {
-      S.grade.count = Number(chip.dataset.gradeChip);
-      store.set("gradeCount", S.grade.count);
-      render();
-      return true;
-    }
-    if (S.grade.pick && !t.closest(".grade-pick") && !t.closest('[data-act="grade-pick"]')) { S.grade.pick = null; render(); }   // a click outside the pick closes it
-    return false;
-  },
-  key(e) {
-    if (e.key !== "Enter" || e.target.id !== "grade-count") return false;
-    e.preventDefault();
-    gradeGo();
-    return true;
-  },
+  start() { S.grade.teamCount = store.get("teamCount", 20); },   // what this computer chose last (the current site's key)
   input(t) {
-    if (t.id === "grade-count") { gradeCountTyped(t); return true; }
-    if (t.id === "team-count") {
-      S.grade.teamCount = Math.max(1, parseInt(t.value, 10) || 1);
-      store.set("teamCount", S.grade.teamCount);
-      return true;
-    }
-    return false;
+    if (t.id !== "team-count") return false;
+    S.grade.teamCount = Math.max(1, parseInt(t.value, 10) || 1);
+    store.set("teamCount", S.grade.teamCount);
+    return true;
   },
-  acts: {
-    "grade-pick"() {
-      const A = cur();
-      if (!A) return;
-      S.grade.pick = S.grade.pick === A.id ? null : A.id;
-      render();
-      $("#grade-count")?.select();
-    },
-    "grade-pick-close"() { S.grade.pick = null; render(); },
-  },
-}, run];
+}, pick, run];
