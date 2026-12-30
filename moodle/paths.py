@@ -38,6 +38,9 @@ TO_GRADE = "1 - Submissions to grade"
 MARKED = "2 - Graded with comments"
 UPLOAD = "3 - Ready to upload to Moodle"
 INFO = "Assignment details.json"
+# In INFO of a practice assignment (a course to try the system in): the Moodle number its works are pulled from. Its own
+# "id" is a made-up number that Moodle does not have (99 + the number), so nothing can go back to the real students from it
+PRACTICE_OF = "practice_of"
 COURSE_INFO = "Course details.json"      # in the COURSE folder, written when the site opens a course: its Hebrew name for the site
 GRADES = "Grades.csv"
 GRADES_BY = "Grades by {}.csv"           # one per grader, so two graders never write the same file (grades.py)
