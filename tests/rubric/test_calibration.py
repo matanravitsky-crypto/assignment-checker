@@ -375,7 +375,7 @@ def test_an_imported_draft_cannot_be_calibrated_either(six_graded, fake_roles):
 
 def test_no_rubric_at_all_is_told_and_a_stopped_build_is_refused(six_graded, fake_roles, rubric_json):
     a = six_graded
-    with pytest.raises(ValueError, match="אין מחוון"):
+    with pytest.raises(ValueError, match="אין מכוון"):
         calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
     draft.save_rubric(a, rubric_json)
     draft.write_state(a, kind="built", step="building", by="מתן")

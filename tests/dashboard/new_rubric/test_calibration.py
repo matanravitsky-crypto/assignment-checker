@@ -130,7 +130,7 @@ def test_an_imported_rubric_is_a_400_with_the_briefs_line_and_the_state_says_so(
 def test_a_calibration_without_any_rubric_is_a_400(server, a_dir, fake_round):
     _graded_by_current(a_dir)
     st, got = _calibrate(server, confirm=True)
-    assert st == 400 and "אין מחוון" in got["error"] and fake_round.calls == []
+    assert st == 400 and "אין מכוון" in got["error"] and fake_round.calls == []
 
 
 def test_a_calibration_while_another_computer_holds_the_run_is_a_409_with_who_and_since(server, a_dir, hw_draft, fake_round):

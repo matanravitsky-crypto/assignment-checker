@@ -207,7 +207,7 @@ def test_approving_a_delivered_chat_rubric_only_writes_the_line(server, root, a_
 def test_approving_with_nothing_delivered_is_refused(server, a_dir):
     st, got = act(server, "approve")
     assert st == 202                                                                         # the job says it, in the screen's own place
-    assert "אין מחוון" in finished(server)["error"]
+    assert "אין מכוון" in finished(server)["error"]
 
 
 def test_discard_needs_a_yes_and_throws_the_draft_away(server, a_dir, hw_draft, draft_for_hw):

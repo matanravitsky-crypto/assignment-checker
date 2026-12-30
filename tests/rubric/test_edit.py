@@ -273,7 +273,7 @@ def test_approve_of_a_chat_rubric_without_a_draft_only_writes_the_line(assignmen
 
 def test_approve_with_nothing_delivered_and_no_draft_is_refused(assignment, tree_hash):
     before = tree_hash(assignment)
-    with pytest.raises(deliver.NotDelivered, match="אין מחוון"):
+    with pytest.raises(deliver.NotDelivered, match="אין מכוון"):
         edit.approve(assignment, "מתן")
     assert tree_hash(assignment) == before
 
