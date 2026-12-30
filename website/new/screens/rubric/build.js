@@ -54,13 +54,12 @@ export function rbStartHTML(r, A) {
   const form = n >= 5 ? `<div class="field rb-y"><label for="rb-y">כמה עבודות לתת לוועדה</label>
       <div class="row-start" style="gap:8px"><input id="rb-y" type="number" min="5" max="${esc(n)}" value="${esc(text)}" inputmode="numeric" style="width:90px"><span class="muted">מתוך ${esc(n)} שנמשכו</span>${chips}</div></div>` : "";
   return `${rbBuildError(r)}<ul class="rb-list">${rows}</ul>
-    ${m.ready ? "" : `<p class="hint">עוד חסר: ${esc(m.missing.join(", "))}.</p>`}
     ${guideHTML(A)}
     ${form}
-    <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
-    <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>
+    ${form ? `<p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
+    <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>` : ""}
     <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון מעבודות</button>
-      ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
+      ${why && m.ready ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
     ${rbImportZoneHTML(false)}
     ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
 }
