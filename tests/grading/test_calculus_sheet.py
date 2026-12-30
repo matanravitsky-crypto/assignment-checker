@@ -177,3 +177,29 @@ def test_the_first_page_is_as_wide_as_a_large_scan(ctx):
         with pymupdf.open(stream=grade.mark_pdf(pdf, g, ctx), filetype="pdf") as doc:
             assert round(doc[0].rect.width) == wide and "100" in doc[0].get_text()
             assert doc[0].rect.height / doc[0].rect.width == pytest.approx(842 / 595, rel=0.01)
+
+
+def test_a_general_row_is_closed_in_every_section_it_names():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| N.8 | סימון שגוי | הערה | נוסח | תיאור |")
+    note = lambda part: {"row": "N.8", "part": part}
+    data = {"questions": [{"label": q} for q in ("112ב", "116", "121")], "annotations": [note("121")],
+            "checklist": ["N.8|כן|112ב f'(x) עולה; 121 [x₃,x₄]"]}
+    assert checklist.gaps(json.dumps(data), ctx) == ([], ["N.8 ב-112ב"])
+    data["annotations"].append(note("112ב"))
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+    for said in ("121 [x₃,x₄] (116 ב-K.5)", "121 [x₃,x₄]; ב-116 לא, K.5 כבר אומרת"):   # said by another row's note there
+        assert checklist.gaps(json.dumps({**data, "checklist": ["N.8|כן|" + said]}), ctx) == ([], [])
+
+
+@pytest.mark.parametrize("line, open_", [
+    ("98טו.8|לא|שני הכללים", True), ("98טו.8|לא|שרשרת: אין; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: ; מכפלה: x'·y", True),
+    ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
+def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| 98טו.7 | אף כלל | חסר | נוסח | ת |\n| 98טו.8 | רק אחד | חסר | נוסח | ת |")
+    data = {"questions": [{"label": "98טו"}], "annotations": [{"row": "98טו.8", "part": "98טו"}], "checklist": ["98טו.7|לא|", line]}
+    assert checklist.gaps(json.dumps(data), ctx) == (["98טו.8"] if open_ else [], [])
+    data["checklist"][0] = "98טו.7|כן|אין כלל"
+    data["annotations"].append({"row": "98טו.7", "part": "98טו"})
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])

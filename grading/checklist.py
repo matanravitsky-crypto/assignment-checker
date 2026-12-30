@@ -11,12 +11,19 @@ import re
 GENERAL = ("K", "N", "P")   # the rubric's rows for every section; G, R and W are rules, not rows
 _ROW = re.compile(r"\|\s*([^\s|.]+)\.(\d+)\s*\|([^|]*)\|\s*([^\s|]+)\s*\|")
 FINE = "תקין"               # a row that says what gets no note
+# "only one of the two rules is named" (0049, 30.12: a full ✓ in two runs of five, for a section with the product rule
+# alone): "no" is taken only with both rules quoted, or when the row before it, "no rule at all", applies
+BOTH = {"98טו.8": "98טו.7", "98כ.8": "98כ.7"}
+# "135ג בלי lim (135ו ב-K.5)": a section whose note of another row already says it has no place of its own
+_ELSEWHERE = re.compile(r"(?<!\w)(?:[KNPG]|\d+[א-ת]+|109|116|121)\.\d")
+_QUOTED = re.compile(r"שרשרת:\s*(?!אין|חסר|לא )[^;\s].*;\s*מכפלה:\s*(?!אין|חסר|לא )\S|מכפלה:\s*(?!אין|חסר|לא )[^;\s].*;\s*שרשרת:\s*(?!אין|חסר|לא )\S")
 
 RULES = """
 
 צ'קליסט הסיום (checklist), השדה הראשון בתשובה. ממלאים אותו לפני שכותבים את הסימונים, ואי אפשר לסיים בלעדיו:
 - טקסט אחד לכל מזהה בטבלאות של המחוון, לפי הסדר: כל השורות של כל סעיף שהוגש (98ז.1, 98ז.2 וכן הלאה), ואחריהן כל שורות K, N ו-P, שנבדקות פעם אחת על כל העבודה. לא מדלגים על שורה, גם כשברור שהיא לא חלה. שורות של סעיף שלא הוגש לא כותבים.
 - לכל שורה חוזרים אל הדף ומחפשים אותה שם. המבנה: "מזהה|כן|מה כתוב בדף" כשהשורה חלה, ו-"מזהה|לא|למה" כשלא. קצר מאוד: עד 6 מילים ב"כן" ועד 3 ב"לא". למשל "98טו.8|כן|רק כלל המכפלה", "121.10|לא|כתוב x₁<x₂<x₃", "112ב.4|לא|".
+- בשורות K, N ו-P עוברים על כל הסעיפים, אחד אחד, ולא עוצרים במקום הראשון. ב"כן" כותבים כל סעיף שבו ההערה צריכה להיכתב, ומה כתוב שם, בלי הגבלת המילים: "N.8|כן|112ב f'(x) עולה; 116 S'=0=x=17/4". לכל סעיף שנכתב שם יש סימון משלו עם אותו row. חזרה שלפי הכללים לא מעירים עליה שוב לא כותבים.
 - "כן" רק כשהתנאי של השורה מתקיים, ואז יש לה סימון ב-annotations עם אותו row. כשהערה של שורה אחרת כבר אומרת את אותו דבר: "לא", עם המזהה של אותה שורה. בשורת "תקין" שמתקיימת: "כן", בלי סימון.
 - הצ'קליסט לא מוסיף דרישות. שורה שלא מתקיימת היא "לא", ולא מחפשים בכוח סיבה להעיר."""
 
@@ -49,6 +56,15 @@ def _said(data: dict) -> dict[str, bool]:
     return {x[0].strip(): x[1].strip() == "כן" for x in lines if len(x) > 1 and x[1].strip() in ("כן", "לא")}
 
 
+def _places(data: dict, handed: set) -> list[tuple[str, str]]:
+    """The sections named in the lines of the general rows that apply: one note does not close a row of three sections
+    (0045, 30.12: "f' is increasing" and "S'=0=x" were passed over, since another section had a note of N.8)."""
+    lines = [str(x).split("|", 2) for x in data.get("checklist") or []]
+    return [(x[0].strip(), q) for x in lines if len(x) == 3 and x[1].strip() == "כן" and x[0].split(".")[0].strip() in GENERAL
+            for q in sorted(filter(None, handed))
+            if any(re.search(rf"(?<!\w){re.escape(q)}(?!\w)", part) and not _ELSEWHERE.search(part) for part in re.split(r"[;()]", x[2]))]
+
+
 def rows(rubric: str) -> dict[str, tuple[str, str]]:
     """The rows of the rubric's tables: id -> (the section, or K, N, P; the row's kind)."""
     return {f"{m[1]}.{m[2]}": (m[1], m[4]) for m in map(_ROW.match, rubric.splitlines()) if m}
@@ -68,8 +84,12 @@ def gaps(raw: str, ctx) -> tuple[list[str], list[str]]:
     known = {k: v for k, v in rows(ctx.rubric_text).items() if v[0] in handed or v[0] in GENERAL}
     said = _said(data)
     noted = {str(a.get("row") or "").strip() for a in data.get("annotations") or [] if isinstance(a, dict)}
-    return ([k for k in known if k not in said],
-            [k for k, (_, kind) in known.items() if said.get(k) and kind != FINE and k not in noted])
+    at = {(str(a.get("row") or "").strip(), a.get("part")) for a in data.get("annotations") or [] if isinstance(a, dict)}
+    bare = [k for k, (_, kind) in known.items() if said.get(k) and kind != FINE and k not in noted]
+    line = {str(x).split("|")[0].strip(): str(x) for x in data.get("checklist") or []}
+    unquoted = [k for k, none in BOTH.items() if k in known and said.get(k) is False and not said.get(none) and not _QUOTED.search(line[k])]
+    return ([k for k in known if k not in said or k in unquoted],
+            bare + [f"{k} ב-{q}" for k, q in _places(data, handed) if k in known and known[k][1] != FINE and k not in bare and (k, q) not in at])
 
 
 def _text(skipped: list[str], bare: list[str]) -> str:
