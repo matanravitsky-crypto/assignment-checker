@@ -87,7 +87,7 @@ def write_request(req: dict, folder: Path) -> str:
     """כותב לתיקייה את התמונות ואת הפתרון שבבקשה, ומחזיר את הטקסט שנשלח ל-Claude Code במקומם (ההודעה).
     רק מה שמשתנה מהגשה להגשה נמצא כאן: שמות הקבצים (התיקייה הזמנית שונה בכל ריצה) ומספרי העמודים."""
     lines: list[str] = []
-    pages = docs = 0
+    pages = docs = parts = 0
     crops = req.get("file_prefix") == "crop"  # מעבר הזום (locate.py): חיתוכים ולא עמודים
     for message in req["messages"]:
         for block in message["content"]:
@@ -105,9 +105,14 @@ def write_request(req: dict, folder: Path) -> str:
                 pages += 1
                 path = folder / f"crop-{pages:02d}{ext}"
                 what = f"תמונת חיתוך {pages}"
+            elif kind == "image" and lines and " בהגדלה, חלק " in lines[-1]:
+                parts += 1                    # an enlarged part is not a page: it never takes a page's number
+                path = folder / f"page-{pages:02d}-part-{parts}{ext}"
+                what = f"חלק מוגדל של עמוד {pages}"
             elif kind == "image":
                 pages += 1
                 path = folder / f"page-{pages:02d}{ext}"
+                parts = 0
                 what = f"תמונת עמוד {pages}"
             else:
                 docs += 1

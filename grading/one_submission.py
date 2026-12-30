@@ -300,6 +300,7 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
     grade.require_rubric(ctx)
     images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT,
                                invert_dark=bool(ctx.options["invert_dark"]))
+    ask = grade.with_tiles(ask or grade.claude_ask(), grade.small_writing_tiles((work / SUBMISSION).read_bytes(), images))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
     if ctx.sheet:
         from . import checklist

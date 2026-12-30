@@ -65,7 +65,8 @@ def test_every_converted_character_is_drawn_with_a_real_glyph():
         assert rtl.drawable(c), c   # converted only to what a font here holds
     page = pymupdf.open().new_page(width=500, height=80)
     rtl.draw(page, pymupdf.Rect(10, 10, 490, 70), note, 20, shrink=False)
-    assert " ".join(page.get_text().split()) == note
+    # the fonts of a Mac have no ᵢⱼ: there a_ij stays in the text, and mathbox draws "ij" small and low, without the "_"
+    assert " ".join(page.get_text().split()) == note.replace("a_ij", "aij")
 
 
 def test_a_matrix_size_is_a_subscript_as_a_whole(monkeypatch):
