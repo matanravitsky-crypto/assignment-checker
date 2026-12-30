@@ -216,7 +216,9 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
     claude_code.auth_status = auth_status
     claude_driver.auth_status = auth_status
     actions.start_claude_install = lambda: fake_start("install", {"installed": True})
-    actions.start_claude_login = lambda restart=False: fake_start("login", {"logged_in": True, "ending": False})
+    actions.start_claude_login = lambda restart=False: (
+        fake_start("login", {"logged_in": True, "ending": False}) if CLAUDE["installed"]
+        else {"started": False, "running": False, "message": claude_driver.NOT_INSTALLED})
     actions.readiness = readiness
     claude_driver.ClaudeChromeDriver = not_connected
     claude_driver.open_chrome = lambda *a, **k: False
