@@ -74,10 +74,14 @@ _DECIMAL_OVER = re.compile(r"(?<![\d.(])(\d+\.\d+)(?=/\d)")
 _X_INDEX = re.compile(r"(?<![A-Za-z])([xc])([0-3])(?![\d^²³.])")
 
 
+_MINUS_FORM = re.compile(r"−(?=∞/)")   # grade.plain quotes a form with its sign only when it is "-": −"∞/±∞" (0177, 30.12)
+
+
 def drawable(text: str) -> str:
     """What the drawing of fractions needs in order not to split them: (cos x)/(sin x), never cos (x/sin) x (calculus 7,
     0013), (8.5)/2 and not 8.(5/2), and x₀ for x0."""
     text = str(text).replace("`", "")   # the rubric's fixed notes keep their formulas in `...`
+    text = _MINUS_FORM.sub("-", text)
     text = _FN_OVER.sub(lambda m: f"{m['pre']}({m['top']})", text)
     text = _OVER_FN.sub(lambda m: f"/({m['low']})", text)
     text = _DECIMAL_OVER.sub(r"(\1)", text)
