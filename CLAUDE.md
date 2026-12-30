@@ -647,7 +647,8 @@ questions; the 10 / 5 / 0 behind the sign are internal (`course_rules.LEVELS`). 
 **No grade is computed there** (Noa, 2026-12-29): the `grade` column holds `schema.NO_GRADE` ("ללא ציון", not a number: the work is checked).
 Its notes (Noa, 2026-12-29): `course_rules.COMMENTS_ONLY` goes after `SYSTEM`, and the answer has `right_lines`: ✗ by a wrong line, ✓ by the right
 answer of the same part. Calculus notation in notes is drawn in every course by `grading/mathbox.py`; an equality is never cut between lines, and a note
-stays on the page while it has room.
+stays on the page while it has room. In assignment 7 of Calculus 1 (Noa, 2026-12-30; `grading/calculus.py`) every page is as wide as A4, a note stands
+on the page when there is clean paper near its box (with a number where boxes stand close together), and in a margin where it is too crowded.
 
 `python -m moodle upload` takes it from there.
 
