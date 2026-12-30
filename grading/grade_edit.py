@@ -330,8 +330,10 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
                            places=[g_.Mark(**m) for m in note.get("places") or []
                                    if isinstance(m, dict) and set(m) == {"page", "x0", "y0", "x1", "y1", "text"}],
                            submitted=[x is True for x in note.get("submitted") or []], typed=note.get("typed") is True)
-        graded.right_lines = [g_.Mark(**{k: m[k] for k in (*_BOX_KEYS, "part")}) for m in note.get("right_lines") or []
-                              if isinstance(m, dict) and _BOX_KEYS | {"part"} <= set(m)]
+        # saved without a text (grade.py, write_notes): asking for one dropped them all, and with them every "טוב מאוד" (0177, 30.12)
+        spot = _BOX_KEYS - {"text"}
+        graded.right_lines = [g_.Mark(text="", **{k: m[k] for k in (*spot, "part")}) for m in note.get("right_lines") or []
+                              if isinstance(m, dict) and spot | {"part"} <= set(m)]
         if ctx.sheet:   # drawn again as it was (calculus.py): the signs at the final answers, and a work that was not graded
             graded.answers = [g_.Mark(**{k: m[k] for k in (*_BOX_KEYS, "text")}) for m in note.get("answers") or []
                               if isinstance(m, dict) and _BOX_KEYS | {"text"} <= set(m)]
