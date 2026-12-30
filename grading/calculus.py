@@ -850,7 +850,7 @@ def _mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) -
         finally:
             _rescale(g.marks + g.places + g.answers + g.right_lines, shares, back=True)
             _drawing.widths = {}
-        paper = [p.rect.width * (1 - shares.get(p.number + 1, 0)) for p in doc]
+        paper = [p.rect.width * shares.get(p.number + 1, 1) for p in doc]
         summary_page(doc, g, ctx, archive, g.lost + unplaced)
         doc.subset_fonts()
         _as_wide_as_the_work(doc, paper)
