@@ -1966,7 +1966,7 @@ _pruned_at = 0.0
 _CODE_STAMP = grading.submission_pdf_stamp()
 
 
-def _submission(root: Path, course: str, assignment: str, number: str) -> tuple[str, list[Path]]:
+def work_files(root: Path, course: str, assignment: str, number: str) -> tuple[str, list[Path]]:
     """המפתח של ההגשה כמו שהיא עכשיו (משתנה כשקובץ שלה משתנה) והקבצים שלה. FileNotFoundError אם אין הגשה כזו."""
     a = find_assignment(root, course, assignment)
     files = grading.submission_files(a.dir).get(grading.number_key(number))
@@ -1978,10 +1978,11 @@ def _submission(root: Path, course: str, assignment: str, number: str) -> tuple[
     return key, files
 
 
-def _doc(key: str, files: list[Path]) -> bytes:
-    """ה-PDF האחד של ההגשה. נקרא רק תחת _render_lock."""
+def _doc(key: str, files: list[Path] | Path) -> bytes:
+    """ה-PDF האחד של ההגשה. נקרא רק תחת _render_lock. files שהוא נתיב אחד: PDF מוכן (העבודה המסומנת, new_marked.py),
+    שנקרא כולו לזיכרון: קובץ פתוח היה עוצר את השמירה שמחליפה אותו."""
     if key not in _docs:
-        _docs[key] = grading.submission_pdf(files)[0]
+        _docs[key] = files.read_bytes() if isinstance(files, Path) else grading.submission_pdf(files)[0]
         while len(_docs) > 8:
             _docs.popitem(last=False)
     _docs.move_to_end(key)
@@ -1989,7 +1990,7 @@ def _doc(key: str, files: list[Path]) -> bytes:
 
 
 def _submission_doc(root: Path, course: str, assignment: str, number: str) -> bytes:
-    key, files = _submission(root, course, assignment, number)
+    key, files = work_files(root, course, assignment, number)
     with _render_lock:
         return _doc(key, files)
 
@@ -2027,7 +2028,12 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
     """{"sizes": [רוחב, גובה] לכל עמוד כפי שהוא מוצג, "v": המפתח של ההגשה כמו שהיא עכשיו}. האתר שומר לכל תמונה את
     המקום שלה לפני שהיא נטענת, ומבקש כל עמוד עם v: עמוד כזה הדפדפן רשאי לשמור אצלו. שאר העמודים מצוירים ברקע.
     ahead: עבודה שהאתר מחמם מראש (הבאות בתור): היא מחכה אחרי העבודה שמוצגת עכשיו."""
-    key, files = _submission(root, course, assignment, number)
+    key, files = work_files(root, course, assignment, number)
+    return {"sizes": pages_of(key, files, ahead), "v": key}
+
+
+def pages_of(key: str, files: list[Path] | Path, ahead: bool | None = False) -> list[list[float]]:
+    """הגדלים של העמודים (page_info), והציור שלהם ברקע. ahead=None: רק הגדלים, בלי לצייר."""
     meta = _page_dir(key) / "meta.json"
     try:
         sizes = json.loads(meta.read_text(encoding="utf-8"))["sizes"]
@@ -2044,9 +2050,9 @@ def page_info(root: Path, course: str, assignment: str, number: str, ahead: bool
             os.utime(meta.parent)   # נפתחה עכשיו: לא תימחק מהמטמון
         except OSError:
             pass
-    if sizes:
+    if sizes and ahead is not None:
         _warm(key, files, ahead)
-    return {"sizes": sizes, "v": key}
+    return sizes
 
 
 def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[list[float]]:
@@ -2056,17 +2062,22 @@ def page_sizes(root: Path, course: str, assignment: str, number: str) -> list[li
 
 def page_image_v(root: Path, course: str, assignment: str, number: str, page: int) -> tuple[bytes, str]:
     """עמוד אחד (מ-1) כ-JPEG, והמפתח של ההגשה. FileNotFoundError אם אין הגשה כזו או עמוד כזה."""
-    key, files = _submission(root, course, assignment, number)
+    key, files = work_files(root, course, assignment, number)
+    return drawn_page(key, files, page), key
+
+
+def drawn_page(key: str, files: list[Path] | Path, page: int) -> bytes:
+    """עמוד אחד (מ-1) כ-JPEG, מהמטמון או מצויר עכשיו."""
     path = _page_dir(key) / f"{int(page)}.jpg"
     try:
-        return path.read_bytes(), key
+        return path.read_bytes()
     except OSError:
         pass
     with _render_lock:
         try:   # אולי צויר בזמן שחיכינו
-            return path.read_bytes(), key
+            return path.read_bytes()
         except OSError:
-            return _render(key, files, int(page)), key
+            return _render(key, files, int(page))
 
 
 def page_image(root: Path, course: str, assignment: str, number: str, page: int) -> bytes:
@@ -2157,7 +2168,8 @@ def _note_fields(note: dict, res: dict) -> dict:
         "comments": [str(c) for c in note.get("comments") or []],
         "mistakes": [[str(m) for m in ms] for ms in note.get("mistakes") or [] if isinstance(ms, list)],
         "unsure": [bool(u) for u in note.get("unsure") or []],
-        "marks": [{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text", "part", "deduct")}
+        # at: איפה אדם שם את ההערה עצמה (grade_edit), רק כשהוא הזיז אותה
+        "marks": [{**{k: m.get(k) for k in ("page", "x0", "y0", "x1", "y1", "text", "part", "deduct")}, **({"at": m["at"]} if m.get("at") else {})}
                   for m in (note.get("marks") if isinstance(note.get("marks"), list) else []) if isinstance(m, dict)],
         "failed": failed, "reviewKind": "failed" if failed else (kind or ("other" if review else "")),
         "reviewedBy": (note.get("reviewed") or {}).get("by") or "",

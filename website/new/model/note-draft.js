@@ -1,6 +1,7 @@
 // The notes a person is changing on one work, before they are saved: several may wait together, and none is lost quietly.
-// An edit: {key: "m<i>", i, text, deduct, was: {text, deduct, page, part}} of a mark, or a note of my own
-// {key: "new<k>", add: {page, x0..y1}, text, qi, deduct}. Both may carry rm {on, text}, a remark on the rubric.
+// An edit: {key: "m<i>", i, text, deduct, was: {text, deduct, page, part}, box?, at?} of a mark (box: its box was moved
+// here; at: its note was, [] = back to where the system puts it; both in thousandths of the student's page), or a note of my
+// own {key: "new<k>", add: {page, x0..y1}, text, qi, deduct}. Both may carry rm {on, text}, a remark on the rubric.
 import { noteText } from "./review.js";
 
 export function newEdit(sub, i) {
@@ -11,8 +12,9 @@ export function newEdit(sub, i) {
 }
 const wordsChanged = (e) => (e.add ? !!noteText(e.text) : noteText(e.text) !== noteText((e.was || {}).text));
 const remarkTyped = (e) => !!(e.rm && e.rm.on && noteText(e.rm.text));
+export const editMoved = (e) => !!e && !e.add && (!!e.box || e.at !== undefined);
 // something in it would be lost if it closed. A note of my own with no text yet holds nothing
-export const editChanged = (e) => !!e && (wordsChanged(e) || remarkTyped(e) || (!e.add && Number(e.deduct) !== Number((e.was || {}).deduct)));
+export const editChanged = (e) => !!e && (wordsChanged(e) || remarkTyped(e) || editMoved(e) || (!e.add && Number(e.deduct) !== Number((e.was || {}).deduct)));
 
 // what waits to be saved: the notes put aside, and the open one when it changed, in the order they were begun
 export function pendingEdits(kept, open) {
@@ -34,12 +36,13 @@ export function newKey(kept, open) {
   return `new${k}`;
 }
 
+const placeOf = (e) => ({ ...(e.box ? { box: e.box } : {}), ...(e.at !== undefined ? { at: e.at } : {}) });
 // the edits as one draft for reviewBody: {edits: {i: …}, adds: […], feedback}
 export function draftFrom(a, list, feedback) {
   const rubric = (a && a.rubric) || [], edits = {}, adds = [];
   for (const e of list || []) {
     if (e.add) adds.push({ ...e.add, text: e.text, part: rubric[e.qi] ? rubric[e.qi].label : "", deduct: e.deduct });
-    else edits[e.i] = e.remove ? { remove: true } : { text: e.text, deduct: e.deduct };
+    else edits[e.i] = e.remove ? { remove: true } : { text: e.text, deduct: e.deduct, ...placeOf(e) };
   }
   return { edits, adds, feedback };
 }
@@ -64,7 +67,7 @@ export function rebaseEdits(sub, list) {
     const same = marks.map((m, i) => ({ m, i })).filter(({ m }) => Number(m.page) === was.page && String(m.part ?? "") === was.part
       && noteText(m.text) === noteText(was.text));
     if (same.length !== 1) { lost.push(e); continue; }
-    const next = { ...newEdit(sub, same[0].i), text: e.text, deduct: e.deduct, ...(e.rm ? { rm: e.rm } : {}) };
+    const next = { ...newEdit(sub, same[0].i), text: e.text, deduct: e.deduct, ...placeOf(e), ...(e.rm ? { rm: e.rm } : {}) };
     if (editChanged(next)) kept[next.key] = next;
   }
   return { kept, lost };

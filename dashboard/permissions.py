@@ -58,6 +58,8 @@ GET = {
     "/api/new/course-settings": SIGNED,
     "/api/new/regrade": "can:grade",
     "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
+    "/api/new/marked": "sees:works",        # העבודה המסומנת כמו שהסטודנט יקבל אותה, והעמודים שלה (new_marked.py)
+    "/api/new/marked-page": "sees:works",
     "/api/new/material": SIGNED,   # דף התרגילים והפתרון הרשמי של מטלה (קריאה): כמו פרטי המטלה
     "/api/new/course-settings/understand": "can:rubric",  # POST בלבד (GET עונה 404); כמו שמירת הגדרות הקורס
     "/api/new/rubric": SIGNED,     # מצב המחוון של מטלה (dashboard/new_rubric.py): קריאה בלבד, כמו פרטי המטלה
@@ -133,6 +135,8 @@ POST = {
     "/api/new/course-settings": "can:rubric",
     "/api/new/regrade": "can:grade",
     "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון
+    "/api/new/marked": "can:review",        # GET בלבד (POST עונה 404)
+    "/api/new/marked-page": "can:review",
     "/api/new/material": "can:rubric",  # דף תרגילים ופתרון רשמי שהבדיקה קוראת: כמו המחוון והמכוון
     "/api/new/course-settings/understand": "can:rubric",  # Claude קורא את המלל החופשי: מי ששומר את ההגדרות (Task 6c)
     # מנוע המחוון (dashboard/new_rubric.py): בנייה, אישור והערות משנים מה שהבדיקה קוראת, כמו המחוון והמכוון. עד שנכתב להן

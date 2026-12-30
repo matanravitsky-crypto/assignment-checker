@@ -352,7 +352,7 @@ def test_every_address_of_the_new_interface_is_in_the_table():
         found |= set(re.findall(r'"(/api/new/[a-z][a-z/\-]*[a-z])"', Path(module.__file__).read_text(encoding="utf-8")))
     assert {"/api/new/rubric/build", "/api/new/rubric/stop"} <= found
     assert {"/api/new/reviewed", "/api/new/course-settings", "/api/new/regrade", "/api/new/details",
-            "/api/new/course-settings/understand", "/api/new/material", "/api/new/rubric", "/api/new/tex",
+            "/api/new/course-settings/understand", "/api/new/material", "/api/new/marked", "/api/new/rubric", "/api/new/tex",
             "/api/new/rubric/table", "/api/new/rubric/open", "/api/new/rubric/render", "/api/new/rubric/step",
             "/api/new/rubric/approve", "/api/new/rubric/discard", "/api/new/rubric/dilemmas"} <= found
     assert found - set(permissions.GET) == set() and found - set(permissions.POST) == set()

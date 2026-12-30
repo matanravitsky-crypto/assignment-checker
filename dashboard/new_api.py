@@ -11,6 +11,7 @@
 | /api/new/course-settings/understand       | "Claude, מה הבנת?" about the course's free text             | new_understand.py   |
 | /api/new/details                          | the questions, rules and points of an assignment            | new_details.py      |
 | /api/new/material                         | the exercise sheet and the official solution                | new_material.py     |
+| /api/new/marked, /api/new/marked-page     | a graded work as the student gets it (the page: a picture)  | new_marked.py       |
 | /api/new/rubric*, /api/new/tex*           | building a rubric in the site                               | new_rubric.py       |
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, reviewed
 
-from . import actions, folder_view, new_details, new_material, new_rubric, new_rubric_skill, new_understand
+from . import actions, folder_view, new_details, new_marked, new_material, new_rubric, new_rubric_skill, new_understand
 from .new_requests import (ACCEPTED, BAD, CONFLICT, NO_ASSIGNMENT_HERE, NOT_FOUND, NOT_HERE, OK, UNPROCESSABLE, assignment_dir,
                            course_dir_of, err, grading_here, me)
 
@@ -167,6 +168,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
         if path == "/api/new/material":
             a_dir = assignment_dir(root, first("course"), first("assignment"))
             return new_material.view(a_dir), OK
+        if path == "/api/new/marked":   # its pages, /api/new/marked-page, are pictures: web_server sends them
+            return new_marked.info(root, first("course"), first("assignment"), first("number"), ahead=first("ahead") == "1"), OK
     except FileNotFoundError as e:
         return err(str(e), NOT_FOUND)
     except ValueError as e:

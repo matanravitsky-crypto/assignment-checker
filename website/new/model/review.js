@@ -102,7 +102,7 @@ export const stepDeduct = (cur, by, max) => Math.min(Number(max) || 0, Math.max(
 // the same note text with other spaces is the same note (the server compares " ".join(text.split()))
 export const noteText = (t) => String(t ?? "").split(/\s+/).filter(Boolean).join(" ");
 
-// A draft: {base: subSig(sub) when the editing began, edits: {i: {text?, deduct?, remove?}}, adds: [{page, x0..y1, text,
+// A draft: {base: subSig(sub) when the editing began, edits: {i: {text?, deduct?, box?, at?, remove?}}, adds: [{page, x0..y1, text,
 // part, deduct}], feedback?}. What changed in an edit of mark i (nothing: null).
 function editOf(sub, d, i) {
   const e = d && d.edits && d.edits[i], m = (sub.marks || [])[i];
@@ -111,6 +111,8 @@ function editOf(sub, d, i) {
   const out = {};
   if (e.text !== undefined && noteText(e.text) && noteText(e.text) !== noteText(m.text)) out.text = String(e.text).trim();
   if (e.deduct !== undefined && Number(e.deduct) !== deductOf(m)) out.deduct = Number(e.deduct);
+  if (e.box) Object.assign(out, sendBox(e.box));             // the box was moved; at: the note itself was (grade_edit._note_place)
+  if (e.at !== undefined) out.at = e.at;
   return Object.keys(out).length ? out : null;
 }
 const editedIndexes = (sub, d) => Object.keys((d && d.edits) || {}).map(Number).filter((i) => Number.isInteger(i))

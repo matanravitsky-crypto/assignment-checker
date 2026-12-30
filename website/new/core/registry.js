@@ -9,6 +9,7 @@
 //   click, change, input (t, e)            t = the element. Return true when it was yours: nobody after you is asked
 //   submit (form, e), key (e), drag (t, e), drop (t, e)     the same, for a form, a key and a dragged file
 //   leftField (t)                          a field lost the focus
+//   press (t, e), pull (e), letGo (e, kept)     a drag with the mouse or a finger: it begins, moves, and ends (kept: not cancelled)
 //   closeWindow ()                         Escape: close the window or the pick you have open, and return true
 //   cancel ()                              Escape, when no window, pick or menu was open: stop what the page is doing
 //   gate ()                                html shown instead of the whole site (no connection, no name yet), or ""

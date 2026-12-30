@@ -120,7 +120,7 @@ function dropAll() {
 export function placeNote(paper, ev) {
   const W = S.work, A = asg(W.aid), s = curSub(), at = NM.pointAt(paper.getBoundingClientRect(), ev.clientX, ev.clientY);
   if (!s || !at || !canPoints()) return;
-  const { x, y } = at, page = Number(paper.dataset.paper);
+  const x = Math.min(1000, at.x / (Number(paper.dataset.share) || 1)), { y } = at, page = Number(paper.dataset.paper);   // the student's page, without its margin
   const mid = (m) => (Number(m.y0) + Number(m.y1)) / 2;
   const near = (s.marks || []).filter((m) => Number(m.page) === page).sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y))[0];
   park();
@@ -167,8 +167,8 @@ function saveNote() {
 }
 function savedLine(A, s, list) {
   if (list.length > 1) return `${list.length} הערות עודכנו.`;
-  const e = list[0], was = e.add ? 0 : Number(e.was.deduct) || 0;
-  return e.add ? "ההערה שלך נוספה לעבודה." : !NM.noGrade(A) && was !== e.deduct ? `ההורדה שונתה מ-${num(was)} ל-${num(e.deduct)}.` : "ההערה עודכנה.";
+  const e = list[0], was = e.add ? 0 : Number(e.was.deduct) || 0, moved = NM.editMoved(e) && NM.noteText(e.text) === NM.noteText(e.was.text) && was === e.deduct;
+  return moved ? "המקום החדש נשמר." : e.add ? "ההערה שלך נוספה לעבודה." : !NM.noGrade(A) && was !== e.deduct ? `ההורדה שונתה מ-${num(was)} ל-${num(e.deduct)}.` : "ההערה עודכנה.";
 }
 function deleteNote() {
   const W = S.work, A = W && asg(W.aid), s = curSub(), e = W && W.edit;

@@ -70,7 +70,7 @@ test("every button has exactly one owner, and every owner a button", async () =>
 test("every hook a file gives is one the registry describes, and no two files answer for the same page", async () => {
   const { PAGE } = await load("main.js");
   const told = new Set([...FILES["core/registry.js"].matchAll(/^\/\/ {3}(\w[\w, ()]*?)(?: {2,}|$)/gm)].flatMap((m) => m[1].match(/\b[a-z]\w+\b(?! *[),])|\b\w+(?=,|$| \()/gi)));
-  const KNOWN = ["views", "acts", "click", "change", "input", "submit", "key", "drag", "drop", "leftField", "closeWindow", "cancel", "gate", "modal", "beforeDraw",
+  const KNOWN = ["views", "acts", "click", "change", "input", "submit", "key", "drag", "drop", "leftField", "press", "pull", "letGo", "closeWindow", "cancel", "gate", "modal", "beforeDraw",
     "drawn", "frame", "reopen", "start", "loaded", "gone", "moved", "picked", "holds", "unsaved", "saving", "rubricRead"];
   for (const k of KNOWN) assert.ok(told.has(k), `core/registry.js does not describe ${k}`);
   for (const h of PAGE.flat(Infinity)) for (const k of Object.keys(h)) assert.ok(KNOWN.includes(k), `a hook nobody asks for: ${k}`);

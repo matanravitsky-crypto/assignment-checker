@@ -782,6 +782,7 @@ class Mark:
     fixed: bool = False  # אדם קבע את המלבן בבדיקה הידנית (grade_edit, marks): מצויר בדיוק שם, בלי הצמדה לכתב
     note: list | None = None    # where its note was drawn, thousandths of the MARKED page (the release checklist reads it)
     link: str = ""              # how the note is tied to its box: "line", "number" (far, or a line through writing), ""
+    at: list | None = None      # where a person put its note (grade_edit, marks): thousandths of the page itself, x over 1000 in its margin
 
 
 @dataclass
@@ -2443,6 +2444,21 @@ def _number(page: pymupdf.Page, at: pymupdf.Point, n: int, r: float) -> pymupdf.
     return pymupdf.Rect(at.x - r, at.y - r, at.x + r, at.y + r)
 
 
+def _person_spot(mark: Mark, shown: pymupdf.Rect, text: str, size: float) -> pymupdf.Rect | None:
+    """The place a person chose for this note (Mark.at): its top right corner and its width. Its height is the one it had,
+    and 0 (the words changed since) asks for what the text needs. None: no place was chosen."""
+    if not mark.at:
+        return None
+    k = _big(shown)
+    x0, x1 = mark.at[0] / 1000 * shown.width, mark.at[2] / 1000 * shown.width
+    y0, y1 = mark.at[1] / 1000 * shown.height, mark.at[3] / 1000 * shown.height
+    x0 = min(x0, x1 - 40 * k)   # wide enough for a word
+    if y1 - y0 < 1:
+        from . import rtl
+        y1 = y0 + rtl.measure(text, x1 - x0 - NOTE_EDGE * k, size, lh=1.25, labels=True) + 4 * k
+    return pymupdf.Rect(x0, y0, x1, y1)
+
+
 def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, list[pymupdf.Rect]] | None = None,
                  lines: dict[int, list[pymupdf.Rect]] | None = None, inks: dict[int, Ink | None] | None = None, tags: dict | None = None,
                  over: set | None = None, half: set[str] | None = None) -> list[str]:
@@ -2507,7 +2523,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
     if half:
         _line_signs(doc, g, placed, half, taken, inks)
     numbers: dict[int, int] = {}
-    for mark, box in placed:
+    for mark, box in sorted(placed, key=lambda p: not p[0].at):   # the places people chose first: the other notes go round them
         if not mark.text:
             continue
         text = mark.text
@@ -2521,13 +2537,24 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         # מודגש רחב בכ-6%: המקום נמדד בגודל הזה, כדי שההערה לא תוקטן אחר כך
         room = size * (1.06 if style["bold"] else 1)
         band = _part_band(g.places, mark, shown)
-        note = _note_rect(box, shown, text, room, ink, taken.setdefault(mark.page, []), boxes, lines.get(mark.page),
-                          band=band)
+        chosen = _person_spot(mark, shown, text, room)
+        if chosen is not None and chosen.x1 > shown.width + 1 and over is not None:
+            over.add(mark.page)   # a person put it in the margin, which this trial page does not have
+            continue
+        if chosen is not None:
+            chosen = _clamp(chosen, pymupdf.Rect(1, 1, shown.width - 1, shown.height - 1))
+            taken.setdefault(mark.page, [])
+        note = chosen or _note_rect(box, shown, text, room, ink, taken.setdefault(mark.page, []), boxes, lines.get(mark.page),
+                                    band=band)
         taken[mark.page].append(note)
         dark = bool(ink and getattr(ink, "dark", False))
         used: list = []
         html = _html(text, size, "#ff7b7b" if dark else "#d90000", bold=style["bold"])
         ok = _write(page, note, html, archive, backdrop=not dark, used=used)
+        if not ok and chosen is not None:   # its words do not fit where it was put: where the system finds a place for it
+            chosen, note = None, _note_rect(box, shown, text, room, ink, taken[mark.page][:-1], boxes, lines.get(mark.page), band=band)
+            taken[mark.page][-1] = note
+            ok = _write(page, note, html, archive, backdrop=not dark, used=used)
         own = _own_width(shown)
         if not ok and own < shown.width - 1:
             # the clean spot it found is too narrow for a long formula that cannot wrap: the margin this page got for
@@ -2549,10 +2576,10 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
             taken[mark.page][-1] = note = used[-1]
         mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
                                            note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
-        if over is not None and ink is not None and ink.usable and (_covers(ink, note, shown) > NOTE_OVER
-                                                                    or _vgap(note, box) > NOTE_FAR * shown.height
-                                                                    or (band is not None and not _in_band(note, band, 0.5)
-                                                                        and _vgap(note, box) > 0.02 * shown.height)):
+        # a place a person chose stands, whatever is under it
+        if over is not None and chosen is None and ink is not None and ink.usable and (
+                _covers(ink, note, shown) > NOTE_OVER or _vgap(note, box) > NOTE_FAR * shown.height
+                or (band is not None and not _in_band(note, band, 0.5) and _vgap(note, box) > 0.02 * shown.height)):
             # the note covers the student's writing, found room only far from its box, or only in another part's
             # place: a margin at its box's height is clearer (hw5 0632 p2, 9.12: both notes of 7ג sat beside 7א and 7ב)
             over.add(mark.page)
@@ -2955,6 +2982,8 @@ def _rescale(marks: list, shares: dict[int, float], back: bool = False) -> None:
         if k:
             f = 1 / k if back else k
             m.x0, m.x1 = m.x0 * f, m.x1 * f
+            if getattr(m, "at", None):
+                m.at = [m.at[0] * f, m.at[1], m.at[2] * f, m.at[3]]
 
 
 def mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) -> bytes:
@@ -3087,7 +3116,8 @@ def graded_notes(g: Graded, model: str, via: str = "", fingerprint: str = "") ->
             "marks": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text, "part": m.part,
                        "deduct": m.deduct, **({"row": m.row} if m.row else {}),
                        **({"anchor": m.anchor} if m.anchor else {}), **({"fixed": True} if m.fixed else {}),
-                       **({"note": m.note} if m.note else {}), **({"link": m.link} if m.link else {})} for m in g.marks],
+                       **({"note": m.note} if m.note else {}), **({"link": m.link} if m.link else {}),
+                       **({"at": [round(v, 1) for v in m.at]} if m.at else {})} for m in g.marks],
             **({"margins": {str(k): v for k, v in g.margins.items()}} if g.margins else {}),
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
             **({"right_lines": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "part": m.part}

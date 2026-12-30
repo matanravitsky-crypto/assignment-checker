@@ -19,11 +19,13 @@ import { openEdit, placeNote } from "./note.js";
 import { besideHTML, canChange, notesOf, waitingBar } from "./notes.js";
 import { pagesFor, warmAround } from "./pages.js";
 import { saveWork } from "./save.js";
+import { insteadLine, showSwitch, shownMarked, studentHTML } from "./student.js";
 
 export function workView() {
   const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A), bare = NM.noGrade(A);
   const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
-  const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s), pg = pagesFor(A, s.id);
+  const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s);
+  const marked = shownMarked(A, s), pg = marked ? null : pagesFor(A, s.id), n = marked ? (marked.info ? marked.info.n - marked.info.first : 0) : pg ? pg.n : 0;
   const R = S.retry[workKey(A.id, s.id)];  // written only partly: nothing else is changed until it is saved again
   // no points per question yet (failed, never finished): a first grade from the form; the notes wait for it
   const first = !R && NM.firstGrade(A, s);
@@ -55,13 +57,13 @@ export function workView() {
     }).join("")}</div>` : ""}
     <div class="wk-cols">
       <section class="rv-col wk-main">
-        <div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${pg && pg.n ? `${plural(pg.n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
-          <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${lgBtn("wkNotes")}
-          ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && pg && pg.n ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
+        <div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${n ? `${plural(n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
+          <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${first ? "" : showSwitch()}${lgBtn("wkNotes")}
+          ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && n && !(marked && !marked.info.boxes) ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
         ${lgBox("wkNotes")}
-        ${waitingBar(canEdit)}
-        <div class="wk-pages">${besideHTML(A, s, pg, notes, canEdit)}
+        <div class="wk-pages">${marked ? studentHTML(A, s, marked, notes, canEdit) : insteadLine(A, s) + besideHTML(A, s, pg, notes, canEdit)}
           ${historyHTML(A, s)}</div>
+        ${waitingBar(canEdit)}
       </section>
       <aside class="rv-col wk-side">
         <div class="rv-col-head"><div class="rv-col-t"><small>${bare ? "הערות" : "ציון"}</small><h2>${bare ? "מצב הסעיפים" : "הציון של העבודה"}</h2></div><span style="margin-inline-start:auto">${lgBtn(bare ? "wkLevels" : "wkGrade")}</span></div>
@@ -170,6 +172,8 @@ export const hooks = {
     "wk-back": () => backToList(),
     "wk-done": () => { workDone(); },
     "msg-close"() { const W = S.work; if (W) { W.error = ""; W.notice = ""; render(); } },
+    "wk-show"(btn) { S.wkShow = btn.dataset.show; render(); },
+    "fb-go"() { const t = document.querySelector("#wk-fb"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); } },
     "pages-retry"() { const W = S.work; if (W) { delete S.pages[workKey(W.aid, W.id)]; render(); } },
   },
 };

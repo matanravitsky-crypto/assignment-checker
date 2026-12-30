@@ -25,7 +25,8 @@ export {
   resendBody, reviewable, gradedWhen, gradedSig, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody, subSig,
   gradeFor, saveBlock, FIRST_FIRST, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
 } from "./review.js";
-export { newEdit, editChanged, pendingEdits, parkEdit, newKey, draftFrom, badEdit, rebaseEdits, lostWords } from "./note-draft.js";
+export { newEdit, editChanged, editMoved, pendingEdits, parkEdit, newKey, draftFrom, badEdit, rebaseEdits, lostWords } from "./note-draft.js";
+export { markedFrom, workPage, shareOf, toMarked, fromMarked, asList, noteSpot, markBox, moveBox, sizeBox, cropOf } from "./marked.js";
 export { shortLabels, normLabel, questionOf } from "./questions.js";
 export {
   firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero, courseGroups, handedSet,

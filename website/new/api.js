@@ -82,6 +82,10 @@ export const NA = {
   // an <img> asks for it by itself: the session key goes in the address (BodekAuth.withKey)
   pageUrl: ({ course, assignment, number, page, v }) =>
     withKey(`${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`),
+  // the same work as the student gets it: its marked PDF, and where every note stands on it (dashboard/new_marked.py)
+  marked: (o) => call(`api/new/marked?${pagesQuery(o)}${o.ahead ? "&ahead=1" : ""}`),
+  markedUrl: ({ course, assignment, number, page, v }) =>
+    withKey(`${baseUrl()}api/new/marked-page?${pagesQuery({ course, assignment, number })}&page=${page}&v=${v}`),
   review: (body) => post("api/review", body),
   // a file of the shared folder by its path from the data root (a rubric PDF, a file of the official key), as the
   // current site links it (website/app.js rubricFilePanel, officialKeyPanel), with the session key in the address

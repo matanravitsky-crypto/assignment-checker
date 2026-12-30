@@ -43,7 +43,7 @@ MAX_REASON = 1000
 
 
 _BOX_KEYS = {"page", "x0", "y0", "x1", "y1", "text"}
-_MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor", "fixed"}  # since 2026-11-15 a mark also says its part and the points it took
+_MARK_KEYS = _BOX_KEYS | {"part", "deduct", "row", "anchor", "fixed", "at"}  # since 2026-11-15 a mark also says its part and the points it took
 
 
 class ReasonRequired(g_.GradingError):
@@ -136,11 +136,36 @@ class MarkedPdfTarget:
                 # drawn (until 2026-12-20 the save failed here, and such a work could never get a grade)
                 pdf, _ = g_.submission_pdf(edit.files, guard=False)
             out = g_.mark_pdf(pdf, edit.graded, edit.ctx) if pdf else None
+            if out:
+                edit.note = _where_drawn(edit)
         if out:
             marked.parent.mkdir(exist_ok=True)
             tmp = marked.with_suffix(".pdf.tmp")
             tmp.write_bytes(out)
             tmp.replace(marked)
+
+
+def _where_drawn(edit: GradeEdit) -> dict:
+    """The work's note with where every mark's note stands on the PDF just drawn, for the new interface's page (it shows
+    that PDF): `note` and `link` of each mark, `drawn` when its box was fitted to the writing a little off the saved one,
+    `margins`, and `drawn_at` = this edit, so a reader knows the places are the
+    ones of the last save. The drawn marks are the note's own, in their order; one that found no place on its page (its
+    words went to the first page) has none."""
+    drawn, marks = list(edit.graded.marks), []
+    for m in edit.note.get("marks") or []:
+        if isinstance(m, dict) and _BOX_KEYS <= set(m):
+            m = {k: v for k, v in m.items() if k not in ("note", "link", "drawn")}
+            at = next((i for i, d in enumerate(drawn) if (d.page, d.text, d.part) == (m["page"], m["text"], m.get("part", ""))), None)
+            if at is not None:
+                d = drawn[at]
+                box, was = [round(v, 1) for v in (d.x0, d.y0, d.x1, d.y1)], [m["x0"], m["y0"], m["x1"], m["y1"]]
+                moved = any(abs(a - b) > 1 for a, b in zip(box, was))
+                m.update({k: v for k, v in (("note", d.note), ("link", d.link), ("drawn", box if moved else None)) if v})
+                del drawn[:at + 1]
+        marks.append(m)
+    note = {k: v for k, v in edit.note.items() if k != "margins"}
+    margins = {str(k): v for k, v in edit.graded.margins.items()}
+    return {**note, "marks": marks, **({"margins": margins} if margins else {}), "drawn_at": edit.at}
 
 
 @dataclass
@@ -292,7 +317,8 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     """עורכת ציון של עבודה אחת ומעדכנת אותו בכל היעדים (ראו בראש הקובץ). מחזירה {number, grade, from, updated}.
     marks: סימונים שאדם שינה בבדיקה הידנית, `[{"i": מקום הסימון ברשימה, "x0", "y0", "x1", "y1"}]` (אלפיות של העמוד):
     מלבן שהוזז או שגודלו שונה נשמר ב-Grading notes כ-fixed ומצויר ב-PDF המסומן בדיוק שם; עם `"text"` ההערה של הסימון
-    מוחלפת בנוסח של האדם, ועם `"remove": true` הסימון נמחק מהעבודה.
+    מוחלפת בנוסח של האדם, ועם `"remove": true` הסימון נמחק מהעבודה. `"at": [x0, y0, x1, y1]` (אלפיות של עמוד העבודה, x
+    מעל 1000 הוא השוליים): ההערה עצמה תיכתב שם; `[]` מחזיר אותה למקום שהמערכת בוחרת.
     submitted: במטלה שהציון שלה במודל נקבע לפי מה שהוגש (grades.course_policy): לכל סעיף במחוון, האם הוגש, כמו שהאדם
     קבע. ציון הקורס מחושב מחדש לפיו (הכול False: 0, הגשה לא תקינה). בלעדיו ציון הקורס נשאר כמו שהיה."""
     n = g_.number_key(number)
@@ -493,6 +519,14 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = (), p
             if said and said != " ".join(str(old[i].get("text") or "").split()):
                 new[i]["text"] = said
                 changed = True
+        if item.get("at") is not None:
+            at = _note_place(item["at"])
+            if at != (old[i].get("at") or []):
+                new[i].pop("at", None)
+                new[i].update({"at": at} if at else {})
+                changed = True
+        if new[i].get("at") and new[i]["text"] != old[i].get("text"):
+            new[i]["at"] = [*new[i]["at"][:3], new[i]["at"][1]]   # other words need another height (grade._person_spot)
         if deduct is not None and deduct != old[i].get("deduct"):
             new[i]["deduct"] = deduct
             changed = True
@@ -500,6 +534,23 @@ def _move_marks(note: dict, marks: list | None, names: list[str] | tuple = (), p
     if not moved:
         return note, 0
     return {**note, "marks": [m for i, m in enumerate(new) if i not in gone] + added}, moved
+
+
+MAX_AT = 1500.0   # how far right a note may stand: the margin of a page (grade.MARGIN), and some
+
+
+def _note_place(raw) -> list[float]:
+    """Where a person put a note ("at" of a mark): [x0, y0, x1, y1] in thousandths of the page itself, or [] for the
+    place the system chooses. Not valid: GradingError."""
+    if raw == []:
+        return []
+    if not isinstance(raw, list) or len(raw) != 4 or not all(_number(v) for v in raw):
+        raise g_.GradingError("המקום של ההערה לא תקין.")
+    x0, x1 = (round(min(MAX_AT, max(0.0, float(raw[i]))), 1) for i in (0, 2))
+    y0, y1 = (round(min(1000.0, max(0.0, float(raw[i]))), 1) for i in (1, 3))
+    if x1 - x0 < 20 or y1 < y0:
+        raise g_.GradingError("המקום של ההערה לא תקין.")
+    return [x0, y0, x1, y1]
 
 
 def _label(name: str, targets: list[Target] | None) -> str:
