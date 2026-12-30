@@ -23,6 +23,7 @@ SKILLS_DIR: Path | None = None     # where a published skill is installed on thi
 PUBLISH_TRIES = 3                  # the last rename of a build is tried this many times (Windows: an indexer holds the new folder)
 NO_ID = "אי אפשר לפרסם סקיל: למטלה אין מזהה במודל (Moodle id)"
 NOT_APPROVED = "אי אפשר לפרסם סקיל: המחוון עוד לא אושר (הסקיל נבנה באישור)"
+PRACTICE = "אי אפשר לפרסם סקיל ממטלת תרגול: סקיל מותקן אצל כל הצוות"
 NOT_READ = "אי אפשר לפרסם סקיל: קובצי המטלה לא נקראו עכשיו (אולי נכתבים ברגע זה)"
 NOT_DELIVERED = "אי אפשר לפרסם סקיל: עדיין אין מחוון שנמסר (פדגוגי/Rubric.md)"
 
@@ -38,8 +39,11 @@ def is_approved(a_dir: Path) -> bool:
 def can_publish(a_dir: Path) -> str | None:
     """None when the assignment's grading skill can be built, else the Hebrew line that says why not: a Moodle id, a delivered Rubric.md,
     and an APPROVED rubric (spec decision 4: the approval is the delivery and the build)."""
-    if not (grading.read_details(a_dir) or {}).get("id"):
+    details = grading.read_details(a_dir) or {}
+    if not details.get("id"):
         return NO_ID
+    if details.get(paths.PRACTICE_OF):
+        return PRACTICE
     if not (draft.pedagogy_dir(a_dir) / paths.RUBRIC_MD).is_file():
         return NOT_DELIVERED
     if not is_approved(a_dir):

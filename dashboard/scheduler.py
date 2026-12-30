@@ -90,7 +90,7 @@ def scheduled(root: Path) -> list[tuple[str, str, str, date]]:
     for course_dir in folder_view.courses(root):
         for a in folder_view.assignments(course_dir):
             d = a.details()
-            day = due_day(d) if d.get("id") else None
+            day = due_day(d) if d.get("id") and not d.get(paths.PRACTICE_OF) else None
             if day:
                 out.append((paths.course_id(course_dir), a.dir.name, a.title, day))
     return out

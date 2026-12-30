@@ -122,7 +122,7 @@
   const ROUTE_STAGE = { "/pull": "pull", "/grade": "grade", "/return": "ret" };
   const RET_LOCAL_STEPS = STAGES.ret.steps;
   const stepsOf = (stage) => STAGES[stage].steps;
-  const moodleGradingUrl = (A) => `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId || "")}&action=grading`;
+  const moodleGradingUrl = (A) => `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.practiceOf || A.moodleId || "")}&action=grading`;
   // הגשה שעוד לא נמשכה אין לה מזהה מודל, אז אין לאן לקשר
   const moodleLink = (A, cls = "") => A.moodleId ? `<a class="btn secondary ${cls}" href="${moodleGradingUrl(A)}" target="_blank" rel="noopener">פתח את ההגשות במודל</a>` : "";
   // "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading" או "3438636" → "3438636"
