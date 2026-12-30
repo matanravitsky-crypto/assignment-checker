@@ -862,3 +862,11 @@ tr.slot-empty td b { font-weight: 500; }
 
 /* "רק הערות, בלי ציון": a section and its level (.lvl, .rv-levels and .lv are in ../styles.css) */
 .q-rows.real li.by-level { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* "במילים שלך": what the team writes about one assignment (screens/rubric/guidance.js) */
+.rb-guide { margin: 12px 0; }
+.rb-guide textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.rb-flex { gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-weight: 600; font-size: 13.5px; }
+.instr-fold { margin-top: 12px; }
+.instr-fold summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
+.instr-fold summary .muted { font-weight: 400; margin-inline-start: 6px; }

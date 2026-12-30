@@ -13,7 +13,7 @@ import pytest
 from grading import claude_jobs, grade, sample
 from grading.claude_jobs import Job, RoleFailed
 from moodle import atomic, paths
-from rubric import build, dilemmas, draft, edit, pdf, schemas, skill, work
+from rubric import build, dilemmas, draft, edit, pdf, schemas, skill, team_words, work
 from rubric import materials as rule
 from tests.rubric.conftest import LABELS
 
@@ -282,6 +282,20 @@ def test_a_build_with_a_fake_claude(ready, fake_roles, fake_render):
     w = work.folder(MOODLE_ID)
     assert pymupdf.Pixmap(str(w / "inputs" / "sheet" / "page-01.jpg")).n == 1
     assert (w / "agents" / "errors-summary.md").is_file() and (w / "rubric.json").is_file()
+
+
+def test_what_the_team_wrote_about_the_assignment_reaches_every_role(ready, fake_roles, fake_render):
+    words = "דרך נכונה מספיקה, ועל סימון לא מורידים."
+    a = ready(6)
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    assert not [c.role for c in fake_roles.calls if team_words.HEAD in c.prompt]
+    fake_roles.calls.clear()
+    draft.discard(a)
+    _details(a, guidance={"text": words, "level": "", "by": "מתן", "at": "2026-12-30T23:00:00"})
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    # every role but the one that only writes down the official solution
+    assert {c.role for c in fake_roles.calls if words in c.prompt} == {c.role for c in fake_roles.calls} - {"solutions"}
+    assert all(c.prompt.count(words) == 1 for c in fake_roles.calls if c.role != "solutions")
 
 
 def test_without_xelatex_the_draft_is_saved_not_rendered(ready, fake_roles):

@@ -73,6 +73,7 @@ export {
 export {
   IMPORT_ACCEPT, IMPORT_MAX, REIMPORT_LINE, noRound, importCheck, importTokens, importCostLine, importAsk, importRows, importWritesLine,
 } from "./rubric/import.js";
+export { GUIDE_LEVELS, guideDirty, guideBody, guideSaved } from "./rubric/guidance.js";
 export { dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, dilemmaSeen } from "./rubric/dilemmas.js";
 export { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, samplesSeenLine } from "./rubric/samples.js";
 export { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings } from "./rubric/table.js";

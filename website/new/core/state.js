@@ -39,6 +39,7 @@ export const S = {
   // engine.js: the state of the assignment's rubric (GET api/new/rubric), read again every few seconds while a job runs.
   // tb: the table being edited (table.js); imp: the file or text being imported (import.js); y: how many works to build from
   rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },
+  guide: {},                                                // guidance.js: assignment id -> what was typed about it and not saved yet {text?, level?, theirs?}
   dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },   // dilemmas.js: the answer typed in each card, the decision being edited, my own dilemma's form
   sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },       // samples.js: the work open read only, the remark typed under each question, a run seen running
   rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },                               // remarks.js: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round

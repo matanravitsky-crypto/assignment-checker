@@ -55,15 +55,13 @@ export function keyPanel(A) {
         ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את מכוון המרצה מהבדיקה</button>` : ""}
       </div>`}</div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
 }
-// the grading instructions, in this browser under the current site's key (ac:instr.grade): the two sites read each other's
-export function instrPanel() {
+// the general grading instructions of every assignment, in this browser under the current site's key (ac:instr.grade): the two
+// sites read each other's. Folded: what is written about one assignment is its own box (guidance.js)
+function instrHTML() {
   const saved = store.get("instr.grade", null), text = saved != null ? saved : NM.GRADE_INSTR;
-  return panel("הנחיות לבדיקה", `<div class="panel-body">
-      <p class="lead-line">ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המכוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותן, ונשלחות בכל לחיצה על "בדוק".</p>
-      <label class="sr" for="instr-grade">הנחיות לבדיקה</label>
-      <textarea id="instr-grade" data-instr="grade" rows="9" class="instr-text" style="width:100%;box-sizing:border-box">${esc(text)}</textarea>
-      <div class="row-end"><button class="btn ghost small" data-act="instr-reset">החזר לברירת המחדל</button></div></div>`,
-    { end: `<span class="muted" id="saved-grade">${saved != null ? "נשמר בדפדפן הזה" : "ברירת המחדל"}</span>` });
+  return `<details class="instr-fold" data-fold="instr" ${S.folds.instr ? "open" : ""}><summary>הנחיות כלליות לכל המטלות <span class="muted" id="saved-grade">${saved != null ? "נשמר בדפדפן הזה" : "ברירת המחדל"}</span></summary>
+      <textarea id="instr-grade" data-instr="grade" rows="9" class="instr-text" aria-label="הנחיות כלליות לכל המטלות" style="width:100%;box-sizing:border-box">${esc(text)}</textarea>
+      <div class="row-end"><button class="btn ghost small" data-act="instr-reset">החזר לברירת המחדל</button></div></details>`;
 }
 // the model, how many in parallel and the official solution, in this browser under the current site's key (ac:claude)
 export function claudePanel(A) {
@@ -75,7 +73,7 @@ export function claudePanel(A) {
       <div class="field"><label for="c-par">עבודות במקביל</label><input id="c-par" type="number" min="1" max="20" value="${esc(c.parallel)}" data-claude="parallel"></div>
       <div class="switch-row"><div><b id="c-sol-l">לצרף את הפתרון הרשמי</b><small>Claude משווה כל עבודה ל-Official solution.pdf של המטלה, אם יש. ${A.solution ? "למטלה הזו יש." : "למטלה הזו עוד אין."}</small></div>
         <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></div>
-      <p class="hint">נשמר בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותו ("חיבור ל-Claude"), ונשלח בכל לחיצה על "בדוק".</p></div>`);
+      ${instrHTML()}</div>`);
 }
 // "שמור את מכוון המרצה" / "הוצא את מכוון המרצה מהבדיקה": POST api/official-key, as website/app.js saveOfficialKey (the same body,
 // the same question before a removal, the same words after)

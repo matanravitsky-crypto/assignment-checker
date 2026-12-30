@@ -13,7 +13,7 @@ import { rbDo } from "./engine.js";
 
 const savedOf = () => (S.rb.data && S.rb.data.guidance) || { text: "", level: "" };
 const now = (A) => ({ ...savedOf(), ...(S.guide[A.id] || {}) });
-export const guideOpen = (A) => NM.guideDirty(savedOf(), S.guide[A.id]);
+const guideOpen = (A) => NM.guideDirty(savedOf(), S.guide[A.id]);
 const statusHTML = (A) => {
   const g = savedOf(), theirs = S.guide[A.id] && S.guide[A.id].theirs;
   if (theirs) return `<span class="warn-text">${esc(theirs)}</span>`;
