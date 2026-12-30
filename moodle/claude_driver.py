@@ -463,11 +463,11 @@ class ClaudeChromeDriver:
         started = self.clock()
         # stdin closed: a headless run must not wait for input nobody types
         proc = self.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout_s,
-                        cwd=folder, stdin=subprocess.DEVNULL)
+                        cwd=folder, stdin=subprocess.DEVNULL, **claude_code.login_env())
         if again_if_crashed and crashed(proc) and self.clock() - started < CRASH_WINDOW_S:
             self.sleep(CRASH_PAUSE_S)
             proc = self.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout_s,
-                            cwd=folder, stdin=subprocess.DEVNULL)
+                            cwd=folder, stdin=subprocess.DEVNULL, **claude_code.login_env())
         return proc
 
     def upload_zip(self, info: dict, zip_path: Path, expected: int, dry_run: bool,

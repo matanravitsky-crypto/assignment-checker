@@ -16,6 +16,8 @@
     GRADE_CROP                off מכבה את חיתוך השוליים של העמודים (grading/render.py)
     KEEP_DOWNLOADS            on: ההורדה ממודל נשארת במחשב אחרי משיכה שהצליחה (moodle/ingest.py; ברירת מחדל: נמחקת)
     MOODLE_MODEL              המודל של ההורדה וההעלאה דרך כרום (ברירת מחדל moodle/claude_driver.DEFAULT_MODEL)
+    CLAUDE_CODE_OAUTH_TOKEN   מפתח שנתי של Claude Code (`claude setup-token`), רק מי שרוצה, לעצמו: הבדיקה עובדת גם כשההתחברות
+                              נגמרה (moodle/claude_code.py). לא לכרום ולמודל. האתר לא מבקש אותו ולא שומר אותו
     ועוד, ליד מי שקורא אותן: SCHEDULE_* (dashboard/scheduler.py), AUTO_UPDATE ו-UPDATE_CHECK_MINUTES
     (dashboard/updater.py), PUBLIC_STATUS_GIST (dashboard/public_status.py), INSTALL_SKILLS (dashboard/skills.py),
     CLAUDE_UPDATE_WAIT_S (start.bat).

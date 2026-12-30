@@ -75,7 +75,7 @@ python -m dashboard serve
 | `POST /api/moodle/check` | האם Chrome ומודל מוכנים: `{course, assignment}` (ריצה קצרה של Claude) |
 | `GET /api/ready?course=&assignment=` | רשימת המוכנות להעלאה, מהירה: Claude Code מותקן, מחובר, ותוצאת הבדיקה האחרונה של Chrome ומודל (נשמרת 30 דקות) |
 | `POST /api/ready/check` | מריץ את בדיקת Chrome ומודל מחדש: `{course, assignment}` |
-| `POST /api/claude/login` | מתחיל את ההתחברות של Claude Code (`claude auth login`). ההתחברות מסתיימת בכניסה בדפדפן |
+| `POST /api/claude/login` | מתחיל את ההתחברות של Claude Code (`claude auth login`). ההתחברות מסתיימת בכניסה בדפדפן. גם מחדש התחברות שנגמרת בתוך 10 ימים (`claudeEnds` ב-`GET /api/health`) |
 | `POST /api/claude/install` | מתקין את Claude Code במחשב |
 | `POST /api/open` | פותח תיקייה בסייר הקבצים |
 

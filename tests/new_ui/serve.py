@@ -1,6 +1,6 @@
 """Try the new interface (website/new) against the real server, on a made-up folder (tests/new_ui/fake_folder.py).
 
-    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in] [--no-name] [--access ROLE [--course NAME] [--can a,b]] [--moodle PORT] [--comments-only]
+    python -m tests.new_ui.serve [--port 8766] [--claude none|out|in|ending] [--no-name] [--access ROLE [--course NAME] [--can a,b]] [--moodle PORT] [--comments-only]
 
 Builds the folder in a temp dir, in the year/semester layout (2025-2026 and 2026-2027, A/B/C; about a minute: the 24
 works are graded by the real grading code with a fake Claude),
@@ -9,7 +9,8 @@ current site at http://localhost:8766/). Never port 8765, where the real system 
 web_server.serve(): no scheduler, no self-update, no skills, no public board. Nothing here reaches Claude, Chrome,
 Moodle, OneDrive, the desktop or the repo's .env:
   - grading asks a fake Claude (fake_folder.fake_answer, seeded by the work's pages), so "בדוק" grades for real;
-  - `claude` is "not installed" (--claude none, the default), installed but signed out (out) or signed in (in); the
+  - `claude` is "not installed" (--claude none, the default), installed but signed out (out), signed in (in) or signed in
+    with a sign-in that ends in four days (ending); the
     install and the sign-in buttons are fakes that flip it after two polls of GET /api/ready and run nothing;
     every pull and upload answers "not connected", by Claude in Chrome and by a pasted
     script alike: no pull or upload script is built (POST /api/pull {script} or {byScript}, POST /api/upload/start
@@ -48,6 +49,7 @@ import sys
 import tempfile
 import time
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PORT, REAL_PORT = 8766, 8765
@@ -64,11 +66,11 @@ SIGN_IN_PATH = "/test-sign-in"
 # install or sign-in that still runs: [which, polls left], so a page polling /api/ready sees it busy before it ends
 CLAUDE: dict = {"installed": False, "logged_in": False, "pending": None}
 PENDING_POLLS = 2
-STATES = {"none": (False, False), "out": (True, False), "in": (True, True)}
+STATES = {"none": (False, False), "out": (True, False), "in": (True, True), "ending": (True, True)}
 
 
 def set_claude(state: str) -> None:
-    CLAUDE.update(installed=STATES[state][0], logged_in=STATES[state][1], pending=None)
+    CLAUDE.update(installed=STATES[state][0], logged_in=STATES[state][1], pending=None, ending=state == "ending")
 
 
 def isolate(tmp: Path, name: str | None) -> None:
@@ -170,7 +172,9 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
 
     def auth_status(*a, **k):
         if CLAUDE["logged_in"]:
-            return {"logged_in": True, "message": "שרת בדיקה: Claude Code מחובר (מדומה)."}
+            days = 4 if CLAUDE.get("ending") else 30
+            return {"logged_in": True, "message": "שרת בדיקה: Claude Code מחובר (מדומה).",
+                    "ends": (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()}
         return {"logged_in": False, "message": "שרת בדיקה: Claude Code לא מחובר (מדומה)." if CLAUDE["installed"]
                 else "שרת בדיקה: אין כאן Claude Code."}
 
@@ -194,12 +198,27 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
             out["installing" if pend[0] == "install" else "login_running"] = True
         return out
 
+    real_quick_status = actions.quick_status
+
+    def quick_status():
+        """GET /api/health: the click on "Claude" in the side menu asks here, not /api/ready, until the sign-in worked."""
+        pend = CLAUDE["pending"]
+        if pend and pend[0] == "login":
+            pend[1] -= 1
+            if pend[1] <= 0:
+                CLAUDE.update(pend[2], pending=None)
+                actions._drop_status_cache()
+        return real_quick_status()
+
+    actions.quick_status = quick_status
     claude_code.find_claude = find_claude
     claude_driver.find_claude = find_claude
     claude_code.auth_status = auth_status
     claude_driver.auth_status = auth_status
     actions.start_claude_install = lambda: fake_start("install", {"installed": True})
-    actions.start_claude_login = lambda restart=False: fake_start("login", {"logged_in": True})
+    actions.start_claude_login = lambda restart=False: (
+        fake_start("login", {"logged_in": True, "ending": False}) if CLAUDE["installed"]
+        else {"started": False, "running": False, "message": claude_driver.NOT_INSTALLED})
     actions.readiness = readiness
     claude_driver.ClaudeChromeDriver = not_connected
     claude_driver.open_chrome = lambda *a, **k: False

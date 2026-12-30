@@ -6,9 +6,11 @@ runs) both use it, so grading can go out to a skill without the Moodle driver. P
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 AUTH_TIMEOUT_S = 30
@@ -17,6 +19,13 @@ STDERR_MAX = 200
 NOT_LOGGED_IN = "Claude Code לא מחובר במחשב הזה. מריצים פעם אחת: claude auth login"
 NOT_INSTALLED = "Claude Code לא מותקן במחשב הזה (הפקודה claude לא נמצאה)."
 UNEXPECTED = "תשובה לא צפויה מ-Claude Code: אי אפשר לקרוא את התוצאה."
+# A sign-in ends 30 days after it was made, however much it is used (code.claude.com/docs, "Check when a stored login ends").
+# Claude Code itself says "between" two dates three days apart, so the first of them is the one people see.
+ENDS_MARGIN = timedelta(days=3)
+ENDS_SOON = timedelta(days=10)
+# A year-long key that a person made with `claude setup-token` and wrote in their own .env. Claude Code reads it by itself.
+# It is good for grading only: Claude in Chrome refuses it, so everything about Chrome runs without it (`login_env`).
+YEAR_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 AUTH_PROBLEM = re.compile(r"authenticat|oauth|not logged in|/login|invalid api key", re.IGNORECASE)
 
 
@@ -99,18 +108,42 @@ def failure_message(error: Exception, timeout_s: float) -> str:
     return f"Claude Code לא הצליח לרוץ ({type(error).__name__})."
 
 
+def has_year_key() -> bool:
+    """Did the person of this computer set a year-long key (YEAR_KEY)? Only yes or no: the key itself is never read here."""
+    return bool((os.environ.get(YEAR_KEY) or "").strip())
+
+
+def login_env() -> dict:
+    """Extra arguments for a process that needs the person's own sign-in: the environment without the year-long key.
+    Empty when there is no such key, so nothing changes for whoever has none."""
+    if YEAR_KEY not in os.environ:
+        return {}
+    return {"env": {k: v for k, v in os.environ.items() if k != YEAR_KEY}}
+
+
+def ends_soon(status: dict | None, now: datetime | None = None) -> str | None:
+    """The day (ISO) the sign-in may end, when it is close enough to renew now. None: far, unknown or signed out."""
+    try:
+        ends = datetime.fromisoformat(str((status or {}).get("ends") or "").replace("Z", "+00:00"))
+        first: date = (ends - ENDS_MARGIN).date()
+        return first.isoformat() if ends - (now or datetime.now(timezone.utc)) <= ENDS_SOON else None
+    except (ValueError, TypeError):
+        return None
+
+
 def auth_status(run=subprocess.run, claude: str | None = None) -> dict:
     """Is Claude Code logged in on this computer? {"logged_in": bool, "message": str}. Never raises.
 
     `claude auth status --json` prints {"loggedIn": ..., ...} (and exits non-zero when logged out). Nothing of
-    that output is passed on but the yes or no: it holds the account's details.
+    that output is passed on but the yes or no, and when the sign-in ends ("ends", only if Claude Code says): it
+    holds the account's details. The year-long key does not count: this is about the person's own sign-in.
     """
     claude = claude or find_claude()
     if not claude:
         return {"logged_in": False, "message": NOT_INSTALLED}
     try:
         proc = run([claude, "auth", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
-                   timeout=AUTH_TIMEOUT_S, stdin=subprocess.DEVNULL)
+                   timeout=AUTH_TIMEOUT_S, stdin=subprocess.DEVNULL, **login_env())
         data = json.loads(proc.stdout or "")
     except FileNotFoundError:
         return {"logged_in": False, "message": NOT_INSTALLED}
@@ -119,5 +152,6 @@ def auth_status(run=subprocess.run, claude: str | None = None) -> dict:
     if not isinstance(data, dict) or "loggedIn" not in data:
         return {"logged_in": False, "message": "לא הצלחנו לבדוק אם Claude Code מחובר."}
     if data["loggedIn"] is True:
-        return {"logged_in": True, "message": "Claude Code מחובר."}
+        ends = data.get("loginExpiresAt")
+        return {"logged_in": True, "message": "Claude Code מחובר."} | ({"ends": ends} if isinstance(ends, str) else {})
     return {"logged_in": False, "message": NOT_LOGGED_IN}

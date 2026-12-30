@@ -469,6 +469,13 @@ CLI: `python -m moodle send <id> [--dry-run] [--yes]` (files only) and `send-gra
   Chrome, run `claude auth login` (or use the site's readiness button), and sign in in the browser; the browser
   callback completes the login. Pasting the code into the terminal did not work, neither in the Claude desktop app's
   terminal nor in Windows Terminal.
+- **That sign-in ends 30 days after it was made**, however much it is used, on every computer (code.claude.com/docs,
+  Authentication). From 10 days before, `GET /api/health` has `claudeEnds` (the day) and "Claude" in the side menu of both
+  sites says "לחדש עד 26.1"; signed out, it says "לחיצה מחברת". One click there opens Claude's page, the person presses
+  Authorize, and it holds for 30 more days. A person may instead put a year-long key of their own
+  (`claude setup-token`) in their own `.env` as `CLAUDE_CODE_OAUTH_TOKEN`: the grading then works also when the sign-in
+  ended, and the site stops reminding them to renew. Claude in Chrome refuses that key, so its runs never see it (`claude_code.login_env`). The site never asks for
+  that key, shows it or saves it: Anthropic's terms forbid an app to collect or store people's Claude sign-ins.
 - **The run's folder.** Each upload run starts in a fresh temp folder outside OneDrive (`tempfile.mkdtemp`) that holds
   only a copy of the ZIP, checked against the batch's sha256. That folder is the run's working folder and its only
   `--add-dir`, and it is deleted afterwards. The run never starts in the shared upload folder: anyone on the team

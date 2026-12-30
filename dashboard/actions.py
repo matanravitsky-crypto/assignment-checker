@@ -40,7 +40,7 @@ import pymupdf
 from copying import check as copying
 from grading import grade as grading, grade_edit
 from moodle import moodle_verify, schema
-from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_driver, console_script, grades as moodle_grades, pull_check,
+from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_code, claude_driver, console_script, grades as moodle_grades, pull_check,
                     ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, new_folders, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
@@ -1589,7 +1589,8 @@ class _Background:
                     return False
                 self.stop()
             # stdin סגור, והפלט לא נשמר: ההתחברות נעשית בדפדפן, והתהליך נגמר לבד כשהיא הסתיימה
-            self.proc = proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.proc = proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                       stderr=subprocess.DEVNULL, **claude_code.login_env())
             self.ended_seen = False
             self.timer = threading.Timer(self.minutes * 60, self._kill, args=(proc,))
             self.timer.daemon = True
@@ -1664,14 +1665,25 @@ def quick_via() -> str | None:
     if cfg.claude_key():
         return "api"
     st = quick_status()
-    return "code" if st and st.get("logged_in") else None
+    return "code" if (st and st.get("logged_in")) or _year_key() else None
+
+
+def _year_key() -> bool:
+    """מפתח שנתי של Claude ב-.env של המחשב הזה: הבדיקה עובדת איתו גם כשההתחברות נגמרה. כרום ומודל לא."""
+    return claude_code.has_year_key() and claude_driver.find_claude() is not None
+
+
+def claude_ends_soon() -> str | None:
+    """היום (ISO) שבו ההתחברות ל-Claude עומדת להיגמר, כשהוא קרוב (claude_code.ends_soon). בלי לחכות לבדיקה.
+    למי שיש מפתח משלו (שנתי או API) אין מה להזכיר: הבדיקה לא תלויה בהתחברות."""
+    return None if cfg.claude_key() or _year_key() else claude_code.ends_soon(quick_status())
 
 
 def grading_via() -> str | None:
     """איך הבדיקה מדברת עם Claude: "api" (יש ANTHROPIC_API_KEY), "code" (Claude Code מחובר במחשב, grading/claude_cli.py), או None."""
     if cfg.claude_key():
         return "api"
-    return "code" if moodle_status()["logged_in"] else None
+    return "code" if _year_key() or moodle_status()["logged_in"] else None
 
 
 def _drop_status_cache() -> None:
@@ -1781,7 +1793,8 @@ def start_claude_login(restart: bool = False) -> dict:
     claude = claude_driver.find_claude()
     if not claude:
         return {"started": False, "running": False, "message": claude_driver.NOT_INSTALLED}
-    if claude_driver.auth_status()["logged_in"]:  # בלי התחברות מיותרת (ובלי להרוג התחברות שכבר הצליחה)
+    status = claude_driver.auth_status()
+    if status["logged_in"] and not claude_code.ends_soon(status):  # בלי התחברות מיותרת (ובלי להרוג התחברות שכבר הצליחה)
         _moodle_cache = None
         return {"started": False, "running": _login.running(), "message": "כבר מחובר ל-Claude."}
     try:

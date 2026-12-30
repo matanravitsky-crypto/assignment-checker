@@ -70,7 +70,7 @@ def log_usage(stdout: str, model: str, purpose: str = "grade") -> None:
 
 def available() -> bool:
     """Claude Code מותקן ומחובר במחשב הזה."""
-    return claude_code.find_claude() is not None and claude_code.auth_status()["logged_in"] is True
+    return claude_code.find_claude() is not None and (claude_code.has_year_key() or claude_code.auth_status()["logged_in"] is True)
 
 
 def system_text(req: dict) -> str:

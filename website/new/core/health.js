@@ -1,7 +1,9 @@
 // What the system on this computer can do (GET api/health): S.health.
 import { NA } from "../api.js";
 import { render } from "./router.js";
+import { ICON } from "./icons.js";
 import { S } from "./state.js";
+import { toast } from "./toast.js";
 
 // GET api/health, once (and again from "לנסות שוב"): pullByScript / uploadByScript say the system here pulls and
 // uploads by a pasted script. null while it is asked
@@ -28,7 +30,31 @@ function followHealth() {
   }, S.health && S.health.checking ? 2500 : 15000);
 }
 
+// Signs in to Claude Code, or renews a sign-in that ends soon: the system opens Claude's page in the browser, the person
+// presses Authorize there, and this asks every 3 seconds (up to 5 minutes) until it worked
+const needsClaude = () => !S.health || !S.health.claude || !!S.health.claudeEnds;
+async function renewClaude() {
+  try {
+    const r = await NA.claudeLogin(true);
+    if (!r.started && !r.running) {  // e.g. Claude Code isn't installed: the grading page has the install
+      toast(r.message, ICON.warn);
+      if (!S.health || !S.health.claude) location.hash = "#grade";
+      return;
+    }
+    toast("נפתח דף של Claude בדפדפן. נכנסים עם החשבון שיש בו מנוי ולוחצים Authorize");
+    for (let i = 0; i < 100 && needsClaude(); i += 1) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      const h = await NA.health().catch(() => null);
+      if (h) S.health = h;
+    }
+    if (!needsClaude()) toast("Claude מחובר");
+    render();
+  } catch (e) { toast(e.message, ICON.warn); }
+}
+
 export const hooks = {
   loaded: () => { healthOf(); },
-  acts: { "health-retry"() { S.healthErr = null; render(); } },
+  acts: {
+    "claude-renew"(btn, e) { if (e && e.preventDefault) e.preventDefault(); renewClaude(); },
+    "health-retry"() { S.healthErr = null; render(); } },
 };

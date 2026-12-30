@@ -33,11 +33,18 @@ export function renderNav() {
     : `<span class="avatar">${esc(initials(name))}</span><span class="me-text"><b>${esc(NM.greeting(name))}</b><small>בודק/ת תרגילים</small></span>
     <button type="button" class="link" data-act="rename">שינוי שם</button>`;
   const s = S.state || {};
-  const conn = (ok, label, text, href = "../#/") => `<a class="conn ${ok ? "ok" : ""}" href="${href}"><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
+  const conn = (ok, label, text, href = "../#/", renew = false) => `<a class="conn ${ok ? "ok" : ""}" href="${href}"${renew ? ' data-act="claude-renew"' : ""}><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
   $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
-    ${conn(!!NM.claudeVia(s, S.health), "Claude", NM.claudeVia(s, S.health) ? "מחובר" : S.health && !S.health.checking ? "לא מחובר במחשב הזה" : "בודק…", "#grade")}
+    ${claudeRow(conn, !!NM.claudeVia(s, S.health))}
     <a class="conn cap" href="../#/"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
     <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../#/">באתר הנוכחי</a>.</p>`;
+}
+// Claude: signed out, or its sign-in ends soon (claudeEnds: 30 days after it was made) - a click opens Claude's own page
+function claudeRow(conn, on) {
+  const h = S.health, ends = on && h && h.claudeEnds;
+  if (ends) return conn(false, "Claude", `לחדש עד ${ends.slice(8, 10)}.${ends.slice(5, 7)}`, "#grade", true);
+  if (on) return conn(true, "Claude", "מחובר", "#grade");
+  return h && !h.checking ? conn(false, "Claude", "לחיצה מחברת", "#grade", true) : conn(false, "Claude", "בודק…", "#grade");
 }
 // התפריט בצד סגור תמיד, ונפתח רק בכפתור שלושת הקווים שלמעלה
 export function menu(open) {
