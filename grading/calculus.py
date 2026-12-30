@@ -3,8 +3,10 @@
 What the lecturer and the team asked for (December 2026), and what differs from every other assignment:
 - The sign of a section stands at its final answer: ✓, ✗, or half a ✓ (a ✓ with a line across it) when a right solution
   misses something, or only its last line is wrong.
-- A note is written beside its box when there is clean paper for it, and in a margin with a number when there is none:
-  never on the student's writing. Boxes never lie on each other.
+- A note is written on the work itself when there is clean paper for it near its box, with a number where boxes stand close
+  together. Where it is too crowded it goes to a margin, with a number. Never on the student's writing. Boxes never lie on
+  each other.
+- Every page is as wide as the first one (_even_pages).
 - "טוב מאוד" beside steps done right, only where nothing near it is wrong.
 - The first page lists the sections with their signs, and one line with the recommendation for Moodle. No points.
 grade.py comes here only when ctx.sheet is set; nothing here runs for another assignment."""
@@ -107,7 +109,41 @@ def _dark(page: pymupdf.Page, ink: "Ink | None", r: pymupdf.Rect) -> bool:
     return known[key]
 
 
-TOUCH, CLOSE = 12, 45   # points: two boxes this near each other, or three this near, get numbers and never notes beside them
+TOUCH, CLOSE = 12, 45   # points: two boxes this near each other, or three this near, get numbers
+
+
+NUMBER_R, NUMBER_COLUMN = 6.5, 18   # points: a number's circle, and the room it takes at the right of a note on the work
+
+
+EDGE_REACH, EDGE_THICK = 13, 3   # thousandths of the page: how far an edge may move, and the strip that is looked at
+
+
+def _off_the_writing(box: pymupdf.Rect, ink: "Ink | None", shown: pymupdf.Rect) -> pymupdf.Rect:
+    """The box with each edge that runs through writing moved to the emptiest place near it, usually the space between two
+    lines (Noa, 2026-12-30, 0045: a box around one line of a dense solution was drawn through the lines above and below it).
+    An edge on clean paper stays where it is, and the box keeps most of its height and width."""
+    if ink is None or not ink.usable:
+        return box
+    fx, fy = 1000 / shown.width, 1000 / shown.height
+    e = [box.x0 * fx, box.y0 * fy, box.x1 * fx, box.y1 * fy]
+    first, least = list(e), [0.65 * (e[2] - e[0]), 0.65 * (e[3] - e[1])]
+
+    def crossed(side: int, at: float) -> int:
+        a, b = at - EDGE_THICK / 2, at + EDGE_THICK / 2
+        return ink.count(e[0], a, e[2], b) if side % 2 else ink.count(a, e[1], b, e[3])
+    for side in (1, 3, 0, 2):   # top, bottom, left, right
+        was = e[side]
+        if crossed(side, was) <= 3:
+            continue
+        best = (crossed(side, was), was)
+        for step in range(1, 2 * EDGE_REACH + 1):
+            for at in (was - step / 2, was + step / 2):
+                other = e[(side + 2) % 4]
+                if 2 <= at <= 998 and abs(other - at) >= least[side % 2]:
+                    out = at < was if side < 2 else at > was   # outwards it would take in a line that is not its own
+                    best = min(best, (crossed(side, at) + step / 2 * (2 if out else 1), at))
+        e[side] = best[1]
+    return box if e == first else pymupdf.Rect(e[0] / fx, e[1] / fy, e[2] / fx, e[3] / fy)
 
 
 def _untangle(placed: list, doc: pymupdf.Document, inks: dict[int, Ink | None]) -> list:
@@ -185,7 +221,7 @@ def _untangle(placed: list, doc: pymupdf.Document, inks: dict[int, Ink | None]) 
 
 def _crowded(here: list, s: float) -> set[int]:
     """Of one page's marks (mark, box): which stand so close together that a note beside its box could be read as
-    another's. id(mark) of each; all of them are written in the margin, in order, with numbers."""
+    another's. id(mark) of each; all of them get numbers, in order."""
     here, out = [(m, b) for m, b in here if m.text], set()
     for near, least in ((TOUCH * s, 2), (CLOSE * s, 3)):
         left = list(range(len(here)))
@@ -218,7 +254,7 @@ def _reading_order(here: list) -> list:
 def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, list[pymupdf.Rect]] | None = None,
                  lines: dict[int, list[pymupdf.Rect]] | None = None, inks: dict[int, Ink | None] | None = None, tags: dict | None = None,
                  over: set | None = None, sizes: dict[int, float] | None = None,
-                 inline: dict[int, pymupdf.Rect] | None = None, choose: bool = False) -> list[str]:
+                 inline: dict[int, tuple[pymupdf.Rect, bool]] | None = None, choose: bool = False) -> list[str]:
     """מצייר את הסימונים: מצמיד כל מלבן לכתב היד, וכותב את ההערה במקום פנוי. משנה את g.marks למה שצויר באמת
     (מלבנים מוצמדים, בלי סימונים שאין להם כתב בסביבה). מחזיר את ההערות שלא היה להן איפה להיצמד.
     קודם מוצמדים כל המלבנים, ורק אז נכתבות ההערות: הערה לא מכסה מלבן אדום של טעות אחרת, ולא חוצה קו הפרדה (lines)."""
@@ -260,6 +296,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         origin[id(mark)] = i
         placed.append((mark, pymupdf.Rect(mark.x0 / 1000 * shown.width, mark.y0 / 1000 * shown.height,
                                           mark.x1 / 1000 * shown.width, mark.y1 / 1000 * shown.height)))
+    placed = [(m, b if m.fixed or m.row == "K.5" else _off_the_writing(b, inks.get(m.page), doc[m.page - 1].rect)) for m, b in placed]
     placed = _untangle(placed, doc, inks)
     drawn: list[tuple[int, pymupdf.Rect]] = []
     for mark, box in placed:
@@ -310,12 +347,15 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
     if choose:   # the trial drawing (_inline_plan): where on the work itself each note has clean paper
         _choose_inline(doc, placed, origin, taken, inks, hand, inline)
         return []
-    for mark, box in placed:   # the notes written on the work itself, beside their boxes
-        note = inline.get(origin[id(mark)])
+    on_page: dict[int, pymupdf.Rect] = {}   # the notes on the work itself that carry a number: id(mark) -> the text's place
+    for mark, box in placed:   # the notes written on the work itself
+        note, numbered = inline.get(origin[id(mark)]) or (None, False)
         if note is None or not mark.text:
             continue
         page = doc[mark.page - 1]
         shown, scale, used = page.rect, page_scale(page.rect), []
+        if numbered:
+            note = pymupdf.Rect(note.x0, note.y0, note.x1 - NUMBER_COLUMN * scale, note.y1)
         if _dark(page, inks.get(mark.page), note):   # red on a black page can't be read: the note gets white paper of its own
             page.draw_rect((note + (-3 * scale, -2 * scale, 2 * scale, 2 * scale)) * page.derotation_matrix, color=None, fill=(1, 1, 1),
                            fill_opacity=0.94, overlay=True)
@@ -326,20 +366,24 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
                                            note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
         taken.setdefault(mark.page, []).append(note)
-        if _gap(note, box) > INLINE_NEAR * scale:
+        if numbered:
+            on_page[id(mark)] = note
+        elif _gap(note, box) > INLINE_NEAR * scale:
             a, b = _link(note, box)
             m_ = page.derotation_matrix
             page.draw_line(a * m_, b * m_, color=RED, width=1.0 * scale, stroke_opacity=0.85, overlay=True)
             mark.link = "line"
     in_margin = [(m, b) for m, b in placed if m.text and origin[id(m)] not in inline]
-    for n in sorted({m.page for m, _ in in_margin}):
+    with_number = [(m, b) for m, b in placed if id(m) in on_page or any(m is o for o, _ in in_margin)]
+    for n in sorted({m.page for m, _ in with_number}):
         page = doc[n - 1]
         shown = page.rect
         own, k = _own_width(shown), _big(shown)
-        scale, r = page_scale(shown), 6.5 * page_scale(shown)
+        scale, r = page_scale(shown), NUMBER_R * page_scale(shown)
         ink = inks.get(n)
         size = (sizes or {}).get(n, NOTE_SIZE * scale)
-        here = _reading_order([(m, b) for m, b in in_margin if m.page == n])
+        ordered = _reading_order([(m, b) for m, b in with_number if m.page == n])
+        here = [(m, b) for m, b in ordered if id(m) not in on_page]
         x0, x1 = own + 10 * scale, shown.width - 2 * r - 8 * scale
         tall = [rtl.measure(m.text, x1 - x0 - NOTE_EDGE * k, size, lh=1.25, labels=True) + 6 * k for m, _ in here]
         gap = 8 * scale
@@ -350,15 +394,22 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         for i in range(len(here) - 1, -1, -1):   # and up again from the page's foot when they ran past it
             tops[i] = min(tops[i], foot - tall[i])
             foot = tops[i] - gap
-        for i, ((mark, box), top, h) in enumerate(zip(here, tops, tall), 1):
-            used: list = []
-            rect = pymupdf.Rect(x0, max(top, 2), x1, max(top, 2) + h)
-            if not _write(page, rect, _html(mark.text, size, "#d90000"), archive, backdrop=False, used=used):
-                unplaced.append(f"עמוד {mark.page}: {mark.text}")
-                continue
-            note = used[-1] if used else rect
-            mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
-                                               note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
+        place = {id(m): (max(top, 2), h) for (m, _), top, h in zip(here, tops, tall)}
+        for i, (mark, box) in enumerate(ordered, 1):   # one row of numbers for the page, on the work and in its margin
+            note = on_page.get(id(mark))
+            if note is None:
+                used: list = []
+                top, h = place[id(mark)]
+                rect = pymupdf.Rect(x0, top, x1, top + h)
+                if not _write(page, rect, _html(mark.text, size, "#d90000"), archive, backdrop=False, used=used):
+                    unplaced.append(f"עמוד {mark.page}: {mark.text}")
+                    continue
+                note = used[-1] if used else rect
+                mark.note = [round(v, 1) for v in (note.x0 / shown.width * 1000, note.y0 / shown.height * 1000,
+                                                   note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
+                at = pymupdf.Point(x1 + r + 3 * scale, note.y0 + r)
+            else:
+                at = pymupdf.Point(note.x1 + r + 3 * scale, note.y0 + r)
             # the box and its note carry the same number: by a corner of the box, on empty paper
             # first on the box's own edge, where it can't be read as the box beside it
             corners = [pymupdf.Point(x, y) for y in (box.y0, box.y1) for x in (box.x0, box.x1, box.x0 + box.width / 2)] + [
@@ -382,7 +433,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
                         + (0.5 if near is not None and near < _gap(q, box) + r else 0.0))
             free = [c for c in corners if busy(c) < 0.005]
             spot = _number(page, free[0] if free else min(corners, key=busy), i, r)
-            spot2 = _number(page, pymupdf.Point(x1 + r + 3 * scale, note.y0 + r), i, r)
+            spot2 = _number(page, at, i, r)
             taken.setdefault(n, []).extend([note, spot, spot2])
             mark.link = "number"
     g.marks = [m for m, _ in placed]
@@ -694,10 +745,11 @@ INLINE_LINES = 6     # a longer note is too much text for the page: the margin
 INLINE_PAGE = 13     # and so are more lines than this on one page (the longest notes go to the margin first)
 
 
-def _choose_inline(doc, placed, origin, taken, inks, hand: float, out: dict[int, pymupdf.Rect]) -> None:
-    """The team, 29.12: a note is written on the work itself, beside its box, when there is clean paper for it; only
-    one that would touch the writing, or make the page crowded with text, goes to the margin. Fills out: the mark's
-    index -> the note's rectangle, in points of the page itself."""
+def _choose_inline(doc, placed, origin, taken, inks, hand: float, out: dict[int, tuple[pymupdf.Rect, bool]]) -> None:
+    """A note is written on the work itself when there is clean paper for it near its box (the team, 29.12), also where boxes
+    stand close together: there it gets a number, which its box carries too (Noa, 30.12, 0045). A note with no clean paper near its box, or
+    one that would make the page crowded with text, goes to the margin. Fills out: the mark's index -> (the note's rectangle in
+    points of the page, with its number's column at the right when it has one; whether it has a number)."""
     for n in sorted({m.page for m, _ in placed if m.text}):
         shown, ink = doc[n - 1].rect, _page_ink(doc, inks, n)
         if ink is None or not ink.usable:
@@ -707,7 +759,8 @@ def _choose_inline(doc, placed, origin, taken, inks, hand: float, out: dict[int,
         line_h, pad = size * 1.25, 6 * s
         here = sorted(((m, b) for m, b in placed if m.page == n), key=lambda t: t[1].y0)
         boxes = [b for _, b in here]
-        got: list[tuple[float, int, pymupdf.Rect]] = []
+        got: list[tuple[int, pymupdf.Rect, bool]] = []
+        to_number: list[tuple[Mark, pymupdf.Rect]] = []   # they get a number
         together = _crowded(here, s)
 
         def clean(r: pymupdf.Rect) -> bool:
@@ -717,9 +770,12 @@ def _choose_inline(doc, placed, origin, taken, inks, hand: float, out: dict[int,
             return ink.density(*norm) < 0.0015 and ink.peak(*norm) < 0.006 and ink.pasted(*norm) < 0.02
 
         for mark, box in here:
-            if not mark.text or id(mark) in together:
+            if not mark.text:
                 continue
-            busy = [b for b in boxes if b is not box] + list(taken.get(n, [])) + [r for _, _, r in got]
+            if id(mark) in together:
+                to_number.append((mark, box))
+                continue
+            busy = [b for b in boxes if b is not box] + list(taken.get(n, [])) + [r for _, r, _ in got]
             cands = []
             for want in (300, 230, 170, 130):
                 full = min(want * s, shown.width * 0.6)
@@ -749,16 +805,42 @@ def _choose_inline(doc, placed, origin, taken, inks, hand: float, out: dict[int,
                     a, b = _link(r, box)
                     if _line_ink(ink, a, b, shown) > 0.004 or any(_hits(a, b, t) for t in busy):
                         continue
-                got.append((r.height, origin[id(mark)], r))
+                got.append((origin[id(mark)], r, False))
                 break
-        while got and sum(h for h, _, _ in got) > INLINE_PAGE * line_h:
-            got.remove(max(got, key=lambda t: t[0]))
-        out.update({i: r for _, i, r in got})
+            else:
+                to_number.append((mark, box))
+        column = NUMBER_COLUMN * s
+        for mark, box in sorted(to_number, key=lambda t: -len(t[0].text)):   # the longest first: it has the fewest places
+            busy = boxes + list(taken.get(n, [])) + [r for _, r, _ in got]
+            best = None
+            for want in (360, 300, 230, 170, 130):
+                full = min(want * s, shown.width * 0.6)
+                lay = rtl.balance(mark.text, full - NOTE_EDGE * k, size, math=True, labels=True)
+                w = max(lay.widths, default=0) * size + NOTE_EDGE * k + 4 + column
+                h = max(rtl.height(lay, size, 1.25) + 4 * k, 2 * NUMBER_R * s)
+                if h > INLINE_LINES * line_h:
+                    continue
+                y = max(box.y0 - h - INLINE_REACH * s, 7 * s)
+                while y <= min(box.y1 + INLINE_REACH * s, shown.height - 7 * s - h):
+                    x = max(box.x0 - w - INLINE_REACH * s, 7 * s)
+                    while x <= min(box.x1 + INLINE_REACH * s, shown.width - 7 * s - w):
+                        r = pymupdf.Rect(x, y, x + w, y + h)
+                        cost = _gap(r, box) + 2 * _vgap(r, box) + 0.05 * h
+                        if _gap(r, box) <= INLINE_REACH * s and (best is None or cost < best[0]) and clean(r) and \
+                                not any((r + (-pad, -pad, pad, pad)).intersects(t) for t in busy):
+                            best = (cost, r)
+                        x += 6 * s
+                    y += 5 * s
+            if best:
+                got.append((origin[id(mark)], best[1], True))
+        while got and sum(r.height for _, r, _ in got) > INLINE_PAGE * line_h:
+            got.remove(max(got, key=lambda t: t[1].height))
+        out.update({i: (r, numbered) for i, r, numbered in got})
 
 
-def _inline_plan(pdf: bytes, g: Graded, ctx: Context, archive) -> dict[int, pymupdf.Rect]:
+def _inline_plan(pdf: bytes, g: Graded, ctx: Context, archive) -> dict[int, tuple[pymupdf.Rect, bool]]:
     """The notes that have clean paper on the work itself (_choose_inline), from a trial drawing on a copy."""
-    out: dict[int, pymupdf.Rect] = {}
+    out: dict[int, tuple[pymupdf.Rect, bool]] = {}
     trial = copy.deepcopy(g)
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         inks: dict[int, Ink | None] = {}
@@ -794,6 +876,48 @@ def _margin_edges(scale: float) -> float:
     return 34 * scale   # the number's column at the right, and the space at the left
 
 
+PAGE_WIDTH = 595.0   # A4, like the first page
+
+
+def _same_look(a: pymupdf.Page, b: pymupdf.Page) -> bool:
+    """Whether two pages show the same thing, whatever their size in points: by small blocks, since a photo drawn at two
+    sizes never has quite the same pixels (0045, page 4), and a stroke that is gone changes its block a lot."""
+    import numpy as np
+    got = []
+    for p in (a, b):
+        pix = p.get_pixmap(matrix=pymupdf.Matrix(300 / p.rect.width, 300 / p.rect.width), colorspace=pymupdf.csGRAY, alpha=False)
+        got.append(np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width].astype(int))
+    if abs(got[0].shape[0] - got[1].shape[0]) > 2:
+        return False
+    h, w = min(x.shape[0] for x in got) // 8, min(x.shape[1] for x in got) // 8
+    a, b = (x[:h * 8, :w * 8].reshape(h, 8, w, 8).mean(axis=(1, 3)) for x in got)
+    return not h or not w or float(np.abs(a - b).max()) < 20
+
+
+def _even_pages(pdf: bytes) -> bytes:
+    """Every page of the work as wide as an A4 page (Noa, 2026-12-30, 0045: a photo's page is as many points wide as the
+    photo has pixels, 2,030 beside a first page of 595, so the pages jumped in size). Only the size in points changes: the
+    photo itself stays as it is. A page that would not look the same stays in its own size."""
+    with pymupdf.open(stream=pdf, filetype="pdf") as src:
+        if all(abs(p.rect.width - PAGE_WIDTH) < 6 for p in src):
+            return pdf
+        if any(True for p in src for _ in (p.annots() or ())) or src.is_form_pdf:
+            src.bake()   # what the student wrote as annotations becomes part of the page, or show_pdf_page drops it
+        with pymupdf.open() as out:
+            for i, page in enumerate(src):
+                k, turn = PAGE_WIDTH / page.rect.width, page.rotation
+                if abs(page.rect.width - PAGE_WIDTH) >= 6:
+                    new = out.new_page(width=PAGE_WIDTH, height=page.rect.height * k)
+                    page.set_rotation(0)
+                    new.show_pdf_page(new.rect, src, i, rotate=-turn)
+                    page.set_rotation(turn)
+                    if _same_look(page, new):
+                        continue
+                    out.delete_page(-1)
+                out.insert_pdf(src, from_page=i, to_page=i)
+            return out.tobytes(garbage=3, deflate=True)
+
+
 def _with_margin(pdf: bytes, pages: dict[int, float]) -> tuple[bytes, dict[int, float]]:
     """The work with a white margin on the right of each of these pages (page -> its share of the width), the page
     itself unchanged at the left. Returns the new PDF and, per page, the share of the width the page itself takes."""
@@ -817,6 +941,7 @@ def _mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) -
     2026-12-08: "we are staff, and they take our notes very seriously"): the work itself is unchanged, the notes go
     beside it. g's boxes stay in thousandths of the page itself; g.margins says which pages got a margin."""
     archive = _archive()
+    pdf = _even_pages(pdf)
     _drawing.dark = {}
     inline = _inline_plan(pdf, g, ctx, archive)
     _drawing.dark = {}
