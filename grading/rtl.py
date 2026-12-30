@@ -102,11 +102,12 @@ _FACT = re.compile(r"[=<>≤≥≠∈∉]|^\s*[\[(]|[^\W\d_][\w₀-₉'′″]*\
 def _facts(core: str) -> list[str]:
     """Separate facts of a Hebrew sentence written one after the other, "[−π,0], g(−π)<0": each is an expression of its
     own, and they follow each other from right to left like the sentence. As one expression the second came before the
-    first (the lecturer, 2026-12-29, 0049 130ב). A list of plain names, "x₁, x₂, x₃", stays one expression."""
+    first (the lecturer, 2026-12-29, 0049 130ב), and in "f'(x)>0: sin x≤1" broken after the colon, the colon came before
+    f' (0177, 30.12). A list of plain names, "x₁, x₂, x₃", stays one expression."""
     parts, start, depth = [], 0, 0
-    for m in re.finditer(r"[(\[{]|[)\]}]|, +", core):
+    for m in re.finditer(r"[(\[{]|[)\]}]|[,:] +", core):
         c = m.group(0)
-        if c[0] == ",":
+        if c[0] in ",:":
             if depth == 0:
                 parts += [core[start:m.start()], c]
                 start = m.end()

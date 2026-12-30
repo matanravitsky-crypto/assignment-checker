@@ -99,6 +99,8 @@ def test_grading_a_work_draws_the_signs_and_no_points(ctx):
 def test_a_decimal_over_a_number_is_one_fraction_and_the_rubrics_quotes_go():
     assert calculus.drawable("נכון: x=8.5/2=4.25") == "נכון: x=(8.5)/2=4.25"   # not 8.(5/2)
     assert calculus.drawable("`x=1`") == "x=1"
+    for form in ("הצורה −∞/±∞.", 'הצורה "−∞/±∞".'):   # the minus is inside the quotes
+        assert grade.plain(calculus.drawable(form)) == 'הצורה "-∞/±∞".'
     assert calculus.drawable("cos x/sin x") == "(cos x)/(sin x)"
 
 
@@ -108,6 +110,8 @@ def test_facts_follow_the_hebrew_only_while_the_sheet_is_drawn():
     with rtl.facts_apart():
         assert rtl.segments(text) == [("g", True), (" רציפה ב-", False), ("[−π,0]", True), (", ", False), ("g(−π)<0", True),
                                       (" ו-", False), ("g(0)>0", True)]
+        assert rtl.segments("נימוק ש-f'(x)>0: sin x≤1")[1:] == [("f'(x)>0", True), (": ", False), ("sin x≤1", True)]
+        assert ("{x: x>0, x<1}", True) in rtl.segments("בקבוצה {x: x>0, x<1} כאן")
         assert ("x₁, x₂, x₃", True) in rtl.segments("מי אלו x₁, x₂, x₃?")
     assert rtl.segments(text) == before
 
