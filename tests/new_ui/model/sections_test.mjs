@@ -42,4 +42,4 @@ assert.equal(NM.leftLine(rows.map((r) => ({ ...r, done: false }))), "");
 assert.equal(NM.leftLine(rows.map((r) => ({ ...r, done: true }))), "");
 const many = Array.from({ length: 8 }, (_, i) => ({ i, short: String(i), done: i === 0 }));
 assert.equal(NM.leftLine(many), "נשארו 7 סעיפים שעוד לא סימנת: 1, 2, 3, 4, 5 ועוד 2.");
-console.log("sections: ok");
+console.log("sections: all passed");

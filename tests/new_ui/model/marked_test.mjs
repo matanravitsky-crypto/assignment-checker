@@ -59,4 +59,4 @@ assert.deepEqual(back.marks, [{ i: 0, x0: 100, y0: 200, x1: 300, y1: 240, was: [
 // the work changed meanwhile: the move goes to the same note of it
 const now = { ...sub, marks: [{ ...sub.marks[0], text: "אחרת" }, sub.marks[0]] };
 assert.deepEqual(NM.rebaseEdits(now, [moved]).kept.m1.at, [400, 500, 700, 540]);
-console.log("marked: ok");
+console.log("marked: all passed");
