@@ -5,7 +5,7 @@ import json
 import pymupdf
 import pytest
 
-from grading import calculus, calculus_rules, course_rules, grade, rtl
+from grading import calculus, calculus_rules, checklist, course_rules, grade, rtl
 from moodle import course_settings, paths
 
 SHEET = "3504546"
@@ -57,16 +57,18 @@ def answer(points=(1, 0.5, 0)):
     marks = [box(ys[1], text="חסר: נימוק. נכון: x=8.5/2=4.25", part="98טו", deduct=0.5, row="98טו.1", anchor="f'(x)"),
              box(ys[2], text="שגוי: `x=1`. נכון: x=2.", part="116", deduct=1, row="116.1", anchor="f'(x)")]
     return {"questions": qs, "feedback": "עבודה טובה.", "annotations": marks, "typed": False, "printed": False,
-            "needs_review": False, "review_reason": "", "review_kind": "", "right_lines": []}
+            "needs_review": False, "review_reason": "", "review_kind": "", "right_lines": [],
+            "checklist": ["98ז.1|לא|הנגזרת נכונה", "98טו.1|כן|אין נימוק", "116.1|כן|x=1"]}
 
 
 def test_the_sheet_is_asked_by_its_own_instructions(ctx):
-    assert grade.system_for(ctx) == calculus_rules.SYSTEM
+    assert grade.system_for(ctx) == calculus_rules.SYSTEM + checklist.RULES
     assert {q.points for q in ctx.questions} == {1}
     assert course_rules.LEVELS not in ctx.instructions
     assert ctx.options["repeat_notes"] == "full" and ctx.options["manual_review"] == "doubt"
     schema = grade.schema_for(ctx)
     assert "answer" in schema["properties"]["questions"]["items"]["required"] and "printed" in schema["required"]
+    assert next(iter(schema["properties"])) == "checklist" == schema["required"][0]   # written before the marks
     assert "printed" not in grade.SCHEMA["properties"]   # the shared schema is not changed by it
 
 
@@ -77,7 +79,7 @@ def test_any_other_assignment_and_a_course_with_grades_are_as_before(tmp_path, m
     monkeypatch.setattr(calculus, "mark_pdf", lambda *a, **k: pytest.fail("calculus drawing for another assignment"))
     c = grade.load_context(home)
     assert c.sheet == "" and grade.system_for(c) != calculus_rules.SYSTEM
-    assert "printed" not in grade.schema_for(c)["properties"]
+    assert not {"printed", "checklist"} & set(grade.schema_for(c)["properties"])
     raw = answer((c.questions[0].points,) * 3)
     raw["annotations"] = []
     g = grade.parse_answer(json.dumps(raw), c, 1)
@@ -113,6 +115,10 @@ def test_facts_follow_the_hebrew_only_while_the_sheet_is_drawn():
         assert rtl.segments("נימוק ש-f'(x)>0: sin x≤1")[1:] == [("f'(x)>0", True), (": ", False), ("sin x≤1", True)]
         assert ("{x: x>0, x<1}", True) in rtl.segments("בקבוצה {x: x>0, x<1} כאן")
         assert ("x₁, x₂, x₃", True) in rtl.segments("מי אלו x₁, x₂, x₃?")
+        # a quote around a Hebrew sentence that ends in math closes the sentence; around math alone it stays with it
+        assert rtl.segments('"רציפות ב-x=1" ו"שוויון"') == [('"רציפות ב-', False), ("x=1", True), ('" ו"שוויון"', False)]
+        assert rtl.segments('כתבו "x=1 כאן"')[:2] == [('כתבו "', False), ("x=1", True)]
+        assert ('"0/0"', True) in rtl.segments('הצורה היא "0/0".')
     assert rtl.segments(text) == before
 
 
@@ -129,3 +135,45 @@ def test_boxes_in_pixels_come_back_in_thousandths():
     raw = {"questions": [], "annotations": [{"page": 1, "x0": 600, "y0": 1500, "x1": 1200, "y1": 1560}]}
     a = json.loads(calculus.in_thousandths(json.dumps(raw), [PageImage(1, b"", 1200, 1600, None)]))["annotations"][0]
     assert a["x1"] == 1000 and a["y0"] == pytest.approx(937.5)
+
+
+def test_the_checklist_is_closed_before_a_work_is_finished(ctx):
+    """Every row of the rubric is looked at: a row that was skipped, and one that applies with no note, are asked about once
+    more; what is still open goes to a person."""
+    good, skipped, bare = answer(), answer(), answer()
+    skipped["checklist"] = skipped["checklist"][1:]
+    bare["checklist"][0] = "98ז.1|כן|אין כלל שרשרת"
+    dump = lambda a: json.dumps(a, ensure_ascii=False)  # noqa: E731
+    assert checklist.gaps(dump(good), ctx) == ([], [])
+    assert checklist.gaps(dump(skipped), ctx) == (["98ז.1"], []) and checklist.gaps(dump(bare), ctx) == ([], ["98ז.1"])
+    left_out = answer()
+    left_out["questions"][0]["submitted"], left_out["checklist"] = False, left_out["checklist"][1:]
+    assert checklist.gaps(dump(left_out), ctx) == ([], [])   # a section that was not handed in has no rows to check
+
+    for first in (skipped, bare):   # the second request returns only what it adds
+        asked = []
+        said = iter([dump(first), dump({"checklist": ["98ז.1|לא|הנגזרת נכונה"], "annotations": [], "sections": []})])
+        g, _ = grade.grade_one(work(), ctx, lambda r: (asked.append(r), next(said))[1], "m")
+        assert len(asked) == 2 and "98ז.1" in asked[1]["messages"][0]["content"][-1]["text"] and not g.review
+        assert set(asked[1]["output_config"]["format"]["schema"]["properties"]) == {"checklist", "annotations", "sections"}
+    note = {**good["annotations"][0], **box(60), "part": "98ז", "row": "98ז.1", "text": "חסר: כלל השרשרת."}
+    said = iter([dump(bare), dump({"checklist": [], "annotations": [note], "sections": [{"label": "98ז", "points": 0.5, "comment": "חסר כלל"}]})])
+    g, _ = grade.grade_one(work(), ctx, lambda r: next(said), "m")
+    assert g.points == [0.5, 0.5, 0] and any("כלל השרשרת" in m.text for m in g.marks) and not g.review
+    g, _ = grade.grade_one(work(), ctx, lambda r: dump(skipped), "m")
+    assert "98ז.1" in g.review
+    asked = []
+    grade.grade_one(work(), ctx, lambda r: (asked.append(r), dump(good))[1], "m")
+    assert len(asked) == 1   # a closed list costs nothing more
+
+
+def test_the_first_page_is_as_wide_as_a_large_scan(ctx):
+    with pymupdf.open() as doc:
+        for _ in range(2):
+            doc.new_page(width=2030, height=2821).insert_text((200, 900), "f(x) = sin(x) cos(x) + 3", fontsize=60)
+        big = doc.tobytes()
+    for pdf, wide in ((big, 2030), (work(), 595)):
+        g = grade.parse_answer(json.dumps(answer(), ensure_ascii=False), ctx, 1)
+        with pymupdf.open(stream=grade.mark_pdf(pdf, g, ctx), filetype="pdf") as doc:
+            assert round(doc[0].rect.width) == wide and "100" in doc[0].get_text()
+            assert doc[0].rect.height / doc[0].rect.width == pytest.approx(842 / 595, rel=0.01)

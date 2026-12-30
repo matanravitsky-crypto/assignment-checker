@@ -301,6 +301,9 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
     images = render.render_pdf((work / SUBMISSION).read_bytes(), grid=True, crop=render.CROP_DEFAULT,
                                invert_dark=bool(ctx.options["invert_dark"]))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
+    if ctx.sheet:
+        from . import checklist
+        raw = checklist.closed_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
     raw = grade.synced_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
     # a part it could not read is read again on a close-up (the final quality gate, 9.12)
     raw = grade.zoomed_answer(raw, (work / SUBMISSION).read_bytes(), ctx, images, ask or grade.claude_ask(),

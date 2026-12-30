@@ -17,6 +17,7 @@ from dataclasses import replace
 
 import pymupdf
 
+from . import checklist
 from . import options as _options
 from . import rtl
 from .grade import (GREEN, MAX_BYTES, NOTE_EDGE, NOTE_SIZE, ORANGE, RED, TINY_SIDE, Context, Graded, Ink, Mark, PageImage,
@@ -42,7 +43,7 @@ def schema(out: dict) -> dict:
     one["required"] = [*one["required"], "answer"]
     out["properties"]["printed"] = {"type": "boolean"}
     out["required"] = [*out["required"], "printed"]
-    return out
+    return checklist.schema(out)
 
 
 def recommendation(g: Graded) -> str:
@@ -849,8 +850,10 @@ def _mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) -
         finally:
             _rescale(g.marks + g.places + g.answers + g.right_lines, shares, back=True)
             _drawing.widths = {}
+        paper = [p.rect.width * (1 - shares.get(p.number + 1, 0)) for p in doc]
         summary_page(doc, g, ctx, archive, g.lost + unplaced)
         doc.subset_fonts()
+        _as_wide_as_the_work(doc, paper)
         out = doc.tobytes(garbage=4, deflate=True)
         # סריקות גדולות: כל עמוד הופך לתמונה קטנה יותר עד שהקובץ נכנס בגודל
         for side, quality in ((1700, 75), (1300, 60), (1000, 45), (800, 40)):
@@ -858,6 +861,21 @@ def _mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) -
                 break
             out = _flatten(doc, side, quality)
     return out
+
+
+def _as_wide_as_the_work(doc: pymupdf.Document, paper: list[float]) -> None:
+    """The first page, A4, beside scans whose pages are 2,000 to 3,300 points wide looked like a stamp (0045, 30.12): it is
+    drawn as wide as the work's own pages, the margins not counted. An ordinary page size stays as it is."""
+    wide = sorted(paper)[len(paper) // 2] if paper else 0
+    if wide < W * 1.25:
+        return
+    for n in range(doc.page_count - len(paper)):
+        with pymupdf.open() as one:
+            one.insert_pdf(doc, from_page=n, to_page=n)
+            r = one[0].rect
+            doc.delete_page(n)
+            page = doc.new_page(n, width=wide, height=r.height * wide / r.width)
+            page.show_pdf_page(page.rect, one, 0)
 
 
 def _drawable_answer(data: dict) -> dict:

@@ -160,6 +160,12 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 core, lead = core[1:], lead + 1
             while core and core[-1] in _CLOSE and _depth(core) < 0:
                 core = core[:-1]
+            # "נדרוש רציפות ב-x=1": a quote without its pair closes (or opens) the Hebrew sentence, not the x=1
+            if wide and core.count('"') % 2:
+                if core.endswith('"'):
+                    core = core[:-1]
+                elif core.startswith('"'):
+                    core, lead = core[1:], lead + 1
             if not alnum.search(core):
                 continue
             start += lead

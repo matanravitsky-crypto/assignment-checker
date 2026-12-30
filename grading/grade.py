@@ -3363,8 +3363,9 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     if whole:
         raw = whole_answer(raw, ctx, images, ask, model)
     if ctx.sheet:
-        from . import calculus
+        from . import calculus, checklist
         raw = calculus.in_thousandths(raw, images)
+        raw = calculus.in_thousandths(checklist.closed_answer(raw, ctx, images, ask, model), images)
     raw = synced_answer(raw, ctx, images, ask, model)
     raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
@@ -3390,6 +3391,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     marked = draw_marked(pdf, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
     if ctx.sheet:
         calculus.ask_person(g, ctx)
+        checklist.ask_person(g, raw, ctx)
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
 
