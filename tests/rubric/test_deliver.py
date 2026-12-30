@@ -232,7 +232,7 @@ def test_the_official_key_decides_the_points_and_a_rubric_that_disagrees_is_not_
     d["official_key_points"] = {A_LABEL: 50}
     (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     before = tree_hash(assignment)
-    with pytest.raises(deliver.NotDelivered, match="המכוון הרשמי") as e:
+    with pytest.raises(deliver.NotDelivered, match="מכוון המרצה") as e:
         deliver.deliver(assignment, deliver.from_draft(make_draft((40, 60))), by="מתן", confirm_points=0)
     assert A_LABEL in str(e.value) and B_LABEL not in str(e.value) and not isinstance(e.value, deliver.PointsChange)
     assert tree_hash(assignment) == before

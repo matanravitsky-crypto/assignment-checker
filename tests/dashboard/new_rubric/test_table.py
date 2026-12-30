@@ -57,7 +57,7 @@ def test_the_table_of_an_la1_style_assignment_says_which_section_each_label_is(s
 def test_the_table_tells_a_section_with_no_label_and_a_label_with_no_section_as_warnings(server, a_dir, render):
     la1_draft(a_dir, render, {**LA1, "12א": 6}, la1_rubric(extra_11=True))
     st, got = call(server, "GET", table_url(), headers=HDR)
-    lines = ["סעיף ד של וקטורים 11 במחוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במחוון"]
+    lines = ["סעיף ד של וקטורים 11 במכוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במחוון"]
     assert st == 200 and got["problems"] == [] and got["coverage"] == lines and got["warnings"][:2] == lines
     assert [m["label"] for m in got["matches"][1]] == ["11א", "11ב", "11ג"]                  # ד has no label: nothing to compare
     st, saved = act(server, "table", rubric=got["rubric"])                                     # warnings never stop a save
@@ -189,7 +189,7 @@ def test_a_refusal_only_the_delivery_finds_reaches_the_screen_as_the_jobs_error(
     st, got = act(server, "approve", confirmPoints=0)                                       # precheck does not know the key's rule
     assert st == 202
     job = finished(server)
-    assert "המכוון הרשמי" in job["error"] and job["result"] is None
+    assert "מכוון המרצה" in job["error"] and job["result"] is None
     assert state(server)[1]["draft"]["step"] == "approve" and draft.draft_dir(a_dir).is_dir()
 
 

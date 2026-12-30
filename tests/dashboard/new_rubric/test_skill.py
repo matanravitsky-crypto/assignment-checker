@@ -114,7 +114,7 @@ def test_an_assignment_without_a_moodle_id_cannot_publish(server, a_dir, hw_draf
 def test_an_assignment_with_no_delivered_rubric_cannot_publish(server, a_dir):
     assert skill_of(server)["canPublish"] is False
     st, got = act(server, "publish")
-    assert st == 400 and "מחוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
+    assert st == 400 and "מכוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
 
 
 def test_publishing_waits_for_a_job_and_for_another_computer(server, a_dir, hw_draft):
