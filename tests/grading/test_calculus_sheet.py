@@ -184,7 +184,8 @@ def test_a_general_row_is_closed_in_every_section_it_names():
     ("98טו.8|לא|שני הכללים", True), ("98טו.8|לא|שרשרת: אין; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: ; מכפלה: x'·y", True),
     ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: f'(x)=10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True),
     ("98טו.8|לא|שרשרת: e^u·(ln(sin x)·cos x)'; מכפלה: כלל המכפלה", False),
-    ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
+    ("98טו.8|לא|שרשרת: המילה מעל החץ; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: המילה שרשרת מעל החץ; מכפלה: x'·y+x·y'", True),
+    ("98טו.8|לא|שרשרת: שרשרת, לא תזכורת; מכפלה: x'·y+x·y'", False), ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
 def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
     from types import SimpleNamespace
     ctx = SimpleNamespace(rubric_text="| 98טו.7 | אף כלל | חסר | נוסח | ת |\n| 98טו.8 | רק אחד | חסר | נוסח | ת |")
@@ -311,3 +312,22 @@ def test_lhopital_is_one_note_and_not_two():
     assert checklist.gaps(json.dumps(data), ctx) == ([], [])
     data["annotations"][0]["text"] = "חסר: למה הצורה \"0/0\"."
     assert checklist.gaps(json.dumps(data), ctx) == ([], ["135ג.7"])
+    data["annotations"][0]["row"] = "135ג.6, 135ג.7"   # one note with both rows
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+
+
+def test_what_is_read_over_is_quoted():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| K.6 | העתקה | טעות | נ | ת |\n| N.8 | סימון | הערה | נ | ת |")
+    lines = {"K.6": "לא|", "N.8": "לא|", "בדיקה.1": "לא|תקין: 109 ברציפות: 3·1³, לפני הגזירה: 3x³/(x−2)²", "בדיקה.2": "לא|תקין: 112ב לפני המילה: f עולה",
+             "בדיקה.3": "לא|תקין: 112ב", "בדיקה.4": "לא|"}
+    def open_rows(notes=(), **changed):
+        data = {"questions": [{"label": q} for q in ("109", "112ב", "116")], "annotations": [{"row": r, "part": q} for r, q in notes],
+                "checklist": [f"{k}|{v}" for k, v in {**lines, **{k.replace("_", "."): v for k, v in changed.items()}}.items()]}
+        return checklist.gaps(json.dumps(data), ctx)
+    assert open_rows() == ([], [])
+    assert open_rows(בדיקה_1="לא|הכול תקין") == (["בדיקה.1"], [])   # 109 was not quoted
+    assert open_rows(בדיקה_1="לא|תקין: 109 3x³/(x−2)²") == (["בדיקה.1"], [])   # only the question's own line was
+    assert open_rows(בדיקה_2="לא|112ב לפני המילה: f'(x) יורדת, f'(x) עולה") == (["בדיקה.2"], [])   # quoted, and not seen
+    assert open_rows(בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], ["בדיקה.2 ב-112ב"])
+    assert open_rows([("N.8", "112ב")], בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], [])
