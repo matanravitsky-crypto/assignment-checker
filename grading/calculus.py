@@ -115,6 +115,37 @@ TOUCH, CLOSE = 12, 45   # points: two boxes this near each other, or three this 
 NUMBER_R, NUMBER_COLUMN = 6.5, 18   # points: a number's circle, and the room it takes at the right of a note on the work
 
 
+EDGE_REACH, EDGE_THICK = 13, 3   # thousandths of the page: how far an edge may move, and the strip that is looked at
+
+
+def _off_the_writing(box: pymupdf.Rect, ink: "Ink | None", shown: pymupdf.Rect) -> pymupdf.Rect:
+    """The box with each edge that runs through writing moved to the emptiest place near it, usually the space between two
+    lines (Noa, 2026-12-30, 0045: a box around one line of a dense solution was drawn through the lines above and below it).
+    An edge on clean paper stays where it is, and the box keeps most of its height and width."""
+    if ink is None or not ink.usable:
+        return box
+    fx, fy = 1000 / shown.width, 1000 / shown.height
+    e = [box.x0 * fx, box.y0 * fy, box.x1 * fx, box.y1 * fy]
+    first, least = list(e), [0.65 * (e[2] - e[0]), 0.65 * (e[3] - e[1])]
+
+    def crossed(side: int, at: float) -> int:
+        a, b = at - EDGE_THICK / 2, at + EDGE_THICK / 2
+        return ink.count(e[0], a, e[2], b) if side % 2 else ink.count(a, e[1], b, e[3])
+    for side in (1, 3, 0, 2):   # top, bottom, left, right
+        was = e[side]
+        if crossed(side, was) <= 3:
+            continue
+        best = (crossed(side, was), was)
+        for step in range(1, 2 * EDGE_REACH + 1):
+            for at in (was - step / 2, was + step / 2):
+                other = e[(side + 2) % 4]
+                if 2 <= at <= 998 and abs(other - at) >= least[side % 2]:
+                    out = at < was if side < 2 else at > was   # outwards it would take in a line that is not its own
+                    best = min(best, (crossed(side, at) + step / 2 * (2 if out else 1), at))
+        e[side] = best[1]
+    return box if e == first else pymupdf.Rect(e[0] / fx, e[1] / fy, e[2] / fx, e[3] / fy)
+
+
 def _untangle(placed: list, doc: pymupdf.Document, inks: dict[int, Ink | None]) -> list:
     """No box on top of another (the team, 29.12, 0121 135ו: five boxes on each other, nobody could tell which note is
     whose). The larger of two that overlap keeps the part the smaller one does not cover; when nothing is left of it the
@@ -265,6 +296,7 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
         origin[id(mark)] = i
         placed.append((mark, pymupdf.Rect(mark.x0 / 1000 * shown.width, mark.y0 / 1000 * shown.height,
                                           mark.x1 / 1000 * shown.width, mark.y1 / 1000 * shown.height)))
+    placed = [(m, b if m.fixed or m.row == "K.5" else _off_the_writing(b, inks.get(m.page), doc[m.page - 1].rect)) for m, b in placed]
     placed = _untangle(placed, doc, inks)
     drawn: list[tuple[int, pymupdf.Rect]] = []
     for mark, box in placed:

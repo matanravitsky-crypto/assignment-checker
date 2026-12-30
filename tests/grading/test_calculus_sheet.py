@@ -196,3 +196,20 @@ def test_notes_of_boxes_close_together_stay_on_the_page_with_numbers(ctx):
 def test_notes_with_no_clean_paper_near_their_boxes_go_to_a_margin(ctx):
     g, _ = crowded(ctx, page_text=True)
     assert list(g.margins) == [1] and [m.link for m in g.marks] == ["number"] * 3
+
+
+def test_a_box_is_not_drawn_through_the_lines_above_and_below_it():
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for i in range(5):
+            page.insert_text((60, 100 + 26 * i), "f(x) = sin(x) cos(x) + 3 = 4 + 5 + 6 + 7", fontsize=16)
+        ink = grade.Ink(page)
+
+        def through(r):   # the ink under the box's top and bottom edges
+            return sum(ink.count(r.x0 / 595 * 1000, y / 842 * 1000 - 1, r.x1 / 595 * 1000, y / 842 * 1000 + 1) for y in (r.y0, r.y1))
+        cut = pymupdf.Rect(55, 121, 400, 170)   # the third line (y 152), with a part of its neighbours
+        tidy = calculus._off_the_writing(cut, ink, page.rect)
+        assert through(cut) > 20 and through(tidy) <= 3
+        assert tidy.y0 < 142 and tidy.y1 > 152   # the line itself is still inside
+        clean = pymupdf.Rect(50, 60, 500, 230)
+        assert calculus._off_the_writing(clean, ink, page.rect) == clean
