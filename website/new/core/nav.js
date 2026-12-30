@@ -36,8 +36,7 @@ export function renderNav() {
   const conn = (ok, label, text, href = "../#/", renew = false) => `<a class="conn ${ok ? "ok" : ""}" href="${href}"${renew ? ' data-act="claude-renew"' : ""}><span class="dot ${ok ? "ok" : ""}"></span><span>${label}</span><em>${text}</em></a>`;
   $("#conn").innerHTML = `${conn(!!s.root, "OneDrive", s.root ? "התיקייה נמצאה" : "לא נמצאה")}
     ${claudeRow(conn, !!NM.claudeVia(s, S.health))}
-    <a class="conn cap" href="../#/"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>
-    <p class="proto-note">ממשק חדש: המספרים והשמירות אמיתיים. הכול נשמר באותה תיקייה, ואפשר לעבוד גם <a href="../#/">באתר הנוכחי</a>.</p>`;
+    <a class="conn cap" href="../#/"><span class="dot"></span><span>מודל</span><em>${!S.health ? "בודק…" : S.health.pullByScript && S.health.uploadByScript ? "משיכה והחזרה בסקריפט: זמין" : "משיכה והחזרה בסקריפט: צריך עדכון"}</em></a>`;
 }
 // Claude: signed out, or its sign-in ends soon (claudeEnds: 30 days after it was made) - a click opens Claude's own page
 function claudeRow(conn, on) {

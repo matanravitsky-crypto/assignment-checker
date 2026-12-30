@@ -30,8 +30,7 @@ export function csPreviewHTML(E) {
   const s = NM.csBody(E.draft), m = s.moodle, own = ownPolicyHTML();
   if (m.mode === "share") return `<p class="cs-share">${ICON.warn}<span>${CS_SHARE}</span></p>${own}`;
   if (m.mode === "none") return `<p class="cs-share">${ICON.warn}<span>${noneText(E)}</span></p>${own}`;
-  if (m.mode === "fixed" && m.fixed == null) return `<p class="muted cs-wait">כתבו את הציון הקבוע, וכאן יופיע מה עולה למודל.</p>${own}`;
-  if (m.mode === "table" && !NM.tableRanges(m.table).rows.length) return `<p class="muted cs-wait">מלאו שורה בטבלה, וכאן יופיע מה עולה למודל.</p>${own}`;
+  if ((m.mode === "fixed" && m.fixed == null) || (m.mode === "table" && !NM.tableRanges(m.table).rows.length)) return own;
   return `<div class="cs-samples">${NM.moodleSamples(s).map((x) => `<span class="cs-sample">${nums(x.grade)} בבדיקה ← <b>${nums(x.moodle)}</b> במודל</span>`).join("")}</div>
     <div class="example">נסו ציון: <input type="number" id="cs-try" value="${esc(S.csTry)}" min="0" max="100" step="any" aria-label="ציון לדוגמה"> בבדיקה ← <span id="cs-try-out">${tryOutHTML(s, S.csTry)}</span></div>${own}`;
 }
@@ -50,7 +49,7 @@ export function csSettingsHTML(E) {
   const d = E.draft, m = d.moodle, dis = E.busy ? "disabled" : "";
   const lvl = (k, t, desc, isNew) => `<label class="rcard"><input type="radio" name="cs-level" data-cs="level" value="${k}" ${d.level === k ? "checked" : ""} ${dis}><b>${t}${isNew ? `<span class="new-badge">חדש</span>` : ""}</b><small>${desc}</small></label>`;
   const sw = (k, t, desc, label) => `<div class="switch-row"><div><b>${t}</b><small>${desc}</small></div><label class="switch"><input type="checkbox" data-cs="${k}" ${d.ignore[k] ? "checked" : ""} aria-label="${label}" ${dis}><i></i></label></div>`;
-  const md = (k, t, desc, extra = "") => `<label class="rcard"><input type="radio" name="cs-md" data-cs="mode" value="${k}" ${m.mode === k ? "checked" : ""} ${dis}><div><b>${t}</b><small>${desc}</small></div>${m.mode === k ? extra : ""}</label>`;
+  const md = (k, t, desc, extra = "") => `<label class="rcard"><input type="radio" name="cs-md" data-cs="mode" value="${k}" ${m.mode === k ? "checked" : ""} ${dis}><div><b>${t}</b>${desc ? `<small>${desc}</small>` : ""}</div>${m.mode === k ? extra : ""}</label>`;
   const fixedExtra = `<div class="md-extra">ציון במודל: <input type="number" id="cs-fixed" value="${esc(m.fixed ?? "")}" min="0" max="100" step="any" aria-label="הציון הקבוע" ${dis}> <span class="muted">(למשל 100, או 1)</span></div>`;
   const tableExtra = `<div class="map-rows">${m.table.map((r, i) => `<div class="map-row">מציון <input type="number" id="map-${i}-from" data-map="${i}" data-k="from" value="${esc(r.from ?? "")}" min="0" max="100" step="any" aria-label="מציון, שורה ${i + 1}" ${dis}> ומעלה <span class="arrow">←</span> במודל <input type="number" id="map-${i}-to" data-map="${i}" data-k="to" value="${esc(r.to ?? "")}" min="0" max="100" step="any" aria-label="הציון במודל, שורה ${i + 1}" ${dis}>
       ${m.table.length > 1 ? `<button type="button" class="icon-act del" data-act="map-del" data-i="${i}" title="הסר שורה" aria-label="הסרת שורה ${i + 1}" ${dis}>${ICON.trash}</button>` : ""}</div>`).join("")}
@@ -62,15 +61,15 @@ export function csSettingsHTML(E) {
           ${lvl("normal", "רגילה", "כמו עמודת \"רגיל\" במכוון.")}
           ${lvl("strict", "מחמירה", "כמו עמודת \"מחמיר\": רגיל + 1.")}</div></div>`, { lg: "csLevel" })}
       ${panel("ממה להתעלם", `<div class="panel-body tight">
-          ${sw("calc", "טעות חישוב", "טעות חשבון באמצע דרך נכונה לא מורידה נקודות", "להתעלם מטעות חישוב")}
-          ${sw("copy", "טעות בהעתקת השאלה", "נתון שהועתק לא נכון מהשאלה: בודקים לפי מה שהסטודנט העתיק", "להתעלם מטעות בהעתקת השאלה")}
+          ${sw("calc", "טעות חישוב", "באמצע דרך נכונה: לא מורידה נקודות", "להתעלם מטעות חישוב")}
+          ${sw("copy", "טעות בהעתקת השאלה", "בודקים לפי מה שהסטודנט העתיק", "להתעלם מטעות בהעתקת השאלה")}
         </div>`, { lg: "csIgnore" })}
       ${panel("הציון: מה הסטודנטים מקבלים", `<div class="panel-body"><div class="md-opts">
-          ${md("grade", "הציון של הבדיקה", "מה שהעבודה קיבלה לפי המכוון.")}
-          ${md("fixed", "ציון קבוע לכל הגשה שהציון שלה לא 0", "כל עבודה שהציון שלה מעל 0 מקבלת במודל את אותו ציון, ועבודה עם 0 מקבלת 0.", fixedExtra)}
-          ${md("share", "לפי החלק שהוגש", "לכל שאלה חלק שווה מהציון, לפי החלק מהסעיפים שלה שהוגש (כמו בהגשה 0 באלגברה לינארית). עבודה מוקלדת או זהה לעבודה אחרת מקבלת 0.")}
-          ${md("table", "טבלת המרה (כלל כללי)", "כל טווח של ציונים בבדיקה מקבל ציון במודל, כמו שתגדירו.", tableExtra)}
-          ${md("none", "רק הערות, בלי ציון", "לא מחושב ציון בכלל: לא על העבודה, לא באתר ולא במודל. הסטודנטים מקבלים את העבודה המסומנת עם ההערות, ולכל סעיף יש רק מצב (תקין, יש מה לתקן, שגוי או חסר).")}
+          ${md("grade", "הציון של הבדיקה", "")}
+          ${md("fixed", "ציון קבוע לכל הגשה שהציון שלה לא 0", "", fixedExtra)}
+          ${md("share", "לפי החלק שהוגש", "לכל שאלה חלק שווה, לפי החלק מהסעיפים שלה שהוגש. עבודה מוקלדת או זהה לאחרת: 0.")}
+          ${md("table", "טבלת המרה", "", tableExtra)}
+          ${md("none", "רק הערות, בלי ציון", "לכל סעיף רק מצב: תקין, יש מה לתקן, שגוי או חסר.")}
         </div>
         <div class="cs-preview" id="cs-preview">${csPreviewHTML(E)}</div></div>`, { lg: "csMoodle", cls: "full" })}
       ${csProposalsHTML()}

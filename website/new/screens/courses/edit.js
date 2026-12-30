@@ -31,7 +31,7 @@ function addClose() { if (S.add && !S.add.busy) { S.add = null; render(); } }
 function addModalHTML() {
   const X = S.add, foot = (go) => `<span class="hint">פותח תיקיות בדרייב. שום דבר לא נמחק.</span>
     <button class="btn secondary" data-act="add-close" ${X.busy ? "disabled" : ""}>${X.summary ? "סגירה" : "ביטול"}</button>${go}`;
-  const head = `<div class="modal-head"><div><h2 id="add-title">עריכת קורסים</h2><p>קורס בשנים ובסמסטרים שתבחרו, ומספר המטלות שלו</p></div>
+  const head = `<div class="modal-head"><div><h2 id="add-title">עריכת קורסים</h2></div>
       <span class="end" style="display:flex;gap:8px;align-items:center;margin-inline-start:auto">${lgBtn("courses-edit")}
       ${X.busy ? "" : `<button class="icon-act" data-act="add-close" aria-label="סגירה">${ICON.close}</button>`}</span></div>${lgBox("courses-edit", true)}`;
   if (X.loading || !X.form) {
@@ -56,11 +56,9 @@ function addModalHTML() {
       <label>הקורס<select id="add-course" data-add="course" ${X.busy ? "disabled" : ""}><option value=""${sel("", f.course)} disabled>בחירת קורס…</option>
         ${o.courses.map((x) => `<option value="${esc(x.name)}"${sel(x.name, f.course)}>${esc(x.title || x.name)} (${esc(x.name)})</option>`).join("")}
         <option value="__new"${sel("__new", f.course)}>קורס חדש…</option></select></label>
-      ${known ? `<p class="hint">${esc(known.title || "")} · <span dir="ltr">${esc(known.name)}</span> — שני השמות קבועים בכל השנים.</p>` : ""}
       ${f.course === "__new" ? `<div class="add-new">
-        <p class="hint">קורס שכבר קיים בשנה אחרת? כותבים את שמו או בוחרים מההצעות, והשם השני יתמלא לבד.</p>
-        <label>שם הקורס בעברית (כך הוא מוצג באתר)<input id="add-title-he" data-add="title" maxlength="60" autocomplete="off" list="add-titles" value="${esc(f.title)}" placeholder="למשל: חדוא 1"></label>
-        <label>שם הקורס באנגלית (שם התיקייה בדרייב: אותיות, ספרות, רווח ומקף)<input id="add-name" data-add="name" maxlength="60" dir="ltr" autocomplete="off" list="add-names" value="${esc(f.name)}" placeholder="Calculus 1"></label>
+        <label>שם הקורס בעברית<input id="add-title-he" data-add="title" maxlength="60" autocomplete="off" list="add-titles" value="${esc(f.title)}" placeholder="למשל: חדוא 1"></label>
+        <label>שם הקורס באנגלית (אותיות, ספרות, רווח ומקף)<input id="add-name" data-add="name" maxlength="60" dir="ltr" autocomplete="off" list="add-names" value="${esc(f.name)}" placeholder="Calculus 1"></label>
         <datalist id="add-names">${o.courses.map((x) => `<option value="${esc(x.name)}">${esc(x.title || "")}</option>`).join("")}</datalist>
         <datalist id="add-titles">${o.courses.filter((x) => x.title).map((x) => `<option value="${esc(x.title)}">${esc(x.name)}</option>`).join("")}</datalist></div>` : ""}
       <fieldset class="edit-grid"><legend>באילו שנים וסמסטרים</legend><table><thead><tr><th></th>${NM.SEMESTERS.map((x) => `<th>${esc(NM.SEM_TITLE[x].replace("סמסטר ", ""))}</th>`).join("")}</tr></thead><tbody>

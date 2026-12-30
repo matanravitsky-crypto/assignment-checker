@@ -57,7 +57,7 @@ function refFieldHTML(label, ref, field) {
   return `<div class="ref-f editing"><div class="ref-fh"><b>${esc(NM.REF_TITLES[field])}</b>${who}</div>
     <label class="sr" for="ref-t">${esc(NM.REF_TITLES[field])}: ${esc(label)}</label>
     <textarea id="ref-t" rows="5" dir="auto" data-ref-draft="${esc(k)}" style="width:100%;box-sizing:border-box">${esc(draft)}</textarea>
-    <p class="hint">נוסחאות בין $...$, שורה חדשה היא שורה חדשה. טקסט ריק מחזיר את נוסח המרצה.</p>
+    <p class="hint">נוסחאות בין $...$. טקסט ריק מחזיר את נוסח המרצה.</p>
     <div class="row-start" style="gap:8px"><button class="btn primary small" data-act="ref-save" ${at} ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}שמור</button>
       <button class="btn ghost small" data-act="ref-cancel" ${at}>ביטול</button>${restore}</div></div>`;
 }

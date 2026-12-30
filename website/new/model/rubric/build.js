@@ -8,8 +8,8 @@ export const buildDefaultY = (n) => { n = Number(n) || 0; return n < 5 ? 0 : Mat
 export function buildLeftLine(y, n) {
   const left = (Number(n) || 0) - y;
   return left >= 9 ? "" : left > 0
-    ? `${left === 1 ? "נשארת עבודה אחת" : `נשארות ${left} עבודות`} שהוועדה לא תקרא: הבודק החדש ו-5 העבודות לדוגמה יתחלקו בהן.`
-    : "הוועדה תקרא את כל העבודות: הבודק החדש, שמנסה את המכוון על עבודות שלא נקראו, לא ירוץ.";
+    ? `${left === 1 ? "נשארת עבודה אחת" : `נשארות ${left} עבודות`} לניסוי המכוון.`
+    : "לא יישארו עבודות לניסוי המכוון.";
 }
 // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
 export function buildChips(n) {

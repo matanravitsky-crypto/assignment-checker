@@ -13,7 +13,7 @@ export function folderHTML(A) {
       <button class="btn secondary small" data-act="open-folder-assignment">${ICON.link}תיקיית ההגשה</button>
       <button class="btn secondary small" data-act="open-folder-inbox">${ICON.link}תיקיית ההורדות</button>
       <button class="btn secondary small" data-act="open-folder-upload">${ICON.link}<bdi>3 - Ready to upload to Moodle</bdi></button></div></div>`,
-    { lg: "folder", meta: "בסייר הקבצים של המחשב הזה" })}</div>`;
+    { lg: "folder" })}</div>`;
 }
 async function openFolderGo(which) {
   const A = cur();

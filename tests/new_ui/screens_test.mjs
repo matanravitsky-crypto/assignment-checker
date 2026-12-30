@@ -35,7 +35,7 @@ test("the upload tab opens with an opener (the script answers through it); the p
   assert.ok(MAIN_APP.includes('window.open(sc.url, "_blank");') && MAIN_APP.includes('window.open(s.url, "_blank", "noopener");'));
   assert.ok(SCREENS.includes('window.addEventListener("message"') && SCREENS.includes("NM.relayAsk(") && SCREENS.includes("NA.scriptRelay("));
 });
-test("grades only: the confirm panel, its hint and the stopped grades say what the current site says", () => {
+test("grades only: the confirm panel and the stopped grades: the current site’s calls, and the hint in one line here", () => {
   ["אישור העלאת ציונים", "אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך.",
     "לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.",
     "אין ציונים חדשים להעלאה.", "מעלה את המטלה הזו עכשיו.", "העלאת הציונים נעצרה", "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים.",
@@ -43,11 +43,10 @@ test("grades only: the confirm panel, its hint and the stopped grades say what t
     "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל.",
     'S.phase === "grades" ? "העלאת ציונים למודל"', "batchId: \"\"", "(S.batch_id || \"\")"]
     .forEach((t) => assert.ok(MAIN_APP.includes(t), "website/app.js: " + t));
-  ["אישור העלאת ציונים", "אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך.",
-    "לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.",
+  ["אישור העלאת ציונים", "הציונים נשמרים רק אם הרשימה שמודל מראה לפני השמירה היא בדיוק מה שציפינו. אחרת שום ציון לא משתנה.",
     "אין ציונים חדשים להעלאה.", "מעלה את המטלה הזו עכשיו.", "העלאת הציונים נעצרה", "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים.",
     "לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.", "הציונים עולים רק בלחיצה הזו, של עבודות שהקבצים הבדוקים שלהן כבר במודל",
-    "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל.",
+    "עולה רק מה שאישרת, למטלה הזו בלבד.",
     'job.phase === "grades" ? "העלאת ציונים למודל"', "batchId: \"\"", "(job.batch_id || \"\")"]
     .forEach((t) => assert.ok(SCREENS.includes(t), "the screens: " + t));
   assert.ok(!SCREENS.includes("לא עולים בדרך הזו"), "no text left that says the grades don't go up by the script");
@@ -154,7 +153,7 @@ test("the rubric screen: the approved phase builds (with the first-publish note 
   assert.ok(SCREENS.includes("${rbSkillHTML(r, true)}") && SCREENS.includes("${rbSkillHTML(r, false)}"), "approved builds, delivered does not");
   const fn = code("rbSkillHTML");
   assert.ok(/approved\n\s+\? `<button/.test(fn) || fn.includes("const button = approved"), "the button only in the approved phase");
-  assert.ok(fn.includes("approved && !s.published") && fn.includes("NM.publishNote(s)"), "a first publish shows the note in the approved phase");
+  assert.ok(fn.includes("NM.publishNote(s)"), "a first publish says what it writes, a published skill says nothing");
   assert.ok(fn.includes("NM.SKILL_AT_APPROVAL") && fn.includes("NM.publishLabel(s)"));
   assert.ok(SCREENS.includes("NM.publishAsk(") && SCREENS.includes("if (ask && !confirm(ask)) return;"), "a yes before a first publish");
   assert.ok(SCREENS.includes('data-act="rb-publish"') && act("rb-publish").includes("rbPublish()") && SCREENS.includes("NA.publish(A)"));

@@ -27,7 +27,7 @@ export function importTokens(name, size) {
 export const IMPORT_FIX_LINE = "במכוון מיובא אין סבב ועדה: מתקנים את הטקסט של המכוון למעלה, שומרים, ואז מסירים את ההערה.";
 // "" when a round of the committee can run on this rubric, else the line that says how it changes
 export const noRound = (r) => (r && r.imported ? REIMPORT_LINE : r && r.draft && r.draft.kind === "imported" ? IMPORT_FIX_LINE : "");
-export const REIMPORT_LINE = "זה מכוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. הוא משתנה בייבוא מחדש של קובץ חדש.";
+export const REIMPORT_LINE = "מכוון מיובא משתנה בייבוא מחדש של קובץ חדש.";
 export const importCostLine = (name, size) => `≈ ${thousands(importTokens(name, size))} טוקנים מהמנוי של Claude שלך, בדרך כלל כמה דקות.`;
 // the yes before the transcription: the cost first (whoever clicks pays), then the question; a stopped import starts over (the draft that is there goes aside, not away)
 export const importAsk = (name, size, restart) => `${importCostLine(name, size)} אפשר לצאת מהעמוד.\n\n${restart ? "הטיוטה הקיימת תעבור הצידה (לא תימחק). " : ""}לתמלל את ${name} ולהפוך אותו לטיוטה?`;

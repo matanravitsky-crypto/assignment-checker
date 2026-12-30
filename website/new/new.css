@@ -126,7 +126,6 @@
 .building .big-spin svg { width: 34px; height: 34px; color: var(--blue); }
 .building .big-spin b { font: 700 20px var(--font-display); display: block; }
 .building .big-spin small { color: var(--ink-3); }
-.building .run-steps { margin: 0; }
 
 .course-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--blue); font-weight: 600; }
 .course-flag svg { width: 13px; height: 13px; }
@@ -236,13 +235,6 @@
 .up-what { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 4px 14px; }
 .up-what .kv dd { text-align: end; max-width: 62%; }
 .up-what .kv dd.warn { color: var(--warn); }
-.up-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.up-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); font-size: 14px; }
-.up-steps li.done { color: var(--ink-2); }
-.up-steps li.done .rs-icon { background: var(--ok); border-color: var(--ok); color: var(--sheet); }
-.up-steps li.running { border-color: var(--blue); }
-.up-steps li.running .rs-icon { border-color: var(--blue); color: var(--blue); }
-.up-steps small { margin-inline-start: auto; color: var(--ink-3); font-size: 12.5px; }
 
 /* ---------- עבודה אחת: הדף, ההערות והציון ---------- */
 .wk-head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -531,7 +523,6 @@ tr.slot-empty td b { font-weight: 500; }
 .rv-table tr[data-open]:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 /* ---------- המשיכה, הבדיקה וההחזרה: מה שהעמודים האמיתיים צריכים ---------- */
 .stage-stack { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
-.stage-stack > .run-steps { margin: 0; }
 .stage-stack > .banner { margin-bottom: 0; }
 .sh-side .caret { margin-inline-start: 8px; font-size: 11px; opacity: .8; }
 .sh-side .stage-status svg { flex: none; }
@@ -577,7 +568,6 @@ tr.slot-empty td b { font-weight: 500; }
 .cs-sample b { color: var(--blue); }
 .cs-share { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 14px; border-radius: var(--r-md); background: var(--warn-soft); font-size: 13.5px; line-height: 1.6; }
 .cs-share svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--warn); }
-.cs-wait { margin: 0; font-size: 13.5px; }
 .map-ranges { font-size: 12.5px; }
 .map-ranges ul { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--ink-2); }
 .map-ranges b { display: inline; font-weight: 700; color: var(--ink); }  /* .rcard b is a block */
@@ -606,6 +596,7 @@ tr.slot-empty td b { font-weight: 500; }
 .plain-set { border: 0; padding: 0; margin: 0; min-width: 0; }
 .plain-set[disabled] { opacity: .75; }
 .banner.perm-note { margin-bottom: 12px; }
+.panel:has(> #cs-free-rules:empty) { display: none; }
 .panel-body .banner.perm-note, .cs-bar .banner.perm-note { margin: 10px 0 0; }
 
 /* ---------- the sign-in of the current site (website/auth.js) in /new's look ----------

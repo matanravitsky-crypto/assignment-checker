@@ -13,13 +13,12 @@ import { denyBanner, panel } from "../../core/ui.js";
 
 export function rubricFileHTML(A) {
   const r = A.rubricFile || {};
-  if (!r.pdf) return panel("המכוון (PDF)", `<div class="panel-body"><p class="lead-line" style="margin:0">עוד אין PDF של מכוון למטלה הזו.${r.md === "council" ? ` יש בתיקייה "פדגוגי" Rubric.md ישן, והבדיקה עובדת לפיו בינתיים.` : ""}</p></div>`,
+  if (!r.pdf) return r.md !== "council" ? "" : panel("המכוון (PDF)", `<div class="panel-body"><p class="lead-line" style="margin:0">הבדיקה הולכת לפי Rubric.md ישן שבתיקייה "פדגוגי".</p></div>`,
     { end: `<span class="tag warn">אין PDF</span>` });
   const url = NA.fileUrl(r.path);
-  const bot = r.md === "rendered" ? "הבדיקה הולכת לפי אותו מכוון (Rubric.md מיוצר מאותו מקור)."
-    : r.md === "council" ? "שימו לב: Rubric.md של הבדיקה ישן ולא מאותו מקור." : "אין Rubric.md לבדיקה.";
+  const bot = r.md === "rendered" ? "" : r.md === "council" ? " · Rubric.md של הבדיקה ישן ולא מאותו מקור" : " · אין Rubric.md לבדיקה";
   return panel("המכוון (PDF)", `<div class="panel-body">
-      <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? (Number(r.rounds) === 1 ? ", אחרי סבב ועדה אחד" : `, אחרי ${esc(r.rounds)} סבבי ועדה`) : ""}. ${bot}</p>
+      <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${bot ? `<span class="warn-text">${bot}</span>` : ""}</p>
       <a class="btn secondary small" href="${esc(url)}" target="_blank" rel="noopener">${ICON.link}פתח את ה-PDF</a></div>`,
     { end: `<span class="tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span>` });
 }
@@ -32,17 +31,14 @@ export function keyPanel(A) {
     ? `<a class="btn secondary small" href="${esc(NA.fileUrl(f.path))}" target="_blank" rel="noopener">${ICON.link}${esc(f.name)}</a>`
     : `<span class="tag">${esc(f.name)}</span>`)).join(" ");
   return panel("מכוון המרצה", `<div class="panel-body" id="official-key">
-      <p class="lead-line" style="margin:0 0 10px">${k
-        ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המכוון ועל הפתרון.`
-        : "כשמכוון המרצה מגיע, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
+      ${k && (k.by || k.at) ? `<p class="lead-line" style="margin:0 0 10px">הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}</p>` : ""}
       ${files ? `<div class="row-start" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">${files}</div>` : ""}
       <fieldset class="plain-set" ${no ? "disabled" : ""}>
-      <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ מכוון המרצה"}</label>
+      <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ (PDF, תמונה, Word או טקסט)"}</label>
         <input id="ok-file" type="file" accept="${NM.KEY_ACCEPT}" data-key-file>
-        ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB). יישמר בלחיצה על "שמור".</p>` : ""}
-        <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
-      <div class="field"><label for="ok-text">טקסט מכוון המרצה${k && k.files && k.files.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
-        <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את מכוון המרצה, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
+        ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB)</p>` : ""}</div>
+      <div class="field"><label for="ok-text">${k && k.files && k.files.length ? "טקסט נוסף (לא חובה)" : "או טקסט"}</label>
+        <textarea id="ok-text" rows="6" data-key-text placeholder="מדביקים כאן">${esc(d.text)}</textarea></div>
       ${NM.noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי מכוון המרצה</label>
         ${qs.length ? qs.map((q) => `<div class="rubric-row">
             <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${esc(q.points)} נק׳</small>` : ""}</span>
@@ -53,7 +49,7 @@ export function keyPanel(A) {
       ${no ? denyBanner(no) : `<div class="row-start" style="gap:8px">
         <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור את מכוון המרצה"}</button>
         ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את מכוון המרצה מהבדיקה</button>` : ""}
-      </div>`}</div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
+      </div>`}</div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל, גובר על המכוון" : "עוד לא הועלה"}</span>` });
 }
 // the general grading instructions of every assignment, in this browser under the current site's key (ac:instr.grade): the two
 // sites read each other's. Folded: what is written about one assignment is its own box (guidance.js)
@@ -68,10 +64,9 @@ export function claudePanel(A) {
   const c = NM.claudeOf(store.get("claude", null));
   return panel("Claude", `<div class="panel-body">
       <div class="field"><label for="c-model">מודל</label>
-        <select id="c-model" dir="ltr" data-claude="model">${NM.GRADE_MODELS.map((m) => `<option ${c.model === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-        <p class="hint">Opus לבדיקה מעמיקה של הוכחות. Haiku לבדיקות מהירות וזולות.</p></div>
+        <select id="c-model" dir="ltr" data-claude="model">${NM.GRADE_MODELS.map((m) => `<option ${c.model === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></div>
       <div class="field"><label for="c-par">עבודות במקביל</label><input id="c-par" type="number" min="1" max="20" value="${esc(c.parallel)}" data-claude="parallel"></div>
-      <div class="switch-row"><div><b id="c-sol-l">לצרף את הפתרון הרשמי</b><small>Claude משווה כל עבודה ל-Official solution.pdf של המטלה, אם יש. ${A.solution ? "למטלה הזו יש." : "למטלה הזו עוד אין."}</small></div>
+      <div class="switch-row"><div><b id="c-sol-l">לצרף את הפתרון הרשמי</b>${A.solution ? "" : "<small>למטלה הזו עוד אין.</small>"}</div>
         <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></div>
       ${instrHTML()}</div>`);
 }

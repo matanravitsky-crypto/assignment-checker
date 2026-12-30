@@ -23,9 +23,9 @@ export function rbApproveHTML(r) {
       ${warns.length ? `<div class="banner" role="status">${ICON.warn}<div>${warns.map(esc).join("<br>")}</div></div>` : ""}`;
   const standing = (T.data.problems || []).length ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${T.data.problems.map(esc).join("\n")}</div></div>` : "";
   const diff = NM.tableTotals(T.edit, T.data.points, T.data.matches).flatMap((x) => x.parts || [x]).filter((x) => !x.ok);
-  const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). זו לא חסימה: הניקוד משתנה באישור, אחרי שאומרים כן עם מספר העבודות שכבר נבדקו.</div></div>` : "";
+  const diffLine = diff.length ? `<div class="banner" role="status">${ICON.warn}<div>סך של שאלה בטבלה שונה מהניקוד היום (${diff.map((x) => `${esc(x.label)}: ${esc(x.total)} במקום ${esc(x.expected)}`).join("; ")}). באישור הניקוד ישתנה.</div></div>` : "";
   const pdf = T.data.pdf ? `<a class="link" href="${esc(NA.fileUrl(T.data.pdf) + "&v=" + (T.data.pdfAt || ""))}" target="_blank" rel="noopener">פתיחת ה-PDF של הטיוטה</a>` : "";
-  const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;
+  const table = T.edit ? tbTableHTML(T) : `<p class="hint">אין בטיוטה טבלה לערוך.</p>`;
   const wait = rmOpen(r).length;
   const jump = wait || rmRoundJob(r) ? `<div class="banner" role="status">${ICON.info || ""}<div>${wait ? `${wait === 1 ? "הערה אחת" : `${wait} הערות`} על המכוון ${wait === 1 ? "מחכה" : "מחכות"} לטיפול, מתחת לטבלה.` : "סבב ההערות מתחת לטבלה."} <button type="button" class="btn secondary small" data-act="rm-jump">להערות</button></div></div>` : "";
   return `${head}${notes}${standing}${diffLine}${jump}

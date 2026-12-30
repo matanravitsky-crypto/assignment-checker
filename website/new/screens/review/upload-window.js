@@ -30,9 +30,9 @@ function uploadBody(A) {
     if (job.by_script && job.script_state === "paste") {
       const sc = U.script && U.script.batchId === (job.batch_id || "") ? U.script : null;
       return { title: `${job.phase === "verify" ? "בדיקה מול מודל" : job.dry_run ? "בדיקה יבשה מול מודל" : job.phase === "grades" ? "העלאת ציונים למודל" : "העלאה למודל"}: הסקריפט מוכן`, body: `
-        <p class="send-line">${ICON.spin}<b>${sc ? "לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:" : "ההעלאה מחכה לסקריפט, אבל העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה."}</b></p>
+        ${sc ? "" : `<p class="send-line">${ICON.warn}<b>העמוד נטען מחדש והסקריפט כבר לא כאן. מבטלים ולוחצים שוב על כפתור ההעלאה.</b></p>`}
         ${sc ? UPLOAD_PASTE_STEPS : ""}
-        <p class="hint">${job.phase === "verify" ? "הסקריפט רק קורא ממודל (גיליון ציונים טרי, וקובצי המשוב וההגשות של כל סטודנט) והמערכת משווה למה שנשלח. הוא לא מעלה ולא משנה כלום, ו-Claude לא פותח את מודל. אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." : job.dry_run ? "בבדיקה יבשה הסקריפט בודק את הטופס של מודל ומצרף את הקובץ הראשון, בלי לייבא. שום דבר לא משתנה במודל." : "הסקריפט מעלה רק את מה שאישרת (קובצי ה-ZIP, ואחריהם הציונים), למטלה הזו בלבד, בחיבור שלך למודל. הוא לא משנה שום הגדרה, ו-Claude לא פותח את מודל."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>`,
+        <p class="hint">${job.phase === "verify" ? "הסקריפט רק קורא ממודל ולא משנה כלום." : job.dry_run ? "בבדיקה יבשה שום דבר לא משתנה במודל." : "עולה רק מה שאישרת, למטלה הזו בלבד."} אחרי 10 דקות בלי הדבקה ההמתנה נגמרת, ושום דבר לא עולה.</p>`,
         foot: `<span class="tag warn">מחכה שתדביקו</span>
           <button class="btn ghost" data-act="send-stop" ${U.stopping ? "disabled" : ""}>ביטול</button>
           ${sc ? `<button class="btn secondary" data-act="send-script-copy">העתק שוב</button>
@@ -54,7 +54,7 @@ function uploadBody(A) {
   if (g) {
     return { title: "אישור העלאת ציונים", body: `${locked}
         <p class="send-line"><b>${esc(g.summary)}</b></p>
-        <p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל. הוא מביא ממודל את גיליון הציונים, המערכת ממלאת את הציונים לפי המספרים, והסקריפט מעלה אותו בחיבור שלך. לפני השמירה מודל מראה רשימה של כל השינויים, והם נשמרים רק אם הרשימה מראה בדיוק את מה שציפינו. אחרת שום ציון לא משתנה.</p>`,
+        <p class="hint">הציונים נשמרים רק אם הרשימה שמודל מראה לפני השמירה היא בדיוק מה שציפינו. אחרת שום ציון לא משתנה.</p>`,
       foot: `<span class="tag warn">ממתין לאישור</span>
         <button class="btn secondary" data-act="grades-cancel" ${busy ? "disabled" : ""}>ביטול</button>
         <button class="btn primary" data-act="grades-confirm" ${busy || locked ? "disabled" : ""}>${busy ? ICON.spin : ICON.upload}העלה ציונים</button>` };
@@ -76,7 +76,7 @@ function uploadBody(A) {
         <ul class="send-zips" dir="ltr">${b.zips.map((z) => `<li><code>${esc(z.name)}</code><span dir="rtl">${esc(NM.zipLine(z))}</span></li>`).join("")}</ul>
         ${noteList}
         ${feedbackOnlyOf(A) ? `<p class="send-line">${esc(NM.NO_GRADES_LINE)}</p>` : ""}
-        ${b.by_script ? `<p class="hint">אחרי האישור מקבלים סקריפט להדבקה בעמוד ההגשות במודל, והוא מעלה את הקבצים בחיבור שלך, ואחריהם את הציונים. בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא בודקת את הטופס של מודל ולא מייבאת כלום.</p>` : ""}
+        ${b.by_script ? `<p class="hint">בפעם הראשונה כדאי להתחיל ב"בדיקה יבשה": היא לא מייבאת כלום.</p>` : ""}
         <p class="send-warn">${ICON.warn}<span>${b.by_script ? "אחרי שמדביקים את הסקריפט הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף." : "אחרי הלחיצה הקבצים נכנסים למודל מיד, בלי מסך אישור נוסף."}</span></p>`,
       foot: `<span class="tag warn">ממתין לאישור</span>
         <button class="btn secondary" data-act="send-cancel" ${busy ? "disabled" : ""}>ביטול</button>
@@ -90,7 +90,7 @@ function uploadBody(A) {
   const sets = Object.fromEntries(["all", "seen", "sel"].map((k) => [k, NM.uploadNumbers(subs, k, seen, sel)]));
   const pick = sets[U.scope] || [], notSeen = pick.filter((id) => !seen.has(id)).length, ok = NM.uploadScopeOk(U.scope);
   const opt = (k, label, small) => `<label class="rcard" ${sets[k].length || k === U.scope ? "" : 'aria-disabled="true"'}><input type="radio" name="up-pick" data-up-pick="${k}" ${U.scope === k ? "checked" : ""} ${sets[k].length || k === U.scope ? "" : "disabled"}>
-    <div><b>${label}</b><small>${small}</small></div><span class="n num">${sets[k].length}</span></label>`;
+    <div><b>${label}</b>${small ? `<small>${small}</small>` : ""}</div><span class="n num">${sets[k].length}</span></label>`;
   const resume = upJobHere(A) ? NM.sendResume(job) : null;
   const stopped = upJobHere(A) && job.stopped && job.phase === "grades"
     ? `<div class="banner warn">${ICON.warn}<div><b>העלאת הציונים נעצרה.</b> ${esc(job.stopped === "needs_login" ? "צריך להתחבר שוב למודל בכרום, ואז ללחוץ שוב על כפתור ההעלאה: הוא יעלה את הציונים." : `${job.message || ""} לחיצה נוספת על כפתור ההעלאה תנסה שוב את הציונים.`)}</div></div>`
@@ -100,18 +100,15 @@ function uploadBody(A) {
   return { body: `${locked}${ended}${stopped}
       <div class="up-pick">
         ${opt("all", "כל העבודות הבדוקות", "כולל עבודות שלא עברת עליהן")}
-        ${opt("seen", "רק העבודות שעברת עליהן", 'מה שסימנת "עברתי"')}
-        ${opt("sel", "רק מה שסימנת בטבלה", "תיבות הסימון בעמוד הסקירה")}
+        ${opt("seen", "רק העבודות שעברת עליהן")}
+        ${opt("sel", "רק מה שסימנת בטבלה")}
       </div>
       ${ok ? "" : `<p class="send-warn" role="status">${ICON.warn}<span>מחכה להחלטה על מודל: העלאה של חלק מהעבודות עוד לא נתמכת</span></p>`}
       <div class="up-what"><dl class="kv">
         <div><dt>עולות למודל</dt><dd>${ok && pick.length ? "עד " : ""}${plural(pick.length, "עבודה אחת", "עבודות")}${ok ? ": רק מה שחדש או השתנה מאז ההעלאה האחרונה" : ""}</dd></div>
         <div><dt>מתוכן לא עברת עליהן</dt><dd class="${notSeen ? "warn" : ""}">${notSeen ? `${notSeen} (הן יעלו כמו שהמערכת בדקה)` : pick.length ? "אין: עברת על כולן" : "אין עבודות להעלאה"}</dd></div>
-        <div><dt>מה מקבל כל סטודנט</dt><dd>ה-PDF שלו עם ההערות</dd></div>
         <div><dt>הציונים</dt><dd>${feedbackOnlyOf(A) ? esc(NM.NO_GRADES_LINE) : `עולים אחרי הקבצים, באותה הדבקה${A.gradesToSend ? ` · ${esc(A.gradesToSend)} ציונים של עבודות שכבר במודל מחכים להעלאה` : ""}`}</dd></div>
-        <div><dt>לאן</dt><dd>מודל · ${esc(A.title)}${A.moodleId ? ` (<span dir="ltr">${esc(A.moodleId)}</span>)` : ""}</dd></div>
-      </dl></div>
-      <p class="hint">"הכנת הקבצים" בונה במחשב הזה את קובצי ה-ZIP ומראה בדיוק מה יעלה. עוד לא עולה כלום.</p>`,
+      </dl></div>`,
     foot: `<span class="hint">שום דבר לא עולה לפני "כן, להעלות".</span>
       <button class="btn secondary" data-act="modal-close">ביטול</button>
       <button class="btn secondary" data-act="verify-go" ${busy || locked || !(S.health && S.health.uploadByScript) ? "disabled" : ""} title="${esc(upLock(A) || "קורא ממודל מה יש אצל כל סטודנט ומשווה למה שנשלח. לא מעלה כלום")}">בדיקה מול מודל</button>

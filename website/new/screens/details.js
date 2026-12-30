@@ -8,7 +8,7 @@ import { loadFresh } from "../core/loading.js";
 import { route } from "../core/registry.js";
 import { render } from "../core/router.js";
 import { mayNot, person } from "../core/session.js";
-import { course, cur, S } from "../core/state.js";
+import { cur, S } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { denyBanner, panel } from "../core/ui.js";
 import { chooseView } from "../parts/choose.js";
@@ -38,7 +38,7 @@ function detailsView() {
   if (!A) return chooseView();
   if (S.det.aid !== A.id) detLoad(A);
   const D = S.det, v = D.view, d = D.draft, no = mayNot("material");
-  const head = `<div class="page-head"><div><h1>פרטי המטלה</h1><p>${esc(course() ? course().name : "")} · ${esc(A.title)}. מה שהבדיקה קוראת על המטלה, ודף התרגיל והפתרון הרשמי שלה.</p></div>
+  const head = `<div class="page-head"><div><h1>פרטי המטלה</h1><p>${esc(A.title)}</p></div>
       <span style="margin-inline-start:auto">${lgBtn("details")}</span></div>${lgBox("details", true)}`;
   if (!v || !d) {
     return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : `<div class="banner">${ICON.spin}<div>טוען את פרטי המטלה…</div></div>`}`;
@@ -51,21 +51,17 @@ function detailsView() {
       <input id="det-nums-${i}" type="text" dir="ltr" data-det="nums" data-i="${i}" value="${esc(D.raw["n" + i] ?? q.numbers.join(", "))}" placeholder="11, 12" ${lockedQ ? "disabled" : ""}>
       <button type="button" class="btn ghost small" data-act="details-del-q" data-i="${i}" ${lockedQ ? "disabled" : ""} title="הסרת הדף">${ICON.trash}</button></div>`).join("");
   const questions = panel("הסעיפים", `<div class="panel-body">${no ? denyBanner(no) : ""}
-      ${lockedQ ? `<div class="banner">${ICON.warn}<div>${esc(lockedQ)} שום עבודה לא נבדקת מחדש מעצמה.</div></div>` : ""}
-      <p class="hint">שורה לכל דף שאלות: שם הדף, ומספרי השאלות שנבדקות ממנו, מופרדים בפסיק. הסעיפים של כל שאלה (א, ב, ג) והניקוד שלהם נקבעים במכוון.${NM.noGrade(A) ? " בקורס הזה נותנים רק הערות, ולכן אין כאן ניקוד או ציון מרבי." : ""}</p>
+      ${lockedQ ? `<div class="banner">${ICON.warn}<div>${esc(lockedQ)}</div></div>` : ""}
       <div id="det-q">${qRows}</div>
       <div class="row-start" style="gap:8px"><button type="button" class="btn secondary small" data-act="details-add-q" ${lockedQ ? "disabled" : ""}>${ICON.plus}דף שאלות</button></div></div>`);
   const rules = panel("כללי ההגשה", `<div class="panel-body">
       <label class="sr" for="det-rules">כללי ההגשה</label>
-      <textarea id="det-rules" rows="4" dir="auto" data-det="rules" style="width:100%;box-sizing:border-box">${esc(d.rules.join("\n"))}</textarea>
-      <p class="hint">כלל בכל שורה. הבדיקה שולחת אותם ל-Claude עם כל עבודה.</p></div>`);
+      <textarea id="det-rules" rows="4" dir="auto" data-det="rules" placeholder="כלל בכל שורה" style="width:100%;box-sizing:border-box">${esc(d.rules.join("\n"))}</textarea></div>`);
   const max = panel("ציון מרבי", `<div class="panel-body">
       <label class="sr" for="det-max">ציון מרבי</label>
-      <input id="det-max" type="number" min="1" max="1000" step="any" dir="ltr" data-det="max" value="${esc(d.maxGrade)}" style="width:8em">
-      <p class="hint">הציון הסופי נקבע לפי הנקודות שהתקבלו חלקי סכום הנקודות, כפול הציון המרבי. אין בונוס: אי אפשר לקבל יותר ממנו.</p></div>`);
+      <input id="det-max" type="number" min="1" max="1000" step="any" dir="ltr" data-det="max" value="${esc(d.maxGrade)}" style="width:8em"></div>`);
   const bare = NM.noGrade(A), ready = NM.materialsReady(v, D.mat || {}, bare);
-  const readyLine = ready.missing.length && v.pedagogyRubric ? "" : ready.missing.length ? `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מכוון: ${esc(ready.missing.join(", "))}.</div></div>`
-    : `<div class="banner">${ICON.check}<div>${bare ? "יש דף תרגיל ופתרון רשמי." : "יש דף תרגיל, פתרון רשמי וניקוד מאושר."}</div></div>`;
+  const readyLine = !ready.missing.length || v.pedagogyRubric ? "" : `<div class="banner perm-note" role="note">${ICON.warn}<div>עוד חסר כדי לבנות מכוון: ${esc(ready.missing.join(", "))}.</div></div>`;
   return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : ""}${readyLine}
     <div class="split wide-first">
       <div class="stack">${questions}${rules}${bare ? "" : `${max}<div id="det-points-box">${detPointsHTML(A)}</div>`}${detSaveHTML(A)}</div>
@@ -183,7 +179,6 @@ function detSheetHTML(A) {
         <div class="det-row"><label class="sr" for="det-sheet-no">מספר הדף</label><input id="det-sheet-no" type="number" min="0" max="99" dir="ltr" data-det-mat="no" value="${esc(D.sheet.no)}" placeholder="מספר" style="width:6em">
           <label class="sr" for="det-sheet-topic">נושא הדף</label><input id="det-sheet-topic" type="text" dir="auto" data-det-mat="topic" value="${esc(D.sheet.topic)}" placeholder="נושא" ></div>
         <button type="button" class="btn secondary" data-act="material-sheet" ${D.matBusy ? "disabled" : ""}>${D.matBusy === "sheet" ? ICON.spin : ICON.upload}העלאת דף תרגיל</button></div>
-      <p class="hint">דף במספר שכבר קיים מוחלף, והקודם נשמר ב-Earlier material. רק PDF.</p>
       ${D.matError && D.matKind === "sheet" ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.matError)}</div></div>` : ""}</div>`);
 }
 function detSolutionHTML(A) {
@@ -193,7 +188,6 @@ function detSolutionHTML(A) {
       <div class="det-up"><label for="det-sol-file">קובץ PDF</label><input id="det-sol-file" type="file" accept="application/pdf,.pdf">
         <div class="det-row"><label for="det-sol-pages">עמודים</label><input id="det-sol-pages" type="text" dir="ltr" data-det-mat="pages" value="${esc(D.pages)}" placeholder="1-2, 5 (ריק: כולו)" style="width:12em"></div>
         <button type="button" class="btn secondary" data-act="material-solution" ${D.matBusy ? "disabled" : ""}>${D.matBusy === "solution" ? ICON.spin : ICON.upload}העלאת פתרון רשמי</button></div>
-      <p class="hint">נשמרים רק העמודים שנבחרו. הפתרון נקרא בכל בדיקה, ולכן לא מחליפים אותו בזמן שבדיקה של המטלה רצה.${m.earlier ? ` ${esc(m.earlier)} קבצים קודמים שמורים ב-Earlier material.` : ""}</p>
       ${D.matError && D.matKind === "solution" ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.matError)}</div></div>` : ""}</div>`);
 }
 async function detUpload(kind) {

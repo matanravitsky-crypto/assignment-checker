@@ -15,15 +15,13 @@ export const freeMeta = (lines) => { const qs = lines.filter((r) => r.kind === "
 export const freeRulesHTML = (lines) => (lines.length ? `<ul class="free-rules">${lines.map((r, i) => `<li class="${r.kind}">
     <span class="fr-n">${i + 1}</span>
     <div class="fr-t">${esc(r.text)}<small>${r.kind === "question"
-      ? `<span class="tag warn">${ICON.q}נשמע כמו שאלה</span>הבודק יקבל אותה כמו שהיא. כדאי לכתוב מה עושים.`
-      : `<span class="tag ok">${ICON.check}הגדרה</span>חל על: ${esc(r.scope)}`}</small></div></li>`).join("")}</ul>`
-  : `<div class="empty slim">כשתכתבו, כאן תופיע כל שורה לחוד, כדי שיהיה קל לוודא שהיא ברורה. הבודק מקבל את הטקסט כולו, כמו שנכתב.</div>`);
+      ? `<span class="tag warn">${ICON.q}נשמע כמו שאלה</span>כדאי לכתוב מה עושים.`
+      : `<span class="tag ok">${ICON.check}הגדרה</span>חל על: ${esc(r.scope)}`}</small></div></li>`).join("")}</ul>` : "");     // nothing written: new.css hides the empty panel
 export const freeCountHTML = (text) => { const n = [...text].length, max = NM.CS_MAX.freeText; return `<span class="${n > max ? "warn-text" : "muted"}" id="cs-free-n">${n} / ${max} תווים</span>`; };
-export function csFreeHTML(E, c) {
+export function csFreeHTML(E) {
   const text = E.draft.free.text, lines = NM.freeLines(text);
   return `<div class="cs-grid">
     ${panel("מה אני מגדיר, במילים שלי", `<div class="panel-body">
-        <p class="lead" style="margin:0 0 12px">כתבו כאן בחופשיות מה חשוב לכם בבדיקה של ${esc(c.name)}, כמו שהייתם מסבירים לבודק חדש. כל שורה היא הגדרה. אין צורך בניסוח מיוחד.</p>
         <textarea id="cs-free" class="free-text" rows="9" aria-label="המלל החופשי" ${E.busy ? "disabled" : ""} placeholder="למשל:&#10;מי שכתב את ההסבר במילים במקום בסימונים לא מאבד נקודות.&#10;בהגשה 3 לא להוריד על סדר השורות במטריצה.&#10;מה עושים עם מי שהגיש את הדף הלא נכון?">${esc(text)}</textarea>
         <div class="free-foot">${freeCountHTML(text)}</div>
       </div>`, { lg: "csFree", cls: "full" })}
@@ -46,7 +44,7 @@ function undReady(folder) {
 // why the button is off now ("": it is on), and whether the reason is Claude Code of this computer
 function undWhy(folder, text) {
   const t = text.trim();
-  if (!t) return { why: "כתבו קודם משהו במלל החופשי, ואז Claude יקרא אותו." };
+  if (!t) return { why: "כתבו קודם משהו למעלה." };
   if ([...t].length > NM.CS_MAX.freeText) return { why: `המלל החופשי ארוך מדי: ${[...t].length} תווים, עד ${NM.CS_MAX.freeText}.` };
   const R = undReady(folder);
   if (R.loading) return { why: "בודק אם Claude Code מותקן ומחובר במחשב הזה…", claude: true };
@@ -66,7 +64,7 @@ export function undHTML(E) {
   const stale = U.rows && U.asked !== text.trim() ? `<p class="hint">הטקסט השתנה מאז ש-Claude קרא אותו. אפשר לשאול שוב.</p>` : "";
   return `<div class="und-head">
       <button type="button" class="btn secondary" data-act="free-understand" ${off ? "disabled" : ""} ${W.why ? `title="${esc(W.why)}"` : ""}>${U.busy ? ICON.spin : ICON.q}${U.busy ? "Claude קורא…" : "Claude, מה הבנת?"}</button>
-      <span class="muted">${W.why ? `${esc(W.why)}${W.claude && !U.busy ? ` <a class="link" href="#grade">ללוח "המחשב הזה מוכן לבדיקה"</a>` : ""}` : "Claude קורא את הטקסט שבתיבה ואומר מה כל שורה. שום דבר לא נשמר מהשאלה."}</span>
+      <span class="muted">${W.why ? `${esc(W.why)}${W.claude && !U.busy ? ` <a class="link" href="#grade">ללוח "המחשב הזה מוכן לבדיקה"</a>` : ""}` : ""}</span>
     </div>
     ${U.error ? `<div class="banner warn" role="alert">${ICON.warn}<div><b>Claude לא קרא את הטקסט.</b> ${esc(U.error)}</div></div>` : ""}
     ${stale}${list}`;

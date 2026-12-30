@@ -19,7 +19,7 @@ export function copyingView(a, job) {
   const behind = !rep || !!rep.stale;
   const state = mine ? "running" : !rep ? "never" : rep.stale ? "stale" : "done";
   const text = state === "running" ? `נבדקו ${job.done || 0} מתוך ${job.total || 0}…`
-    : state === "never" ? "בדיקת ההעתקות עוד לא רצה במטלה הזו."
+    : state === "never" ? ""
     : state === "stale" ? `הגיעו הגשות או שינויים מאז הבדיקה האחרונה: ${rep.summary || ""}` : (rep.summary || "");
   const pairs = ((rep && rep.pairs) || []).map((p) => ({
     a: p.a, b: p.b, strong: p.level === "strong",

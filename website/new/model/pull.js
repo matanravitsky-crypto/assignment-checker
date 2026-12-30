@@ -12,21 +12,21 @@ export const pullBody = (a, { moodleId, full, limit, script, byScript } = {}) =>
 // between two direction marks (LRI…PDI), so "600 MB" and "40%" don't flip inside a Hebrew sentence
 const iso = (t) => `\u2066${t}\u2069`;
 const size = (b) => iso(b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
-const LONG_WAIT = "לא סוגרים את כרום ולא מכבים את המחשב. ZIP גדול ממודל יכול לקחת כמה דקות.";
-const HERE = "מכאן הכול קורה במחשב הזה, בלי מודל. אפשר לעבור לחלון אחר.";
+const LONG_WAIT = "לא סוגרים את כרום ולא מכבים את המחשב.";
+const HERE = "";                                             // from here only this computer works: nothing to say
 // what the server says the pull is doing (GET api/pull, dashboard/actions.py PullProgress) → a step of four, the words,
 // and percent: the download 0-60, checking the ZIP 60-70, extracting 70-90, numbering 90-100
 export function pullPhase(p) {
   p = p || {};
   const f = p.total ? Math.min(p.done / p.total, 1) : 0, pct = iso(`${Math.round(100 * f)}%`);
   switch (p.phase) {
-    case "paste": return { step: 0, pct: null, short: "מחכה להדבקה במודל…", text: "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל", hint: "ההורדה מתחילה ברגע שמדביקים, והחלקים נספרים כאן לבד. אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." };
+    case "paste": return { step: 0, pct: null, short: "מחכה להדבקה במודל…", text: "מחכה שתדביקו את הסקריפט בעמוד ההגשות במודל", hint: "אחרי 10 דקות בלי הדבקה ההמתנה נגמרת." };
     case "connect": return { step: 0, pct: null, short: "בודק חיבור למודל…", text: "בודק שהתוסף של Claude בכרום מחובר ושכרום מחובר למודל (בדרך כלל עד דקה)…", hint: LONG_WAIT };
     case "claude": return { step: 0, pct: null, short: "Claude פותח את מודל…", text: "Claude פותח את מודל בכרום ומכין את ההורדה (בדרך כלל עד דקה)…", hint: LONG_WAIT };
     case "download": return {
       step: 0, pct: p.total ? Math.round(Math.min(58, 60 * f)) : null, short: "מוריד ממודל…",
       text: p.total ? `מוריד ממודל: ${size(p.done)} מתוך כ-${size(p.total)}` : `מוריד ממודל: ${size(p.done)} עד עכשיו`,
-      hint: p.total ? LONG_WAIT : `${LONG_WAIT} זו ההורדה הראשונה של המטלה, אז עוד לא ידוע כמה גדול ה-ZIP.`,
+      hint: LONG_WAIT,
     };
     case "parts": return {
       step: 0, pct: p.total ? Math.round(Math.min(58, 60 * f)) : null, short: "מוריד ממודל…",

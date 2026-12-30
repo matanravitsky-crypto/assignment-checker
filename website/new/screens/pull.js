@@ -9,7 +9,7 @@ import { render } from "../core/router.js";
 import { mayNot } from "../core/session.js";
 import { asg, asgOf, cur, myName, S, sel, setSel } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { blockBanner, denyBanner, heroHTML, panel, peopleHTML, runStepsHTML } from "../core/ui.js";
+import { blockBanner, denyBanner, heroHTML, panel, peopleHTML } from "../core/ui.js";
 import { sleep } from "../core/wait.js";
 import { copyText, healthBlock, PASTE_STEPS } from "../parts/by-script.js";
 import { chooseView } from "../parts/choose.js";
@@ -24,8 +24,8 @@ function pullPickHTML(A) {
   const n = S.pull.limit > 0 ? S.pull.limit : 0, known = n && !PULL_CHIPS.includes(n);
   const chip = (v, label) => `<button type="button" class="chip" data-pull-chip="${v}" aria-pressed="${n === v}">${label}</button>`;
   const again = A.pulledAt
-    ? "המשיכה הזו כבר נעשתה פעם: נמשכים רק מי שההגשה שלו השתנתה מאז, ובתוכם לא יותר מהמספר שבחרת."
-    : "נמשכות ההגשות הראשונות בטבלת ההגשות במודל. משיכה בלי מספר מביאה אחר כך את כל השאר, והמספרים של מי שכבר נמשך נשמרים.";
+    ? "נמשכות רק הגשות שהשתנו מאז המשיכה הקודמת."
+    : "נמשכות הראשונות בטבלה של מודל. את השאר אפשר למשוך אחר כך.";
   return `<div class="grade-pick pull-pick" role="dialog" aria-label="כמה הגשות למשוך">
     <div class="pp-title">כמה הגשות למשוך?</div>
     <div class="chips pp-chips">${PULL_CHIPS.map((c) => chip(c, c)).join("")}${chip(0, "הכול")}</div>
@@ -161,13 +161,11 @@ function pullScriptHTML(A) {
   return `<section class="panel report send-panel pull-script" aria-live="polite">
     <div class="panel-head"><h3>משיכה ממודל: הסקריפט מוכן</h3><span class="meta">יוריד ${what}${s.limit ? `, עד ${s.limit} סטודנטים` : ""}</span></div>
     <div class="panel-body">
-      <p class="send-line"><b>לחיצה אחת מעתיקה את הסקריפט ופותחת את עמוד ההגשות במודל. אחריה:</b></p>
-      ${PASTE_STEPS}
       <div class="gp-act">
         <button class="btn primary" data-act="pull-script-go">${ICON.pull}העתק את הסקריפט ופתח את מודל</button>
         <button class="btn ghost" data-act="pull-script-close">ביטול</button>
       </div>
-      <p class="hint">הסקריפט רק מוריד, בחיבור שלך למודל. הוא לא משנה ציון, הגשה או הגדרה, ו-Claude לא פותח את מודל.</p>
+      ${PASTE_STEPS}
     </div>
   </section>`;
 }
@@ -185,7 +183,7 @@ function pullRunHTML(A, run) {
       <p class="send-line">${ICON.spin}<b>${esc(v.text)}</b></p>
       <div class="send-bar ${known ? "" : "indet"}" role="progressbar" aria-label="התקדמות המשיכה" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${v.pct}"` : ""}><i style="width:${known ? v.pct : 30}%"></i></div>
       ${paste}
-      <p class="hint">${esc(v.hint)}</p>
+      ${v.hint ? `<p class="hint">${esc(v.hint)}</p>` : ""}
     </div>
   </section>`;
 }
@@ -234,31 +232,25 @@ function pullView() {
   const btn = `<span class="pick-wrap"><button class="btn ${n.pulled ? "secondary" : "primary"} lg" data-act="pull-pick" aria-expanded="${P.pick === A.id}" aria-haspopup="dialog" ${can ? "" : "disabled"}>${run || P.busy ? ICON.spin : ICON.pull}${run ? "מושך…" : P.busy ? "מכין סקריפט…" : "משוך הגשות"}${can ? `<span class="caret" aria-hidden="true">▾</span>` : ""}</button>${can && P.pick === A.id ? pullPickHTML(A) : ""}</span>`;
   const side = `<span class="stage-status ${kind}">${status}</span>${btn}`;
   const warnings = (A.warnings || []).length ? `<div class="banner warn">${ICON.warn}<div>${A.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</div></div>` : "";
-  const idField = A.empty && !run ? panel("המטלה במודל", `<div class="panel-body"><p class="lead-line">${esc(A.title)} עוד לא נמשכה. בפעם הראשונה המערכת צריכה לדעת איזו מטלה במודל זו: מדביקים כאן את הקישור לעמוד המטלה. מהפעם הבאה הוא כבר שמור.</p>
-      <div class="field moodle-id"><label for="moodle-id">הקישור למטלה במודל, או רק המספר שאחרי <span dir="ltr">id=</span></label>
+  const idField = A.empty && !run ? panel("המטלה במודל", `<div class="panel-body"><div class="field moodle-id"><label for="moodle-id">הקישור למטלה במודל, או רק המספר שאחרי <span dir="ltr">id=</span></label>
         <input id="moodle-id" dir="ltr" inputmode="url" autocomplete="off" value="${esc(P.draft[A.id] || "")}" placeholder="https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=…"></div></div>`) : "";
-  const st = run ? v.step : n.pulled ? 4 : -1;
-  const steps = ["הורדה ממודל (סקריפט בדפדפן שלך)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"]
-    .map((t, i) => [t, i < st ? "done" : i === st ? "running" : "pending", i === st && run ? v.short : ""]);
   const pulls = NM.pullsOf(A, myName()), owner = A.owners && A.owners.pull, me = myName();
   const moodleUrl = A.moodleId ? `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.practiceOf || A.moodleId)}&action=grading` : "";
   const status2 = panel("מצב המשיכה", `<div class="panel-body"><dl class="kv basis">
       <div><dt>עבודות בתיקייה</dt><dd class="num">${n.pulled}</dd></div>
       <div><dt>המשיכה האחרונה</dt><dd>${A.pulledAt ? esc(when(A.pulledAt)) : "עוד לא"}</dd></div>
-      <div><dt>מי משך כמה עבודות</dt><dd>${peopleHTML(NM.pulledBy(A, me), "עוד לא נרשם")}</dd></div>
-      <div><dt>משיכות שנרשמו</dt><dd class="num">${pulls.length}</dd></div>
-      <div><dt>אחראי/ת על המשיכה</dt><dd>${owner ? `${owner.who === me ? "את/ה" : esc(owner.who)}${owner.at ? `, מ-${esc(when(owner.at))}` : ""}` : "אף אחד עוד לא: מי שמושך ראשון נרשם"}${pullTaskHTML(A, owner, me)}</dd></div>
-      <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.practiceOf || A.moodleId)}</span> · עמוד ההגשות</a>${A.practiceOf ? " (מטלת תרגול: לא מחזירים ממנה כלום)" : ""}` : "עוד לא ידוע"}</dd></div>
+      <div><dt>מי משך כמה עבודות</dt><dd>${peopleHTML(NM.pulledBy(A, me))}</dd></div>
+      <div><dt>אחראי/ת על המשיכה</dt><dd>${owner ? `${owner.who === me ? "את/ה" : esc(owner.who)}${owner.at ? `, מ-${esc(when(owner.at))}` : ""}` : "—"}${pullTaskHTML(A, owner, me)}</dd></div>
+      <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.practiceOf || A.moodleId)}</span> · עמוד ההגשות</a>${A.practiceOf ? " (תרגול)" : ""}` : "עוד לא ידוע"}</dd></div>
     </dl>
     ${A.pulledAt && can ? `<div class="row-end"><button class="btn secondary small" data-act="pull-full">משוך הכול מחדש</button></div>` : ""}</div>`, { lg: "pull" });
-  const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${l.n == null ? esc(l.text) : l.n ? `${plural(l.n, "עבודה חדשה אחת", "עבודות חדשות")}` : "בלי עבודות חדשות"}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
-    : `<div class="empty slim">עוד לא נרשמה משיכה של ההגשה הזו.</div>`, { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" });
-  return `${heroHTML(1, "משיכת הגשות", "סקריפט שמדביקים בעמוד ההגשות של מודל מוריד את ההגשות, בדפדפן שלך ובחיבור שלך. המערכת במחשב הזה קולטת אותן לתיקיית הקורס, ממוספרות ובלי שמות. בכל משיכה חוזרת רק מה שחדש או השתנה.", kind, side, "pull")}
+  const log = pulls.length ? panel("המשיכות האחרונות", `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${l.n == null ? esc(l.text) : l.n ? `${plural(l.n, "עבודה חדשה אחת", "עבודות חדשות")}` : "בלי עבודות חדשות"}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`,
+    { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" }) : "";
+  return `${heroHTML(1, "משיכת הגשות", kind, side, "pull")}
     <div class="stage-stack">${denyBanner(no)}${warnings}${healthBlock(A, "pull")}${blockBanner(block)}
     ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
     ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
-    ${runStepsHTML("שלבי המשיכה", steps)}
-    <div class="split wide-first">${status2}${log}</div>
+    ${A.empty && !A.pulledAt && !owner ? "" : `<div class="split wide-first">${status2}${log}</div>`}
     ${n.pulled && !run ? `<div class="row-end"><a class="btn primary" href="#rubric">${ICON.check}לשלב הבא: המכוון ←</a></div>` : ""}</div>`;
 }
 

@@ -17,7 +17,7 @@ import { courseFolder, CS_ROUTES, csChanged, csDirtyOf, csFresh, csOf, csOpenRul
 const lpText = (L, p) => (p.id in L.texts ? L.texts[p.id] : window.PlainMath ? window.PlainMath.plain(NM.mathReady(p.text)) : p.text);
 export function csProposalsHTML() {
   const folder = courseFolder(), L = S.lrn[folder];
-  if (!L || L.hidden) return "";
+  if (!L || L.hidden || (!L.loading && !L.error && !(L.proposals || []).length)) return "";
   const may = NM.learnedMay(person(), folder), busy = !!L.busy, dis = busy ? "disabled" : "";
   const err = L.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(L.error)}</div></div>` : "";
   const items = L.loading ? `<li><span class="muted">${ICON.spin} טוען…</span></li>`

@@ -8,7 +8,7 @@ import { route } from "../core/registry.js";
 import { render } from "../core/router.js";
 import { person } from "../core/session.js";
 import { cur, S } from "../core/state.js";
-import { panel, usageHTML } from "../core/ui.js";
+import { panel } from "../core/ui.js";
 import { chooseView } from "../parts/choose.js";
 import { reportBtn } from "../parts/report.js";
 
@@ -57,8 +57,8 @@ function statsView() {
   }
   const E = NM.statsOf(S.stats, A);
   if (E && E.error) return `${head}<div class="notice">${ICON.warn}<div>הסטטיסטיקה של ההגשה לא חושבה. ${esc(E.error)}</div></div>`;
-  if (!E || !(E.counts && E.counts.graded)) return `${head}<section class="rv-empty">${ICON.check}<b>עוד אין עבודות בדוקות</b><p>אחרי הבדיקה הראשונה יופיעו כאן ${NM.noGrade(A) ? "כמה סעיפים היו תקינים" : "הממוצע, ההתפלגות"} והטעויות הנפוצות.</p></section>${usageHTML()}`;
-  return `${head}<p class="muted">חושב ${esc(when(E.computed_at))}${E.computed_by ? ` על ידי ${esc(E.computed_by)}` : ""}</p>${statsDetail(A, E)}${usageHTML()}`;
+  if (!E || !(E.counts && E.counts.graded)) return `${head}<section class="rv-empty">${ICON.check}<b>עוד אין עבודות בדוקות</b><p>אחרי הבדיקה הראשונה יופיעו כאן ${NM.noGrade(A) ? "כמה סעיפים היו תקינים" : "הממוצע, ההתפלגות"} והטעויות הנפוצות.</p></section>`;
+  return `${head}<p class="muted">חושב ${esc(when(E.computed_at))}${E.computed_by ? ` על ידי ${esc(E.computed_by)}` : ""}</p>${statsDetail(A, E)}`;
 }
 
 export const hooks = {

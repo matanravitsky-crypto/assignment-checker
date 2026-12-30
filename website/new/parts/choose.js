@@ -29,10 +29,10 @@ export function courseCards() {
       const works = real.reduce((n, a) => n + NM.countsOf(a).pulled, 0);
       const pen = S.editMode ? `<button type="button" class="btn secondary small ccard-pen" data-act="course-edit-open" data-edit-course="${esc(NM.courseName(c.folder))}" aria-label="עריכה: ${esc(c.name)}">${ICON.pen}עריכה</button>` : "";
       const card = `<a class="ccard" href="#course" data-course="${c.id}">
-          <div><h2>${esc(c.name)}</h2><span class="meta">${real.length ? `${plural(real.length, "הגשה אחת", "הגשות")} בתיקייה · ${plural(works, "עבודה אחת", "עבודות")}` : "עוד אין הגשות בתיקייה"}</span></div>
+          <div><h2>${esc(c.name)}</h2>${real.length ? `<span class="meta">${plural(real.length, "הגשה אחת", "הגשות")} · ${plural(works, "עבודה אחת", "עבודות")}</span>` : ""}</div>
           <div class="now">${ICON.clock}<span>${nowLine(A)}</span></div>
           <div class="bar" title="${done} מתוך ${real.length} הגשות הסתיימו"><i style="width:${real.length ? (100 * done) / real.length : 0}%"></i></div>
-          <footer><span>${real.length ? `${done} מתוך ${real.length} הגשות הסתיימו` : "עוד לא נמשכה אף הגשה"}</span><span class="link">לקורס ←</span></footer>
+          <footer><span>${real.length ? `${done} מתוך ${real.length} הגשות הסתיימו` : ""}</span><span class="link">לקורס ←</span></footer>
         </a>`;
       return S.editMode ? `<div class="ccard-box">${card}${pen}</div>` : card;
     }).join("")}</div>`;
@@ -41,7 +41,7 @@ export function courseCards() {
 // them): what to pick, then the period's courses or the course's assignments to pick from
 export function chooseView() {
   const [head, line] = NM.chooseLine(S.state || {}, sel()), c = course();
-  return `<div class="page-head"><div><h1>${esc(head)}</h1><p>${esc(line)}</p></div></div>
+  return `<div class="page-head"><div><h1>${esc(head)}</h1>${line ? `<p>${esc(line)}</p>` : ""}</div></div>
     ${c ? courseTable(c, courseAsgs()) : courseCards()}`;
 }
 export function courseTable(c, list) {
@@ -60,7 +60,7 @@ export function courseTable(c, list) {
         <td class="num">${num(A, n.returned ? `${n.returned} ${n.returned >= n.graded ? "✓" : ""}` : 0)}</td>
         <td><span class="muted">${ICON.chev}</span></td></tr>`;
       }).join("")}
-      </tbody></table></div>`, { lg: "course", meta: `${plural(pulledOf(list).length, "הגשה אחת נמשכה", "הגשות נמשכו")} · ${list.length} בסך הכול` })}`;
+      </tbody></table></div>`, { lg: "course" })}`;
 }
 
 export const hooks = {

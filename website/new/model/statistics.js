@@ -23,8 +23,8 @@ export function statsTiles(S, bare = false) {
     { label: "ממוצע", value: statNum(g.mean), sub: `מתוך ${statNum(max)}`, warn: false },
     { label: "חציון", value: statNum(g.median), sub: g.sd != null ? `סטיית תקן ${statNum(g.sd)}` : "", warn: false },
     { label: "עוברים", value: g.pass_pct != null ? `${g.pass_pct}%` : "—", sub: `ציון ${statNum(0.6 * max)} ומעלה`, warn: false },
-    { label: "לבדיקה ידנית", value: String(k.needs_review ?? 0), sub: k.failed ? `${k.failed} נכשלו` : "מקרים לאדם", warn: (k.needs_review || 0) > 0 },
-    { label: "אושרו", value: `${k.approved ?? 0}/${k.graded ?? 0}`, sub: bare ? "עבודות שאדם אישר" : "ציונים שאדם אישר", warn: false },
+    { label: "לבדיקה ידנית", value: String(k.needs_review ?? 0), sub: k.failed ? `${k.failed} נכשלו` : "", warn: (k.needs_review || 0) > 0 },
+    { label: "אושרו", value: `${k.approved ?? 0}/${k.graded ?? 0}`, sub: "", warn: false },
   ];
   return bare ? tiles.filter((t) => !["ממוצע", "חציון", "עוברים"].includes(t.label)) : tiles;   // "רק הערות, בלי ציון"
 }
