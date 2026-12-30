@@ -74,8 +74,7 @@ function detPointsHTML(A) {
   const rows = labels.map((l, i) => {
     const at = v.points.find((p) => p.label === l) || {}, src = at.from;
     const parts = (at.parts || []).map((p) => `${p.label.slice(-1)} ${p.points}`).join(" · ");
-    return `<div class="det-row"><span class="rq">${esc(l)}</span>
-      <label class="sr" for="det-pt-${i}">ניקוד: ${esc(l)}</label>
+    return `<div class="det-row"><label class="rq" for="det-pt-${i}"><span class="sr">ניקוד: </span>${esc(l)}</label>
       <input id="det-pt-${i}" type="number" min="0.5" max="1000" step="0.5" dir="ltr" data-det="pt" data-i="${i}" value="${esc(d.points[i] ?? "")}" ${why ? "readonly" : ""} style="width:7em" placeholder="—">
       <span class="muted">נק׳</span>${parts ? `<span class="muted">לפי סעיף: ${esc(parts)}</span>` : ""}${src ? `<span class="tag">${src === "key" ? "ממכוון המרצה" : src === "table" ? "מהמכוון" : "מפרטי המטלה"}</span>` : ""}</div>`;
   }).join("");

@@ -37,6 +37,7 @@ export const hooks = {
       withFilters((V) => visibleWorks(A).slice(0, V.show).forEach((s) => { V.sel[s.id] = t.checked; }));
       return true;
     }
+    if (t.closest(".cb")) return true;                       // around the box: the browser ticks it (its label), and the work does not open
     const chip = t.closest("[data-filter]");
     if (chip) { withFilters((V) => { V.filter = chip.dataset.filter; V.show = 30; }); return true; }
     const suspect = t.closest("[data-copy-open]");
@@ -133,14 +134,14 @@ function reviewView() {
       </div>
       ${sel.size ? `<div class="sel-bar">נבחרו <b>${sel.size}</b> עבודות · <button type="button" class="link" data-act="sel-clear">ניקוי הבחירה</button></div>` : ""}
       <div class="table-wrap"><table class="rv-table"><thead><tr>
-        <th class="cb"><input type="checkbox" data-sel-all ${allSel ? "checked" : ""} aria-label="סמן את כל העבודות שמוצגות"></th>
+        <th class="cb"><label><input type="checkbox" data-sel-all ${allSel ? "checked" : ""} aria-label="סמן את כל העבודות שמוצגות"></label></th>
         <th>עבודה</th><th>${bare ? "סעיפים תקינים" : "ציון"}</th><th>${bare ? "סעיפים עם מה לתקן" : "סעיפים שירדו בהם נקודות"}</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>
         ${shown.map((s) => {
           const lost = rubric.map((q, i) => (s.q && Number(s.q[i]) < Number(q.points) ? short[i] : "")).filter(Boolean);
           const part = ((R.sections && R.sections[s.id]) || []).filter((l) => rubric.some((q) => q.label === l)).length;
           const [ok, all] = NM.okSections(A, s), low = !bare && s.score != null && Number(s.score) < 0.6 * max;
           return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="פתיחת עבודה ${esc(s.id)}">
-            <td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></td>
+            <td class="cb"><label><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></label></td>
             <td class="wn">${esc(s.id)}</td>
             <td class="gr ${low ? "low" : ""} num">${s.score != null && bare ? (all ? `${ok}<small>/${all}</small>` : "—") : s.score != null ? `${esc(s.score)}<small>/${max}</small>` : `<span class="muted">—</span>`}</td>
             <td><div class="lost-qs">${lost.map((x) => `<span>${esc(x)}${bare ? ` ${levelHTML(s.q[short.indexOf(x)], rubric[short.indexOf(x)].points)}` : ""}</span>`).join("") || `<span class="muted" style="background:none;color:var(--ink-3)">—</span>`}</div></td>

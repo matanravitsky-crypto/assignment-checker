@@ -69,7 +69,7 @@ function addModalHTML() {
           <select id="add-count" data-add="count" ${X.busy ? "disabled" : ""}><option value=""${sel("", f.count)}>בחירה…</option>
             ${Array.from({ length: max }, (_, i) => i + 1).map((n) => `<option value="${n}"${sel(String(n), String(f.count))}>${n}</option>`).join("")}</select></label>
         ${fresh && f.course ? `<fieldset class="add-start"><legend>המספור מתחיל ב-</legend>
-          ${["0", "1"].map((v) => `<label><input type="radio" name="add-start" data-add="start" value="${v}"${f.start === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset>` : ""}
+          ${["0", "1"].map((v) => `<label class="edit-start"><input type="radio" name="add-start" data-add="start" value="${v}"${f.start === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset>` : ""}
       </div>
       <ul class="edit-preview" id="add-preview">${c.lines.map((l) => `<li>${esc(l.text)}</li>`).join("")}</ul>
       <ul class="edit-errs warn-text" id="add-errs">${f.course && c.lines.length ? c.errs.map((e) => `<li>${esc(e)}</li>`).join("") : ""}</ul>
