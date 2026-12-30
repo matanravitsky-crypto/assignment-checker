@@ -332,6 +332,11 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
                            submitted=[x is True for x in note.get("submitted") or []], typed=note.get("typed") is True)
         graded.right_lines = [g_.Mark(**{k: m[k] for k in (*_BOX_KEYS, "part")}) for m in note.get("right_lines") or []
                               if isinstance(m, dict) and _BOX_KEYS | {"part"} <= set(m)]
+        if ctx.sheet:   # drawn again as it was (calculus.py): the signs at the final answers, and a work that was not graded
+            graded.answers = [g_.Mark(**{k: m[k] for k in (*_BOX_KEYS, "text")}) for m in note.get("answers") or []
+                              if isinstance(m, dict) and _BOX_KEYS | {"text"} <= set(m)]
+            graded.printed = note.get("printed") is True
+            graded.not_graded = "" if any(pts) else str(note.get("not_graded") or "")
         # ציון הקורס לא תלוי בניקוד (מה שהוגש, מוקלדת, העתקה): העמוד הראשון שמצויר מחדש אומר את אותו ציון קורס
         graded.course = note.get("course_grade") if isinstance(note.get("course_grade"), (int, float)) else None
         graded.course_why = str(note.get("course_why") or "")

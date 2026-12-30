@@ -367,6 +367,25 @@ def relocate_all(pdf: bytes, marks: list, places: list, firsts: list[str], ask, 
     return marks, new_places
 
 
+def relocate_answers(pdf: bytes, answers: list, ask, make) -> list:
+    """Where each section's final answer is, placed again on a close-up (calculus: the ✓ or ✗ is drawn beside it)."""
+    at = [k for k, a in enumerate(answers) if a.page >= 1 and a.anchor]
+    if not at:
+        return answers
+    probes = []
+    for k in at:
+        a = answers[k]
+        p = make(a.page, a.x0, a.y0, a.x1, a.y1, f"התשובה הסופית או משפט המסקנה של סעיף {a.text}")
+        p.part, p.anchor = a.text, a.anchor
+        probes.append(p)
+    out = list(answers)
+    for k, m in zip(at, relocate(pdf, probes, ask, make)):
+        old = answers[k]
+        out[k] = make(m.page, m.x0, m.y0, m.x1, m.y1, old.text)
+        out[k].anchor = old.anchor
+    return out
+
+
 def part_at(places: list, page: int, y: float) -> str | None:
     """The label of the part the height y of a page belongs to, by where the parts start: from a part's start to the
     next start. None when it cannot be told (no start on that page, or two parts side by side: their starts overlap

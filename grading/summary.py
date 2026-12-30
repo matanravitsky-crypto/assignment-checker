@@ -614,6 +614,8 @@ def _body_run(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple], s: fl
                 _, text, color, mt, mb = b
                 y += (mt if k else 0) * s
                 y += _lines(page, rect.x0, rect.x1, y, text, 12 * s, color, True, draw) + mb * s
+            elif b[0] == "draw":   # a block that draws itself (calculus.py) and says how tall it is
+                y += b[1](page, rect, y, s, draw)
             elif b[0] == "p":
                 y += _lines(page, rect.x0, rect.x1, y, b[1], 10 * s, INK2, False, draw) + b[2] * s
             elif b[0] == "sub":  # "מה לתקן:"

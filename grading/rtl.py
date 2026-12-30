@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -79,6 +80,42 @@ def _heb(c: str) -> bool:
 
 
 # ---------- קטעים ----------
+# Only while a sheet with instructions of its own is drawn (calculus.py, facts_apart): √x, ∞ and π are math also with no letter
+# or digit beside them, and facts one after the other follow the Hebrew. Every other assignment is laid out as before.
+_MATH_WIDE = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅∞√∛α-ωΑ-Ω\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
+_ALNUM_WIDE = re.compile(r"[A-Za-z0-9∅∞√∛α-ωΑ-Ω\U000F0000-\U000FFFFF]")
+_mode = threading.local()
+
+
+@contextmanager
+def facts_apart():
+    was, _mode.wide = getattr(_mode, "wide", False), True
+    try:
+        yield
+    finally:
+        _mode.wide = was
+
+
+_FACT = re.compile(r"[=<>≤≥≠∈∉]|^\s*[\[(]|[^\W\d_][\w₀-₉'′″]*\(")
+
+
+def _facts(core: str) -> list[str]:
+    """Separate facts of a Hebrew sentence written one after the other, "[−π,0], g(−π)<0": each is an expression of its
+    own, and they follow each other from right to left like the sentence. As one expression the second came before the
+    first (the lecturer, 2026-12-29, 0049 130ב). A list of plain names, "x₁, x₂, x₃", stays one expression."""
+    parts, start, depth = [], 0, 0
+    for m in re.finditer(r"[(\[{]|[)\]}]|, +", core):
+        c = m.group(0)
+        if c[0] == ",":
+            if depth == 0:
+                parts += [core[start:m.start()], c]
+                start = m.end()
+        else:
+            depth += 1 if c in _OPEN else -1
+    parts.append(core[start:])
+    return parts if len(parts) > 1 and all(_FACT.search(x) and _ALNUM_WIDE.search(x) for x in parts[::2]) else [core]
+
+
 def _depth(s: str) -> int:
     return sum(c in _OPEN for c in s) - sum(c in _CLOSE for c in s)
 
@@ -97,11 +134,12 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
         else:
             out.append((s, m))
 
-    pos = 0
+    pos, wide = 0, getattr(_mode, "wide", False)
+    math_re, alnum = (_MATH_WIDE, _ALNUM_WIDE) if wide else (MATH, _ALNUM)
     if math:
-        sets = [(m.start(), m.end()) for m in _SET.finditer(text) if not _ALNUM.search(m.group(0)) or "…" in m.group(0)
+        sets = [(m.start(), m.end()) for m in _SET.finditer(text) if not alnum.search(m.group(0)) or "…" in m.group(0)
                 or "..." in m.group(0)]
-        for mt in sorted(list(MATH.finditer(text)) + list(_SET.finditer(text)), key=lambda m: (m.start(), -m.end())):
+        for mt in sorted(list(math_re.finditer(text)) + list(_SET.finditer(text)), key=lambda m: (m.start(), -m.end())):
             start, run = mt.start(), mt.group(0)
             if start < pos:
                 continue  # בתוך קטע שכבר נלקח
@@ -113,7 +151,7 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 continue
             if run.startswith("-") and start > 0 and _heb(text[start - 1]):
                 start, run = start + 1, run[1:]
-            core = re.sub(r"\s+[-–]\s*$", "", run).rstrip(" ,;:.([{")
+            core = re.sub(r"\s+[-–]\s*$", "", run).rstrip(" ,;:.?!([{" if wide else " ,;:.([{")
             # a trailing arrow leads to the Hebrew after it ("רק x=0 ⇒ הפיכה"): it belongs to the sentence, not to x=0
             core = core.rstrip(ARROWS + " ").rstrip(" ,;:.([{") if core.rstrip()[-1:] in ARROWS else core
             lead = 0
@@ -121,7 +159,7 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
                 core, lead = core[1:], lead + 1
             while core and core[-1] in _CLOSE and _depth(core) < 0:
                 core = core[:-1]
-            if not _ALNUM.search(core):
+            if not alnum.search(core):
                 continue
             start += lead
             add(text[pos:start], False)
@@ -136,8 +174,9 @@ def segments(text: str, math: bool = True) -> list[tuple[str, bool]]:
             tail = re.match(r"(?:\.\.\.|…)", text[start + len(core):])
             if tail and core[-1:] in "=+-,(":
                 core += tail.group(0)
-            add(re.sub(r"(\d+(?:[./]\d+)?)-$", r"-\1", core), True)
             pos = start + len(core)
+            for k, piece in enumerate(_facts(core) if wide else [core]):
+                add(re.sub(r"(\d+(?:[./]\d+)?)-$", r"-\1", piece) if k % 2 == 0 else piece, k % 2 == 0)
     add(text[pos:], False)
     return out
 

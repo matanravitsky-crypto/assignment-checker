@@ -206,7 +206,11 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     info = json.loads((work / PAGES).read_text(encoding="utf-8"))
     images = [render.PageImage(p["page"], b"", p.get("width") or 0, p.get("height") or 0,
                                tuple(p["clip"]) if p.get("clip") else None) for p in info["pages"]]
-    g = grade.parse_answer(Path(answer_file).read_text(encoding="utf-8-sig"), ctx, len(images))
+    raw = Path(answer_file).read_text(encoding="utf-8-sig")
+    if ctx.sheet:
+        from . import calculus
+        raw = calculus.in_thousandths(raw, images)
+    g = grade.parse_answer(raw, ctx, len(images))
     single = len(info.get("pages") or []) == 1 or _pages(work) == 1
     flattest = float(info.get("flattest_page") or 0)
     if ctx.options["long_page"] == "not_graded" and (flattest > ctx.options["long_page_ratio"]
@@ -222,6 +226,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     g.marks = grade.marks_to_page(g.marks, images)
     g.places = grade.marks_to_page(g.places, images)
     g.right_lines = grade.marks_to_page(g.right_lines, images)
+    g.answers = grade.marks_to_page(g.answers, images)
     submission = (work / SUBMISSION).read_bytes()
     zoom = "off"
     asker = ask() if ask and not g.not_graded else None
@@ -244,6 +249,8 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
         except Exception as e:  # noqa: BLE001 - a check that did not run holds the work back too (9.12)
             g.release += [f"הצ'קליסט לא רץ: {e}"]
             g.blocked = [f"הצ'קליסט לא רץ: {e}"]
+    if ctx.sheet:
+        calculus.ask_person(g, ctx)
     grade.flag_unexplained(g, ctx)  # נקודות שירדו בלי סימון על העבודה, גם אחרי התיקון של auto: לאדם
     moved = asked - Counter((m.page, m.text) for m in g.marks if m.text)
     out = _free(Path(output))
