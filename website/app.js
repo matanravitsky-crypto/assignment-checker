@@ -4637,7 +4637,11 @@
     e.preventDefault();
     try {
       const r = await api("api/claude/login", { method: "POST", body: JSON.stringify({ restart: true }) });
-      if (!r.started && !r.running) { toast(r.message, ICON.warn); return; }
+      if (!r.started && !r.running) {  // למשל: Claude Code לא מותקן, וההתקנה היא בהגדרות
+        toast(r.message, ICON.warn);
+        if (!LOCAL.health?.claude) location.hash = "#/settings";
+        return;
+      }
       toast("נפתח דף של Claude בדפדפן. נכנסים עם החשבון שיש בו מנוי ולוחצים Authorize");
       for (let i = 0; i < 100 && need(); i += 1) {  // עד 5 דקות, עד שהאדם אישר
         await sleep(3000);

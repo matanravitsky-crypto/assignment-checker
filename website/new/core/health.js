@@ -36,7 +36,11 @@ const needsClaude = () => !S.health || !S.health.claude || !!S.health.claudeEnds
 async function renewClaude() {
   try {
     const r = await NA.claudeLogin(true);
-    if (!r.started && !r.running) { toast(r.message, ICON.warn); return; }
+    if (!r.started && !r.running) {  // e.g. Claude Code isn't installed: the grading page has the install
+      toast(r.message, ICON.warn);
+      if (!S.health || !S.health.claude) location.hash = "#grade";
+      return;
+    }
     toast("נפתח דף של Claude בדפדפן. נכנסים עם החשבון שיש בו מנוי ולוחצים Authorize");
     for (let i = 0; i < 100 && needsClaude(); i += 1) {
       await new Promise((ok) => setTimeout(ok, 3000));
