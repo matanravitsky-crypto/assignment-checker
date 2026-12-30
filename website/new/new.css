@@ -194,7 +194,9 @@
 .sel-bar b { color: var(--blue); }
 .sel-bar .link { background: none; border: 0; }
 .rv-table td, .rv-table th { padding-block: 9px; }
-.rv-table .cb { width: 36px; padding-inline-end: 0; }
+.rv-table .cb { width: 48px; height: 46px; padding: 0; }
+.rv-table .cb label { display: grid; place-items: center; min-height: 46px; height: 100%; cursor: pointer; }
+.rv-table .cb label:hover { background: var(--blue-soft); }
 .rv-table input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--blue); margin: 0; cursor: pointer; }
 .rv-table .wn { font: 700 15px var(--font-display); }
 .rv-table .gr { font: 700 16px var(--font-display); }
@@ -267,7 +269,8 @@
 @keyframes sec-here { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 .st.part { background: var(--blue-soft); color: var(--blue); }
 .q-go { border: 0; background: none; padding: 0; text-align: start; font: 600 13px/1.3 var(--font-ui); color: var(--ink); }
-.q-rows li[data-act] { cursor: pointer; border-radius: var(--r-sm); }
+.q-rows:has(> li[data-act]) { gap: 0; }
+.q-rows li[data-act] { cursor: pointer; padding: 9px 8px; margin-inline: -8px; border-radius: var(--r-sm); }
 .q-rows li[data-act]:hover { background: var(--blue-soft); }
 /* a phone: only the sections stay in view, on one line that scrolls */
 @media (max-width: 760px) {
@@ -708,7 +711,8 @@ tr.slot-empty td b { font-weight: 500; }
 .edit-grid table { width: 100%; border-collapse: collapse; }
 .edit-grid th, .edit-grid td { padding: 6px 8px; text-align: start; vertical-align: top; font-size: 13px; }
 .edit-grid thead th { color: var(--ink-3); font-weight: 600; }
-.edit-cell { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm, 6px); cursor: pointer; background: var(--sheet); }
+label.edit-cell { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm, 6px); cursor: pointer; background: var(--sheet); }
+label.edit-start { display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px; cursor: pointer; }
 .edit-cell.on { border-color: var(--blue); background: var(--sheet-2); }
 .edit-over { width: 64px; margin-top: 4px; font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: var(--r-sm, 6px); }
 .edit-preview, .edit-errs { margin: 0; padding-inline-start: 18px; font-size: 13.5px; }
@@ -725,7 +729,7 @@ tr.slot-empty td b { font-weight: 500; }
 .det-up input[type=file] { font: inherit; font-size: 13.5px; color: var(--ink-2); }
 .det-up input[type=file]::file-selector-button { margin-inline-end: 10px; padding: 7px 14px; border: 1px solid var(--rule-strong); border-radius: var(--r-md); background: var(--sheet); color: var(--ink); font: 600 13px var(--font-ui); cursor: pointer; }
 .det-up { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; align-items: flex-start; }
-.det-confirm { display: inline-flex; gap: 6px; align-items: center; margin: 8px 0; }
+.det-confirm { display: flex; gap: 10px; align-items: center; margin: 4px 0; padding: 10px 0; cursor: pointer; }
 .det-confirm[hidden] { display: none; }
 
 /* the rubric engine's state panel (#rubric): the four steps, the materials list */
@@ -736,7 +740,7 @@ tr.slot-empty td b { font-weight: 500; }
 .rb-steps li.now { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
 .rb-steps li.done { color: var(--green, #15803d); }
 .rb-steps li.passed { color: var(--ink-3); border: 1px dashed var(--rule-strong); background: none; }
-.rb-steps button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rb-steps button { display: flex; align-items: center; gap: 6px; margin: -4px -10px; padding: 4px 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; cursor: pointer; }
 .rb-steps button:hover { text-decoration: underline; }
 .rb-report { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); }
 .rb-report summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
@@ -808,7 +812,7 @@ tr.slot-empty td b { font-weight: 500; }
 .dl-opt .tag { margin-inline-start: auto; flex: none; }
 .dl-opts textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .dl-opts textarea[hidden] { display: none; }
-.dl-course { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 0; font-size: 13.5px; color: var(--ink-3); cursor: pointer; }
+.dl-course { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 10px 0; font-size: 13.5px; color: var(--ink-3); cursor: pointer; }
 .dl-foot { align-items: center; margin-bottom: 16px; }
 .dl-answered { margin: 14px 0 6px; }
 .dl-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
@@ -818,10 +822,9 @@ tr.slot-empty td b { font-weight: 500; }
 
 /* remarks on the rubric and the remark round (the approve phase) */
 .rm-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.rm-item { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 8px 12px; background: var(--sheet); }
-.rm-item { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
-.rm-item small { grid-column: 1 / -1; }
-.rm-item label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.rm-item { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; border: 1px solid var(--rule); border-radius: var(--r-md); padding-inline-end: 12px; background: var(--sheet); }
+.rm-item small { display: block; margin-top: 4px; }
+.rm-item label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer; }
 .panel .stale-panel { margin-bottom: 14px; }
 .panel-body > .banner + .det-row { margin-top: 12px; }
 .rm-item input { accent-color: var(--blue); margin-top: 4px; flex: none; }
@@ -833,7 +836,7 @@ tr.slot-empty td b { font-weight: 500; }
 .rm-patch.done { opacity: .7; cursor: default; }
 .rm-patch input { accent-color: var(--blue); margin-top: 4px; flex: none; }
 .rm-asks { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 14px; }
-.ne-rm { display: flex; gap: 8px; align-items: center; margin: 8px 0 4px; padding: 4px 0; cursor: pointer; }
+.ne-rm { display: flex; gap: 8px; align-items: center; margin: 4px 0 0; padding: 9px 0; cursor: pointer; }
 .note-edit .seg { width: fit-content; margin-top: 6px; }
 
 /* "רק הערות, בלי ציון": a section and its level (.lvl, .rv-levels and .lv are in ../styles.css) */
@@ -861,3 +864,23 @@ tr.slot-empty td b { font-weight: 500; }
 .gt.held, .gt.grading { cursor: default; background: var(--sheet-2); color: var(--ink-3); border-color: var(--rule); }
 .gt.grading { border-style: dashed; border-color: var(--blue); }
 #grade-find { font: inherit; font-size: 15px; width: 150px; padding: 7px 12px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }
+
+/* ---------- לוחצים על כל השטח ----------
+   כפתור קטן מגיב גם סביבו (::after שקוף, בלי לשנות את מה שרואים); סימון מגיב בכל השורה שלו (השורה היא label);
+   כרטיס של שלב נפתח מכל מקום בו. */
+:where(.lg-btn, .icon-act, .chip, .acc-chip, .link, .link-btn, .acc-link, .btn.small, .seg button, .rb-steps button, .sec, .rv-arrow, .wk-back, .note .plus) { position: relative; }
+.lg-btn::after, .icon-act::after, .link::after, .link-btn::after, .acc-link::after, .wk-back::after, .note .plus::after { content: ""; position: absolute; inset: -9px -6px; }
+.icon-act::after { inset: -6px; }
+.chip::after, .acc-chip::after, .sec::after, .seg button::after, .btn.small::after, .rb-steps button::after, .rv-arrow::after { content: ""; position: absolute; inset: -5px -2px; }
+.mk::before, .hs::before { content: ""; position: absolute; inset: -8px; }
+.seg { overflow: visible; }
+.seg button:first-child { border-start-start-radius: 5px; border-end-start-radius: 5px; }
+.seg button:last-child { border-start-end-radius: 5px; border-end-end-radius: 5px; }
+label.switch-row, label.rubric-row { cursor: pointer; }
+.field label.rubric-row { display: grid; margin: 0; font: inherit; color: inherit; }      /* .field label is a block of its own */
+label.switch-row:hover b, label.rubric-row:hover > span:first-child { color: var(--blue); }
+label.check { display: flex; padding: 9px 0; cursor: pointer; }
+.rq { cursor: pointer; }
+.pipeline .stage-foot .btn::after { content: ""; position: absolute; inset: 0; }        /* the whole stage opens its page */
+.pipeline .stage:hover .btn.secondary { border-color: var(--blue); color: var(--blue); }
+summary { padding-block: 9px; }

@@ -40,10 +40,10 @@ export function keyPanel(A) {
       <div class="field"><label for="ok-text">${k && k.files && k.files.length ? "טקסט נוסף (לא חובה)" : "או טקסט"}</label>
         <textarea id="ok-text" rows="6" data-key-text placeholder="מדביקים כאן">${esc(d.text)}</textarea></div>
       ${NM.noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי מכוון המרצה</label>
-        ${qs.length ? qs.map((q) => `<div class="rubric-row">
+        ${qs.length ? qs.map((q) => `<label class="rubric-row">
             <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${esc(q.points)} נק׳</small>` : ""}</span>
             <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" aria-label="ניקוד ל${esc(q.label)}" value="${esc(d.points[q.label] ?? "")}" placeholder="${esc(q.points || "")}"><span>נק׳</span></span>
-          </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
+          </label>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
         <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>`}
       </fieldset>
       ${no ? denyBanner(no) : `<div class="row-start" style="gap:8px">
@@ -66,8 +66,8 @@ export function claudePanel(A) {
       <div class="field"><label for="c-model">מודל</label>
         <select id="c-model" dir="ltr" data-claude="model">${NM.GRADE_MODELS.map((m) => `<option ${c.model === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></div>
       <div class="field"><label for="c-par">עבודות במקביל</label><input id="c-par" type="number" min="1" max="20" value="${esc(c.parallel)}" data-claude="parallel"></div>
-      <div class="switch-row"><div><b id="c-sol-l">לצרף את הפתרון הרשמי</b>${A.solution ? "" : "<small>למטלה הזו עוד אין.</small>"}</div>
-        <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></div>
+      <label class="switch-row"><span><b id="c-sol-l">לצרף את הפתרון הרשמי</b>${A.solution ? "" : "<small>למטלה הזו עוד אין.</small>"}</span>
+        <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></label>
       ${instrHTML()}</div>`);
 }
 // "שמור את מכוון המרצה" / "הוצא את מכוון המרצה מהבדיקה": POST api/official-key, as website/app.js saveOfficialKey (the same body,

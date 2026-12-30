@@ -100,6 +100,14 @@ test("the statistics screen: a route, a nav item for whoever sees stats, the usa
   assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress"] }, "stats", "2026-2027/A/Linear Algebra"), false);
   assert.strictEqual(NM.sees({ role: "viewer", courses: ["Linear Algebra"], sees: ["progress", "stats"] }, "stats", "2026-2027/A/Linear Algebra"), true);
 });
+test("a tick answers on its whole row: every checkbox and radio stands inside a label", () => {
+  const ticks = [...SCREENS.matchAll(/<input type="(?:checkbox|radio)"/g)];
+  assert.ok(ticks.length > 15, "the pattern no longer matches how the screens draw a tick");
+  for (const m of ticks) {
+    const before = SCREENS.slice(Math.max(0, m.index - 400), m.index);
+    assert.ok(before.lastIndexOf("<label") > before.lastIndexOf("</label>"), SCREENS.slice(m.index - 80, m.index + 120));
+  }
+});
 test("the rubric page carries the wording panel: folded, with 'מה קורה כאן', the three buttons, and a restore that sends text ''", () => {
   assert.ok(SCREENS.includes('lgBtn("reference")') && SCREENS.includes('lgBox("reference")'));
   ["ref-edit", "ref-save", "ref-restore"].forEach((a) => assert.ok(SCREENS.includes(`data-act="${a}"`) && act(a), a));
