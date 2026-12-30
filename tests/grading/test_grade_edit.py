@@ -535,3 +535,16 @@ def test_an_edit_keeps_the_rubric_fingerprint(root):
     grading.save_review(a.dir, "0001", FULL, [], "יפה מאוד", by="dana (PC)", reason="ערעור")
     note = grading.read_notes(a.dir, "0001")
     assert note["rubric_fp"] == fp and note["reviewed"]["by"] == "dana (PC)"
+
+
+def test_the_steps_done_right_stay_through_an_edit(root, monkeypatch):
+    # 0177, 2026-12-30: they are saved without a text, so moving one box took every "טוב מאוד" off the work
+    a = graded(root)
+    step = {"page": 1, "x0": 100.0, "y0": 200.0, "x1": 400.0, "y1": 240.0, "part": "11"}
+    grading.write_notes(a.dir, "0001", {**grading.read_notes(a.dir, "0001"), "right_lines": [step]})
+    drawn, real = [], grading.mark_pdf
+    monkeypatch.setattr(grading, "mark_pdf", lambda pdf, g, ctx, *x, **k: drawn.append(list(g.right_lines)) or real(pdf, g, ctx, *x, **k))
+    for _ in range(2):   # and through a second edit as well
+        grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
+    assert [[(m.page, m.x0, m.y0, m.x1, m.y1, m.part) for m in d] for d in drawn] == [[tuple(step.values())]] * 2
+    assert grading.read_notes(a.dir, "0001")["right_lines"] == [step]
