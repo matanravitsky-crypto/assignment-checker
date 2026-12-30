@@ -223,7 +223,7 @@ def _grid(page: pymupdf.Page, pen: _Pen, groups: list[dict], top: float, budget:
             box = pymupdf.Rect(x_right - label_w, y + row_pad - 1, x_right, y + row_h)
             h = pen.para(box, gr["name"], 11, INK, bold=True)
             if not single:
-                pen.para(pymupdf.Rect(box.x0, box.y0 + h, box.x1, box.y1 + 4), f"{_pts(got)}/{_pts(full)} נקודות",
+                pen.para(pymupdf.Rect(box.x0, box.y0 + h, box.x1, box.y1 + 4), f"{_pts(got)} מתוך {_pts(full)}",
                          8.5, INK3)
             x_right -= label_w + 8
         per = max(1, int((x_right - M + gap) / (cw + gap) + 1e-6))
@@ -613,18 +613,21 @@ def _body_run(page: pymupdf.Page, rect: pymupdf.Rect, blocks: list[tuple], s: fl
             if b[0] == "title":
                 _, text, color, mt, mb = b
                 y += (mt if k else 0) * s
-                y += _lines(page, rect.x0, rect.x1, y, text, 12 * s, color, True, draw) + mb * s
+                big = 15 if text == "משוב" else 12
+                y += _lines(page, rect.x0, rect.x1, y, text, big * s, color, True, draw) + mb * s
             elif b[0] == "draw":   # a block that draws itself (calculus.py) and says how tall it is
                 y += b[1](page, rect, y, s, draw)
             elif b[0] == "p":
                 y += _lines(page, rect.x0, rect.x1, y, b[1], 10 * s, INK2, False, draw) + b[2] * s
             elif b[0] == "sub":  # "מה לתקן:"
-                y += 2 * s + _lines(page, rect.x0, rect.x1, y + 2 * s, b[1], 10 * s, INK, True, draw) + b[2] * s
+                strong = b[1].startswith("כדאי לחזק")
+                y += 2 * s + _lines(page, rect.x0, rect.x1, y + 2 * s, b[1], (14 if strong else 10) * s,
+                                    NOTE if strong else INK, True, draw) + b[2] * s
             elif b[0] == "bullet":  # נקודה עגולה בצד ימין, והטקסט מוזח ממנה
                 ind = 13 * s
                 if draw:
                     page.draw_circle((rect.x1 - 4.5 * s, y + 10 * s * LH * 0.5), 1.7 * s, color=None, fill=_rgb(INK3))
-                y += _lines(page, rect.x0, rect.x1 - ind, y, b[1], 10 * s, INK2, False, draw) + b[2] * s
+                y += _lines(page, rect.x0, rect.x1 - ind, y, b[1], 11 * s, INK, False, draw) + b[2] * s
             else:
                 y += _table(page, rect, y, b[1], s, draw)
         return y - rect.y0
