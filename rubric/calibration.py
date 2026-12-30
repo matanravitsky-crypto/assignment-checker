@@ -37,7 +37,7 @@ from activity_log import read as read_log
 from grading import claude_jobs, grade
 from moodle import atomic, paths
 
-from . import build, deliver, dilemmas, draft, edit, privacy, rounds, schemas, skill
+from . import build, deliver, dilemmas, draft, edit, privacy, rounds, schemas, skill, team_words
 from . import patches as patching
 
 MIN_GRADED = 50
@@ -382,7 +382,7 @@ def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callabl
                 json.dumps(privacy.scrub_all(table, names), ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
             (scratch / "agents.md").write_text(
                 privacy.scrub(paragraphs or "(אין פסקאות רלוונטיות בדוחות הסוכנים)\n", names), encoding="utf-8", newline="\n")
-            prompt = skill.section(skill.SKILL / "SKILL.md", "## Step 7") + PROMPT.format(voices=", ".join(rounds.VOICES))
+            prompt = skill.section(skill.SKILL / "SKILL.md", "## Step 7") + PROMPT.format(voices=", ".join(rounds.VOICES)) + team_words.of(a_dir)
             job.step("calibration", 1, 3, "הוועדה קוראת את הדוחות")
             answer = role(prompt, [scratch / "calibration-input.md", scratch / "rubric.json", scratch / "agents.md"],
                           schemas.CALIBRATION, model=build.SONNET, tools="Read", purpose="rubric-calibration")

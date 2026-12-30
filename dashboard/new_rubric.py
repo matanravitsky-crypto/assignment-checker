@@ -7,6 +7,7 @@ answers: (body, status), errors as {"error": <Hebrew text>}. The engine itself i
 - new_rubric_draft.py   what is answered at once: the table, the dilemmas, the remarks, the steps, learned rules;
 - new_rubric_jobs.py    what runs in the background: a build, a round, an import, sample works, a calibration, the approval;
 - new_rubric_skill.py   the grading skill built from the approved rubric;
+- new_guidance.py       what the team wrote about the assignment in its own words, for the rubric, the grading and the skill;
 - new_rubric_errors.py  the engine's exceptions as answers;
 - new_requests.py       which course and assignment a request names (`assignment_dir`, the one check of every route of the new interface).
 
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from rubric import learned, samples
 
+from . import new_guidance
 from . import new_rubric_draft as on_draft
 from . import new_rubric_jobs as jobs
 from . import new_rubric_state as reads
@@ -46,6 +48,7 @@ POST = {
     "/api/new/rubric/remark": on_draft.remark,
     "/api/new/rubric/remark-remove": on_draft.remark_remove,
     "/api/new/rubric/note-why": on_draft.note_why,
+    "/api/new/rubric/guidance": new_guidance.save,
     "/api/new/rubric/patches": on_draft.accept_patches,
     "/api/new/rubric/import-text": on_draft.import_text,
     "/api/new/rubric/build": jobs.start_build,

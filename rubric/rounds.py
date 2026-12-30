@@ -31,7 +31,7 @@ from typing import Callable
 from grading import claude_jobs, grade
 from moodle import atomic, paths
 
-from . import build, deliver, draft, privacy, remarks, schemas, skill
+from . import build, deliver, draft, privacy, remarks, schemas, skill, team_words
 from . import patches as patching
 from . import work as workdir
 
@@ -402,7 +402,8 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
             note = (f"\nThe pages of works {', '.join(gone)} cannot be read on this computer: "
                     "this round runs without pages, as Step 6 says (\"after <work> is gone\"), on the remarks, the rubric "
                     "and the agents' paragraphs alone. Say so in `voices`.\n") if gone else ""
-            prompt = (skill.section(skill.SKILL / "SKILL.md", "## Step 6") + PROMPT.format(voices=", ".join(VOICES), without_pages=note))
+            prompt = (skill.section(skill.SKILL / "SKILL.md", "## Step 6") + PROMPT.format(voices=", ".join(VOICES), without_pages=note)
+                      + team_words.section(details))
             job.step("round", 0, 1, "הוועדה מתכנסת")
             answer = role(prompt, inputs, schemas.ROUND, model=build.SONNET, tools="Read", purpose="rubric-round")
         finally:

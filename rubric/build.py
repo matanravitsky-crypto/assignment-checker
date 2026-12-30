@@ -47,7 +47,7 @@ import pymupdf
 from grading import claude_jobs, grade, sample
 from moodle import atomic, new_folders, paths
 
-from . import deliver, dilemmas, draft, edit, pdf, privacy, schemas, skill
+from . import deliver, dilemmas, draft, edit, pdf, privacy, schemas, skill, team_words
 from . import materials as rule
 from . import work as workdir
 
@@ -464,11 +464,12 @@ class _Run:
     def _tasks(self) -> list[_Task]:
         """הבודקים קודם (הם הארוכים), ואחריהם ארבעת התפקידים של הדף; לכל אחד הקבצים של SKILL.md Step 2."""
         points, solutions, sheet = self._points_line(), self.inputs / SOLUTIONS, self.inputs / "sheet"
+        team = team_words.section(self.details)
 
         def have(name: str) -> list[Path]:
             return [self.inputs / name] if (self.inputs / name).is_file() else []
         tasks: list[_Task] = []
-        prompt = skill.role_prompt("grader", lines=LINES["grader"], points=points)
+        prompt = skill.role_prompt("grader", lines=LINES["grader"], points=points) + team
         listed = self.manifest.get("pages") or {}
         for k, group in enumerate(groups(self.manifest), 1):
             files = [self.pages_folder / name for n in group for name in listed[n]]
@@ -478,7 +479,7 @@ class _Run:
                   "ta": [solutions, *have(METHODS), *self._council_for("ta"), *have(FINDINGS)]}
         model = grade.default_model()
         for name in SHEET_ROLES:
-            tasks.append(_Task(name, skill.role_prompt(name, lines=LINES[name], points=points), inputs[name], model, None))
+            tasks.append(_Task(name, skill.role_prompt(name, lines=LINES[name], points=points) + team, inputs[name], model, None))
         return tasks
 
     def _committee(self) -> bool:
@@ -537,7 +538,7 @@ class _Run:
         council = bool(self._council_for("ta"))
         base = _chair_prompt(course=self._course(), questions=grade.question_labels(self.details) or list(self.points),
                              points=self._points_line(), date=_date(self.details.get("due")), y=self.y,
-                             k=len(groups(self.manifest)), council=council)
+                             k=len(groups(self.manifest)), council=council) + team_words.section(self.details)
         inputs = [*self.reports, *self._council_for("ta")]
         asked, extra, line = 0, "", ""
         while True:
@@ -649,7 +650,7 @@ class _Run:
             # role 6 of roles.md as it is (it says 3 submissions; SKILL.md Step 4 says 4: Ruling Q5/P23) and what to
             # return instead of text. Not SKILL.md's Step 4 itself: it tells the one who runs the role to apply the fixes
             prompt = (skill.role_prompt("new-grader", lines=LINES["new-grader"], points=self._points_line())
-                      + _new_grader_answer(len(chosen)))
+                      + _new_grader_answer(len(chosen)) + team_words.section(self.details))
             files = [self.w / "rubric.json", *(self.pages_folder / name for n in sorted(chosen) for name in listed[n])]
             raw = self.role(prompt, files, schemas.NEW_GRADER, model=SONNET, tools="Read")
             draft.keep(self.lock)
