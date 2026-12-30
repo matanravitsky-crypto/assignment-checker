@@ -49,6 +49,9 @@ MERGE = _object({"rubric": RUBRIC, "findings": _STR, "methods": _STR, "questions
 NEW_GRADER = _object({"guesses": _list(_object({"number": _STR, **_QUESTION})),
                       "fixes": _list(_object(_QUESTION))})
 
+# "עוד 10 שאלות" (rubric/questions.py)
+QUESTIONS = {**_object({"questions": _list(_object(_QUESTION))}), "description": "more questions for the teaching team"}
+
 # a patch of a remark round: the shapes of scripts/apply_patches.py (rubric/patches.py ACTIONS); the fields of one action are the
 # ones it needs, so only q, letter and action are required here and `patches.apply_to_draft` checks the rest
 def _patch(*actions: str) -> dict:

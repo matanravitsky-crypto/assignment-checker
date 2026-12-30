@@ -196,11 +196,75 @@ def test_the_first_option_of_a_dilemma_with_a_patch_applies_the_patch(assignment
     assert draft.read_rubric(assignment)["questions"][0]["sections"][0]["note"] == "השאירו."
 
 
-def test_a_decision_that_is_in_the_draft_is_not_decided_again_but_a_course_one_is(assignment, built_draft):
+def _note(a):
+    return str(draft.read_rubric(a)["questions"][0]["sections"][0].get("note") or "")
+
+
+def test_another_answer_takes_the_place_of_the_one_before_wherever_it_was_written(assignment, built_draft):
     d = dilemmas.add(assignment, [ITEM, {**ITEM, "text": "ב"}])
     dilemmas.decide(assignment, d[0]["id"], "ראשון", "section", "מתן")
+    dilemmas.decide(assignment, d[1]["id"], "נשאר", "section", "מתן")
+    dilemmas.decide(assignment, d[0]["id"], "שני", "section", "נועה")
+    assert "ראשון" not in _note(assignment) and _note(assignment) == "ב — הוכרע: נשאר. שאלה — הוכרע: שני."
+    dilemmas.decide(assignment, d[0]["id"], "לכל המטלה", "assignment", "נועה")               # from the section to a line for the grader
+    assert _note(assignment) == "ב — הוכרע: נשאר." and "לכל המטלה" in _notes_text(assignment)
+    dilemmas.decide(assignment, d[0]["id"], "הצעה", "course", "נועה")                         # and out of the draft altogether
+    assert "לכל המטלה" not in _notes_text(assignment) and dilemmas.read(assignment)[0]["decision"]["scope"] == "course"
+
+
+def test_an_answer_that_changed_a_row_of_the_table_is_edited_there(assignment, built_draft):
+    patch = {"q": "קבוצות 11", "letter": "א", "action": "reword", "old_desc": "מחסיר איבר משותף", "desc": "מחסיר איבר מהחיתוך"}
+    d = dilemmas.add(assignment, [{**ITEM, "patch": patch}])[0]
+    dilemmas.decide(assignment, d["id"], "כן", "section", "מתן")
     with pytest.raises(ValueError, match="כבר נכנסה לטיוטה"):
-        dilemmas.decide(assignment, d[0]["id"], "שני", "section", "מתן")
+        dilemmas.decide(assignment, d["id"], "לא", "section", "מתן")
+
+
+# ---------- a question nobody answered ----------
+GUESS = {**ITEM, "text": "חץ חסר: מורידים?", "options": ["חץ חסר: הערה בלבד", "חץ חסר: מורידים 1"]}
+
+
+def test_a_question_nobody_answered_gets_its_first_option_and_the_rubric_is_written_once(assignment, built_draft, fake_render):
+    calls = len(fake_render.calls)
+    dilemmas.add(assignment, [
+        GUESS, {**GUESS, "text": "ב", "options": ["סוגריים חסרים: הערה בלבד", "x"]},
+        {**GUESS, "text": "ג", "section": None, "options": ["דף הפוך: קוראים אותו", "x"]},             # about the whole question: a line for the grader
+        {**GUESS, "source": "chair", "text": "ד", "options": ["חישוב: מורידים 1", "חישוב: מורידים 2"]},   # what the rubric does now
+        {**GUESS, "text": "ה", "options": []}, {**GUESS, "source": "manual", "text": "ו"}])
+    answered = dilemmas.add(assignment, [{**GUESS, "text": "ז"}])[0]
+    dilemmas.decide(assignment, answered["id"], "חץ חסר: מורידים 1", "section", "נועה", build=False)
+    assert dilemmas.settle(assignment, "מתן") == ["d1", "d2", "d3", "d4"]
+    assert _note(assignment) == "חץ חסר: מורידים 1. חץ חסר: הערה בלבד. סוגריים חסרים: הערה בלבד."
+    assert _notes_text(assignment).splitlines()[-1] == "- קבוצות 11: דף הפוך: קוראים אותו" and "חישוב" not in _notes_text(assignment)
+    got = {i["id"]: i for i in dilemmas.read(assignment)}
+    assert all(got[k]["decision"]["default"] is True and got[k]["decision"]["by"] == "מתן" for k in ("d1", "d2", "d3", "d4"))
+    assert got["d4"]["applied"] == dilemmas.AS_IS and "default" not in got[answered["id"]]["decision"]
+    assert got["d5"]["decision"] is None and got["d6"]["decision"] is None                      # nothing to choose from, or a person's own
+    assert dilemmas.settle(assignment, "מתן") == [] and len(fake_render.calls) == calls          # once, and the PDF waits for the step
+
+
+def test_a_person_answers_later_and_the_default_leaves_the_rubric(assignment, built_draft):
+    dilemmas.add(assignment, [GUESS, {**GUESS, "text": "ג", "section": None}, {**GUESS, "source": "chair", "text": "ד", "options": ["חישוב: מורידים 1", "חישוב: מורידים 2"]}])
+    dilemmas.settle(assignment, "מתן")
+    for d, scope in (("d1", "section"), ("d2", "assignment"), ("d3", "section")):
+        done = dilemmas.decide(assignment, d, "חישוב: מורידים 2" if d == "d3" else "חץ חסר: מורידים 1", scope, "נועה")
+        assert "default" not in done["decision"] and done["decision"]["by"] == "נועה"
+    assert _note(assignment) == "חץ חסר: מורידים 1. חישוב: מורידים 2."
+    assert [l for l in _notes_text(assignment).splitlines() if l.startswith("-")] == ["- קבוצות 11: חץ חסר: מורידים 1"]
+
+
+def test_a_default_whose_sentence_a_person_already_changed_in_the_table_stays_as_they_left_it(assignment, built_draft):
+    dilemmas.add(assignment, [GUESS])
+    dilemmas.settle(assignment, "מתן")
+    r = draft.read_rubric(assignment)
+    r["questions"][0]["sections"][0]["note"] = "ניסוח של אדם."
+    draft.save_rubric(assignment, r)
+    dilemmas.decide(assignment, "d1", "חץ חסר: מורידים 1", "section", "נועה")
+    assert _note(assignment) == "ניסוח של אדם. חץ חסר: מורידים 1."
+
+
+def test_a_course_answer_becomes_a_section_one(assignment, built_draft):
+    d = dilemmas.add(assignment, [ITEM, {**ITEM, "text": "ב"}])
     dilemmas.decide(assignment, d[1]["id"], "אולי", "course", "מתן")
     again = dilemmas.decide(assignment, d[1]["id"], "בעצם כן", "section", "נועה")
     assert again["decision"]["by"] == "נועה" and again["decision"]["scope"] == "section"

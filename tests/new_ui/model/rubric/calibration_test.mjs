@@ -31,7 +31,7 @@ test("calibration: not before the works are there, a yes with the cost first, im
   assert.strictEqual(NM.calibrationState({ ...ready, open: 0 }, null), "ready");
   assert.strictEqual(NM.calibrationState({ ...ready, open: 2 }, { running: true, kind: "calibrate" }), "running");
   const open = NM.calibrationLine({ ...ready, open: 2 }, null);
-  assert.ok(open.includes("2 דילמות כיול פתוחות") && open.includes("מכריעים בהן") && open.includes("לפני כיול נוסף"), open);
+  assert.ok(open.includes("2 שאלות פתוחות מכיול קודם") && open.includes("עונים עליהן") && open.includes("לפני כיול נוסף"), open);
   const ask = NM.calibrateAsk(ready);
   assert.ok(ask.startsWith("≈ 15–25K טוקנים") && ask.includes("61 העבודות") && ask.includes("לכייל את המכוון?") && ask.includes("הניקוד לא משתנה"), ask);
   assert.strictEqual(NM.CALIBRATE_COST, "≈ 15–25K טוקנים");

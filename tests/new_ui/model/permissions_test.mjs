@@ -190,7 +190,7 @@ test("the readiness buttons of the rubric page are pressable by a person who may
 });
 
 const RUBRIC_BUILD_ACTS = ["rb-approve", "rb-approve-asis", "rb-build", "rb-calibrate", "rb-discard", "rb-import", "rb-open", "rb-publish",
-  "rb-resume", "rb-step", "rb-stop", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply",
+  "rb-resume", "rb-step", "rb-stop", "tb-save", "tb-render", "dl-add", "dl-save", "dl-more", "dl-edit", "dl-remove", "imp-save", "rm-apply",
   "rm-del", "rm-round", "sm-run", "sm-stop", "tex-check", "tex-install"];
 const RUBRIC_REVIEW_ACTS = ["rm-add", "sm-remark", "rm-flush"];      // a remark is POST api/new/rubric/remark: can:review on the server
 

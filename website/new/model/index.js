@@ -75,7 +75,9 @@ export {
 } from "./rubric/import.js";
 export { TILE_TEXT, PICK_SHOWS, tileKind, pickTiles, pickedIds, pickTyped } from "./grade-pick.js";
 export { GUIDE_LEVELS, guideDirty, guideBody, guideSaved } from "./rubric/guidance.js";
-export { dilemmaCounts, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, dilemmaSeen } from "./rubric/dilemmas.js";
+export {
+  dilemmaCounts, dilemmaBlock, dilemmaAnswers, hasDefault, scopeLabel, sourceLabel, dilemmaDecision, pointsAsk, dilemmaSeen,
+} from "./rubric/dilemmas.js";
 export { SAMPLE_COST, samplesAsk, sampleRows, sampleMarks, sampleRunState, samplesSeenLine } from "./rubric/samples.js";
 export { ERROR_TYPES, strictOf, setRegular, withPoints, tableTotals, tableWarnings } from "./rubric/table.js";
 export { SYNCING_LINE, discardAsk, approveGates } from "./rubric/approve.js";

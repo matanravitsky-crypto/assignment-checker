@@ -6,8 +6,9 @@ tells. What takes minutes, or asks Claude, is a job: new_rubric_jobs.py.
 - GET  /api/new/rubric/table: {rubric, problems (block a save), warnings, points (what grading uses now), rendered, pdf, pdfAt};
 - POST /api/new/rubric/table {rubric}: save and render (rubric.edit.save_table; 400 with the lines it refuses, 409 while another
   computer builds); POST .../render builds the PDF again from the saved table; both answer as the engine does;
-- POST /api/new/rubric/open: a draft from the approved rubric ("פתיחה לעריכה"); POST .../step {step}: dilemmas, samples or approve;
-- GET /api/new/rubric/dilemmas: {items, open, decided}; POST {action: "decide", id, text, scope: section | assignment | course} |
+- POST /api/new/rubric/open: a draft from the approved rubric ("פתיחה לעריכה"); POST .../step {step}: dilemmas, samples or approve
+  (moving on from the questions gives each one nobody answered its default, rubric.dilemmas.settle);
+- GET /api/new/rubric/dilemmas: {items, open, decided, block (how many questions are shown at a time), cost (of asking for more)}; POST {action: "decide", id, text, scope: section | assignment | course} |
   {action: "add", q, text} (a dilemma of my own) | {action: "remove", id} (rubric/dilemmas.py; 400 with the line it refuses, 409
   while another computer builds or on a conflict copy of Dilemmas.json, and 409 when a patch no longer fits the table);
 - POST /api/new/rubric/remark {text, number?, q?, letter?, source?} (`can:review`, as grading's own edit is): a remark on the rubric,
@@ -41,7 +42,7 @@ from pathlib import Path
 
 from grading import grade as grading
 from moodle import paths
-from rubric import calibration, dilemmas, draft, edit, importing, learned, pdf, remarks, rounds
+from rubric import calibration, dilemmas, draft, edit, importing, learned, pdf, questions, remarks, rounds
 
 from . import new_jobs, new_teach
 from .new_requests import NO_ASSIGNMENT_HERE, OK, course_dir_of, err, me
@@ -118,6 +119,8 @@ def move_step(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return err("השלב לא מוכר: " + ", ".join(edit.STEPS))
     if draft.read_state(a_dir) is None:
         return err(edit.NO_DRAFT)
+    if step != "dilemmas":
+        dilemmas.settle(a_dir, me())                                  # what nobody answered gets its default, before the PDF is built
     draft.write_state(a_dir, step=step)
     built = edit.render_if_stale(a_dir) if step != "dilemmas" else {"error": ""}      # the decisions since the last build
     return {"draft": draft_view(a_dir), "error": built["error"]}, OK
@@ -145,7 +148,7 @@ def dilemma_list(a_dir: Path, **extra) -> dict:
     items = dilemmas.read(a_dir)
     files = grading.submission_files(a_dir) if any(i.get("work") for i in items) else {}
     shown = [{**i, "file": _work_file(a_dir, files.get(i["work"]))} if i.get("work") else i for i in items]
-    return {"items": shown, **dilemmas.counts(items), **extra}
+    return {"items": shown, **dilemmas.counts(items), "block": questions.BLOCK, "cost": questions.COST, **extra}
 
 
 def dilemma_act(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:

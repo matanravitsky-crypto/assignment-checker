@@ -13,7 +13,7 @@ import { stalePanelHTML } from "../../parts/regrade.js";
 import { rbApproveHTML } from "./approve.js";
 import { rbBuildingHTML, rbElsewhereHTML, rbInterruptedHTML, rbStartHTML } from "./build.js";
 import { rbDiscardBtn, rbJobHTML } from "./common.js";
-import { rbDilemmasHTML } from "./dilemmas.js";
+import { dlKeep, rbDilemmasHTML } from "./dilemmas.js";
 import { rbDo, rbForget, rbLoad } from "./engine.js";
 import { claudePanel, keyPanel, rubricFileHTML } from "./files.js";
 import { guidePanel } from "./guidance.js";
@@ -67,7 +67,7 @@ const RUBRIC_PHASES = {
   building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
   interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
   elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
-  dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
+  dilemmas: { title: "שאלות על המכוון", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
   samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
   approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
   publishing: { title: "המכוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המכוון לתיקיית פדגוגי…") },
@@ -117,6 +117,7 @@ function rubricPanel(A) {
 function goStep(step) {
   if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; }
   rbDo("step", async (A) => {
+    await dlKeep(A);                                        // the answers picked and not saved yet go into the draft first
     const got = await NA.setStep(A, step);
     if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn);
   });

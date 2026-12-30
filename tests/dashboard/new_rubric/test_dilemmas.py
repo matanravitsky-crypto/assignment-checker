@@ -8,14 +8,15 @@ import pytest
 from dashboard import actions
 from moodle import paths
 from rubric import draft
-from tests.dashboard.new_rubric.helpers import LABELS5, act, dilemmas_of, notes, state
+from tests.dashboard.new_rubric.helpers import LABELS5, act, dilemmas_of, finished, notes, state
 
 
 D_ITEM = {"source": "new-grader", "q": LABELS5[0], "section": {"q": LABELS5[0], "letter": "א"}, "seen": 3, "text": "שאלה", "options": ["כן", "לא"]}
 
 
 def test_dilemmas_of_an_assignment_without_any_are_empty_and_the_state_counts_them(server, a_dir):
-    assert dilemmas_of(server) == (200, {"items": [], "open": 0, "decided": 0})
+    from rubric import questions
+    assert dilemmas_of(server) == (200, {"items": [], "open": 0, "decided": 0, "block": 10, "cost": questions.COST})
     assert state(server)[1]["dilemmas"] == {"open": 0, "decided": 0}
 
 
@@ -120,3 +121,34 @@ def test_an_unreadable_dilemmas_file_is_told_by_the_state_and_the_route(server, 
     got = state(server)[1]["dilemmas"]
     assert got["open"] == 0 and "לא נקרא" in got["error"]
     assert dilemmas_of(server)[0] == 400
+
+
+# ---------- "עוד 10 שאלות" ----------
+def test_more_questions_are_a_job_that_needs_a_yes_and_join_the_list(server, a_dir, hw_draft, fake_round):
+    st, got = act(server, "questions")
+    assert st == 400 and "30–80K" in got["error"] and fake_round.calls == []                     # the yes comes first
+    st, got = act(server, "questions", confirm=True)
+    assert st == 202 and got["job"]["kind"] == "questions"
+    job = finished(server, "questions")
+    assert job["error"] == "" and job["result"] == {"added": 2} and fake_round.calls == [["questions"]]
+    got = dilemmas_of(server)[1]
+    assert got["open"] == 2 and got["items"][0]["section"] == {"q": LABELS5[0], "letter": "א"} and got["items"][1]["section"] is None
+    assert state(server)[1]["draft"]["step"] == "dilemmas" and state(server)[1]["lock"] is None
+    act(server, "questions", confirm=True)
+    assert finished(server, "questions")["result"] == {"added": 0}                                # nothing is left to ask
+
+
+def test_more_questions_need_an_open_draft(server, a_dir, fake_round):
+    st, got = act(server, "questions", confirm=True)
+    assert st == 400 and "אין טיוטה" in got["error"] and fake_round.calls == []
+
+
+def test_moving_on_gives_the_questions_nobody_answered_their_default_and_the_pdf_has_it(server, a_dir, hw_draft, patch_script):
+    from rubric import dilemmas
+    draft.write_state(a_dir, step="dilemmas")
+    dilemmas.add(a_dir, [{**D_ITEM, "options": ["חץ חסר: הערה בלבד", "חץ חסר: מורידים 1"]}])
+    assert act(server, "step", step="dilemmas")[0] == 200 and dilemmas_of(server)[1]["open"] == 1      # still at the questions
+    assert act(server, "step", step="approve")[1]["draft"]["rendered"] is True
+    got = dilemmas_of(server)[1]
+    assert got["open"] == 0 and got["items"][0]["decision"]["default"] is True
+    assert "חץ חסר: הערה בלבד" in (draft.draft_dir(a_dir) / "Rubric.md").read_text(encoding="utf-8")

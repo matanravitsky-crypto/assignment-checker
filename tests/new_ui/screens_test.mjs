@@ -176,11 +176,16 @@ test("the approve screen wires the table, the gates, the points dialog and the d
   assert.ok(SCREENS.includes("pc.count") && SCREENS.includes("e.data.pointsChange"));                       // a 409 with the count is sent again with it
   assert.ok(API.includes("confirmPoints"));
 });
-test("the dilemmas screen wires the cards, the decisions, my own dilemma and the two foot buttons", () => {
-  for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NM.dilemmaDecision(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "נוגע לכל הקורס", "שמור הכרעה", "דילמה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(SCREENS.includes(t), t);
+test("the questions' screen wires the cards, the blocks of ten, the answers, my own question and the two foot buttons", () => {
+  for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NA.rubricQuestions(", "NM.dilemmaBlock(", "NM.dilemmaAnswers(", "NM.hasDefault(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(SCREENS.includes(f), f);
+  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "אם לא עונים", "להציע לכל הקורס", "שמירת התשובות", "שאלה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(SCREENS.includes(t), t);
   assert.ok(SCREENS.includes('NA.setStep(A, btn.dataset.step)') || SCREENS.includes("NA.setStep(A, step)"));
   assert.ok(API.includes("api/new/rubric/dilemmas") && API.includes('action: "decide"') && API.includes('action: "add"') && API.includes('action: "remove"'));
+});
+test("answers picked and not saved are saved before the page moves on, and before more questions are asked", () => {
+  assert.ok(/await dlKeep\(A\);[^\n]*\n\s*const got = await NA\.setStep/.test(code("goStep")), code("goStep"));
+  assert.ok(code("dlMore").indexOf("dlKeep(A)") < code("dlMore").indexOf("NA.rubricQuestions(A)"));
+  assert.ok(code("rbUnsaved").includes("NM.dilemmaAnswers("));
 });
 test("resume is gated like start: the materials and Claude Code of this computer (rbRunBlock)", () => {
   const resume = act("rb-resume");

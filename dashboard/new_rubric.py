@@ -5,7 +5,7 @@ answers: (body, status), errors as {"error": <Hebrew text>}. The engine itself i
 
 - new_rubric_state.py   what the screen reads (GET): the materials, the draft, the job, the remarks...;
 - new_rubric_draft.py   what is answered at once: the table, the dilemmas, the remarks, the steps, learned rules;
-- new_rubric_jobs.py    what runs in the background: a build, a round, an import, sample works, a calibration, the approval;
+- new_rubric_jobs.py    what runs in the background: a build, more questions, a round, an import, sample works, a calibration, the approval;
 - new_rubric_skill.py   the grading skill built from the approved rubric;
 - new_guidance.py       what the team wrote about the assignment in its own words, for the rubric, the grading and the skill;
 - new_rubric_errors.py  the engine's exceptions as answers;
@@ -55,6 +55,7 @@ POST = {
     "/api/new/rubric/stop": jobs.stop,
     "/api/new/rubric/round": jobs.start_round,
     "/api/new/rubric/import": jobs.start_import,
+    "/api/new/rubric/questions": jobs.start_questions,
     "/api/new/rubric/samples": jobs.start_samples,
     "/api/new/rubric/calibrate": jobs.start_calibration,
     "/api/new/rubric/approve": jobs.start_approve,

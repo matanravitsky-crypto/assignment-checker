@@ -124,6 +124,16 @@ def fake_role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
                              "regular": "2", "strict": "3"},
                             {"q": q.get("n", ""), "letter": letter, "action": "note", "note": "הערה חדשה מהוועדה"}],
                 "questions": ["האם להעלות את הניקוד של הסעיף? (הניקוד משתנה רק בעורך הטבלה)"]}
+    if props == {"questions"}:                             # "עוד 10 שאלות" (schemas.QUESTIONS): two, then nothing is left to ask
+        import json
+        asked = next((json.loads(Path(p).read_text(encoding="utf-8")) for p in inputs if Path(p).name == "asked.json"), [])
+        table = next((json.loads(Path(p).read_text(encoding="utf-8")) for p in inputs if Path(p).name == "rubric.json"), None)
+        q = table["questions"][0]["n"] if table else ""
+        new = [{"q": q, "letter": "א", "text": "פתרון נכון בדרך שלא נלמדה: לקבל?",
+                "options": ["פתרון נכון בדרך שלא נלמדה: מתקבל במלואו", "פתרון נכון בדרך שלא נלמדה: מורידים 2"]},
+               {"q": "", "letter": "", "text": "תשובה סופית בלי יחידות: מורידים?",
+                "options": ["תשובה סופית בלי יחידות: הערה בלבד", "תשובה סופית בלי יחידות: מורידים 1"]}]
+        return {"questions": [x for x in new if x["text"] not in {a["question"] for a in asked}]}
     if "rubric" in props:
         return {"rubric": _made_up_rubric(_labels_of(prompt)), "findings": "# ממצאים\n- חיתוך בלי נימוק, 3 מתוך 5\n",
                 "methods": "# דרכי פתרון\n- לפי ההגדרה\n", "questions": []}

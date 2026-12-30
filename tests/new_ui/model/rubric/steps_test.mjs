@@ -46,7 +46,7 @@ test("lockLine: who, since when and how long ago", () => {
   assert.ok(NM.lockLine({ who: "נועה", since: "2026-12-23T07:00:00" }, now).includes("3 שעות"));
 });
 test("rubricSteps: four steps with their labels, and which one is now", () => {
-  const labels = ["חומרים ובנייה", "דילמות (רשות)", "5 עבודות לדוגמה (רשות)", "אישור"];
+  const labels = ["חומרים ובנייה", "שאלות (רשות)", "5 עבודות לדוגמה (רשות)", "אישור"];
   const states = (phase) => NM.rubricSteps(phase).map((s) => s.state);
   assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.label), labels);
   assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.key), ["build", "dilemmas", "samples", "approve"]);

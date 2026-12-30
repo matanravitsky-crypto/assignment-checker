@@ -13,6 +13,7 @@ export function rubricPhase(r) {
   if (job && job.running && job.kind === "import") return "importing";                 // an existing rubric being read: its own phase (never a build, an approve or an approved draft)
   if (!r.lock && r.draft && !r.draft.error && !r.draft.orphan && r.draft.step === "importing") return "importing";   // the same, after a restart or a failed run: the screen says so and offers a new try (a lock with no job here is another computer's run: "elsewhere" below)
   if (job && job.running && job.kind === "round") return "approve";    // a remark round runs inside the approve phase (its progress is shown there), also while it opens the draft
+  if (job && job.running && job.kind === "questions") return "dilemmas";   // Claude looks for more questions: the ones already here stay on the screen
   if (job && job.running && job.kind === "samples") return "samples";  // sample works graded by the draft: their own phase shows the progress, whatever the step
   // a running "calibrate" job has no line of its own: it reads the grading notes with no draft open (the phase stays "approved", where its progress is shown), and the draft it opens when it has dilemmas has the step "dilemmas"
   if (r.lock && !(job && job.running)) return "elsewhere";
@@ -25,7 +26,7 @@ export function rubricPhase(r) {
 const fileText = (f) => (f ? JSON.stringify([f.pdf, f.pdfAt, f.md, f.approved, f.rounds]) : "");
 export const deliveredFile = (have, now) => (now && fileText(now) !== fileText(have) ? fileText(now) : "");
 
-const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "דילמות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
+const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "שאלות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
 // which of the four steps is done, now or waits in each phase
 const STEP_NOW = { start: 0, importing: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
 // with the state of the screen (`r`): an optional step that was passed over says so ("passed") and has no check mark, and the

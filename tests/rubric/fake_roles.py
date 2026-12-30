@@ -58,6 +58,8 @@ def role_of(prompt: str, schema: dict, inputs: list[Path], blocks: dict[str, str
         return "calibration"
     if schema == schemas.ROUND:
         return "round"
+    if schema == schemas.QUESTIONS:
+        return "questions"
     if schema == schemas.IMPORT:
         return "import"
     for name, block in blocks.items():
@@ -82,6 +84,7 @@ class FakeRoles:
       the rubric's first two questions, and no questions
     - `calibration`: the calibration round's answer (a dict of schemas.CALIBRATION); by default one `add` patch in section א of
       the rubric's first question and no questions
+    - `more`: the answer of "עוד 10 שאלות" (questions of schemas.QUESTIONS); by default none
     - `fail[role] = exc`: that role raises it (every time, until removed)
     - `hook(call)`: runs at every call, before the answer (a test stops the job there, say)
     - `calls`: every `Call`, in the order they came
@@ -99,6 +102,7 @@ class FakeRoles:
         self.round: dict | None = None
         self.imported: dict | None = None
         self.calibration: dict | None = None
+        self.more: list = []
         self.fail: dict[str, Exception] = {}
         self.hook: Callable[[Call], None] | None = None
         self.calls: list[Call] = []
@@ -124,6 +128,8 @@ class FakeRoles:
                 r = self.merges.pop(0) if self.merges else self.rubric
             return {"rubric": copy.deepcopy(r), "findings": self.findings, "methods": self.methods,
                     "questions": copy.deepcopy(self.questions)}
+        if schema == schemas.QUESTIONS:
+            return {"questions": copy.deepcopy(self.more)}
         if schema == schemas.IMPORT:
             if self.imported is not None:
                 return copy.deepcopy(self.imported)

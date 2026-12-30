@@ -191,6 +191,8 @@ export const NA = {
   removeRemark: (A, id) => post("api/new/rubric/remark-remove", { course: A.courseFolder, assignment: A.folder, id }),
   rubricRound: (A, ids) => post("api/new/rubric/round", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
   acceptPatches: (A, round, accept) => post("api/new/rubric/patches", { course: A.courseFolder, assignment: A.folder, round, accept }),
+  // "עוד 10 שאלות" on the open draft (rubric/questions.py; 202 {job}, followed through `rubric`): the button says what it costs
+  rubricQuestions: (A) => post("api/new/rubric/questions", { course: A.courseFolder, assignment: A.folder, confirm: true }),
   // five sample works graded by the draft (rubric/samples.py): GET → {count, numbers, at, by, failed, stopped, older, next, cost, results}
   // (by work number only); the run (202 {job}, followed through `rubric`) only after the person's yes, with `numbers` only when given
   samples: (A) => call(withQ("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder })),

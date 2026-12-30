@@ -51,7 +51,7 @@ EMPTY = rounds.EMPTY
 OPTIONS = {"add": "להוסיף למכוון", "reword": "לנסח מחדש", "note": "להוסיף הערה"}
 NO = "לא"
 BUILDING = "הבנייה של הטיוטה לא הסתיימה: ממשיכים אותה (או זורקים) לפני כיול"
-OPEN = "יש עוד דילמות כיול פתוחות מסבב קודם: פותחים את המכוון לעריכה ומכריעים בהן (או מוחקים אותן) לפני כיול נוסף"
+OPEN = "יש עוד שאלות פתוחות מכיול קודם: פותחים את המכוון לעריכה ועונים עליהן לפני כיול נוסף"
 TABLE_CHANGED = ('הסקיל rubric-builder השתנה: בפלט של calibrate.py אין טבלה "## לפי שאלה" עם שורה לכל שאלה של המחוון '
                  "({rows} שורות, {count} שאלות), והמערכת קוראת ממנה אילו שאלות לשלוח לוועדה")
 
@@ -401,7 +401,7 @@ def run_calibration(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callabl
         if not items and state is None:
             job.step("calibration", 3, 3, "הכיול הסתיים: אין מה להכריע")
             return done
-        job.step("calibration", 2, 3, "פותחים את הדילמות")
+        job.step("calibration", 2, 3, "פותחים את השאלות")
         if state is None:
             draft.open_draft(a_dir, by)
         added = dilemmas.add(a_dir, items)        # ids from what add returns, never by text (an earlier round may have the same words)
