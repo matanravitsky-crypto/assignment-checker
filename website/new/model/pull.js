@@ -47,7 +47,28 @@ export function pullProgress(p) {
   if (!eta) return v;
   return { ...v, text: `${v.text} · ${eta}${v.step === 0 ? " להורדה, ואחריה עוד כדקה במחשב" : ""}` };
 }
-// the pulls in the assignment's log (dashboard/actions.py _activity: one line per row of Pull log.csv), newest first
-export const pullsOf = (a) => ((a && a.log) || []).filter((l) => l.kind === "pull").sort((x, y) => String(y.at || "").localeCompare(String(x.at || "")));
+// the pulls in the assignment's log (dashboard/actions.py _activity: one line per row of Pull log.csv), newest first; with
+// who pulled and how many were new (`n`), where the server says it (a.pulls)
+export function pullsOf(a, me) {
+  const rows = [...((a && a.pulls) || [])];
+  return ((a && a.log) || []).filter((l) => l.kind === "pull").map((l) => {
+    const i = rows.findIndex((p) => String(p.at).slice(0, 16) === String(l.at).slice(0, 16));
+    if (i < 0) return l;
+    const [p] = rows.splice(i, 1);
+    return { ...l, actor: (p.mine && me) || p.who, n: Number(p.new) || 0 };
+  }).sort((x, y) => String(y.at || "").localeCompare(String(x.at || "")));
+}
+// who pulled how many works (a.pulls: a row per pull, dashboard/actions.py): each person once, the works that were new in
+// their pulls, most first. A pull that brought nothing new adds nobody. `me`: the name to show for this computer's pulls
+export function pulledBy(a, me) {
+  const by = new Map();
+  for (const p of (a && a.pulls) || []) {
+    const who = (p.mine && me) || p.who, n = Number(p.new) || 0;
+    if (!who || !n) continue;
+    const was = by.get(who) || { who, n: 0, mine: false };
+    by.set(who, { who, n: was.n + n, mine: was.mine || !!p.mine });
+  }
+  return [...by.values()].sort((x, y) => y.n - x.n);
+}
 // the manual pull's command (CLAUDE.md): an empty slot's first ingest also names its folders
 export const pullManualCmd = (a) => `python -m moodle ingest ${a.moodleId || "<מזהה>"}${a.empty ? ` --course "${a.courseFolder}" --name "${a.folder}"` : ""}`;

@@ -13,6 +13,8 @@ tells. What takes minutes, or asks Claude, is a job: new_rubric_jobs.py.
 - POST /api/new/rubric/remark {text, number?, q?, letter?, source?} (`can:review`, as grading's own edit is): a remark on the rubric,
   written in the writer's own file (400 for an empty or over-long text or an unknown source; 409 with who and since while another
   computer builds, or the names of an OneDrive conflict copy); the text loses the names of its work, emails and ID numbers;
+- POST /api/new/rubric/note-why {why, note?, number?, q?, missed?} (`can:review`): why a note of the system is not good (new_teach.py,
+  rubric/taught.py): a proposal for a rule of the course, which waits in GET learned; the same refusals as a remark, answers {taught};
 - POST /api/new/rubric/remark-remove {id} (`can:rubric`): an open remark written by mistake leaves the list (rubric.remarks.remove);
 - POST /api/new/rubric/patches {round, accept: [index...]} (`can:rubric`): applies the ticked patches of a round to the draft
   (rubric/patches.py, the PDF is built again in the request) and answers {lines, round, rounds}; 409 when a patch no longer fits;
@@ -25,7 +27,7 @@ tells. What takes minutes, or asks Claude, is a job: new_rubric_jobs.py.
   remarks its rounds handled (rubric.rounds.discard: a reopen entry in the discarder's own remarks file); answers {draft, reopened};
   409 while another computer's run holds it or a job here runs.
 - GET/POST /api/new/rubric/learned (a COURSE's, like the course settings: `course` and never `assignment`, which is refused with 400): GET
-  (`can:rubric`) {proposals} (rubric/learned.py: course-wide dilemma decisions and grade edits repeated on one question; it only reads,
+  (`can:rubric`) {proposals} (rubric/learned.py: explanations of a person, course-wide dilemma decisions and grade edits repeated on one question; it only reads,
   one pass over each assignment's Dilemmas.json and `grade_edit` log); POST {course, id, action: "accept", text} | {course, id,
   action: "dismiss"} (`permissions.COURSE_MANAGE`: the admin, or a manager of this course) answers {proposals} and, for an accept,
   also {settings: the new course settings, skillsBehind: as the course-settings save} since a rule changes how the course is graded.
@@ -41,7 +43,7 @@ from grading import grade as grading
 from moodle import paths
 from rubric import calibration, dilemmas, draft, edit, importing, learned, pdf, remarks, rounds
 
-from . import new_jobs
+from . import new_jobs, new_teach
 from .new_requests import NO_ASSIGNMENT_HERE, OK, course_dir_of, err, me
 from .new_rubric_skill import skills_behind
 from .new_rubric_state import draft_view, remarks_view
@@ -188,6 +190,13 @@ def remark(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     got = remarks.add(a_dir, me(), text, number=_text_or_none(body, "number"), q=_text_or_none(body, "q"),
                       letter=_text_or_none(body, "letter"), source=_text_or_none(body, "source") or "rubric")
     return {"remark": got, "remarks": remarks_view(a_dir)}, OK
+
+
+def note_why(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST note-why {why, note?, number?, q?, missed?}: the explanation as saved; its general wording comes in the background."""
+    got = new_teach.teach(a_dir, me(), body.get("why"), note=_text_or_none(body, "note") or "", number=_text_or_none(body, "number"),
+                          q=_text_or_none(body, "q"), missed=body.get("missed") is True)
+    return {"taught": got}, OK
 
 
 def remark_remove(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:

@@ -55,9 +55,12 @@ GET = {
     "/api/integrity": STAFF,
     # הממשק החדש (website/new, dashboard/new_api.py): מי עבר על איזו עבודה, והגדרות הקורס. הקורס מ-course בבקשה
     "/api/new/reviewed": "sees:works",
+    "/api/new/reviewed-sections": "sees:works",   # POST בלבד (GET עונה 404): הסעיפים שעברתי עליהם מגיעים עם reviewed
     "/api/new/course-settings": SIGNED,
     "/api/new/regrade": "can:grade",
     "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
+    "/api/new/marked": "sees:works",        # העבודה המסומנת כמו שהסטודנט יקבל אותה, והעמודים שלה (new_marked.py)
+    "/api/new/marked-page": "sees:works",
     "/api/new/material": SIGNED,   # דף התרגילים והפתרון הרשמי של מטלה (קריאה): כמו פרטי המטלה
     "/api/new/course-settings/understand": "can:rubric",  # POST בלבד (GET עונה 404); כמו שמירת הגדרות הקורס
     "/api/new/rubric": SIGNED,     # מצב המחוון של מטלה (dashboard/new_rubric.py): קריאה בלבד, כמו פרטי המטלה
@@ -74,6 +77,7 @@ GET = {
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
     "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
+    "/api/new/rubric/note-why": "can:review",   # למה הערה של המערכת לא טובה (POST): הצעה לכלל של הקורס, שמנהל הקורס מאשר
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
@@ -130,9 +134,12 @@ POST = {
     "/api/upload/verify/start": "can:return",  # the check against Moodle after an upload: reads only
     # הממשק החדש: "עברתי" הוא חלק מהבדיקה הידנית; הגדרות הקורס משנות איך כל הקורס נבדק, כמו מחוון
     "/api/new/reviewed": "can:review",
+    "/api/new/reviewed-sections": "can:review",
     "/api/new/course-settings": "can:rubric",
     "/api/new/regrade": "can:grade",
     "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון
+    "/api/new/marked": "can:review",        # GET בלבד (POST עונה 404)
+    "/api/new/marked-page": "can:review",
     "/api/new/material": "can:rubric",  # דף תרגילים ופתרון רשמי שהבדיקה קוראת: כמו המחוון והמכוון
     "/api/new/course-settings/understand": "can:rubric",  # Claude קורא את המלל החופשי: מי ששומר את ההגדרות (Task 6c)
     # מנוע המחוון (dashboard/new_rubric.py): בנייה, אישור והערות משנים מה שהבדיקה קוראת, כמו המחוון והמכוון. עד שנכתב להן
@@ -149,6 +156,7 @@ POST = {
     "/api/new/rubric/stop": "can:rubric",       # עצירת הבנייה שרצה כאן (POST)
     "/api/new/rubric/remark": "can:review",     # הערה על המחוון (POST; מבדיקה, מעבודות לדוגמה או מהמסך): כמו עריכת ציון, שמסמנת אותה
     "/api/new/rubric/remark-remove": "can:rubric",  # הסרת הערה פתוחה שנכתבה בטעות (POST)
+    "/api/new/rubric/note-why": "can:review",   # למה הערה של המערכת לא טובה (POST): הצעה לכלל של הקורס, שמנהל הקורס מאשר
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)

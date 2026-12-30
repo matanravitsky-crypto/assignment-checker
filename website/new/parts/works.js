@@ -12,6 +12,9 @@ export const kindTitle = (s) => REVIEW_KIND[s.reviewKind] || REVIEW_KIND.other;
 export const rvOf = (A) => (S.rv[A.id] ||= { filter: "all", q: "", show: 30, sel: {}, finished: false });
 export const selSet = (V) => new Set(Object.keys(V.sel).filter((k) => V.sel[k]));
 export const seenSet = (A) => (S.reviewed && S.reviewed.aid === A.id ? S.reviewed.mine : new Set());
+// what the server says of "עברתי" (GET and POST api/new/reviewed) as S keeps it. sections: {work: [labels]} of the works
+// that are not finished; null: a system that does not keep them
+export const reviewedOf = (A, r) => ({ aid: A.id, sig: NM.gradedSig(A), mine: new Set(r.mine || []), sections: r.sections || null, loading: false, error: "" });
 export const visibleWorks = (A) => {
   const V = rvOf(A);
   return NM.filterWorks(NM.reviewable(A), { filter: V.filter, query: V.q, seen: seenSet(A), sel: selSet(V) });

@@ -9,6 +9,8 @@ test("proposalLine: where a proposal came from, from counts and names only; the 
   assert.ok(NM.proposalLine({ ...edits, direction: "up", count: 5 }).includes("הועלה בבדיקה ב-5 עבודות"));
   assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1", label: "דף וקטורים 3" }), "בשאלה דף וקטורים 3 (הגשה 1) הוכרע לכל הקורס");
   assert.strictEqual(NM.proposalLine({ kind: "dilemma", from: "Assignment 1" }), "בהגשה 1 הוכרע לכל הקורס");
+  assert.strictEqual(NM.proposalLine({ kind: "note", from: "Assignment 6", label: "2ב", by: "דנה" }), "2ב (הגשה 6) · הערה לא טובה של המערכת · דנה");
+  assert.strictEqual(NM.proposalLine({ kind: "note", from: "Assignment 6", missed: true }), "הגשה 6 · הערה שהמערכת פספסה");
   assert.ok(!/\d{4}/.test(NM.proposalLine(edits)), "no work number");
 });
 test("learnedMay: the admin, a manager of THIS course, and everyone when there is no permissions list; nobody else", () => {

@@ -200,17 +200,19 @@ test("the build screens wire the start, the cost, the yes dialog, the follow, th
 });
 test("the screens wire the remarks, the round with its yes dialog, the ticked patches and the work's checkbox", () => {
   for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למכוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(SCREENS.includes(t), t);
+  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "ההערה לא טובה? ללמד את המערכת", "רק במטלה הזו", "לכל הקורס", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(SCREENS.includes(t), t);
   const round = code("rmRound");
   assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
-  const save = code("saveNote");
-  assert.ok(save.includes('"review"') && save.includes("number: s.id") && /\.\", remark\);/.test(save), save);   // handed to saveWork with the work's number and source
+  const save = code("saveNote"), teach = code("teaching"), del = code("deleteNote");
+  assert.ok(teach.includes('NM.remarkBody(A, d, "review")') && teach.includes("NM.teachBody(A,") && teach.includes("number: s.id"), teach);   // this assignment's rubric, or the whole course
+  assert.ok(save.includes("saveWork(d, savedLine(A, s, list), remarks)") && save.includes("teaching(A, s, list)"), save);
+  assert.ok(del.includes("teaching(A, s,") && /\), remarks\);\s*\}/.test(del), del);          // deleting a note teaches too
   // saveWork queues the remark after a saved edit AND after a partly saved one (EditIncomplete 409), never drops it
   const sw = code("saveWork");
-  assert.strictEqual((sw.match(/rmQueueAdd\(remark\)/g) || []).length, 2, sw);
+  assert.strictEqual((sw.match(/remarks\.forEach\(\(x\) => rmQueueAdd\(x\)\)/g) || []).length, 2, sw);
   // the queue is durable (localStorage via store), whole bodies (number, source), resent on opening the rubric screen and by a button
   const q = read("website", "new", "parts", "remark-queue.js");
-  assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("NM.pendingAfterSend(") && q.includes("NM.pendingAdd("), q);
+  assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("NA.teach(b)") && q.includes("NM.pendingAfterSend(") && q.includes("NM.pendingAdd("), q);
   assert.ok(SCREENS.includes("rmFlush(true).then(() => rbRead(A))") && SCREENS.includes('data-act="rm-flush"') && !SCREENS.includes("sendEditRemark"));
   assert.ok(API.includes("api/new/rubric/remark") && API.includes("api/new/rubric/round") && API.includes("api/new/rubric/patches") && API.includes("confirm: true"));
   assert.ok(!/RUBRIC\s*\+/.test(API));

@@ -31,7 +31,7 @@ from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
 from rubric import importing
 
-from . import actions, auth, folder_view, new_api, new_jobs, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, new_api, new_jobs, new_marked, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -194,6 +194,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _page(self, data: bytes, current: bool):
+        """עמוד של עבודה כתמונה. current: התבקש עם v של ההגשה כמו שהיא עכשיו, ולכן לא ישתנה תחת אותה כתובת (קובץ שהשתנה
+        = v אחר): הדפדפן שומר אותו, וחזרה לעבודה או מעבר לעבודה שחוממה מראש לא מבקשים שוב. בלי v (אתר ישן): לא נשמר."""
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=1209600, immutable" if current else "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _root(self):
         root, err = actions.root_info()
         if not root:
@@ -327,6 +337,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(permissions.job(self._person, actions.pull_status()))
         if url.path == "/api/copying":
             return self._json(permissions.job(self._person, actions.copying_status()))
+        if url.path == "/api/new/marked-page":   # עמוד של העבודה המסומנת, כתמונה (new_marked.py)
+            root = self._root()
+            if not root:
+                return
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            try:
+                data, v = new_marked.page(root, q.get("course", ""), q.get("assignment", ""), q.get("number", ""), int(q.get("page") or 0))
+            except (FileNotFoundError, ValueError):
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self._page(data, q.get("v") == v)
         if url.path.startswith("/api/new/"):  # הממשק החדש (dashboard/new_api.py)
             return (root := self._root()) and self._json(*new_api.get(root, url.path, parse_qs(url.query)))
         if url.path == "/api/claims":
@@ -391,15 +411,7 @@ class Handler(SimpleHTTPRequestHandler):
                 data, v = actions.page_image_v(root, course, assignment, number, int(q.get("page") or 0))
             except (FileNotFoundError, ValueError):
                 return self.send_error(HTTPStatus.NOT_FOUND)
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "image/jpeg")
-            self.send_header("Content-Length", str(len(data)))
-            # עמוד שהתבקש עם v של ההגשה כמו שהיא עכשיו לא ישתנה תחת אותה כתובת (קובץ שהשתנה = v אחר): הדפדפן
-            # שומר אותו, וחזרה לעבודה או מעבר לעבודה שחוממה מראש לא מבקשים שוב. בלי v (אתר ישן): כמו קודם
-            self.send_header("Cache-Control", "private, max-age=1209600, immutable" if q.get("v") == v else "no-store")
-            self.end_headers()
-            self.wfile.write(data)
-            return
+            return self._page(data, q.get("v") == v)
         if url.path == "/api/file":
             root = self._root()
             if not root:

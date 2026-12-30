@@ -6,11 +6,13 @@
 | address                                   | what                                                        | where               |
 |-------------------------------------------|-------------------------------------------------------------|---------------------|
 | /api/new/reviewed                         | which works each person went over (moodle/reviewed.py)       | here                |
+| /api/new/reviewed-sections                | which sections of a work I went over (the same file)        | here                |
 | /api/new/regrade                          | grading some works again                                    | here                |
 | /api/new/course-settings                  | the course's settings (moodle/course_settings.py)           | here                |
 | /api/new/course-settings/understand       | "Claude, מה הבנת?" about the course's free text             | new_understand.py   |
 | /api/new/details                          | the questions, rules and points of an assignment            | new_details.py      |
 | /api/new/material                         | the exercise sheet and the official solution                | new_material.py     |
+| /api/new/marked, /api/new/marked-page     | a graded work as the student gets it (the page: a picture)  | new_marked.py       |
 | /api/new/rubric*, /api/new/tex*           | building a rubric in the site                               | new_rubric.py       |
 """
 from __future__ import annotations
@@ -21,15 +23,31 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, reviewed
 
-from . import actions, folder_view, new_details, new_material, new_rubric, new_rubric_skill, new_understand
+from . import actions, folder_view, new_details, new_marked, new_material, new_rubric, new_rubric_skill, new_understand
 from .new_requests import (ACCEPTED, BAD, CONFLICT, NO_ASSIGNMENT_HERE, NOT_FOUND, NOT_HERE, OK, UNPROCESSABLE, assignment_dir,
                            course_dir_of, err, grading_here, me)
 
 MAX_NUMBERS = 5000
+MAX_SECTIONS = 200
 
 
 def _reviewed_view(a_dir: Path, who: str) -> dict:
-    return {"all": reviewed.read_all(a_dir), "mine": sorted(reviewed.mine(a_dir, who))}
+    """sections: only of the works I did not finish (in a finished one every section counts as gone over)."""
+    mine = reviewed.mine(a_dir, who)
+    return {"all": reviewed.read_all(a_dir), "mine": sorted(mine),
+            "sections": {n: labels for n, labels in reviewed.my_sections(a_dir, who).items() if n not in mine}}
+
+
+def _review_sections(root: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    labels, seen = body.get("sections"), body.get("seen")
+    if not isinstance(labels, list) or not 1 <= len(labels) <= MAX_SECTIONS or not all(isinstance(x, str) and x.strip() and len(x) <= 80 for x in labels):
+        return err("רשימת הסעיפים לא תקינה")
+    if not isinstance(seen, bool):
+        return err("חסר אם הסעיפים נבדקו")
+    a_dir = assignment_dir(root, body.get("course"), body.get("assignment"))
+    who = me()
+    reviewed.set_sections(a_dir, who, body.get("number"), labels, seen)
+    return _reviewed_view(a_dir, who), OK
 
 
 def _own_policy(course_dir: Path) -> list[dict]:
@@ -167,6 +185,8 @@ def get(root: Path, path: str, query: dict) -> tuple[dict, HTTPStatus]:
         if path == "/api/new/material":
             a_dir = assignment_dir(root, first("course"), first("assignment"))
             return new_material.view(a_dir), OK
+        if path == "/api/new/marked":   # its pages, /api/new/marked-page, are pictures: web_server sends them
+            return new_marked.info(root, first("course"), first("assignment"), first("number"), ahead=first("ahead") == "1"), OK
     except FileNotFoundError as e:
         return err(str(e), NOT_FOUND)
     except ValueError as e:
@@ -190,6 +210,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             who = me()
             reviewed.set_seen(a_dir, who, numbers, seen)
             return _reviewed_view(a_dir, who), OK
+        if path == "/api/new/reviewed-sections":
+            return _review_sections(root, body)
         if path == "/api/new/regrade":
             return _regrade(root, body)
         if path == "/api/new/course-settings":

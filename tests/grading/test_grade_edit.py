@@ -425,7 +425,63 @@ def test_a_person_can_add_a_note_of_their_own(root):
     assert len(marks) == before + 1 and marks[-1]["text"] == "הערה חדשה של אדם" and marks[-1]["deduct"] == 3
     with pymupdf.open(a.dir / paths.MARKED / "0001.pdf") as doc:  # the redrawn marked PDF carries it on page 1 of the work
         assert any("הערה חדשה של אדם" in text(p) for p in doc), "note not drawn"
-    assert set(marks[-1]) == {"page", "x0", "y0", "x1", "y1", "text", "part", "deduct", "fixed"} and marks[-1]["fixed"] is True
+    assert set(marks[-1]) - {"note", "link"} == {"page", "x0", "y0", "x1", "y1", "text", "part", "deduct", "fixed"} and marks[-1]["fixed"] is True
+    assert len(marks[-1]["note"]) == 4                       # and where it stands on the marked page
+
+
+# ---------- the note itself moves, and the note file says where every note stands on the marked PDF ----------
+def test_a_save_writes_where_every_note_was_drawn(root):
+    a = graded(root)
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
+    note = grading.read_notes(a.dir, "0001")
+    assert note["drawn_at"] == note["reviewed"]["at"]
+    (m,) = note["marks"]
+    assert len(m["note"]) == 4 and 0 <= m["note"][0] < m["note"][2] <= 1000 and "at" not in m
+
+
+def test_a_person_moves_the_note_itself(root):
+    a = graded(root)
+    put = [500, 800, 900, 860]
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "at": put}])
+    assert out["marks_moved"] == 1
+    note = grading.read_notes(a.dir, "0001")
+    (m,) = note["marks"]
+    share = float((note.get("margins") or {}).get("1", 1))
+    assert m["at"] == put and "fixed" not in m                                # the box stays where it was
+    assert abs(m["note"][2] - 900 * share) < 6 and abs(m["note"][1] - 800) < 6  # by its top right corner
+    # the next edit keeps it there, and [] gives it back to the system
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)")
+    assert grading.read_notes(a.dir, "0001")["marks"][0]["at"] == put
+    out = grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "at": []}])
+    assert out["marks_moved"] == 1 and "at" not in grading.read_notes(a.dir, "0001")["marks"][0]
+
+
+def test_a_note_put_in_the_margin_gets_a_margin(root):
+    a = graded(root)
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "at": [1040, 300, 1380, 360]}])
+    note = grading.read_notes(a.dir, "0001")
+    share = note["margins"]["1"]
+    assert share < 1 and note["marks"][0]["note"][0] >= 1000 * share           # beside the student's page, not on it
+    assert note["marks"][0]["at"] == [1040, 300, 1380, 360]
+
+
+def test_a_moved_note_with_new_words_gets_the_height_they_need(root):
+    a = graded(root)
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "at": [500, 300, 900, 320]}])
+    before = grading.read_notes(a.dir, "0001")["marks"][0]["note"]
+    long = "כאן חסר כל ההסבר על המעבר מהשורה הראשונה לשנייה, " * 4
+    grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "text": long}])
+    m = grading.read_notes(a.dir, "0001")["marks"][0]
+    assert m["at"] == [500, 300, 900, 300] and m["note"][3] - m["note"][1] > before[3] - before[1]
+
+
+@pytest.mark.parametrize("bad", ["here", [1, 2, 3], [1, 2, 3, "4"], [500, 300, 505, 400], [500, 400, 900, 300], [True, 2, 300, 4]])
+def test_a_place_that_is_not_one_saves_nothing(root, bad):
+    a = graded(root)
+    before = grading.read_notes(a.dir, "0001")
+    with pytest.raises(grading.GradingError):
+        grading.save_review(a.dir, "0001", FULL, [], "", by="dana (PC)", marks=[{"i": 0, **box0(a), "at": bad}])
+    assert grading.read_notes(a.dir, "0001") == before
 
 
 def test_the_pages_of_a_new_note_are_counted_before_the_write_lock(root, monkeypatch):

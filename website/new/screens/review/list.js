@@ -12,7 +12,7 @@ import { toast } from "../../core/toast.js";
 import { denyBanner, levelHTML } from "../../core/ui.js";
 import { chooseView } from "../../parts/choose.js";
 import { regradeQueueHTML } from "../../parts/regrade.js";
-import { editedTitle, kindTitle, maxOf, rvOf, seenSet, selSet, visibleWorks, workKey } from "../../parts/works.js";
+import { editedTitle, kindTitle, maxOf, reviewedOf, rvOf, seenSet, selSet, visibleWorks, workKey } from "../../parts/works.js";
 import { upButtonHTML, uploadBanner } from "./upload-window.js";
 import { openWork, showWork, workView } from "./work.js";
 
@@ -78,16 +78,16 @@ function loadReviewed(A) {
   if (!NM.sees(person(), "works", A.courseFolder)) return;  // the server would refuse it (sees:works): never asked
   const aid = A.id;
   const mine = () => S.reviewed && S.reviewed.aid === aid && S.reviewed.sig === sig;
-  S.reviewed = { aid, sig, mine: had ? had.mine : new Set(), loading: true, error: "" };
+  S.reviewed = { aid, sig, mine: had ? had.mine : new Set(), sections: had ? had.sections : null, loading: true, error: "" };
   NA.reviewed({ course: A.courseFolder, assignment: A.folder }).then(
-    (r) => { S.newApi = true; if (mine()) S.reviewed = { aid, sig, mine: new Set(r.mine || []), loading: false, error: "" }; },
+    (r) => { S.newApi = true; if (mine()) S.reviewed = { ...reviewedOf(A, r), sig }; },
     (e) => {
       // a system without /api/new/ is main's, which saves the points of a note but not its `deduct`: no points here
       if (e.status === 404) {
         S.newApi = false;
         if (!S.oldSaid) { S.oldSaid = true; toast("צריך עדכון של המערכת במחשב הזה כדי לשנות נקודות של הערה. בינתיים אפשר לשנות כאן את הטקסט של הערה או למחוק אותה.", ICON.warn); }
       }
-      if (mine()) S.reviewed = { aid, sig, mine: new Set(), loading: false, error: NA.describeError(e) };
+      if (mine()) S.reviewed = { aid, sig, mine: new Set(), sections: null, loading: false, error: NA.describeError(e) };
     },
   ).then(() => { if (route() === "review") render(); });
 }
@@ -140,6 +140,7 @@ function reviewView() {
         <th>עבודה</th><th>${bare ? "סעיפים תקינים" : "ציון"}</th><th>${bare ? "סעיפים עם מה לתקן" : "סעיפים שירדו בהם נקודות"}</th><th>הערות</th><th>צריך אדם</th><th>מצב</th></tr></thead><tbody>
         ${shown.map((s) => {
           const lost = rubric.map((q, i) => (s.q && Number(s.q[i]) < Number(q.points) ? short[i] : "")).filter(Boolean);
+          const part = ((R.sections && R.sections[s.id]) || []).filter((l) => rubric.some((q) => q.label === l)).length;
           const [ok, all] = NM.okSections(A, s), low = !bare && s.score != null && Number(s.score) < 0.6 * max;
           return `<tr class="clickable ${V.sel[s.id] ? "sel" : ""}" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="פתיחת עבודה ${esc(s.id)}">
             <td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${V.sel[s.id] ? "checked" : ""} aria-label="סמן את עבודה ${esc(s.id)}"></td>
@@ -149,7 +150,7 @@ function reviewView() {
             <td class="num">${(s.marks || []).length}</td>
             <td>${NM.needsPerson(s) ? `<span class="flag-i" title="${esc(s.failed || s.review || "")}">${ICON.flag}${esc(kindTitle(s))}</span>`
               : NM.flagged(s) ? `<span class="kind-was" title="${esc(s.failed || s.review || "")}">סומנה: ${esc(kindTitle(s))}</span>` : ""}</td>
-            <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}${S.retry[workKey(A.id, s.id)] ? ` <span class="tag warn" title="${esc(NM.partialTitle(NM.partialSaved(S.retry[workKey(A.id, s.id)])))} בעבודה לוחצים &quot;שמור שוב&quot;">נשמרה חלקית</span>` : ""}</td></tr>`;
+            <td>${seen.has(s.id) ? `<span class="st seen">${ICON.check}עברתי</span>` : part ? `<span class="st part" title="סעיפים שסימנת &quot;נבדק&quot; בעבודה הזו">${part} מתוך ${rubric.length} סעיפים</span>` : `<span class="st todo">עוד לא</span>`}${s.status === "returned" ? ` <span class="st up" title="ה-PDF המסומן עלה למודל">${ICON.upload}עלתה</span>` : ""}${s.approved ? ` <span class="edited" title="${esc(editedTitle(s))}">· נערכה</span>` : ""}${S.retry[workKey(A.id, s.id)] ? ` <span class="tag warn" title="${esc(NM.partialTitle(NM.partialSaved(S.retry[workKey(A.id, s.id)])))} בעבודה לוחצים &quot;שמור שוב&quot;">נשמרה חלקית</span>` : ""}</td></tr>`;
         }).join("") || `<tr><td colspan="7"><div class="empty slim">אין עבודות שמתאימות לסינון.</div></td></tr>`}
       </tbody></table></div>
       ${list.length > shown.length ? `<div class="more-rows"><button class="btn secondary small" data-act="more">הצג עוד ${Math.min(30, list.length - shown.length)} (מוצגות ${shown.length} מתוך ${list.length})</button></div>` : ""}

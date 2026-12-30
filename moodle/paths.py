@@ -45,6 +45,7 @@ COURSE_INFO = "Course details.json"      # in the COURSE folder, written when th
 GRADES = "Grades.csv"
 GRADES_BY = "Grades by {}.csv"           # one per grader, so two graders never write the same file (grades.py)
 CLAIMS = "Who grades what"               # folder: one "<name>.json" per grader, the numbers they took (claims.py)
+REVIEWED_SECTIONS = "Sections"           # in REVIEWED: "<name>.json", the sections of each work that person went over (reviewed.py)
 REVIEWED = "Who reviewed what"           # in the assignment folder: one "<name>.json" per person, the numbers they went over (reviewed.py)
 COURSE_SETTINGS = "Course settings"      # in the COURSE folder: one "<name>.json" per person who saved the settings (course_settings.py)
 TASKS = "Who does what"                  # in the COURSE folder: who took the pull or the return of each assignment (claims.py)

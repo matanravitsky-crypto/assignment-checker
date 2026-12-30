@@ -9,7 +9,7 @@ import { render } from "../core/router.js";
 import { mayNot } from "../core/session.js";
 import { asg, asgOf, cur, myName, S, sel, setSel } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { blockBanner, denyBanner, heroHTML, panel, runStepsHTML } from "../core/ui.js";
+import { blockBanner, denyBanner, heroHTML, panel, peopleHTML, runStepsHTML } from "../core/ui.js";
 import { sleep } from "../core/wait.js";
 import { copyText, healthBlock, PASTE_STEPS } from "../parts/by-script.js";
 import { chooseView } from "../parts/choose.js";
@@ -240,17 +240,18 @@ function pullView() {
   const st = run ? v.step : n.pulled ? 4 : -1;
   const steps = ["הורדה ממודל (סקריפט בדפדפן שלך)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"]
     .map((t, i) => [t, i < st ? "done" : i === st ? "running" : "pending", i === st && run ? v.short : ""]);
-  const pulls = NM.pullsOf(A), owner = A.owners && A.owners.pull, me = myName();
+  const pulls = NM.pullsOf(A, myName()), owner = A.owners && A.owners.pull, me = myName();
   const moodleUrl = A.moodleId ? `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.practiceOf || A.moodleId)}&action=grading` : "";
   const status2 = panel("מצב המשיכה", `<div class="panel-body"><dl class="kv basis">
       <div><dt>עבודות בתיקייה</dt><dd class="num">${n.pulled}</dd></div>
       <div><dt>המשיכה האחרונה</dt><dd>${A.pulledAt ? esc(when(A.pulledAt)) : "עוד לא"}</dd></div>
+      <div><dt>מי משך כמה עבודות</dt><dd>${peopleHTML(NM.pulledBy(A, me), "עוד לא נרשם")}</dd></div>
       <div><dt>משיכות שנרשמו</dt><dd class="num">${pulls.length}</dd></div>
       <div><dt>אחראי/ת על המשיכה</dt><dd>${owner ? `${owner.who === me ? "את/ה" : esc(owner.who)}${owner.at ? `, מ-${esc(when(owner.at))}` : ""}` : "אף אחד עוד לא: מי שמושך ראשון נרשם"}${pullTaskHTML(A, owner, me)}</dd></div>
       <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.practiceOf || A.moodleId)}</span> · עמוד ההגשות</a>${A.practiceOf ? " (מטלת תרגול: לא מחזירים ממנה כלום)" : ""}` : "עוד לא ידוע"}</dd></div>
     </dl>
     ${A.pulledAt && can ? `<div class="row-end"><button class="btn secondary small" data-act="pull-full">משוך הכול מחדש</button></div>` : ""}</div>`, { lg: "pull" });
-  const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${esc(l.text)}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
+  const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${l.n == null ? esc(l.text) : l.n ? `${plural(l.n, "עבודה חדשה אחת", "עבודות חדשות")}` : "בלי עבודות חדשות"}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
     : `<div class="empty slim">עוד לא נרשמה משיכה של ההגשה הזו.</div>`, { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" });
   return `${heroHTML(1, "משיכת הגשות", "סקריפט שמדביקים בעמוד ההגשות של מודל מוריד את ההגשות, בדפדפן שלך ובחיבור שלך. המערכת במחשב הזה קולטת אותן לתיקיית הקורס, ממוספרות ובלי שמות. בכל משיכה חוזרת רק מה שחדש או השתנה.", kind, side, "pull")}
     <div class="stage-stack">${denyBanner(no)}${warnings}${healthBlock(A, "pull")}${blockBanner(block)}

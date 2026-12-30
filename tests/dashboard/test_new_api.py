@@ -18,13 +18,13 @@ ASSIGNMENT_KEYS = sorted([
     "id", "courseId", "course", "courseFolder", "folder", "title", "n", "due", "questions", "questionLabels",
     "pulledAt", "returnedAt", "moodleId", "gradedAt", "rubric", "noRubric", "maxGrade", "coursePolicy", "solution",
     "rubricFile", "officialKey", "notes", "rules", "warnings", "subs", "log", "owners", "copying", "gradesToSend",
-    "empty", "feedbackOnly", "sig"])  # "sig" is added to each view when /api/state is built
+    "empty", "feedbackOnly", "pulls", "sig"])  # "pulls": who pulled how many works, for the new interface (2026-12-30); "sig" is added to each view when /api/state is built
 
 
 def test_reviewed_round_trip(server):
     q = f"?course={quote(COURSE)}&assignment={quote(HW)}"
     st, got = call(server, "GET", "/api/new/reviewed" + q)
-    assert st == 200 and got == {"all": {}, "mine": []}
+    assert st == 200 and got == {"all": {}, "mine": [], "sections": {}}
     st, got = call(server, "POST", "/api/new/reviewed", {**BODY, "numbers": ["0001", "0002"], "seen": True}, HDR)
     assert st == 200 and got["mine"] == ["0001", "0002"] and set(got["all"]) == {"0001", "0002"}
     st, got = call(server, "POST", "/api/new/reviewed", {**BODY, "numbers": ["0001"], "seen": False}, HDR)
@@ -135,6 +135,23 @@ def test_course_name_is_resolved_only_to_a_course_folder(server):
 def test_a_write_without_the_header_is_refused(server):
     assert call(server, "POST", "/api/new/reviewed", {**BODY, "numbers": ["0001"], "seen": True})[0] == 403
     assert call(server, "POST", "/api/new/course-settings", {"course": COURSE, "settings": {}})[0] == 403
+
+
+def test_the_sections_of_a_work_i_went_over(server, root):
+    body = {**BODY, "number": "0001", "sections": ["2א", "2ב"], "seen": True}
+    st, got = call(server, "POST", "/api/new/reviewed-sections", body, HDR)
+    assert st == 200 and sorted(got["sections"]["0001"]) == ["2א", "2ב"] and got["mine"] == []
+    assert call(server, "GET", f"/api/new/reviewed?course={quote(COURSE)}&assignment={quote(HW)}")[1] == got
+    # a finished work gives no list: all of it counts. Taking that back brings the sections back
+    assert call(server, "POST", "/api/new/reviewed", {**BODY, "numbers": ["0001"], "seen": True}, HDR)[1]["sections"] == {}
+    st, got = call(server, "POST", "/api/new/reviewed", {**BODY, "numbers": ["0001"], "seen": False}, HDR)
+    assert st == 200 and sorted(got["sections"]["0001"]) == ["2א", "2ב"]
+    st, got = call(server, "POST", "/api/new/reviewed-sections", {**body, "sections": ["2ב"], "seen": False}, HDR)
+    assert st == 200 and got["sections"] == {"0001": ["2א"]}
+    for bad in ({"sections": []}, {"sections": "2א"}, {"sections": [1]}, {"sections": ["א" * 81]}, {"seen": "yes"}, {"number": "../1"}, {"number": 1}):
+        assert call(server, "POST", "/api/new/reviewed-sections", {**body, **bad}, HDR)[0] == 400, bad
+    assert call(server, "POST", "/api/new/reviewed-sections", body)[0] == 403       # without the header
+    assert call(server, "GET", f"/api/new/reviewed-sections?course={quote(COURSE)}&assignment={quote(HW)}")[0] == 404
 
 
 # ---------- the final review (2026-12-21): what reaches /api/new/ and where it may write ----------

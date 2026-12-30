@@ -535,3 +535,15 @@ def pulls(target: Path, complete_only: bool = False) -> list[str]:
                           if r.get("pulled_at") and not (complete_only and (r.get("partial") or "").strip()))
     except (OSError, csv.Error):
         return []
+
+
+def pulled_by(target: Path) -> list[dict]:
+    """Every row of "Pull log.csv", oldest first: when, who (the computer's user, as in the lock files; `mine`: this
+    computer) and how many works were new in it. Numbers only. The new ones of all the rows add up to the works there."""
+    try:
+        with open(target / paths.PULL_LOG, encoding="utf-8-sig", newline="") as f:
+            rows = [r for r in csv.DictReader(f) if r.get("pulled_at")]
+    except (OSError, csv.Error):
+        return []
+    return [{"at": r["pulled_at"], "who": (r.get("by") or "").split(" (")[0].strip(), "mine": r.get("by") == lock.me(),
+             "new": int(r["new"]) if (r.get("new") or "").strip().isdigit() else 0} for r in sorted(rows, key=lambda r: r["pulled_at"])]

@@ -46,6 +46,19 @@ test("pullProgress: the phases of GET api/pull, in words and percent (website/ap
     "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו · נשארה פחות מדקה להורדה, ואחריה עוד כדקה במחשב");
   assert.strictEqual(NM.pullProgress({ phase: "number", done: 1, total: 20, eta_s: 180 }).text, "ממספר הגשות: 1 מתוך 20 · נשארו בערך 3 דקות");
 });
+test("pulledBy: who pulled how many, each person once, the works that were new in their pulls", () => {
+  const A = { pulls: [{ at: "2026-12-28T07:25:55", who: "ophir", mine: false, new: 200 }, { at: "2026-12-28T09:08:31", who: "ori34", mine: false, new: 468 },
+    { at: "2026-12-29T09:43:54", who: "ori34", mine: false, new: 317 }, { at: "2026-12-30T00:06:00", who: "noa", mine: false, new: 0 }] };
+  assert.deepStrictEqual(NM.pulledBy(A, "מתן"), [{ who: "ori34", n: 785, mine: false }, { who: "ophir", n: 200, mine: false }]);
+  assert.deepStrictEqual(NM.pulledBy({ pulls: [{ who: "PC", mine: true, new: 57 }] }, "מתן"), [{ who: "מתן", n: 57, mine: true }]);
+  assert.deepStrictEqual(NM.pulledBy({ pulls: [{ who: "PC", mine: true, new: 57 }] }, ""), [{ who: "PC", n: 57, mine: true }]);
+  assert.deepStrictEqual(NM.pulledBy({}, "מתן"), []);                 // an older system does not send it
+});
+test("pullsOf: with who pulled and how many were new, also for two pulls in one minute", () => {
+  const at = "2026-11-15T13:49", A = { log: [{ kind: "pull", at, text: "x" }, { kind: "pull", at, text: "x" }, { kind: "pull", at: "2026-11-02T10:00", text: "x" }],
+    pulls: [{ at: `${at}:11`, who: "orkoh", mine: false, new: 96 }, { at: `${at}:28`, who: "orkoh", mine: false, new: 0 }] };
+  assert.deepStrictEqual(NM.pullsOf(A, "מתן").map((l) => [l.actor, l.n]), [["orkoh", 96], ["orkoh", 0], [undefined, undefined]]);
+});
 test("pullsOf: the pulls of the assignment's log, newest first", () => {
   const A = { log: [{ at: "2026-12-01T10:00", kind: "pull", text: "נמשכו הגשות ממודל" }, { at: "2026-12-02T10:00", kind: "grade", text: "x" },
     { at: "2026-12-03T09:00", kind: "pull", text: "נמשכו הגשות ממודל" }] };

@@ -11,7 +11,7 @@ import { toast } from "../../core/toast.js";
 import { panel } from "../../core/ui.js";
 import { courseFolder, CS_ROUTES, csChanged, csDirtyOf, csFresh, csOf, csOpenRule, LEARN_FIRST, whenLtr } from "./state.js";
 
-// "הצעות לכללים": what the team decided for the whole course or edited again and again (rubric/learned.py). A course manager adds one
+// "הצעות לכללים": what the team explained to the system, decided for the whole course or edited again and again (rubric/learned.py). A course manager adds one
 // to the rules in her own wording, or sets it aside; anyone else sees it wait. Hidden for a person the server does not let read it
 // a rule is read by people and by the grading as words: "s=0", not the "$s=0$" the rubric's builder wrote
 const lpText = (L, p) => (p.id in L.texts ? L.texts[p.id] : window.PlainMath ? window.PlainMath.plain(NM.mathReady(p.text)) : p.text);
@@ -30,7 +30,7 @@ export function csProposalsHTML() {
             <div class="row"><button class="btn ghost small" data-act="lp-dismiss" data-id="${esc(p.id)}" ${dis}>לא עכשיו</button>
               <button class="btn primary small" data-act="lp-accept" data-id="${esc(p.id)}" ${dis}>${L.busy === p.id ? ICON.spin : ICON.plus}להוסיף לכללים</button></div></div>`
         : `<div class="lp-wait"><span class="tag warn">${NM.WAITING_FOR_MANAGER}</span> <span class="muted">${esc(text)}</span></div>`;
-      return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${p.question ? `<div class="muted">${pretty(p.question)}</div>` : ""}${why}${act}</div></li>`;
+      return `<li data-prop="${esc(p.id)}"><div class="lt"><b>${esc(NM.proposalLine(p))}</b>${p.question ? `<div class="muted">${pretty(p.question)}</div>` : ""}${p.note ? `<div class="muted">ההערה: ${pretty(p.note.replace(/^הערה:\s*/, ""))}</div>` : ""}${p.why ? `<div>ההסבר: ${pretty(p.why)}</div>` : ""}${why}${act}</div></li>`;
     }).join("") || `<li><span class="muted">אין הצעות כרגע.</span></li>`;
   return panel("הצעות לכללים", `<div class="panel-body tight">${err}<ul class="learned proposals">${items}</ul></div>`,
     { lg: "csProposals", cls: "full", meta: L.loading ? "" : (L.proposals || []).length ? plural(L.proposals.length, "אחת ממתינה", "ממתינות") : "" });

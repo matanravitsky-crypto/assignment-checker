@@ -82,6 +82,10 @@ export const NA = {
   // an <img> asks for it by itself: the session key goes in the address (BodekAuth.withKey)
   pageUrl: ({ course, assignment, number, page, v }) =>
     withKey(`${baseUrl()}api/page?${pagesQuery({ course, assignment, number })}&page=${page}${v ? `&v=${v}` : ""}`),
+  // the same work as the student gets it: its marked PDF, and where every note stands on it (dashboard/new_marked.py)
+  marked: (o) => call(`api/new/marked?${pagesQuery(o)}${o.ahead ? "&ahead=1" : ""}`),
+  markedUrl: ({ course, assignment, number, page, v }) =>
+    withKey(`${baseUrl()}api/new/marked-page?${pagesQuery({ course, assignment, number })}&page=${page}&v=${v}`),
   review: (body) => post("api/review", body),
   // a file of the shared folder by its path from the data root (a rubric PDF, a file of the official key), as the
   // current site links it (website/app.js rubricFilePanel, officialKeyPanel), with the session key in the address
@@ -136,6 +140,8 @@ export const NA = {
   task: (body) => post("api/tasks", body),
   reviewed: (o) => call(withQ("api/new/reviewed", o)),
   setReviewed: (body) => post("api/new/reviewed", body),
+  // some sections of one work: {course, assignment, number, sections: [labels], seen}. The answer: what `reviewed` gives
+  markSections: (body) => post("api/new/reviewed-sections", body),
   // the manual queue of an assignment, {queue: [numbers]}, and a new check of some works (the grade body plus ids; 202, the run is then followed with gradeStatus)
   // the unapproved works graded with an older rubric and what one work costs (GET, reads only: the regrade itself is `regrade`, after a yes)
   rubricStale: (a, model) => call(withQ("api/new/rubric/stale", { course: a.courseFolder, assignment: a.folder, model: model || "" })),
@@ -177,6 +183,8 @@ export const NA = {
   // person's yes, since it spends their Claude subscription; the ticked patches of a round go into the draft ({lines, round, rounds}, 409 when one
   // no longer fits the table)
   addRemark: (body) => post("api/new/rubric/remark", body),
+  // why a note of the system is not good (rubric/taught.py): body = NM.teachBody → {taught}; it waits as a proposal for a rule of the course
+  teach: ({ to, text, ...body }) => post("api/new/rubric/note-why", { ...body, why: text }),
   removeRemark: (A, id) => post("api/new/rubric/remark-remove", { course: A.courseFolder, assignment: A.folder, id }),
   rubricRound: (A, ids) => post("api/new/rubric/round", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
   acceptPatches: (A, round, accept) => post("api/new/rubric/patches", { course: A.courseFolder, assignment: A.folder, round, accept }),

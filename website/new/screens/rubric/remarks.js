@@ -49,7 +49,7 @@ export function rbRemarksHTML(r) {
       ${rmWaiting(asg(S.rb.aid)).map((b) => `<span dir="auto">"${esc(b.text.slice(0, 60))}"</span>`).join(", ")}
       <button class="btn secondary small" data-act="rm-flush">שליחה עכשיו</button></div></div>` : ""}
     ${running ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(job) || "הוועדה בסבב הערות…")}</div></div>` : ""}${jobError}
-    ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למכוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
+    ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות.</p>`}
     <div class="rm-add">
       <label class="tb-note">הערה חדשה על המכוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במכוון, ולמה">${esc(S.rm.text)}</textarea></label>
       <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>

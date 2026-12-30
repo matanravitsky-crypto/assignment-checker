@@ -5,8 +5,8 @@ import { esc, plural } from "../core/html.js";
 import { ICON } from "../core/icons.js";
 import { route } from "../core/registry.js";
 import { render } from "../core/router.js";
-import { course, courseAsgs, courses, currentOf, isOpen, period, pulledOf, S, sel, setSel, shortTitle } from "../core/state.js";
-import { panel } from "../core/ui.js";
+import { course, courseAsgs, courses, currentOf, isOpen, myName, period, pulledOf, S, sel, setSel, shortTitle } from "../core/state.js";
+import { panel, peopleHTML } from "../core/ui.js";
 
 function nowLine(A) {
   if (!A) return "אין עדיין הגשות בקורס";
@@ -48,13 +48,14 @@ export function courseTable(c, list) {
   const rbTag = (A) => (A.empty ? `<span class="tag">—</span>` : A.noRubric ? `<span class="tag warn">אין</span>` : NM.pointsOnly(A) ? `<span class="tag warn" title="${esc(NM.POINTS_ONLY)}">ניקוד בלבד</span>` : `<span class="tag ok">יש</span>`);
   const num = (A, n) => (A.empty ? `<span class="muted">—</span>` : n);
   if (!list.length) return panel("ההגשות", `<div class="empty"><strong>ב${esc(c.name)} עוד אין מטלות בסמסטר הזה</strong>מטלות לקורס נפתחות ב״הקורסים שלי״, בכפתור ״עריכת קורסים״.</div>`);
-  return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מכוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
+  return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מי משך</th><th>מכוון</th><th>נבדקו</th><th>מי בודק</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
       ${list.map((A) => {
         const n = NM.countsOf(A);
         return `<tr class="clickable ${A.empty ? "slot-empty" : ""}" data-asg="${A.id}">
         <td><b>${esc(A.title)}</b>${A.empty ? ` <span class="tag">עוד לא נמשכה</span>` : isOpen(A) ? ` <span class="tag ok">פתוחה</span>` : ""}${NM.integrityOf(S.integrity, A).problems.length ? `<span class="warn-mark" title="${esc(NM.integrityOf(S.integrity, A).text)}: פרטים בלוח של ההגשה" aria-label="${esc(NM.integrityOf(S.integrity, A).text)}">⚠</span>` : ""}</td>
-        <td class="num">${num(A, n.pulled)}</td><td>${rbTag(A)}</td>
-        <td class="num">${num(A, n.graded)}</td><td class="num">${num(A, n.review ? `<span class="warn-text">${n.review}</span>` : 0)}</td>
+        <td class="num">${num(A, n.pulled)}</td><td>${num(A, peopleHTML(NM.pulledBy(A, myName())))}</td><td>${rbTag(A)}</td>
+        <td class="num">${num(A, n.graded)}</td><td>${num(A, peopleHTML(NM.takenBy(A, myName()), "אף אחד עוד לא לקח"))}</td>
+        <td class="num">${num(A, n.review ? `<span class="warn-text">${n.review}</span>` : 0)}</td>
         <td class="num">${num(A, n.approved)}</td>
         <td class="num">${num(A, n.returned ? `${n.returned} ${n.returned >= n.graded ? "✓" : ""}` : 0)}</td>
         <td><span class="muted">${ICON.chev}</span></td></tr>`;
