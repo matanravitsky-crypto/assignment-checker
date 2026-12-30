@@ -54,6 +54,7 @@ export function listen() {
   on("pointerup", (e) => each("letGo", e, true));
   on("pointercancel", (e) => each("letGo", e, false));
   window.addEventListener("blur", (e) => { if (e.target === window) each("letGo", e, true); });
+  window.addEventListener("scroll", () => each("scrolled"), { passive: true });
   on("visibilitychange", poll);
   // closing or reloading the tab with something not saved: the browser asks in its own words
   window.addEventListener("beforeunload", (e) => {

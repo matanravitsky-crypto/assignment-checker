@@ -55,6 +55,7 @@ GET = {
     "/api/integrity": STAFF,
     # הממשק החדש (website/new, dashboard/new_api.py): מי עבר על איזו עבודה, והגדרות הקורס. הקורס מ-course בבקשה
     "/api/new/reviewed": "sees:works",
+    "/api/new/reviewed-sections": "sees:works",   # POST בלבד (GET עונה 404): הסעיפים שעברתי עליהם מגיעים עם reviewed
     "/api/new/course-settings": SIGNED,
     "/api/new/regrade": "can:grade",
     "/api/new/details": SIGNED,    # השאלות, כללי ההגשה, הציון המרבי והניקוד של מטלה: כמו הגדרות הקורס
@@ -132,6 +133,7 @@ POST = {
     "/api/upload/verify/start": "can:return",  # the check against Moodle after an upload: reads only
     # הממשק החדש: "עברתי" הוא חלק מהבדיקה הידנית; הגדרות הקורס משנות איך כל הקורס נבדק, כמו מחוון
     "/api/new/reviewed": "can:review",
+    "/api/new/reviewed-sections": "can:review",
     "/api/new/course-settings": "can:rubric",
     "/api/new/regrade": "can:grade",
     "/api/new/details": "can:rubric",  # Assignment details.json, שהבדיקה קוראת: כמו המחוון והמכוון

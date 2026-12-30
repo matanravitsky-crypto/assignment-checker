@@ -140,6 +140,8 @@ export const NA = {
   task: (body) => post("api/tasks", body),
   reviewed: (o) => call(withQ("api/new/reviewed", o)),
   setReviewed: (body) => post("api/new/reviewed", body),
+  // some sections of one work: {course, assignment, number, sections: [labels], seen}. The answer: what `reviewed` gives
+  markSections: (body) => post("api/new/reviewed-sections", body),
   // the manual queue of an assignment, {queue: [numbers]}, and a new check of some works (the grade body plus ids; 202, the run is then followed with gradeStatus)
   // the unapproved works graded with an older rubric and what one work costs (GET, reads only: the regrade itself is `regrade`, after a yes)
   rubricStale: (a, model) => call(withQ("api/new/rubric/stale", { course: a.courseFolder, assignment: a.folder, model: model || "" })),

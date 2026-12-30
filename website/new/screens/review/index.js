@@ -3,6 +3,7 @@
 //   work.js            one work: its pages, the notes beside them and the grade
 //   student.js         the work as the student gets it, with the boxes and notes to click and drag
 //   notes.js           the original pages with the notes beside them
+//   sections.js        the sections of the work: going to one, and marking the ones already gone over
 //   note.js            changing a note, and a note of my own
 //   move.js            moving a box or a note
 //   feedback.js        the feedback, and what was handed in
@@ -17,10 +18,11 @@ import { hooks as work } from "./work.js";
 import { hooks as move } from "./move.js";
 import { hooks as note } from "./note.js";
 import { hooks as pages } from "./pages.js";
+import { hooks as sections } from "./sections.js";
 import { hooks as feedback } from "./feedback.js";
 import { hooks as save } from "./save.js";
 import { hooks as firstGrade } from "./first.js";
 import { hooks as uploadRun } from "./upload-run.js";
 import { hooks as uploadWindow } from "./upload-window.js";
 
-export const hooks = [uploadWindow, uploadRun, list, draft, move, work, note, pages, feedback, save, firstGrade];
+export const hooks = [uploadWindow, uploadRun, list, draft, move, work, note, pages, sections, feedback, save, firstGrade];

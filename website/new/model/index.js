@@ -28,6 +28,7 @@ export {
 export { newEdit, editChanged, editMoved, pendingEdits, parkEdit, newKey, draftFrom, badEdit, rebaseEdits, lostWords } from "./note-draft.js";
 export { markedFrom, workPage, shareOf, toMarked, fromMarked, asList, noteSpot, markBox, moveBox, sizeBox, cropOf } from "./marked.js";
 export { shortLabels, normLabel, questionOf } from "./questions.js";
+export { sectionRows, nextLeft, sectionStep, sectionAt, leftLine } from "./sections.js";
 export {
   firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero, courseGroups, handedSet,
   reviewHanded, courseOf,

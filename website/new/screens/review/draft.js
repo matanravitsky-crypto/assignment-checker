@@ -7,7 +7,7 @@ import { workKey } from "../../parts/works.js";
 // edit: the note open now; kept: {key: edit}, the notes that were changed and put aside when another one was opened. What an
 //   edit holds, and what is done with several: model/note-draft.js
 // base: NM.subSig of the work when a change began. A save goes out only while the work is still that work.
-export const FRESH = () => ({ edit: null, kept: {}, placing: false, sel: null, busy: false, error: "", notice: "", base: null });
+export const FRESH = () => ({ edit: null, kept: {}, placing: false, sel: null, busy: false, error: "", notice: "", base: null, at: -1 });
 export const curSub = () => { const A = S.work && asg(S.work.aid); return (A && (A.subs || []).find((s) => s.id === S.work.id)) || null; };
 export const fbOf = (A, s) => S.fb[workKey(A.id, s.id)] ?? (s.feedback ?? "");
 

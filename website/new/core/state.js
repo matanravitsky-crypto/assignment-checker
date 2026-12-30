@@ -56,7 +56,7 @@ export const S = {
 
   // ----- stage 4: the review (screens/review/) -----
   work: null,                                               // the one work that is open (draft.js says what it holds); null: the list
-  reviewed: null,                                           // list.js: "עברתי" of the assignment
+  reviewed: null,                                           // parts/works.js: "עברתי" of the assignment, and of the sections of each work (reviewedOf)
   rv: {}, pages: {}, logs: {}, logsOf: {}, histOpen: false, // per assignment: the list's filters; per work: its pages, the history of its grade
   // pages.js: how the work is shown ("student": as the student gets it, "beside": the original with the notes beside it),
   // and per work its marked pages: {sig: of the work they show, info (NM.markedFrom), loading, error}

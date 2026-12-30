@@ -625,13 +625,14 @@ def test_the_new_interface_needs_a_sign_in(team, server):
 #              method  path                                    admin editor viewer manager  (editor: grade + review)
 NEW_MATRIX = [("GET",  nq("/api/new/reviewed", assignment=HW), YES, YES, NO, YES),
               ("POST", "/api/new/reviewed",                    YES, YES, NO, YES),
+              ("POST", "/api/new/reviewed-sections",           YES, YES, NO, YES),
               ("GET",  nq("/api/new/course-settings"),         YES, YES, YES, YES),
               ("POST", "/api/new/course-settings",             YES, NO, NO, YES)]
 
 
 @pytest.mark.parametrize("method,path,admin,editor,viewer,manager", NEW_MATRIX, ids=[f"{m} {p.split('?')[0]}" for m, p, *_ in NEW_MATRIX])
 def test_each_role_reaches_only_what_it_may_in_the_new_interface(managed, server, method, path, admin, editor, viewer, manager):
-    body = REVIEWED if "reviewed" in path else SETTINGS
+    body = {**REVIEWED, "number": "0001", "sections": ["2א"]} if "reviewed" in path else SETTINGS
     for who, may in ((ADMIN, admin), (EDITOR, editor), (VIEWER, viewer), (MANAGER, manager)):
         status, got = get(server, path, who) if method == "GET" else post(server, path, body, who)
         if may:

@@ -11,7 +11,7 @@ import { asg, myName, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { denyBanner, levelHTML } from "../../core/ui.js";
 import { gradeRunOf, otherGradeRun } from "../../parts/runs.js";
-import { canPoints, editedTitle, kindTitle, maxOf, seenSet, visibleWorks, workKey } from "../../parts/works.js";
+import { canPoints, editedTitle, kindTitle, maxOf, reviewedOf, seenSet, visibleWorks, workKey } from "../../parts/works.js";
 import { curSub, fbOf, FRESH, heldBy } from "./draft.js";
 import { firstGradeHTML, handedHTML } from "./first.js";
 import { historyHTML } from "./history.js";
@@ -19,10 +19,11 @@ import { openEdit, placeNote } from "./note.js";
 import { besideHTML, canChange, notesOf, waitingBar } from "./notes.js";
 import { pagesFor, warmAround } from "./pages.js";
 import { saveWork } from "./save.js";
+import { leftHint, mapHTML } from "./sections.js";
 import { insteadLine, showSwitch, shownMarked, studentHTML } from "./student.js";
 
 export function workView() {
-  const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A), bare = NM.noGrade(A);
+  const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], max = maxOf(A), bare = NM.noGrade(A);
   const at = W.ids.indexOf(s.id), prev = W.ids[at - 1], next = at >= 0 ? W.ids[at + 1] : undefined;
   const seen = seenSet(A).has(s.id), q = s.q || [], notes = notesOf(A, s);
   const marked = shownMarked(A, s), pg = marked ? null : pagesFor(A, s.id), n = marked ? (marked.info ? marked.info.n - marked.info.first : 0) : pg ? pg.n : 0;
@@ -31,11 +32,12 @@ export function workView() {
   const first = !R && NM.firstGrade(A, s);
   const block = first || (R && NM.firstGrade(A, s)) ? "" : NM.saveBlock(A, s, q), noRv = mayNot("review");
   const canEdit = canChange(A, s), held = !!heldBy();
-  const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
+  const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? ""), left = leftHint(A, s);
+  const goTo = (r, i) => `<button type="button" class="q-go" data-act="sec-go" data-i="${i}" title="מעבר ל-${esc(r.label)} בעבודה">${esc(r.label)}</button>`;
   return `<div class="wk-head">
       <button type="button" class="wk-back" data-act="wk-back">${ICON.back}לכל העבודות</button>
       <h1>עבודה ${esc(s.id)}</h1>
-      ${seen ? `<span class="st seen">${ICON.check}עברת עליה</span>` : `<span class="st todo">עוד לא עברת</span>`}
+      ${seen ? `<span class="st seen">${ICON.check}עברת עליה</span>${noRv ? "" : `<button type="button" class="link wk-undone" data-act="wk-undone" ${W.busy ? "disabled" : ""}>ביטול הסימון</button>`}` : `<span class="st todo">עוד לא עברת</span>`}
       ${s.approved ? `<span class="edited" title="${esc(editedTitle(s))}">נערכה</span>` : ""}
       ${s.status === "returned" ? `<span class="st up">${ICON.upload}עלתה למודל</span>` : ""}
       <div class="rv-steps">${prev ? `<button type="button" class="rv-arrow" data-goto="${esc(prev)}" aria-label="העבודה הקודמת">${ICON.chev}</button>` : `<span class="rv-arrow"></span>`}
@@ -51,15 +53,12 @@ export function workView() {
     ${block ? `<div class="banner warn wk-msg">${ICON.warn}<div><b>את העבודה הזו לא משנים מכאן.</b> ${esc(block)} <a href="../#/">לאתר הנוכחי</a></div></div>` : ""}
     ${NM.needsPerson(s) ? `<div class="rv-issue ${s.reviewKind === "failed" ? "k-failed" : ""}" style="margin-bottom:10px"><span class="rv-kind ${s.reviewKind === "failed" ? "k-failed" : ""}">⚑ ${esc(kindTitle(s))}</span>${s.failed || s.review ? `<p>${esc(s.failed || s.review)}</p>` : ""}</div>`
       : NM.flagged(s) ? `<p class="hint kind-was" style="margin:0 0 10px">סומנה: ${esc(kindTitle(s))}${s.failed || s.review ? ` · ${esc(s.failed || s.review)}` : ""}</p>` : ""}
-    ${rubric.length ? `<div class="rv-map" style="margin-bottom:10px"><span class="rv-map-t">סעיפים</span>${rubric.map((r, i) => {
-      const c = notes.filter((x) => NM.questionOf(A, x.m.part) === i).length, lost = q[i] != null && Number(q[i]) < Number(r.points);
-      return `<span class="qm ${lost ? "lost" : "full"}" title="${esc(r.label)}"><b>${esc(short[i])}</b>${bare ? levelHTML(q[i], r.points) : `<span class="num">${num(q[i])}/${num(r.points)}</span>`}${c ? `<em>${c}</em>` : ""}</span>`;
-    }).join("")}</div>` : ""}
     <div class="wk-cols">
       <section class="rv-col wk-main">
-        <div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${n ? `${plural(n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
+        <div class="wk-top"><div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${n ? `${plural(n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
           <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${first ? "" : showSwitch()}${lgBtn("wkNotes")}
           ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && n && !(marked && !marked.info.boxes) ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
+        ${mapHTML(A, s)}</div>
         ${lgBox("wkNotes")}
         <div class="wk-pages">${marked ? studentHTML(A, s, marked, notes, canEdit) : insteadLine(A, s) + besideHTML(A, s, pg, notes, canEdit)}
           ${historyHTML(A, s)}</div>
@@ -72,8 +71,8 @@ export function workView() {
           ${first ? (noRv ? `<fieldset class="plain-set" disabled>${firstGradeHTML(A, s)}</fieldset>` : firstGradeHTML(A, s)) : `${bare ? "" : `<div class="wk-grade"><span class="big num">${num(s.score)}</span><span class="of">/ ${max}</span></div>`}
           ${rubric.length ? `<ul class="q-rows real">${rubric.map((r, i) => {
             const v = Number(q[i]), has = q[i] != null && Number.isFinite(v), lost = has && v < Number(r.points);
-            if (bare) return `<li class="by-level"><b>${esc(r.label)}</b><span>${levelHTML(q[i], r.points)} ${esc((NM.LEVELS[NM.levelOf(q[i], r.points)] || ["", ""])[1])}</span></li>`;
-            return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
+            if (bare) return `<li class="by-level" data-act="sec-go" data-i="${i}">${goTo(r, i)}<span>${levelHTML(q[i], r.points)} ${esc((NM.LEVELS[NM.levelOf(q[i], r.points)] || ["", ""])[1])}</span></li>`;
+            return `<li class="${lost ? "lost" : ""}" data-act="sec-go" data-i="${i}">${goTo(r, i)}<span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
           }).join("")}</ul>` : ""}
           ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
           ${A.coursePolicy ? handedHTML(A, s, canEdit && !held) : ""}
@@ -83,7 +82,7 @@ export function workView() {
             <p class="hint" style="margin:0">${bare ? "ההערות" : "הציון וההערות"} של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
           <div class="wk-done">
             <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || held || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : held ? esc(heldBy()) : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
+            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : held ? esc(heldBy()) : esc(left)}</p>
           </div>
         </div>
       </aside>
@@ -105,7 +104,7 @@ async function workDone() {
   W.busy = true; render();
   try {
     const r = await NA.setReviewed({ course: A.courseFolder, assignment: A.folder, numbers: [s.id], seen: true });
-    S.reviewed = { aid: A.id, sig: NM.gradedSig(A), mine: new Set(r.mine || []), loading: false, error: "" };
+    S.reviewed = reviewedOf(A, r);
   } catch (e) {
     W.busy = false; W.error = `"עברתי" לא נרשם: ${NA.describeError(e)}`; render();
     return;
@@ -115,6 +114,16 @@ async function workDone() {
   if (S.work !== W) { render(); return; }
   if (next) { S.work = { ...W, id: next, ...FRESH() }; toast(`עבודה ${s.id} סומנה "עברתי".`); render(); warmAround(A, W.ids, W.ids.indexOf(next)); }
   else { S.work = null; toast(`עבודה ${s.id} סומנה "עברתי". זו הייתה העבודה האחרונה ברשימה.`); render(); }
+}
+
+// "ביטול הסימון": the work was not finished after all. The sections marked one by one come back as they were
+async function workUndone() {
+  const W = S.work, A = asg(W.aid);
+  if (!A || W.busy) return;
+  W.busy = true; render();
+  try { S.reviewed = reviewedOf(A, await NA.setReviewed({ course: A.courseFolder, assignment: A.folder, numbers: [W.id], seen: false })); }
+  catch (e) { W.error = `הסימון לא בוטל: ${NA.describeError(e)}`; }
+  W.busy = false; render();
 }
 
 // opens a work of the list (showWork: with no drawing, for whoever draws next)
@@ -128,7 +137,7 @@ export function openWork(A, id) {
   render();
 }
 // the arrows: another work of the same list
-function goTo(id) {
+function anotherWork(id) {
   const W = S.work, why = openFirst();
   if (W.busy) return;
   if (why) { toast(why, ICON.warn); return; }
@@ -159,7 +168,7 @@ export const hooks = {
     if (t.closest(".rv-hist summary")) { S.histOpen = !S.histOpen; return true; }   // the details toggles by itself
     if (!W) return false;
     const arrow = t.closest("[data-goto]");
-    if (arrow) { goTo(arrow.dataset.goto); return true; }
+    if (arrow) { anotherWork(arrow.dataset.goto); return true; }
     const paper = t.closest("[data-paper]");
     if (paper && W.placing && !W.busy) { placeNote(paper, e); return true; }
     const mark = t.closest("[data-mark]");
@@ -171,6 +180,7 @@ export const hooks = {
   acts: {
     "wk-back": () => backToList(),
     "wk-done": () => { workDone(); },
+    "wk-undone": () => { workUndone(); },
     "msg-close"() { const W = S.work; if (W) { W.error = ""; W.notice = ""; render(); } },
     "wk-show"(btn) { S.wkShow = btn.dataset.show; render(); },
     "fb-go"() { const t = document.querySelector("#wk-fb"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); } },

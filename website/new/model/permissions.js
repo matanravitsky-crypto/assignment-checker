@@ -62,7 +62,7 @@ for (const [thing, acts] of Object.entries({
     "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply", "rm-del", "rm-round",
     "sm-run", "sm-stop", "tex-check", "tex-install"],
   reports: ["report-open"],
-  review: ["place", "note-edit", "note-save", "note-del", "note-drop", "notes-drop", "note-unmove", "note-auto", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done",
+  review: ["place", "note-edit", "note-save", "note-del", "note-drop", "notes-drop", "note-unmove", "note-auto", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done", "wk-undone", "sec-next", "sec-unmark",
     "rm-add", "sm-remark", "rm-flush"],             // a remark on the rubric: POST api/new/rubric/remark is can:review, like a grade edit
 })) acts.forEach((a) => { ACT_THING[a] = thing; });
 const EDIT_ACTS = ["courses-edit", "course-edit-open", "course-edit-go"];   // their reason is the one of the design, not the general admin line
