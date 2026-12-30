@@ -167,18 +167,6 @@ def test_the_checklist_is_closed_before_a_work_is_finished(ctx):
     assert len(asked) == 1   # a closed list costs nothing more
 
 
-def test_the_first_page_is_as_wide_as_a_large_scan(ctx):
-    with pymupdf.open() as doc:
-        for _ in range(2):
-            doc.new_page(width=2030, height=2821).insert_text((200, 900), "f(x) = sin(x) cos(x) + 3", fontsize=60)
-        big = doc.tobytes()
-    for pdf, wide in ((big, 2030), (work(), 595)):
-        g = grade.parse_answer(json.dumps(answer(), ensure_ascii=False), ctx, 1)
-        with pymupdf.open(stream=grade.mark_pdf(pdf, g, ctx), filetype="pdf") as doc:
-            assert round(doc[0].rect.width) == wide and "100" in doc[0].get_text()
-            assert doc[0].rect.height / doc[0].rect.width == pytest.approx(842 / 595, rel=0.01)
-
-
 def test_a_general_row_is_closed_in_every_section_it_names():
     from types import SimpleNamespace
     ctx = SimpleNamespace(rubric_text="| N.8 | סימון שגוי | הערה | נוסח | תיאור |")
@@ -203,3 +191,87 @@ def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
     data["checklist"][0] = "98טו.7|כן|אין כלל"
     data["annotations"].append({"row": "98טו.7", "part": "98טו"})
     assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+
+
+def photo_pages(*sizes):
+    with pymupdf.open() as doc:
+        for w, h in sizes:
+            page = doc.new_page(width=w, height=h)
+            page.insert_text((w * 0.1, h * 0.12), "f(x) = sin(x)", fontsize=w / 30)
+        return doc.tobytes()
+
+
+def test_every_page_is_as_wide_as_the_first(ctx):
+    pdf = photo_pages((2030, 2821), (595, 842), (1874, 2914))   # a photo's page is as wide as its pixels (0045, 30.12)
+    raw = {**answer(), "annotations": []}
+    marked = calculus.mark_pdf(pdf, grade.parse_answer(json.dumps(raw), ctx, 3), ctx)
+    with pymupdf.open(stream=marked, filetype="pdf") as doc:
+        assert [round(p.rect.width) for p in doc] == [595] * 4
+        assert round(doc[1].rect.height) == round(2821 * 595 / 2030)
+        assert "sin(x)" in doc[1].get_text()
+
+
+def test_what_the_student_wrote_as_an_annotation_and_a_turned_page_stay_when_the_size_changes():
+    with pymupdf.open(stream=photo_pages((2000, 2800), (2800, 2000)), filetype="pdf") as doc:
+        annot = doc[0].add_ink_annot([[(300, 1500), (1500, 1700), (700, 2100)]])
+        annot.set_border(width=30)
+        annot.update()
+        doc[1].set_rotation(90)
+        pdf = doc.tobytes()
+    with pymupdf.open(stream=pdf, filetype="pdf") as old, pymupdf.open(stream=calculus._even_pages(pdf), filetype="pdf") as new:
+        assert [round(p.rect.width) for p in new] == [595, 595]
+        assert all(calculus._same_look(a, b) for a, b in zip(old, new))
+        assert not calculus._same_look(old[0], old[1])
+
+
+def crowded(ctx, page_text):
+    """Three notes whose boxes stand close together, on a page with page_text under them."""
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for i in range(3):
+            page.insert_text((60, 100 + 24 * i), "f(x) = sin(x) cos(x) + 3 = 4", fontsize=16)
+        for y in range(180, 830, 14) if page_text else ():
+            page.insert_text((8, y), "x = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 " * 3, fontsize=13)
+        for y in range(20, 90, 14) if page_text else ():
+            page.insert_text((8, y), "x = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 " * 3, fontsize=13)
+        for y in range(90, 180, 14) if page_text else ():
+            page.insert_text((300, y), "x = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 " * 2, fontsize=13)
+        pdf = doc.tobytes()
+    raw = answer()
+    raw["annotations"] = [{"page": 1, "x0": 95, "x1": 400, "y0": (86 + 24 * i) / 842 * 1000, "y1": (104 + 24 * i) / 842 * 1000,
+                           "text": f"חסר: נימוק מספר {i + 1} של הפתרון.", "part": "98טו", "deduct": 0, "row": "98טו.1",
+                           "anchor": "f(x)"} for i in range(3)]
+    raw["questions"] = [{**q, "answer": {**q["answer"], "page": 0}} for q in raw["questions"]]
+    g = grade.parse_answer(json.dumps(raw), ctx, 1)
+    return g, calculus.mark_pdf(pdf, g, ctx)
+
+
+def test_notes_of_boxes_close_together_stay_on_the_page_with_numbers(ctx):
+    g, marked = crowded(ctx, page_text=False)
+    assert g.margins == {} and [m.link for m in g.marks] == ["number"] * 3
+    notes = [pymupdf.Rect(m.note) for m in g.marks]
+    assert not any(a.intersects(b) for i, a in enumerate(notes) for b in notes[i + 1:])
+    with pymupdf.open(stream=marked, filetype="pdf") as doc:
+        assert round(doc[1].rect.width) == 595
+
+
+def test_notes_with_no_clean_paper_near_their_boxes_go_to_a_margin(ctx):
+    g, _ = crowded(ctx, page_text=True)
+    assert list(g.margins) == [1] and [m.link for m in g.marks] == ["number"] * 3
+
+
+def test_a_box_is_not_drawn_through_the_lines_above_and_below_it():
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        for i in range(5):
+            page.insert_text((60, 100 + 26 * i), "f(x) = sin(x) cos(x) + 3 = 4 + 5 + 6 + 7", fontsize=16)
+        ink = grade.Ink(page)
+
+        def through(r):   # the ink under the box's top and bottom edges
+            return sum(ink.count(r.x0 / 595 * 1000, y / 842 * 1000 - 1, r.x1 / 595 * 1000, y / 842 * 1000 + 1) for y in (r.y0, r.y1))
+        cut = pymupdf.Rect(55, 121, 400, 170)   # the third line (y 152), with a part of its neighbours
+        tidy = calculus._off_the_writing(cut, ink, page.rect)
+        assert through(cut) > 20 and through(tidy) <= 3
+        assert tidy.y0 < 142 and tidy.y1 > 152   # the line itself is still inside
+        clean = pymupdf.Rect(50, 60, 500, 230)
+        assert calculus._off_the_writing(clean, ink, page.rect) == clean
