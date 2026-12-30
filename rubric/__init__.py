@@ -26,6 +26,7 @@ INTERFACE = {
     "rounds": ["relevant", "named", "agent_paragraphs", "run_round", "accept", "read_all", "ROUND_COST", "NO_TABLE", "discard"],
     "calibration": ["MIN_GRADED", "COST", "IMPORTED", "NOT_YET", "BUILDING", "OPEN", "eligible", "notes_for", "imported", "open_count", "view", "run_calibration",
                     "close_decided", "uncounted"],
+    "taught": ["add", "set_rule"],
     "learned": ["REPEATS", "NO_TEXT", "NotTaken", "proposals", "accept", "dismiss"],
     "build": ["GROUP", "FRESH", "NEW_GRADER_WORKS", "MAX_SIDE", "PAGE_WIDTH", "MERGE_RETRIES", "PARALLEL", "SONNET",
               "BuildFailed", "materials", "missing", "pages", "groups", "run", "report"],

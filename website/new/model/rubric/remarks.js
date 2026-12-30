@@ -18,17 +18,24 @@ export function remarkBody(A, d, source) {
   for (const k of ["number", "q", "letter"]) if (d[k] != null && String(d[k]).trim() !== "") out[k] = String(d[k]).trim();
   return out;
 }
-// The remarks waiting to be sent (a "זו הערה למכוון" of an edited grade whose send was refused): a list of whole request bodies,
+// the body of POST api/new/rubric/note-why: why a note of the system is not good, for the whole course (rubric/taught.py).
+// `to` tells the two apart while they wait in one queue; `missed`: the note is the person's own, the system did not write it
+export function teachBody(A, d) {
+  const b = { to: "course", course: A.courseFolder, assignment: A.folder, text: String(d.text || "").trim(), note: String(d.note || "").trim() };
+  for (const k of ["number", "q"]) if (d[k] != null && String(d[k]).trim() !== "") b[k] = String(d[k]).trim();
+  return d.missed ? { ...b, missed: true } : b;
+}
+// The remarks waiting to be sent (what a person explained at a note, and its send was refused): a list of whole request bodies,
 // kept by app.js in localStorage. Pure: every function returns a new list.
-const pendingKey = (b) => [b.course, b.assignment, b.number || "", b.q || "", b.letter || "", b.source || "", String(b.text || "").trim()].join("\u0001");
+const pendingKey = (b) => [b.to || "", b.note || "", b.course, b.assignment, b.number || "", b.q || "", b.letter || "", b.source || "", String(b.text || "").trim()].join("\u0001");
 const pendingValid = (b) => !!(b && typeof b === "object" && String(b.text || "").trim() && b.course && b.assignment);
 // `body` added once: the same remark twice (a double click, a retry of the same save) is one entry
 export function pendingAdd(queue, body) {
   const q = (queue || []).filter(pendingValid);
   return pendingValid(body) && !q.some((x) => pendingKey(x) === pendingKey(body)) ? [...q, body] : q;
 }
-// the ones of this course and assignment (the rubric screen shows only its own)
-export const pendingFor = (queue, course, assignment) => (queue || []).filter((b) => pendingValid(b) && b.course === course && b.assignment === assignment);
+// the ones of this course and assignment (the rubric screen shows only its own; one for the whole course is not the rubric's)
+export const pendingFor = (queue, course, assignment) => (queue || []).filter((b) => pendingValid(b) && b.to !== "course" && b.course === course && b.assignment === assignment);
 // after sending `body` the answer was `status` (0 = no answer, 200 = saved) and `data` (the server's answer): it goes only when it is saved
 // or when the server says the text itself can never be accepted (400 with kind "content"). A 409 (conflict copy, who holds it), a 500,
 // no answer and any 400 that is not about the content (an unreadable remarks file, still syncing) keep it for the next try.

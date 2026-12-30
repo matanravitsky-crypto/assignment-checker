@@ -144,7 +144,7 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
     """Fakes for everything that would leave this process (as tests/dashboard/conftest.py does for the tests).
     `moodle`: a made-up Moodle is served here (--moodle), so the upload script stays real; to_made_up_moodle points it there."""
     set_claude(claude)
-    from dashboard import actions, new_understand, onedrive_check, script_upload, updater
+    from dashboard import actions, new_teach, new_understand, onedrive_check, script_upload, updater
     from grading import grade as grading
     from moodle import claude_code, claude_driver, console_script, ingest, settings
     import report.pdf
@@ -263,6 +263,7 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
         raise RuntimeError("שרת בדיקה: אין כאן Claude, ולכן אף אחד לא קורא את הטקסט.")
 
     new_understand.ask = no_understanding
+    new_teach.ask = no_understanding                 # the general wording of an explanation: it stays as the person wrote it
     rubric_pdf.render = fake_render                  # the table editor's save builds its PDF without xelatex
     rubric_tex.which, rubric_tex.DIRS = (lambda name: None), []   # a computer with no MiKTeX, also where there is one: asking its version starts a process
     from dashboard import new_rubric_jobs, new_rubric_skill

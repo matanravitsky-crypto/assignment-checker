@@ -446,6 +446,12 @@ test("learned: GET api/new/rubric/learned by the course alone; accept carries th
   assert.deepStrictEqual(JSON.parse(d.opts.body), { course: f, id: "dilemma:Assignment 1:d5", action: "dismiss" });
   assert.ok(!("assignment" in JSON.parse(a.opts.body)), "a course's route never names an assignment");
 });
+test("teach: POST api/new/rubric/note-why with the explanation as `why`, and never the queue's own field", async () => {
+  const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
+  const [p] = await asked(async () => { await NA.teach({ to: "course", course: A.courseFolder, assignment: A.folder, text: "הנימוק מספיק", note: "חסר נימוק", number: "0003", q: "2א" }); });
+  assert.strictEqual(p.url, "/api/new/rubric/note-why");
+  assert.deepStrictEqual(JSON.parse(p.opts.body), { course: A.courseFolder, assignment: A.folder, note: "חסר נימוק", number: "0003", q: "2א", why: "הנימוק מספיק" });
+});
 test("publish: POST api/new/rubric/publish with the course and the assignment and nothing else", async () => {
   const A = { courseFolder: "2026-2027/A/Linear Algebra", folder: "Assignment 2" };
   const [p] = await asked(async () => { await NA.publish(A); });

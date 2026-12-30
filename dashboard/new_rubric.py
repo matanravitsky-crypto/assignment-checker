@@ -45,6 +45,7 @@ POST = {
     "/api/new/rubric/dilemmas": on_draft.dilemma_act,
     "/api/new/rubric/remark": on_draft.remark,
     "/api/new/rubric/remark-remove": on_draft.remark_remove,
+    "/api/new/rubric/note-why": on_draft.note_why,
     "/api/new/rubric/patches": on_draft.accept_patches,
     "/api/new/rubric/import-text": on_draft.import_text,
     "/api/new/rubric/build": jobs.start_build,

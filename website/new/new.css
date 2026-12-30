@@ -857,7 +857,8 @@ tr.slot-empty td b { font-weight: 500; }
 .rm-patch.done { opacity: .7; cursor: default; }
 .rm-patch input { accent-color: var(--blue); margin-top: 4px; flex: none; }
 .rm-asks { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 14px; }
-.ne-rm { display: flex; gap: 8px; align-items: center; margin: 8px 0 4px; cursor: pointer; }
+.ne-rm { display: flex; gap: 8px; align-items: center; margin: 8px 0 4px; padding: 4px 0; cursor: pointer; }
+.note-edit .seg { width: fit-content; margin-top: 6px; }
 
 /* "רק הערות, בלי ציון": a section and its level (.lvl, .rv-levels and .lv are in ../styles.css) */
 .q-rows.real li.by-level { grid-template-columns: minmax(0, 1fr) auto; }

@@ -37,6 +37,29 @@ function pickChip(i) {
   $("#ne-text")?.focus();
 }
 
+// "the note is not good, and why": the system learns it, for the whole course (a proposal for a rule) or for this assignment's rubric
+const TEACH = { course: ["לכל הקורס", "הצעה לכלל. אחרי אישור בהגדרות הקורס, כל בדיקה חדשה פועלת לפיו."], rubric: ["רק במטלה הזו", "הערה על המכוון של המטלה, לוועדה במסך המכוון."] };
+const teachTo = (e) => (e.rm && TEACH[e.rm.to] ? e.rm.to : "course");
+function teachHTML(e, busy) {
+  const on = !!(e.rm && e.rm.on), to = teachTo(e), dis = busy ? "disabled" : "";
+  return `<label class="ne-rm"><input type="checkbox" id="ne-rm" ${on ? "checked" : ""} ${dis}> ${e.add ? "ללמד את המערכת" : "ההערה לא טובה? ללמד את המערכת"}</label>
+    ${on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="${e.add ? "מתי צריך לכתוב הערה כזו" : "למה היא לא טובה, ומה נכון לעשות"}" aria-label="הסבר למערכת" ${dis}>${esc(e.rm.text)}</textarea>
+      <div class="seg" role="group" aria-label="איפה זה נכון">${Object.entries(TEACH).map(([k, [name, say]]) =>
+        `<button type="button" data-act="teach-to" data-to="${k}" aria-pressed="${k === to}" title="${esc(say)}" ${dis}>${name}</button>`).join("")}</div>
+      <p class="hint" style="margin:4px 0 8px">${TEACH[to][1]}</p>` : ""}`;
+}
+// what goes to the team with these notes; "" for a text that cannot go, and then the note opens on it
+function teaching(A, s, list) {
+  const out = [];
+  for (const x of list.filter((k) => k.rm && k.rm.on)) {
+    const why = NM.remarkCheck(x.rm.text);
+    if (why) { openEdit(x.key); toast(why, ICON.warn); $("#ne-rm-text")?.focus(); return null; }
+    const d = { text: x.rm.text, number: s.id, q: (A.rubric || [])[questionOfEdit(A, s, x)]?.label };
+    out.push(teachTo(x) === "rubric" ? NM.remarkBody(A, d, "review") : NM.teachBody(A, { ...d, note: x.add ? x.text : x.was.text, missed: !!x.add }));
+  }
+  return out;
+}
+
 export function noteEditHTML(A, s, x) {
   const e = S.work.edit, rubric = A.rubric || [], busy = S.work.busy, qi = questionOfEdit(A, s, e), q = rubric[qi];
   const more = NM.pendingEdits(S.work.kept, null).filter((k) => k.key !== e.key).length;
@@ -69,9 +92,7 @@ export function noteEditHTML(A, s, x) {
       : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
       : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במכוון, ולכן כאן משנים רק את הטקסט.</p>`}
     ${after ? `<p class="ne-after ne-sum">${after}</p>` : ""}
-    <label class="ne-rm"><input type="checkbox" id="ne-rm" ${e.rm && e.rm.on ? "checked" : ""} ${busy ? "disabled" : ""}> זו הערה למכוון</label>
-    ${e.rm && e.rm.on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="מה במכוון צריך להשתנות, ולמה" aria-label="הערה למכוון" ${busy ? "disabled" : ""}>${esc(e.rm.text)}</textarea>
-      <p class="hint" style="margin:2px 0 8px">אחרי השמירה היא נשלחת לצוות כהערה על המכוון, עם מספר העבודה והשאלה. ועדה בוחנת אותה במסך המכוון.</p>` : ""}
+    ${teachHTML(e, busy)}
     <div class="row"><button class="btn primary small" data-act="note-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : more ? `שמור הכול${all > 1 ? ` (${all})` : ""}` : "שמור"}</button>
       <button class="btn ghost small" data-act="note-cancel" ${busy ? "disabled" : ""}>ביטול</button>
       ${e.add ? "" : `<button class="btn ghost small del" data-act="note-del" ${busy ? "disabled" : ""}>${ICON.trash}מחק הערה</button>`}</div>
@@ -151,12 +172,8 @@ function saveNote() {
     return;
   }
   if (!list.length) { W.edit = null; W.sel = null; releaseBase(); render(); if (e) toast("לא השתנה כלום, ולכן אין מה לשמור."); return; }
-  const remarks = [];                                  // "זו הערה למכוון": the reason goes to the team once the notes are saved
-  for (const x of list.filter((k) => k.rm && k.rm.on)) {
-    const why = NM.remarkCheck(x.rm.text);
-    if (why) { openEdit(x.key); toast(why, ICON.warn); $("#ne-rm-text")?.focus(); return; }
-    remarks.push(NM.remarkBody(A, { text: x.rm.text, number: s.id, q: (A.rubric || [])[questionOfEdit(A, s, x)]?.label }, "review"));
-  }
+  const remarks = teaching(A, s, list);                // what was explained goes to the team once the notes are saved
+  if (!remarks) return;
   const d = draftOf(A, s);
   if (!NM.isChanged(s, d)) {                           // only a remark was written: it goes to the team, and the work stays as it is
     remarks.forEach((x) => rmQueueAdd(x));
@@ -175,9 +192,11 @@ function deleteNote() {
   if (!e || e.add || W.busy || !s) return;
   const list = NM.pendingEdits(W.kept, null), bad = NM.badEdit(A, list);
   if (bad) { openEdit(bad.key); toast(WHY_NOT[bad.why], ICON.warn); return; }
+  const remarks = teaching(A, s, String((e.rm || {}).text || "").trim() ? [...list, e] : list);   // a deleted note teaches too
+  if (!remarks) return;
   const ded = Number(s.marks[e.i].deduct) || 0;
   saveWork(draftOf(A, s, { ...e, remove: true }), `ההערה נמחקה${ded && !NM.noGrade(A) ? `, ו${ded === 1 ? "הנקודה חזרה" : ded === 0.5 ? "חצי הנקודה חזר" : `-${num(ded)} הנקודות חזרו`} לסעיף` : ""}.`
-    + (list.length ? ` נשמרו גם ${list.length === 1 ? "ההערה ששינית" : `${list.length} ההערות ששינית`}.` : ""));
+    + (list.length ? ` נשמרו גם ${list.length === 1 ? "ההערה ששינית" : `${list.length} ההערות ששינית`}.` : ""), remarks);
 }
 
 function placing(on) {
@@ -197,8 +216,8 @@ export const hooks = {
   change(t) {
     const e = S.work && S.work.edit;
     if (!e) return false;
-    if (t.id === "ne-rm") {                                 // "זו הערה למכוון"
-      e.rm = { on: t.checked, text: (e.rm || {}).text || "" };
+    if (t.id === "ne-rm") {                                 // "ללמד את המערכת"
+      e.rm = { ...e.rm, on: t.checked, text: (e.rm || {}).text || "" };
       render();
       if (t.checked) $("#ne-rm-text")?.focus();
       return true;
@@ -225,6 +244,7 @@ export const hooks = {
     "note-edit": (btn) => openEdit(btn.dataset.key),
     pts: (btn) => stepPoints(Number(btn.dataset.d), btn.dataset.level),
     chip: (btn) => pickChip(Number(btn.dataset.i)),
+    "teach-to"(btn) { const e = S.work && S.work.edit; if (e && e.rm && !S.work.busy) { e.rm.to = btn.dataset.to; render(); } },
     "note-save": () => saveNote(),
     "note-cancel": () => dropEdit(S.work && S.work.edit && S.work.edit.key),
     "note-drop": (btn) => dropEdit(btn.dataset.key),

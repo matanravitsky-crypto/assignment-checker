@@ -1,13 +1,14 @@
 """הצעות לכללים של הקורס (item 23): מה שהצוות החליט שוב ושוב הופך להצעה, ורק מנהל הקורס הופך הצעה לכלל.
 
-שני מקורות, בכל מטלות הקורס (`<year>/<semester>/<course>/<assignment>`):
+שלושה מקורות, בכל מטלות הקורס (`<year>/<semester>/<course>/<assignment>`):
+- הסבר של אדם למה הערה של המערכת לא טובה, או מה היא פספסה (`taught`): הצעה מהסבר אחד, בנוסח כללי ש-Claude הציע;
 - דילמה שהוכרעה "לכל הקורס" (`dilemmas`, `decision.scope == "course"`): הטקסט שהוכרע הוא נוסח ההצעה. כיול ש"נדחה" (`CALIBRATION_DECLINED`)
   הוא רישום בלבד גם כשסומן לכל הקורס: הוא לא כלל. תשובה לשאלה של כיול (ניקוד) שסומנה לכל הקורס היא הצעה, כמו כל החלטה לכל הקורס;
 - עריכות ציון (`grade_edit` ביומן הפעילות של המטלה) שהורידו, או העלו, את הניקוד של אותה שאלה: `REPEATS` עבודות או יותר, באותו
   כיוון, באותה מטלה. עבודה שנערכה כמה פעמים נספרת פעם אחת. הכיוון ושם השאלה באים מהניקוד שנרשם בעריכה (`points_from`, `points_to`,
   לפי סדר השאלות), והשם מהשאלות של המטלה (`edit.question_points`; בלי פרטי מטלה: "שאלה N").
 
-הצעה: `{"id", "kind": "dilemma"|"edits", "text", "from": שם המטלה, "count"?, "label"?, "direction"?: "down"|"up", "reasons"?}`.
+הצעה: `{"id", "kind": "dilemma"|"edits"|"note", "text", "from": שם המטלה, "count"?, "label"?, "direction"?: "down"|"up", "reasons"?}`.
 ההצעה נושאת שם מטלה, תווית שאלה, ספירה וסיבות (עד 5 שונות) בלבד, כל טקסט אחרי `privacy.scrub` עם השמות של אותה מטלה (גם אם
 `edit_grade` כבר מחק אותם: מפתח הסטודנטים נקרא רק כשיש טקסט להציג). אף מספר עבודה לא יוצא מכאן.
 
@@ -27,7 +28,7 @@ from activity_log import read as read_log
 from grading import grade
 from moodle import atomic, claims, course_settings, paths
 
-from . import dilemmas, edit, privacy
+from . import dilemmas, edit, privacy, taught
 
 REPEATS = 3                 # works edited in one direction on one question, in one assignment, before the team's habit is a proposal
 MAX_REASONS = 5
@@ -132,7 +133,7 @@ def _all(course_dir: Path) -> list[dict]:
             out.append({"id": f"edits:{a_dir.name}:{e['index']}:{e['direction']}", "kind": "edits",       # by the question's position: a read error of the details never changes it
                         "text": _edits_text(e["label"], e["direction"], e["count"]), "from": a_dir.name,
                         **{k: v for k, v in e.items() if k != "index"}})
-    return out
+    return taught.proposals(course_dir) + out
 
 
 def _done(course_dir: Path) -> set[str]:
