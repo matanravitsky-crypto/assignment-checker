@@ -12,11 +12,22 @@ GENERAL = ("K", "N", "P")   # the rubric's rows for every section; G, R and W ar
 _ROW = re.compile(r"\|\s*([^\s|.]+)\.(\d+)\s*\|([^|]*)\|\s*([^\s|]+)\s*\|")
 FINE = "תקין"               # a row that says what gets no note
 # "only one of the two rules is named" (0049, 30.12: a full ✓ in two runs of five, for a section with the product rule
-# alone): "no" is taken only with both rules quoted, or when the row before it, "no rule at all", applies
+# alone): "no" is taken only with both rules quoted (_both_quoted), or when the row before it, "no rule at all", applies
+# two rows whose notes are written as one ("חסר: ... תנאי לופיטל", or "כמו ב-135ג"): the note of one closes the other,
+# or a work gets the same note twice (0045, 30.12)
+ONE_NOTE = {"135ג.7": "135ג.6", "135ג.6": "135ג.7", "135ו.9": "135ו.8", "135ו.8": "135ו.9"}
 BOTH = {"98טו.8": "98טו.7", "98כ.8": "98כ.7"}
 # "135ג בלי lim (135ו ב-K.5)": a section whose note of another row already says it has no place of its own
 _ELSEWHERE = re.compile(r"(?<!\w)(?:[KNPG]|\d+[א-ת]+|109|116|121)\.\d")
-_QUOTED = re.compile(r"שרשרת:\s*(?!אין|חסר|לא )[^;\s].*;\s*מכפלה:\s*(?!אין|חסר|לא )\S|מכפלה:\s*(?!אין|חסר|לא )[^;\s].*;\s*שרשרת:\s*(?!אין|חסר|לא )\S")
+_RULE = {"שרשרת": re.compile(r"שרשרת(?!:)|[)\w\]]['′’]"), "מכפלה": re.compile(r"מכפלה(?!:)|['′’].*\+.*['′’]")}
+
+
+def _both_quoted(line: str) -> bool:
+    """Whether the line quotes both rules, each by its name or its formula (an inner derivative still with its prime; a sum
+    of two products with a prime in each). The computation itself, 10(5+2x)⁹·2, is a use of a rule and not its name."""
+    said = {name: re.split(r"[;|]", line.split(name + ":", 1)[1])[0] for name in _RULE if name + ":" in line}
+    said = {k: re.sub(r"[A-Za-z]\s*['′’]\s*\(x\)\s*=", "", v) for k, v in said.items()}   # "f'(x)=" is what every line opens with
+    return len(said) == 2 and all(not re.match(r"\s*(אין|חסר|לא)(?!\w)", v) and _RULE[k].search(v) for k, v in said.items())
 
 RULES = """
 
@@ -31,6 +42,7 @@ ASK = ("בדיקת סיום של אותה עבודה. עברנו על הצ'קל�
        "חוזרים אל הדף עבור השורות האלה בלבד, ומחזירים רק את מה שנוסף, לא את כל התשובה:\n"
        "- checklist: טקסט לכל אחת מהשורות האלה, באותו מבנה.\n"
        "- annotations: סימון לכל שורה מהן שחלה ואין לה סימון. אם היא לא חלה, או שהערה אחרת כבר אומרת זאת: \"לא\" בצ'קליסט, ובלי סימון.\n"
+       "- בשורות 98טו.8 ו-98כ.8: \"שרשרת: ...; מכפלה: ...\", ובכל אחד השם או הנוסחה שכתובים בסעיף הזה, או \"אין\". החישוב עצמו, 10(5+2x)⁹·2, הוא שימוש ולא ציון של הכלל. אחד מהם \"אין\": השורה חלה.\n"
        "- sections: רק סעיף שהסימן שלו משתנה בגלל הסימונים החדשים: points החדש, comment מעודכן, ו-deduct של הסימונים החדשים "
        "כך שסכום ה-deduct בסעיף שווה ל-1 פחות points. סעיף שלא משתנה לא כותבים.\n\nהתשובה הקודמת:\n{answer}")
 REVIEW = "הצ'קליסט לא נסגר גם אחרי בדיקה חוזרת: {gaps}"
@@ -85,9 +97,11 @@ def gaps(raw: str, ctx) -> tuple[list[str], list[str]]:
     said = _said(data)
     noted = {str(a.get("row") or "").strip() for a in data.get("annotations") or [] if isinstance(a, dict)}
     at = {(str(a.get("row") or "").strip(), a.get("part")) for a in data.get("annotations") or [] if isinstance(a, dict)}
+    noted |= {ONE_NOTE[a["row"]] for a in data.get("annotations") or []
+              if isinstance(a, dict) and a.get("row") in ONE_NOTE and "תנאי לופיטל" in str(a.get("text"))}
     bare = [k for k, (_, kind) in known.items() if said.get(k) and kind != FINE and k not in noted]
     line = {str(x).split("|")[0].strip(): str(x) for x in data.get("checklist") or []}
-    unquoted = [k for k, none in BOTH.items() if k in known and said.get(k) is False and not said.get(none) and not _QUOTED.search(line[k])]
+    unquoted = [k for k, none in BOTH.items() if k in known and said.get(k) is False and not said.get(none) and not _both_quoted(line[k])]
     return ([k for k in known if k not in said or k in unquoted],
             bare + [f"{k} ב-{q}" for k, q in _places(data, handed) if k in known and known[k][1] != FINE and k not in bare and (k, q) not in at])
 

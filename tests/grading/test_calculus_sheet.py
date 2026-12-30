@@ -182,6 +182,8 @@ def test_a_general_row_is_closed_in_every_section_it_names():
 
 @pytest.mark.parametrize("line, open_", [
     ("98טו.8|לא|שני הכללים", True), ("98טו.8|לא|שרשרת: אין; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: ; מכפלה: x'·y", True),
+    ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: f'(x)=10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True),
+    ("98טו.8|לא|שרשרת: e^u·(ln(sin x)·cos x)'; מכפלה: כלל המכפלה", False),
     ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
 def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
     from types import SimpleNamespace
@@ -275,3 +277,37 @@ def test_a_box_is_not_drawn_through_the_lines_above_and_below_it():
         assert tidy.y0 < 142 and tidy.y1 > 152   # the line itself is still inside
         clean = pymupdf.Rect(50, 60, 500, 230)
         assert calculus._off_the_writing(clean, ink, page.rect) == clean
+
+
+def test_a_photo_made_smaller_is_not_ink_lost(tmp_path):
+    """0045, 30.12: the pages of a photographed work are drawn as wide as A4, and the guard counted fewer dark pixels."""
+    from grading.factory import safety
+    lines = lambda n: [(200, 300 + 90 * i, "f(x) = sin(x) cos(x) + 3 = 0") for i in range(n)]
+    def pdf(rows, name):
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=2030, height=2821)
+            for x, y, t in rows:
+                page.insert_text((x, y), t, fontsize=70)
+            pix = page.get_pixmap()
+        with pymupdf.open() as doc:
+            doc.new_page(width=2030, height=2821).insert_image(pymupdf.Rect(0, 0, 2030, 2821), pixmap=pix)
+            (tmp_path / name).mkdir(); (tmp_path / name / "00.pdf").write_bytes(doc.tobytes())
+        return tmp_path / name
+    whole, half = pdf(lines(24), "whole"), pdf(lines(6), "half")
+    work = {"questions": [], "grade": None}
+    for sent, lost in ((whole, False), (half, True)):
+        small = tmp_path / f"{sent.name}.pdf"
+        small.write_bytes(calculus._even_pages((sent / "00.pdf").read_bytes()))
+        with pymupdf.open(small) as doc:
+            assert round(doc[0].rect.width) == 595
+        assert bool(safety.ink_findings(safety.student_pages(whole), small, work)) is lost
+
+
+def test_lhopital_is_one_note_and_not_two():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| 135ג.6 | צורה | חסר | נ | ת |\n| 135ג.7 | גזירות | חסר | נ | ת |")
+    data = {"questions": [{"label": "135ג"}], "checklist": ["135ג.6|כן|רק 0/0", "135ג.7|כן|אין גזירות"],
+            "annotations": [{"row": "135ג.6", "part": "135ג", "text": "חסר: למה הצורה \"0/0\", ותנאי לופיטל."}]}
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+    data["annotations"][0]["text"] = "חסר: למה הצורה \"0/0\"."
+    assert checklist.gaps(json.dumps(data), ctx) == ([], ["135ג.7"])
