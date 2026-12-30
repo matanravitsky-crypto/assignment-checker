@@ -241,14 +241,14 @@ function pullView() {
   const steps = ["הורדה ממודל (סקריפט בדפדפן שלך)", "בדיקה שה-ZIP שלם", "חילוץ ה-ZIP (במחשב הזה בלבד)", "מספור ההגשות ועדכון טבלת המפתח"]
     .map((t, i) => [t, i < st ? "done" : i === st ? "running" : "pending", i === st && run ? v.short : ""]);
   const pulls = NM.pullsOf(A, myName()), owner = A.owners && A.owners.pull, me = myName();
-  const moodleUrl = A.moodleId ? `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId)}&action=grading` : "";
+  const moodleUrl = A.moodleId ? `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.practiceOf || A.moodleId)}&action=grading` : "";
   const status2 = panel("מצב המשיכה", `<div class="panel-body"><dl class="kv basis">
       <div><dt>עבודות בתיקייה</dt><dd class="num">${n.pulled}</dd></div>
       <div><dt>המשיכה האחרונה</dt><dd>${A.pulledAt ? esc(when(A.pulledAt)) : "עוד לא"}</dd></div>
       <div><dt>מי משך כמה עבודות</dt><dd>${peopleHTML(NM.pulledBy(A, me), "עוד לא נרשם")}</dd></div>
       <div><dt>משיכות שנרשמו</dt><dd class="num">${pulls.length}</dd></div>
       <div><dt>אחראי/ת על המשיכה</dt><dd>${owner ? `${owner.who === me ? "את/ה" : esc(owner.who)}${owner.at ? `, מ-${esc(when(owner.at))}` : ""}` : "אף אחד עוד לא: מי שמושך ראשון נרשם"}${pullTaskHTML(A, owner, me)}</dd></div>
-      <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.moodleId)}</span> · עמוד ההגשות</a>` : "עוד לא ידוע"}</dd></div>
+      <div><dt>המטלה במודל</dt><dd>${A.moodleId ? `<a class="link" href="${moodleUrl}" target="_blank" rel="noopener"><span dir="ltr">${esc(A.practiceOf || A.moodleId)}</span> · עמוד ההגשות</a>${A.practiceOf ? " (מטלת תרגול: לא מחזירים ממנה כלום)" : ""}` : "עוד לא ידוע"}</dd></div>
     </dl>
     ${A.pulledAt && can ? `<div class="row-end"><button class="btn secondary small" data-act="pull-full">משוך הכול מחדש</button></div>` : ""}</div>`, { lg: "pull" });
   const log = panel("המשיכות האחרונות", pulls.length ? `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${l.n == null ? esc(l.text) : l.n ? `${plural(l.n, "עבודה חדשה אחת", "עבודות חדשות")}` : "בלי עבודות חדשות"}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`
