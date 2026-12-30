@@ -232,6 +232,8 @@ class Handler(SimpleHTTPRequestHandler):
             st, via = actions.quick_status(), actions.quick_via()
             return self._json({"ok": True, "root": str(root) if root else None, "error": err,
                                "moodle": bool(st and st.get("logged_in")), "claude": via is not None, "claudeVia": via,
+                               # ההתחברות ל-Claude נגמרת 30 יום אחרי שנעשתה. קרוב לסוף: היום, והאתר מציע לחדש בלחיצה
+                               "claudeEnds": actions.claude_ends_soon(),
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root)),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל

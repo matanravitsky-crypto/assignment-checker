@@ -4630,6 +4630,25 @@
     }
   }
   $("#sync-btn").addEventListener("click", syncNow);
+  // "Claude" בתפריט: כשהוא מנותק או עומד להתנתק, לחיצה פותחת את דף האישור של Claude. מחובר: עובר להגדרות, כמו תמיד
+  $("#conn-claude").addEventListener("click", async (e) => {
+    const need = () => !LOCAL.health?.claude || !!LOCAL.health?.claudeEnds;
+    if (!LOCAL.on || LOCAL.health?.checking || !need()) return;
+    e.preventDefault();
+    try {
+      const r = await api("api/claude/login", { method: "POST", body: JSON.stringify({ restart: true }) });
+      if (!r.started && !r.running) { toast(r.message, ICON.warn); return; }
+      toast("נפתח דף של Claude בדפדפן. נכנסים עם החשבון שיש בו מנוי ולוחצים Authorize");
+      for (let i = 0; i < 100 && need(); i += 1) {  // עד 5 דקות, עד שהאדם אישר
+        await sleep(3000);
+        const h = await api("api/health").catch(() => null);
+        if (h) { LOCAL.health = { ...LOCAL.health, ...h }; renderStatus(); }
+      }
+      if (!need()) { toast("Claude מחובר"); render(); }
+    } catch (err) {
+      toast(err.message, ICON.warn);
+    }
+  });
   document.addEventListener("click", (e) => {
     const pop = $("#sync-pop");
     if (!pop.hidden && !e.target.closest?.("#sync-pop, #sync-btn")) pop.hidden = true;
@@ -4656,7 +4675,9 @@
       $("em", el).textContent = text;
     };
     set("#conn-moodle", !!LOCAL.health?.moodle, LOCAL.health?.moodle ? "מחובר" : LOCAL.on ? "צריך להתחבר" : "לא מחובר");
-    set("#conn-claude", !!LOCAL.health?.claude, LOCAL.health?.claude ? "מחובר" : LOCAL.on ? "עוד לא מחובר" : "לא מחובר");
+    const ends = LOCAL.on && LOCAL.health?.claude ? LOCAL.health.claudeEnds : null;  // ההתחברות נגמרת בקרוב (30 יום אחרי שנעשתה)
+    set("#conn-claude", !!LOCAL.health?.claude && !ends,
+      ends ? `לחדש עד ${ends.slice(8, 10)}.${ends.slice(5, 7)}` : LOCAL.health?.claude ? "מחובר" : LOCAL.on ? "לחיצה מחברת" : "לא מחובר");
     set("#conn-drive", live, live ? "מחובר" : "לא מחובר");
     renderSyncBtn();
     $("#proto-note").textContent = live
