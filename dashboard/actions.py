@@ -2361,7 +2361,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
         "courseFolder": paths.course_id(course_dir), "folder": a.dir.name, "title": a.title,
         "n": ai + 1, "due": d.get("due"), "questions": a.question_count(), "questionLabels": a.question_labels(),
         "pulledAt": pulled, "returnedAt": max((r["uploaded_at"] for r in log), default=None), "moodleId": d.get("id"),
-        "practiceOf": d.get(paths.PRACTICE_OF),
+        **({"practiceOf": d[paths.PRACTICE_OF]} if d.get(paths.PRACTICE_OF) else {}),
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
         "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                    for q in ctx.questions],
