@@ -1632,7 +1632,7 @@ def _archive():
     return pymupdf.Archive(str(_FONT.parent)) if _FONT else None
 
 
-_MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
+_MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅α-ωΑ-Ω\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
 
 
 def _ltr(text: str) -> str:
@@ -1985,7 +1985,7 @@ def _note_size(text: str, size: float, page: pymupdf.Rect, box: pymupdf.Rect) ->
     """רוחב וגובה להערה: רחבה כמו המלבן (לפחות 190 ועד חצי עמוד), ובגובה של השורות כפי שייכתבו (rtl.measure)."""
     from . import rtl
     k = _big(page)
-    width = min(max(box.width, 190 * k), page.width * 0.5, page.width - 8)
+    width = min(max(box.width, 190 * k, rtl.opening(str(text)) * size + NOTE_EDGE * k + 1), page.width * 0.5, page.width - 8)
     # an equality is never cut between two lines (Noa, 2026-12-29): the note is as wide as its longest one
     width = min(max(width, rtl.equality_width(text, size) + NOTE_EDGE * k), page.width - 8)
     return width, rtl.measure(str(text), width - NOTE_EDGE * k, size, lh=1.25, labels=True) + 4 * k
@@ -2087,12 +2087,12 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     # rect measured for a smaller size gives a smaller note. Until 2026-12-02 only places touching the box and the
     # margins were tried, at one size: on a dense page of large tablet writing every one of them was on handwriting
     # (LA3 0084, 0512: 4 notes over writing in 3 works).
-    cands = [(r, 0.0) for r in base + _free_spots(box, page, text, size, ink, taken, boxes)]
+    cands = [(r, 0.0) for r in base + _free_spots(box, page, text, size, ink, taken, boxes, band=band)]
     for k in NOTE_SMALLER:
         small = max(size * k, min(size, NOTE_MIN_SIZE))
         if small < size - 0.1:
             cands += [(r, 1 - small / size) for r in _note_shapes(box, page, text, small, ink)
-                      + _free_spots(box, page, text, small, ink, taken, boxes)]
+                      + _free_spots(box, page, text, small, ink, taken, boxes, band=band)]
 
     def cost(r: pymupdf.Rect) -> float:
         norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
@@ -2171,9 +2171,9 @@ def _note_rect(box: pymupdf.Rect, page: pymupdf.Rect, text: str = "", size: floa
     return min(pool, key=lambda c: cost(c[0]) + NOTE_COST["small"] * c[1])[0]  # בשוויון נשארת הראשונה: מתחת למלבן
 
 
-def _in_band(r: pymupdf.Rect, band: tuple[float, float]) -> bool:
-    """Most of the note (all but a third of its height) is between band's two heights (points)."""
-    return max(band[0] - r.y0, 0) + max(r.y1 - band[1], 0) <= r.height / 3
+def _in_band(r: pymupdf.Rect, band: tuple[float, float], out: float = 1 / 3) -> bool:
+    """Most of the note (all but `out` of its height, a third) is between band's two heights (points)."""
+    return max(band[0] - r.y0, 0) + max(r.y1 - band[1], 0) <= r.height * out
 
 
 def _part_band(places: list, mark, page: pymupdf.Rect) -> tuple[float, float] | None:
@@ -2210,10 +2210,12 @@ def _covers(ink: "Ink", r: pymupdf.Rect, page: pymupdf.Rect) -> float:
 
 
 def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink",
-                taken: list[pymupdf.Rect] | None, boxes: list[pymupdf.Rect] | None, keep: int = 14) -> list[pymupdf.Rect]:
+                taken: list[pymupdf.Rect] | None, boxes: list[pymupdf.Rect] | None, keep: int = 14,
+                band: tuple[float, float] | None = None) -> list[pymupdf.Rect]:
     """Empty paper for the note anywhere near its box (up to 30% of the page's height above and below it, the whole
     width): the `keep` free places nearest the box. Free = no handwriting zone, no pasted picture, no other note,
-    badge or box."""
+    badge or box. With band (_part_band), also the `keep` nearest inside the mark's own part, on a finer grid: a page
+    written on one side only has room beside every part, and must not get a margin."""
     margin = 4 * _big(page)
     base = _note_size(text, size, page, box)[0]
     busy = list(taken or []) + list(boxes or [])
@@ -2236,7 +2238,25 @@ def _free_spots(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, i
                     found.append(r)
                 x += step_x
             y += step_y
-    return sorted(found, key=lambda r: _gap(r, box))[:keep]
+    near = sorted(found, key=lambda r: _gap(r, box))[:keep]
+    if band is None:
+        return near
+    w, h = base, rtl_measure(text, base, size)
+    if w > page.width - 2 * margin or h > page.height - 2 * margin:
+        return near
+    inside = []
+    y = max(band[0] - h / 3, margin)
+    stop = min(band[1] - h * 2 / 3, page.height - margin - h)
+    while y <= stop:
+        x = page.width - margin - w
+        while x >= margin:
+            r = pymupdf.Rect(x, y, x + w, y + h)
+            norm = (r.x0 / page.width * 1000, r.y0 / page.height * 1000, r.x1 / page.width * 1000, r.y1 / page.height * 1000)
+            if not any(r.intersects(t) for t in busy) and ink.written(*norm) < 0.01 and ink.pasted(*norm) < 0.02:
+                inside.append(r)
+            x -= max(w / 12, 8)
+        y += max(h / 8, 5)
+    return near + sorted(inside, key=lambda r: _gap(r, box))[:keep]
 
 
 def _note_shapes(box: pymupdf.Rect, page: pymupdf.Rect, text: str, size: float, ink: "Ink | None") -> list[pymupdf.Rect]:
@@ -2531,7 +2551,8 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
                                            note.x1 / shown.width * 1000, note.y1 / shown.height * 1000)]
         if over is not None and ink is not None and ink.usable and (_covers(ink, note, shown) > NOTE_OVER
                                                                     or _vgap(note, box) > NOTE_FAR * shown.height
-                                                                    or (band is not None and not _in_band(note, band))):
+                                                                    or (band is not None and not _in_band(note, band, 0.5)
+                                                                        and _vgap(note, box) > 0.02 * shown.height)):
             # the note covers the student's writing, found room only far from its box, or only in another part's
             # place: a margin at its box's height is clearer (hw5 0632 p2, 9.12: both notes of 7ג sat beside 7א and 7ב)
             over.add(mark.page)
@@ -2573,7 +2594,12 @@ def _place_marks(doc: pymupdf.Document, g: Graded, archive, taken: dict[int, lis
                 free = [c for c in corners if busy(c) < 0.005]
                 spot = _number(page, free[0] if free else min(corners, key=busy), n, r)
                 nx = note.x1 + r + 2 if note.x1 + 2 * r + 2 < shown.width else note.x0 - r - 2
-                spot2 = _number(page, pymupdf.Point(nx, note.y0 + r), n, r)
+                # beside the note where it hides no badge or other note (0054, 29.12: it sat on the "1" of "1/6")
+                at = [pymupdf.Point(x, y) for x in (nx, note.x0 - r - 2) for y in (note.y0 + r, note.y1 - r, (note.y0 + note.y1) / 2)
+                      if r < x < shown.width - r]
+                at = [c for c in at if not any(pymupdf.Rect(c.x - r, c.y - r, c.x + r, c.y + r).intersects(t)
+                                               for t in taken.get(mark.page, []) + boxes)] or [pymupdf.Point(nx, note.y0 + r)]
+                spot2 = _number(page, at[0], n, r)
                 taken[mark.page] += [spot, spot2]
                 mark.link = "number"
     g.marks = [m for m, _ in placed]
@@ -2879,9 +2905,31 @@ def _crowded(pdf: bytes, g: Graded, ctx: Context, archive) -> set[int]:
             badges = _place_checks(doc, trial, ctx, lines, inks)
             _place_marks(doc, trial, archive, badges, lines, inks, tags=deduct_tags(trial, ctx), over=over,
                          half=half_parts(trial, ctx))
-            return {p for p in over if 1 <= p <= len(doc) and doc[p - 1].rotation == 0}
+            over = {p for p in over if 1 <= p <= len(doc) and doc[p - 1].rotation == 0}
+        return _margin_used(pdf, g, ctx, archive, over) if over else over
     except Exception:  # noqa: BLE001 - only an improvement: the page is drawn as it is
         return set()
+
+
+def _margin_used(pdf: bytes, g: Graded, ctx: Context, archive, pages: set[int]) -> set[int]:
+    """Of these pages, the ones where a note is really written in the margin: an empty margin is not added (29.12)."""
+    import copy
+    trial = copy.deepcopy(g)
+    wide, shares = _with_margin(pdf, pages)
+    _rescale(trial.marks + trial.places, shares)
+    with pymupdf.open(stream=wide, filetype="pdf") as doc:
+        inks: dict[int, Ink | None] = {}
+        _drawing.widths = {(round(doc[p - 1].rect.width, 1), round(doc[p - 1].rect.height, 1)): doc[p - 1].rect.width * k
+                           for p, k in shares.items()}
+        try:
+            _work_tool(doc, trial, inks)
+            lines = _dividers(doc, trial, ctx, inks)
+            badges = _place_checks(doc, trial, ctx, lines, inks)
+            _place_marks(doc, trial, archive, badges, lines, inks, tags=deduct_tags(trial, ctx),
+                         half=half_parts(trial, ctx))
+        finally:
+            _drawing.widths = {}
+    return {p for p in pages if any(m.page == p and m.note and m.note[2] > shares[p] * 1000 for m in trial.marks)}
 
 
 def _with_margin(pdf: bytes, pages: set[int]) -> tuple[bytes, dict[int, float]]:
@@ -2939,7 +2987,10 @@ def mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) ->
             _drawing.widths = {}
         _summary_page(doc, g, ctx, archive, g.lost + unplaced)
         doc.subset_fonts()
-        out = doc.tobytes(garbage=4, deflate=True)
+        # saved in two steps (0054, 29.12): garbage=4 straight on the drawn document left the grade page's fonts pointing
+        # at other objects, and the grade and the points were not shown. On a saved copy it merges the same images safely
+        with pymupdf.open(stream=doc.tobytes(garbage=3, deflate=True), filetype="pdf") as saved:
+            out = saved.tobytes(garbage=4, deflate=True)
         # סריקות גדולות: כל עמוד הופך לתמונה קטנה יותר עד שהקובץ נכנס בגודל
         for side, quality in ((1700, 75), (1300, 60), (1000, 45), (800, 40)):
             if len(out) <= max_bytes:
@@ -3347,6 +3398,60 @@ def zoom_marks(pdf: bytes, g: Graded, ask: Ask) -> None:
         g.answers = locate.relocate_answers(pdf, g.answers, ask, Mark)
 
 
+NARROW = 700        # a page image narrower than this (pixels) holds small writing: 0054 of hw7 came out 415 to 609 wide
+
+
+def small_writing_tiles(pdf: bytes, images: list[PageImage]) -> dict[int, list[dict]]:
+    """Enlarged parts, top to bottom, of every page whose image came out narrow and tall. The page image is limited by
+    its long side, so narrow writing arrives small, and two mistakes were missed in it three times out of three."""
+    out: dict[int, list[dict]] = {}
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for img in images:
+            if img.width >= NARROW or img.height < 1.5 * img.width or img.page > doc.page_count:
+                continue
+            page = doc[img.page - 1]
+            r = page.rect
+            (ax, ay), (bx, by) = img.to_page(0, 0), img.to_page(1000, 1000)
+            box = pymupdf.Rect(r.x0 + ax / 1000 * r.width, r.y0 + ay / 1000 * r.height,
+                               r.x0 + bx / 1000 * r.width, r.y0 + by / 1000 * r.height) & r
+            n = min(5, math.ceil(box.height / box.width))
+            step = box.height / n
+            blocks: list[dict] = []
+            for k in range(n):
+                clip = pymupdf.Rect(box.x0, box.y0 + k * step - 0.08 * step, box.x1, box.y0 + (k + 1) * step + 0.08 * step) & box
+                scale = 1300 / max(clip.width, clip.height)
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+                blocks += [{"type": "text", "text": f"עמוד {img.page} בהגדלה, חלק {k + 1} מתוך {n} מלמעלה למטה. לקריאה בלבד: "
+                                                    "קוראים כל ספרה וכל איבר מכאן, והקואורדינטות תמיד לפי התמונה של העמוד השלם. "
+                                                     "אות בכתב לא ברור (x או y) נקראת לפי הביטוי שממנו חושבה: בכפל במשתנה "
+                                                     "אחד x, זו האות x, ולא טעות:"},
+                           {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                        "data": base64.b64encode(pix.tobytes("png")).decode("ascii")}}]
+            out[img.page] = blocks
+    return out
+
+
+def with_tiles(ask: Ask, tiles: dict[int, list[dict]]) -> Ask:
+    """Every request of the work carries the enlarged parts, right after the image of their page."""
+    if not tiles:
+        return ask
+
+    def wrapped(req: dict) -> str:
+        content = []
+        waiting = None
+        for block in req["messages"][0]["content"]:
+            content.append(block)
+            if waiting and block.get("type") == "image":
+                content += tiles.get(waiting, [])
+                waiting = None
+            else:
+                m = re.fullmatch(r"עמוד (\d+):", block.get("text", ""))
+                waiting = int(m.group(1)) if m else None
+        return ask({**req, "messages": [{**req["messages"][0], "content": content}] + req["messages"][1:]})
+
+    return wrapped
+
+
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
               crop: bool = CROP_DEFAULT, locate_ask: Ask | None = None,
               copies: list[str] | None = None, long_page: bool = False, one_page: bool = False,
@@ -3359,6 +3464,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     images = render_pdf(pdf, grid=True, crop=crop, invert_dark=bool(ctx.options["invert_dark"]))
     if not images:
         raise GradingError("אין עמודים בקובץ.")
+    ask = with_tiles(ask, small_writing_tiles(pdf, images))
     raw = ask(build_request(ctx, images, model))
     if whole:
         raw = whole_answer(raw, ctx, images, ask, model)

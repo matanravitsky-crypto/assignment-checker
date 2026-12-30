@@ -28,7 +28,7 @@ from . import mathbox
 
 # אותו ביטוי כמו grade._MATH (tests/grading/test_rtl.py בודקת שהם זהים). "| t∈ℂ" בתחילת ביטוי שייך לו:
 # בלי זה ה-"|" נשאר בצד העברי, ו-"נשמט התחום \"| t∈ℂ\"" הוצג כ-t∈ℂ" |" (2026-11-16, 0093)
-MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
+MATH = re.compile(r"(?:[\"'«]?\| ?)?[^\u0590-\u05FF\s,;:]*[A-Za-z0-9∅α-ωΑ-Ω\U000F0000-\U000FFFFF][^\u0590-\u05FF]*")
 _HEB = re.compile(r"[\u0590-\u05FF]")
 _MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
 _OPEN, _CLOSE = "([{", ")]}"
@@ -56,7 +56,7 @@ def _flow_arrow(island: str, bold: bool) -> str:
                    for c in out)
 # בתוך עברית: רצף של תווים שאינם עברית, רווח או פיסוק נשאר משמאל לימין (ℝ², λ, ≠, ✓)
 _ISLAND = re.compile(r"[^\u0590-\u05FF\s.,;:!?()\[\]{}<>\"'\-–־/]+")
-_ALNUM = re.compile(r"[A-Za-z0-9∅\U000F0000-\U000FFFFF]")  # a drawn fraction or matrix (_MAT) is math too (hw5 0480: "=-|..|" came out reversed)
+_ALNUM = re.compile(r"[A-Za-z0-9∅α-ωΑ-Ω\U000F0000-\U000FFFFF]")  # a drawn fraction or matrix (_MAT) is math too (hw5 0480: "=-|..|" came out reversed)
 
 _BOLD_NAMES = ["arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "NotoSansHebrew-Bold.ttf", "FreeSansBold.ttf"]
 # לתווים שאין בגופן העברי: Segoe UI Symbol ב-Windows, DejaVu/Noto ב-Linux, Apple Symbols ב-macOS
@@ -517,7 +517,7 @@ def _math_breaks(s: str, hard: bool = False) -> list[str]:
     single = not any(c in "=≠≤≥<>≈≡" for c in s)
     for i, c in enumerate(s):
         depth = max(depth + (c in "([{") - (c in ")]}"), 0)
-        if c == " " and depth == 0:
+        if c == " " and depth == 0 and not re.search(r"(?:^|[^A-Za-z])dim$", cur):   # "dim Ker(T)" stays whole
             left, right = s[:i].rstrip()[-1:], s[i:].lstrip()[:1]
             if hard or left in ",;⇒⟹⇔" or right in "⇒⟹⇔" or single and left not in _SIGN and right not in _SIGN:
                 out.append(cur)
@@ -648,6 +648,17 @@ def layout(text: str, width: float, bold: bool = False, math: bool = True, label
             out.indents.append(indent)
             out.widths.append(indent + sum(p.w for w in line for p in w) + space * max(len(line) - 1, 0))
     return out
+
+
+def opening(text: str) -> float:
+    """The width (size 1) that keeps a label and the formula right after it on one line: "נכון: T(x,y)=..."."""
+    F, need = _fonts(), 0.0
+    lab = _label_width(text, True)
+    for par in _with_matrices(str(text)).split("\n"):
+        words = _words(par, False, True)
+        if len(words) > 1 and len(words[0]) == 1 and words[0][0].text in LABELS:
+            need = max(need, lab + F.glyph(" ", False)[1] + sum(p.w for p in words[1]))
+    return need
 
 
 def width(text: str, size: float, bold: bool = False, math: bool = True) -> float:
