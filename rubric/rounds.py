@@ -31,7 +31,7 @@ from typing import Callable
 from grading import claude_jobs, grade
 from moodle import atomic, paths
 
-from . import build, deliver, draft, privacy, remarks, schemas, skill
+from . import build, deliver, draft, privacy, remarks, schemas, skill, team_words
 from . import patches as patching
 from . import work as workdir
 
@@ -285,17 +285,6 @@ def _draw(a_dir: Path, n: str, wanted: set[int], out: Path) -> list[Path]:
     return made[:PAGES_PER_WORK]
 
 
-def _sample_numbers(moodle_id: str | None) -> list[str]:
-    """מספרי העבודות של המדגם של הבנייה (שהעמודים שלהן אולי עוד כאן): השמות שלהן נמחקים מכל טקסט של סבב."""
-    if not moodle_id:
-        return []
-    try:
-        manifest = json.loads((workdir.pages_dir(moodle_id) / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [str(n) for key in ("sample", "fresh") for n in (manifest.get(key) or [])] if isinstance(manifest, dict) else []
-
-
 def _remarks_md(items: list[dict], names, marks: dict[str, list[dict]] | None = None) -> str:
     out = ["# הערות על המחוון", ""]
     for r in items:
@@ -372,7 +361,7 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
         moodle_id = str(details["id"]) if details.get("id") else None
         every = grade.student_names(a_dir)
         numbers = sorted({r["number"] for r in chosen if r.get("number")})
-        names = sorted({n for num in [*numbers, *_sample_numbers(moodle_id)] for n in every.get(num, [])}, key=len, reverse=True)
+        names = sorted({n for num in [*numbers, *workdir.sample_numbers(moodle_id)] for n in every.get(num, [])}, key=len, reverse=True)
         part = relevant(table, chosen)
         sections = named(table, chosen)
         marks = _marks(a_dir, chosen)
@@ -402,7 +391,8 @@ def run_round(a_dir: Path, ids: list[str], job: claude_jobs.Job, *, by: str,
             note = (f"\nThe pages of works {', '.join(gone)} cannot be read on this computer: "
                     "this round runs without pages, as Step 6 says (\"after <work> is gone\"), on the remarks, the rubric "
                     "and the agents' paragraphs alone. Say so in `voices`.\n") if gone else ""
-            prompt = (skill.section(skill.SKILL / "SKILL.md", "## Step 6") + PROMPT.format(voices=", ".join(VOICES), without_pages=note))
+            prompt = (skill.section(skill.SKILL / "SKILL.md", "## Step 6") + PROMPT.format(voices=", ".join(VOICES), without_pages=note)
+                      + team_words.section(details))
             job.step("round", 0, 1, "הוועדה מתכנסת")
             answer = role(prompt, inputs, schemas.ROUND, model=build.SONNET, tools="Read", purpose="rubric-round")
         finally:

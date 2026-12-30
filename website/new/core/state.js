@@ -39,7 +39,8 @@ export const S = {
   // engine.js: the state of the assignment's rubric (GET api/new/rubric), read again every few seconds while a job runs.
   // tb: the table being edited (table.js); imp: the file or text being imported (import.js); y: how many works to build from
   rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },
-  dl: { aid: null, data: null, error: "", loading: false, cards: {}, editing: null, mine: null },   // dilemmas.js: the answer typed in each card, the decision being edited, my own dilemma's form
+  guide: {},                                                // guidance.js: assignment id -> what was typed about it and not saved yet {text?, level?, theirs?}
+  dl: { aid: null, data: null, error: "", loading: false, cards: {}, block: [], editing: [], mine: null, job: null, left: false },   // dilemmas.js: the answer picked or typed in each card, the questions shown now (ids), the answered ones open again, the form of a question of mine, the last job whose questions were read, whether the step was left since
   sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },       // samples.js: the work open read only, the remark typed under each question, a run seen running
   rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },                               // remarks.js: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
   ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },                       // wording.js: GET api/reference; the draft of each field being edited, by "label|field"
@@ -49,7 +50,7 @@ export const S = {
 
   // ----- stage 3: the grading (screens/grade/) -----
   // the pick ("כמה לבדוק") open on an assignment, how many, and the run of this computer (GET api/grade)
-  grade: { pick: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
+  grade: { map: null, count: 100, teamCount: 20, busy: false, aid: null, claimBusy: false, job: null, follow: false, stopping: false, error: null },
   ready: { aid: null, data: null, error: null, ask: false, msg: "", busy: false, since: 0, timer: null, gaveUp: false },   // parts/ready.js: is Claude Code ready on this computer (GET api/ready)
   rq: null,                                                 // parts/regrade.js: the manual queue, {aid, sig, queue, error, confirm} (GET api/new/regrade)
   stale: null,                                              // parts/regrade.js: the works graded with an older rubric, {aid, sig, data, error, loading, confirm, unknown} (GET api/new/rubric/stale)

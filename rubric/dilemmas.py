@@ -7,15 +7,18 @@
 
 פריט: `{"id", "source", "q", "section": {"q", "letter"} | None, "seen", "text", "options", "patch", "decision", "applied"}`, ו-`work` (מספר
 העבודה שבה השאלה עלתה) כשיודעים;
-`decision` הוא None או `{"text", "scope", "by", "at"}`. `section.q` הוא ה-`n` של שאלה ב-`rubric.json` (אותו מפתח של
+`decision` הוא None או `{"text", "scope", "by", "at"}` (ו-`default: true` כשאף אחד לא ענה). `section.q` הוא ה-`n` של שאלה ב-`rubric.json` (אותו מפתח של
 `apply_patches.py`), והתווית של הבדיקה לאותה שאלה נקבעת רק במיפוי של `deliver.label_matches`.
 
 **לאן הכרעה הולכת** (`decide`): `section` בטיוטה שיש בה `rubric.json` = תיקון `note` בסעיף (`patches.apply_to_draft`), או
 התיקון של הפריט עצמו כשההכרעה היא האפשרות הראשונה שלו; `assignment`, או טיוטה בלי `rubric.json` (מיובאת) = שורה
-ב-`הערות לבדיקה.md` של הטיוטה; `course` = נשמר בפריט בלבד, שום דבר בטיוטה לא משתנה (הצעה למנהל הקורס). הכרעה שנכנסה לטיוטה
-לא נערכת כאן (עוד כתיבה הייתה מוסיפה הערה שנייה): את הטבלה עורכים בעורך הטבלה; `remove` מוחקת רק את הרישום.
+ב-`הערות לבדיקה.md` של הטיוטה; `course` = נשמר בפריט בלבד, שום דבר בטיוטה לא משתנה (הצעה למנהל הקורס). תשובה חדשה
+לשאלה שכבר נענתה מחליפה את הקודמת: מה שהיא כתבה יוצא מהטיוטה (`_reopen`). רק הכרעה שהחילה תיקון בטבלה לא נערכת כאן, אלא בעורך הטבלה;
+`remove` מוחקת רק את הרישום.
 **מה הבודק קורא** (`rule_text`): הכרעה מוכנה של היו"ר או של הבודק החדש היא הוראה שלמה ונכתבת כמו שהיא. כל תשובה אחרת ("לא", "להוריד 1")
 לא מובנת לבד, ולכן נכתבת אחרי השאלה שלה.
+**שאלה שלא ענו עליה** (`settle`, כשעוברים הלאה מהשאלות): האפשרות הראשונה היא ברירת המחדל. של היו"ר היא מה שהמחוון כבר עושה, ולכן היא רק
+נרשמת; של הבודק החדש היא מה שהוא היה עושה, ולכן היא נכתבת לטיוטה כמו הכרעה. ההכרעה מסומנת `default`.
 **כיול** (`source == "calibration"`, Ruling T15-decline): "לא" (האפשרות האחרונה של פריט עם תיקון) ותשובה לשאלה בלי תיקון (ניקוד) רק נרשמות
 בפריט (`applied`), בכל היקף: בלי תיקון, בלי הערה בסעיף ובלי שורה בהערות לבדיקה. מקורות אחרים נשארים כמו שהיו.
 """
@@ -35,7 +38,7 @@ WHOLE_OPTIONS = ("chair", "new-grader")            # their ready decisions are w
 SCOPES = ("section", "assignment", "course")
 _PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\d{8,}")     # an email, or a run of digits as long as an ID number
 IN_DRAFT = "ההכרעה כבר נכנסה לטיוטה: את הטבלה עורכים בעורך הטבלה (מחיקה כאן מוחקת רק את הרישום)"
-NO_SECTION = "לדילמה הזו אין סעיף: מכריעים על כל המטלה או על הקורס"
+NO_SECTION = "לשאלה הזו אין סעיף: התשובה היא על כל המטלה או על הקורס"
 PERSONAL = "בטקסט יש כתובת מייל או מספר זהות: במכוון כותבים מספרים בלבד, בלי פרטים של אדם"
 
 
@@ -55,7 +58,7 @@ def _load(a_dir: Path) -> tuple[list[dict], int]:
                          "חכו לסנכרון ונסו שוב") from e
     items = raw.get("items") if isinstance(raw, dict) else raw
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
-        raise ValueError(f"{paths.DILEMMAS} אינו רשימת דילמות: מישהו צריך לבדוק את הקובץ")
+        raise ValueError(f"{paths.DILEMMAS} אינו רשימת שאלות: מישהו צריך לבדוק את הקובץ")
     ids = [int(m.group(1)) for i in items if (m := re.fullmatch(r"d(\d+)", str(i.get("id", ""))))]
     nxt = raw.get("next") if isinstance(raw, dict) else None
     return items, max([nxt if isinstance(nxt, int) else 1, *(n + 1 for n in ids)])
@@ -218,6 +221,64 @@ CALIBRATION_DECLINED = "נדחה"
 CALIBRATION_ANSWERED = "נרשמה התשובה: הניקוד משתנה רק בעורך הטבלה"
 
 
+AS_IS = "כמו שהמכוון כותב עכשיו"
+
+
+def _default_scope(item: dict, table: dict | None) -> str:
+    return "section" if item.get("section") and table is not None else "assignment"
+
+
+def settle(a_dir: Path, by: str) -> list[str]:
+    """The questions nobody answered get their default, the first ready decision (see the top of the file), all in one short write and with
+    no PDF built. Returns their ids. A question with no ready decisions, and one of another source, stays open."""
+    a_dir = Path(a_dir)
+    with draft.writing(a_dir):
+        have, nxt = _load(a_dir)
+        waiting = [i for i in have if not i.get("decision") and i.get("source") in WHOLE_OPTIONS and i.get("options")]
+        if not waiting or draft.read_state(a_dir) is None:
+            return []
+        table, at = draft.read_rubric(a_dir), datetime.now().isoformat(timespec="seconds")
+        new = [i for i in waiting if i["source"] != "chair"]
+        notes = [(i, {"q": i["section"]["q"], "letter": i["section"]["letter"], "action": "note", "note": i["options"][0]})
+                 for i in new if _default_scope(i, table) == "section"]
+        refused = patches.refused(table, [p for _, p in notes]) if notes else {}
+        notes = [n for k, n in enumerate(notes) if k not in refused]          # a section the table does not know: a line for the grader
+        inside = {i["id"] for i, _ in notes}
+
+        def record() -> None:
+            for i in waiting:
+                scope = "section" if i["id"] in inside or (i["source"] == "chair" and i.get("section")) else "assignment"
+                i["decision"] = {"text": i["options"][0], "scope": scope, "by": by, "at": at, "default": True}
+                i["applied"] = (AS_IS if i["source"] == "chair" else f"הערה בסעיף {i['section']['letter']} של {i['section']['q']}"
+                                if i["id"] in inside else "שורה בהערות לבדיקה של הטיוטה")
+                if i["source"] != "chair" and i["id"] not in inside:
+                    _note_line(a_dir, _grader_line(a_dir, i, i["options"][0], scope))
+            _save(a_dir, have, nxt)
+        if notes:
+            patches.apply_to_draft(a_dir, [p for _, p in notes], by=by, build=False, then=record,
+                                   line=f"- {len(notes)} שאלות שלא נענו: ברירת המחדל נכתבה בסעיפים ({by}, {at[:10]})")
+        else:
+            record()
+        return [i["id"] for i in waiting]
+
+
+def _reopen(a_dir: Path, id: str, by: str) -> None:
+    """The question is open again, and what its answer wrote comes out of the draft: a person answers otherwise."""
+    with draft.writing(a_dir):
+        have, nxt = _load(a_dir)
+        item = next(i for i in have if i.get("id") == id)
+        text, scope, section = rule_text(item, item["decision"]["text"]), item["decision"]["scope"], item.get("section") or {}
+        if item.get("applied") != AS_IS and scope != "course":
+            patches.drop_note(a_dir, str(section.get("q") or ""), str(section.get("letter") or ""), text, by=by)
+            file, line = draft.draft_dir(a_dir) / paths.GRADING_NOTES_MD, _grader_line(a_dir, item, text, scope)
+            lines = file.read_text(encoding="utf-8-sig").split("\n") if file.is_file() else []
+            if line in lines:
+                lines.remove(line)
+                atomic.write_atomic(file, "\n".join(lines))
+        item["decision"], item["applied"] = None, ""
+        _save(a_dir, have, nxt)
+
+
 def _calibration_record_only(item: dict, text: str) -> str:
     """For a calibration item (Ruling T15-decline): the `applied` line when the decision is only recorded and writes nothing else (no patch,
     no note in a section, no grader line): the decline option of an item with a patch (its last option, "לא"), and any answer to a
@@ -241,13 +302,16 @@ def decide(a_dir: Path, id: str, text: str, scope: str, by: str, *, build: bool 
     item = next((i for i in read(a_dir) if i.get("id") == id), None)
     if item is None:
         raise ValueError(f"אין דילמה {id}")
-    if (item.get("decision") or {}).get("scope") in ("section", "assignment"):
+    before = item.get("decision") or {}
+    if before.get("scope") in ("section", "assignment") and (item.get("patch") or item.get("source") == "calibration"):
         raise ValueError(IN_DRAFT)
     only = _calibration_record_only(item, text)       # Ruling T15-decline: decided before any scope check, nothing but the record
     if scope == "section" and not item.get("section") and not only:
         raise ValueError(NO_SECTION)
     if scope != "course" and draft.read_state(a_dir) is None:
         raise ValueError(edit.NO_DRAFT)
+    if before:
+        _reopen(a_dir, id, by)
     decision = {"text": text, "scope": scope, "by": by, "at": datetime.now().isoformat(timespec="seconds")}
     if only:
         return _record(a_dir, id, decision, only, None)

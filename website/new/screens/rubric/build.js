@@ -10,6 +10,7 @@ import { toast } from "../../core/toast.js";
 import { readyStep } from "../../parts/ready.js";
 import { rbDiscardBtn } from "./common.js";
 import { rbDo } from "./engine.js";
+import { guideHTML, guideKeep } from "./guidance.js";
 import { rbImportZoneHTML } from "./import.js";
 
 // POST api/new/rubric/build and stop (rubric/build.py).
@@ -44,7 +45,7 @@ const rbBuildError = (r) => {
   const j = r.job && r.job.kind === "build" && !r.job.running && r.job.error ? r.job : null;
   return j ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
 };
-export function rbStartHTML(r) {
+export function rbStartHTML(r, A) {
   const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
   const rows = m.items.map((i) => `<li class="${i.ok ? "ok" : "missing"}"><span class="rb-n">${i.ok ? ICON.check : ICON.warn}</span>
       <span>${esc(i.label)}</span>${i.ok ? "" : `<a class="link" href="${i.link}">להשלים</a>`}</li>`).join("");
@@ -53,20 +54,19 @@ export function rbStartHTML(r) {
   const form = n >= 5 ? `<div class="field rb-y"><label for="rb-y">כמה עבודות לתת לוועדה</label>
       <div class="row-start" style="gap:8px"><input id="rb-y" type="number" min="5" max="${esc(n)}" value="${esc(text)}" inputmode="numeric" style="width:90px"><span class="muted">מתוך ${esc(n)} שנמשכו</span>${chips}</div></div>` : "";
   return `${rbBuildError(r)}<ul class="rb-list">${rows}</ul>
-    <p class="hint">${m.ready ? "הכול מוכן: אפשר להתחיל." : `עוד חסר: ${esc(m.missing.join(", "))}.`}</p>
+    ${guideHTML(A)}
     ${form}
-    <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
-    <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>
+    ${form ? `<p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
+    <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>` : ""}
     <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון מעבודות</button>
-      ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
-    <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
+      ${why && m.ready ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
     ${rbImportZoneHTML(false)}
     ${w.pages ? `<p class="hint">במחשב הזה נשארו ${esc(w.pages)} עמודים של עבודות מבנייה קודמת${w.deletesOn ? `; הם יימחקו ב-${esc(w.deletesOn)}` : ""}.</p>` : ""}`;
 }
 // the yes before a build: the cost first (whoever clicks pays), then the question
 const rbBuild = (y, again) => {
   if (y == null || !confirm(again ? NM.resumeAsk(y) : NM.buildAsk(y))) return;
-  rbDo("build", async (A) => { await NA.rubricBuild(A, y); S.rb.stopAsked = false; toast("הבנייה התחילה. אפשר לצאת מהעמוד."); });
+  rbDo("build", async (A) => { await guideKeep(A); await NA.rubricBuild(A, y); S.rb.stopAsked = false; toast("הבנייה התחילה. אפשר לצאת מהעמוד."); });
 };
 const rbStop = () => rbDo("stop", async (A) => {
   const got = await NA.rubricStop(A);

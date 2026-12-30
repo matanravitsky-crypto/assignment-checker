@@ -82,7 +82,7 @@ export function rbSamplesHTML(r) {
       ${NM.samplesSeenLine(sv) ? `<p class="hint">${esc(NM.samplesSeenLine(sv))}</p>` : ""}
       <p class="hint">עלות: <b><bdi>${esc(NM.SAMPLE_COST)}</bdi></b>, מהמנוי של Claude שלך (נשאלים לפני).</p>` : ""}
       <div class="rb-acts"><button class="btn ${rows.length ? "secondary" : "primary"}" data-act="sm-run" ${why ? `disabled title="${esc(why)}"` : ""}>${rows.length ? "לבדוק שוב" : `לבדוק ${next.length === 1 ? "עבודה אחת" : `${next.length} עבודות`} לדוגמה`}</button>${why ? `<span class="hint" style="margin:0">${esc(why)}</span>` : ""}</div></div>`;
-  return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לדילמות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", !!rows.length]])}`;
+  return `${head}${notes}${grid}${run}${rbStepFoot([["dilemmas", "← חזרה לשאלות"], ["approve", rows.length ? "המשך לאישור" : "דלג לאישור", !!rows.length]])}`;
 }
 // one sample work, read only: its pages with the marks of the draft's grading, the points per question, and under each question
 // "מה לא נכון כאן?", a remark on the rubric (source "sample") that waits in the approve step for the next round

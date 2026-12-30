@@ -62,7 +62,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, schema, settings
 
-from . import calculus_rules, course_rules, damaged, inflate, mathtext, rescue
+from . import calculus_rules, course_rules, damaged, guidance, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -470,7 +470,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
         rules=[str(r) for r in d.get("submission_rules") or []], rubric_text=_options.course_rules(rubric_text, opts),
-        instructions="\n".join(t.strip() for t in (str(d.get("grading_instructions") or ""),
+        instructions="\n".join(t.strip() for t in (guidance.block(d, comments_only), str(d.get("grading_instructions") or ""),
                                                     course_rules.for_assignment(assignment_dir), levels, instructions)
                                if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
@@ -3101,6 +3101,7 @@ def context_fingerprint(assignment_dir: Path) -> str:
                       for q in ctx.questions],
         "max_grade": ctx.max_grade, "rubric_notes": notes, "pedagogy": pedagogy_text(pedagogy_files(assignment_dir)),
         "grading_options": d.get("grading_options"), "grading_instructions": str(d.get("grading_instructions") or ""),
+        **({"guidance": own} if (own := guidance.stored(d)) else {}),   # only when written: the others keep their fingerprint
         "moodle_grade": d.get("moodle_grade"), "rules": ctx.rules, "course_settings": settings,
         "solution": hashlib.sha256(solution.read_bytes()).hexdigest() if solution.is_file() else "",
         "key": None if key is None else {

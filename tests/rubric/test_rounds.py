@@ -92,6 +92,15 @@ def test_a_round_sends_only_the_named_sections_and_their_paragraphs(assignment, 
     assert [r["text"] for r in remarks.open_remarks(assignment)] == ["הערה על שאלה אחרת שלא נבחרה"]
 
 
+def test_a_round_reads_what_the_team_wrote_about_the_assignment(assignment, built_draft, fake_roles):
+    info = assignment / paths.INFO
+    d = json.loads(info.read_text(encoding="utf-8"))
+    info.write_text(json.dumps({**d, "guidance": {"text": "על סימון לא מורידים", "level": ""}}, ensure_ascii=False), encoding="utf-8")
+    mine = remarks.add(assignment, "נועה", "להוריד פחות")
+    rounds.run_round(assignment, [mine["id"]], JOB(), by="נועה", role=fake_roles)
+    assert "על סימון לא מורידים" in fake_roles.calls[-1].prompt
+
+
 def test_a_section_the_text_of_a_remark_names_is_sent_too(rubric_json):
     section = rubric_json["questions"][0]["sections"][0]
     r = {**rubric_json, "questions": [{"n": f"דף וקטורים {n}", "points": 21, "sections": [{**section, "letter": x} for x in "אבג"]} for n in (13, 14)]}

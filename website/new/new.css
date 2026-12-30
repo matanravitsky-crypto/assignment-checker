@@ -128,27 +128,6 @@
 .building .big-spin small { color: var(--ink-3); }
 .building .run-steps { margin: 0; }
 
-/* דילמות והכרעות */
-.dl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
-@media (max-width: 1100px) { .dl-layout { grid-template-columns: minmax(0, 1fr); } }
-.dl-list { display: flex; flex-direction: column; gap: 12px; }
-.dl-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); overflow: hidden; }
-.dl-card.open { border-color: color-mix(in srgb, var(--warn) 55%, var(--rule)); box-shadow: var(--lift); }
-.dl-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px 0; font-size: 12.5px; color: var(--ink-3); }
-.dl-q { font: 700 13px var(--font-display); background: var(--ink); color: var(--sheet); padding: 1px 9px; border-radius: 99px; }
-.dl-card h3 { margin: 6px 18px 12px; font: 600 15.5px/1.55 var(--font-ui); }
-.dl-opts { display: flex; flex-direction: column; gap: 6px; padding: 0 18px 4px; }
-.dl-opt { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1.5px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); text-align: start; font-size: 14px; cursor: pointer; }
-.dl-opt:hover { border-color: var(--rule-strong); }
-.dl-opt input { accent-color: var(--blue); width: 16px; height: 16px; margin: 0; flex: none; }
-.dl-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
-.dl-opt input[type="text"] { flex: 1; width: auto; height: auto; border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 9px; background: var(--sheet); font-size: 14px; }
-.dl-act { display: flex; align-items: center; gap: 10px; padding: 10px 18px 14px; flex-wrap: wrap; }
-.dl-act .hint { margin: 0; }
-.dl-done { display: flex; align-items: center; gap: 10px; padding: 10px 18px 14px; font-size: 14px; flex-wrap: wrap; }
-.dl-done > svg { color: var(--ok); width: 18px; height: 18px; }
-.dl-done b { font-weight: 600; }
-.dl-done .link { margin-inline-start: auto; background: none; border: 0; }
 .course-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--blue); font-weight: 600; }
 .course-flag svg { width: 13px; height: 13px; }
 
@@ -824,21 +803,27 @@ tr.slot-empty td b { font-weight: 500; }
 .tb-gates { margin: 14px 0 6px; }
 @media (max-width: 900px) { .tb-cols { grid-template-columns: minmax(0, 1fr); } }
 
-/* the rubric screen's dilemmas (Plan B, Task 7) */
-.dl-card { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); }
+/* the questions about a rubric: a card a question, the answered ones in a list */
+.dl-card { margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); }
+.hint + .dl-card, .rb-report + .dl-card { margin-top: 12px; }
 .dl-head { display: flex; align-items: baseline; gap: 8px 12px; flex-wrap: wrap; }
 .dl-head .hint { margin-inline-start: auto; }
-.dl-text { margin: 8px 0; font-size: 15px; line-height: 1.55; }
-.dl-opts { display: grid; gap: 6px; margin-bottom: 8px; }
-.dl-opt, .dl-course { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-.dl-opt input, .dl-course input { margin-top: 4px; }
+.dl-text { margin: 8px 0 10px; font-size: 15px; line-height: 1.55; }
+.dl-opts { display: grid; gap: 6px; }
+.dl-opt { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border: 1.5px solid var(--rule); border-radius: var(--r-md); font-size: 14.5px; cursor: pointer; }
+.dl-opt:hover { border-color: var(--rule-strong); }
+.dl-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+.dl-opt input, .dl-course input { accent-color: var(--blue); width: 16px; height: 16px; margin: 0; flex: none; }
+.dl-opt .tag { margin-inline-start: auto; flex: none; }
 .dl-opts textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .dl-opts textarea[hidden] { display: none; }
-.dl-course { margin: 6px 0 10px; font-size: 13.5px; color: var(--ink-3); }
-.dl-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
-.dl-done { display: block; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); }
-.dl-done p { margin: 3px 0; }
-.dl-done .rb-acts { margin: 6px 0 0; }
+.dl-course { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 0; font-size: 13.5px; color: var(--ink-3); cursor: pointer; }
+.dl-foot { align-items: center; margin-bottom: 16px; }
+.dl-answered { margin: 14px 0 6px; }
+.dl-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.dl-list .dl-card { margin: 0; }
+.dl-done { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--r-md); font-size: 14px; }
+.dl-done > div { flex: 1; min-width: 0; }
 
 /* remarks on the rubric and the remark round (the approve phase) */
 .rm-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -862,3 +847,26 @@ tr.slot-empty td b { font-weight: 500; }
 
 /* "רק הערות, בלי ציון": a section and its level (.lvl, .rv-levels and .lv are in ../styles.css) */
 .q-rows.real li.by-level { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* "במילים שלך": what the team writes about one assignment (screens/rubric/guidance.js) */
+.rb-guide { margin: 12px 0; }
+.rb-guide textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.rb-flex { gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-weight: 600; font-size: 13.5px; }
+.instr-fold { margin-top: 12px; }
+.instr-fold summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
+.instr-fold summary .muted { font-weight: 400; margin-inline-start: 6px; }
+
+/* "מה לבדוק עכשיו": a number of works, or the ones pointed at on the map (screens/grade/pick.js) */
+.gp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.gp-picked { margin: 12px 0 0; background: var(--blue-soft); border-radius: var(--r-md); padding: 10px 14px; }
+.gt-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; max-height: 340px; overflow: auto; padding: 2px; }
+.gt-map .hint { grid-column: 1 / -1; margin: 0; }
+.gt { display: grid; place-items: center; min-height: 40px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); font: 500 14px var(--font-ui); font-variant-numeric: tabular-nums; text-decoration: none; cursor: pointer; }
+.gt:hover:not(:disabled) { border-color: var(--blue); }
+.gt.mine { border-color: var(--blue); }
+.gt[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+.gt.graded { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.gt.failed:not([aria-pressed="true"]) { border-color: var(--red); color: var(--red); }
+.gt.held, .gt.grading { cursor: default; background: var(--sheet-2); color: var(--ink-3); border-color: var(--rule); }
+.gt.grading { border-style: dashed; border-color: var(--blue); }
+#grade-find { font: inherit; font-size: 15px; width: 150px; padding: 7px 12px; border: 1.5px solid var(--rule-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }

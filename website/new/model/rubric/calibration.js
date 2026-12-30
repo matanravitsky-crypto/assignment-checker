@@ -17,7 +17,7 @@ export function calibrationLine(c, job) {
   if (st === "none") return "";
   if (st === "imported") return "מכוון מיובא אי אפשר לכייל: הוא משתנה בייבוא מחדש";
   if (st === "error") return c.error;
-  if (st === "open") return `יש ${c.open} דילמות כיול פתוחות מסבב קודם: פותחים את המכוון לעריכה ומכריעים בהן (או מוחקים אותן) לפני כיול נוסף`;
+  if (st === "open") return `יש ${c.open} שאלות פתוחות מכיול קודם: פותחים את המכוון לעריכה ועונים עליהן לפני כיול נוסף`;
   const n = Number(c.graded) || 0;
   if (st === "waiting") return `כיול המכוון נפתח אחרי ${n + (Number(c.needed) || 0)} עבודות שנבדקו לפיו. עד עכשיו נבדקו ${n}`;
   return `כיול מ-${n} עבודות שנבדקו`;
@@ -30,4 +30,4 @@ export function calibrationUncounted(c) {
     : `${n} עבודות נבדקו לפני שהמכוון נמסר מהאתר, ולכן אינן נספרות בכיול`;
 }
 // the yes before a run: the cost first, then what is read and that nothing enters the rubric without a yes on the dilemma screen
-export const calibrateAsk = (c) => `${CALIBRATE_COST} מהמנוי של Claude שלך, בערך כמה דקות. אפשר לצאת מהעמוד.\nהוועדה קוראת את דוחות הבדיקה של ${Number(c && c.graded) || 0} העבודות שנבדקו במכוון הנוכחי (מספרים בלבד, בלי שמות) ומציעה שורות וניסוחים. שום דבר לא נכנס למכוון בלי "כן" שלך במסך הדילמות, והניקוד לא משתנה.\n\nלכייל את המכוון?`;
+export const calibrateAsk = (c) => `${CALIBRATE_COST} מהמנוי של Claude שלך, בערך כמה דקות. אפשר לצאת מהעמוד.\nהוועדה קוראת את דוחות הבדיקה של ${Number(c && c.graded) || 0} העבודות שנבדקו במכוון הנוכחי (מספרים בלבד, בלי שמות) ומציעה שורות וניסוחים. שום דבר לא נכנס למכוון בלי "כן" שלך בשלב השאלות, והניקוד לא משתנה.\n\nלכייל את המכוון?`;

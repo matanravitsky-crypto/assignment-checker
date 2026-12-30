@@ -27,7 +27,7 @@ export function approveGates(r) {
   }
   if (imported && /\[\?\]/.test(r.table.markdown || "")) gates.push({ text: "במכוון נשארו סימוני [?] (מילים לא ברורות): אפשר לאשר, והבדיקה תקרא אותם כמו שהם", blocking: false });
   const open = r.dilemmas && Number(r.dilemmas.open) || 0;
-  if (open > 0) gates.push({ text: `עוד ${open} דילמות פתוחות: אפשר לאשר, והבדיקה תכריע בהן לפי הכללים`, blocking: false });
+  if (open > 0) gates.push({ text: open === 1 ? "שאלה אחת עוד פתוחה: אפשר לאשר גם ככה" : `${open} שאלות עוד פתוחות: אפשר לאשר גם ככה`, blocking: false });
   const remarks = ((r.remarks || {}).open || []).length;
   if (remarks) gates.push({ text: `${remarks === 1 ? "הערה אחת" : `${remarks} הערות`} על המכוון עוד לא נכנסו אליו: אפשר לאשר גם ככה, והן יישארו פתוחות`, blocking: false });
   if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });

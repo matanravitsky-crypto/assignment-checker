@@ -27,8 +27,8 @@ main.js        רושם את כל המסכים ומתחיל. הקובץ היחי
 | לוח הבקרה של הגשה | `#home` | `screens/home/`, `parts/integrity.js` | `assignments`, `activity`, `copying`, `integrity` | `/api/copying`, `/api/open`, `/api/integrity` |
 | פרטי המטלה, הדף והפתרון | `#details` | `screens/details.js` | `details` | `/api/new/details` (`new_details.py`), `/api/new/material` (`new_material.py`) |
 | **1** משיכה | `#pull` | `screens/pull.js`, `parts/by-script.js` | `pull` | `/api/pull`, `/api/tasks` |
-| **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב) | `rubric/` (אותם שמות), `official-key`, `wording` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key`, `/api/reference` |
-| **3** בדיקה | `#grade` | `screens/grade/`, `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
+| **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב; "במילים שלך" ב-`guidance`) | `rubric/` (אותם שמות), `official-key`, `wording` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key`, `/api/reference` |
+| **3** בדיקה | `#grade` | `screens/grade/` (`pick`: מה לבדוק), `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `grade-pick`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
 | **4** סקירה והעלאה | `#review` | `screens/review/` (עבודה: `work`, `student`, `sections`, `notes`, `note`, `move`, `feedback`, `first`, `draft`, `save`; העלאה: `upload-*`) | `review`, `note-draft`, `marked`, `sections`, `first-grade`, `levels`, `questions`, `upload` | `/api/review`, `/api/new/reviewed`, `/api/new/reviewed-sections`, `/api/new/rubric/note-why` (`new_teach.py`), `/api/pages`, `/api/new/marked`, `/api/upload*`, `/api/grades*` |
 | הגדרות הקורס, "במילים שלי" | `#course-settings`, `#course-free` | `screens/course-settings/`, `parts/course-policy.js` | `course-settings`, `moodle-grade`, `understand`, `rubric/learned` | `/api/new/course-settings*` (`new_api.py`, `new_understand.py`), `/api/new/rubric/learned` |
 | סטטיסטיקה והדוח לסגל | `#stats` | `screens/stats.js`, `parts/report.js` | `statistics` | `/api/stats`, `/api/report` |
@@ -54,7 +54,7 @@ main.js        רושם את כל המסכים ומתחיל. הקובץ היחי
 
 ### מה קורה בלחיצה
 
-`<button data-act="grade-go">` ← `core/events.js` ← `acts["grade-go"]` של `screens/grade/index.js` ← `gradeGo` ב-`run.js`: `NM.gradeBody(...)` מכין את הבקשה ← `NA.grade(...)` שולח ← `S` משתנה ← `render()`.
+`<button data-act="grade-go">` ← `core/events.js` ← `acts["grade-go"]` של `screens/grade/pick.js` ← `gradeGo` ב-`run.js`: `NM.gradeBody(...)` מכין את הבקשה ← `NA.grade(...)` שולח ← `S` משתנה ← `render()`.
 
 ## איך מוסיפים
 

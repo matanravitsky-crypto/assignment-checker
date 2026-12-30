@@ -34,9 +34,8 @@ export const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.t
 function rbUnsaved() {
   if (tbDirty()) return "קודם שומרים או מבטלים את השינויים בטבלת המכוון.";
   if (!(S.rb.data && S.rb.data.draft)) return "";                       // the draft is gone, and what was typed about it with it
-  const items = (S.dl.data && S.dl.data.items) || [], card = (d) => (S.dl.cards || {})[d.id], mine = S.dl.mine;
-  if (items.some((d) => card(d) && card(d).pick === "other" && card(d).other.trim() && card(d).other !== ((d.decision || {}).text || ""))
-    || (mine && (mine.q.trim() || mine.text.trim()))) return "בשלב הדילמות יש תשובה שעוד לא נשלחה: קודם שולחים או מוחקים אותה.";
+  const items = (S.dl.data && S.dl.data.items) || [], mine = S.dl.mine;
+  if (NM.dilemmaAnswers(items, S.dl.cards).length || (mine && (mine.q.trim() || mine.text.trim()))) return "בשלב השאלות יש תשובות שעוד לא נשמרו: קודם שומרים אותן.";
   const left = Object.keys(S.sm.text || {}).find((k) => String(S.sm.text[k] || "").trim());
   return left ? `בעבודה לדוגמה ${left.split("|")[0]} יש הערה שעוד לא נוספה: קודם מוסיפים או מוחקים אותה.` : "";
 }

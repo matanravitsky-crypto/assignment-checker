@@ -36,7 +36,7 @@ export function rbCalibrationHTML(r) {
     : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
   return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
     <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : st === "waiting" ? ICON.clock : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
-    ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למכוון רק ב"כן".</p>` : ""}
+    ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות לשלב השאלות ונכנסות למכוון רק ב"כן".</p>` : ""}
     ${NM.calibrationUncounted(c) ? `<p class="hint" id="rb-calibration-uncounted">${esc(NM.calibrationUncounted(c))}</p>` : ""}</div>`;
 }
 const rbCalibrate = () => {

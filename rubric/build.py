@@ -47,7 +47,7 @@ import pymupdf
 from grading import claude_jobs, grade, sample
 from moodle import atomic, new_folders, paths
 
-from . import deliver, dilemmas, draft, edit, pdf, privacy, schemas, skill
+from . import deliver, dilemmas, draft, edit, pdf, privacy, questions as asking, schemas, skill, team_words
 from . import materials as rule
 from . import work as workdir
 
@@ -70,7 +70,7 @@ WORK_FILES = ("rubric.json", "Rubric.md", "rubric.pdf", "CHANGELOG.md", METHODS)
 SUMMARY = "errors-summary.md"
 NEW_GRADER_SAVED = "new-grader.json"
 CHAIR_QUESTIONS = "chair-questions.json"
-CHAIR_MAX = 6                 # שאלות של היו"ר לאדם, לכל היותר
+CHAIR_MAX = asking.BLOCK      # שאלות של היו"ר לאדם, לכל היותר
 MARK = "build.json"           # בתיקיית העבודה: {opened_at, sample, fresh}, מספרים בלבד
 # the council Rubric.md's parts (the retired `rubric` skill's "## §N ..." headings): SKILL.md Step 2 and its token table
 COUNCIL_HEADING = re.compile(r"^#{1,4}[ \t]*§[ \t]*(\d+)(?!\d)", re.MULTILINE)
@@ -220,13 +220,6 @@ def _text(answer, name: str) -> str:
 
 
 # ---------- the prompts that are not in roles.md ----------
-# the ready decisions of a question for a person: of the chair and of the new grader
-_OPTIONS = ("`options` (the 2 or 3 decisions a teaching assistant can choose from, in Hebrew). A chosen option goes into the rubric "
-            "as it is, without `text`, so each is one whole instruction to a grader that stands on its own: what the student did and "
-            "what it costs, such as \"בדיקה על וקטורי מיקום במקום על הפרשים: מורידים 2 (הבנה)\" and \"בדיקה על וקטורי מיקום במקום על "
-            "הפרשים: הערה בלבד\".")
-
-
 def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, y: int, k: int, council: bool) -> str:
     """היו"ר: `merge-rules.md` ו-`format.md` של הסקיל כמו שהם, ואחריהם העובדות של הריצה הזו ומה מחזירים במקום קבצים."""
     rules = skill.section(skill.SKILL / "references" / "merge-rules.md", "# Merging")
@@ -253,12 +246,10 @@ def _chair_prompt(*, course: str, questions: list[str], points: str, date: str, 
         "every disagreement with Rubric.md.",
         "- methods: Solution methods.md in Hebrew Markdown, from solver.md: the accepted methods per section and what is "
         "outside the course scope, for people and for the grading bot.",
-        f"- questions: the open questions for the lecturer, the ones of `findings` that change points, at most {CHAIR_MAX}, the ones "
+        "- questions: what you need a person to decide before works are graded by this rubric: the open questions for the lecturer, and "
+        f"every place where the answer would change what a grader deducts or accepts, at most {CHAIR_MAX}, the ones "
         "that touch the most submissions first; [] when nothing is open. The person sees only this list, with no report next to it. "
-        "Each has `q` (the question's `n` exactly as in the rubric, or \"\" when it is about several questions), `letter` (the "
-        "section's letter, or \"\" when it is about several of them), `text` (in Hebrew, one or two short sentences that stand on their "
-        "own: what the rubric does now, and what is open, as a question), and " + _OPTIONS + " The first option keeps what the rubric does now. One that changes a row says what it "
-        "replaces, such as \"נמצא פרמטר ולא נכתבה הנקודה: מורידים 3, ולא 2 כמו בטבלה\".",
+        + asking.FIELDS,
         "Privacy: refer to a submission only by its 4-digit number. Never write a name, ID number or email, even if a "
         "report has one.",
     ]
@@ -277,7 +268,7 @@ def _new_grader_answer(k: int) -> str:
             "any file and do not return `text`. Return two fields instead. `guesses`: every moment you had to guess, one "
             "item each: `number` (the submission's 4-digit number), `q` (the question's `n` exactly as in rubric.json), "
             "`letter` (the section's letter, or \"\" for the whole question), `text` (what you had to guess and why, in "
-            "Hebrew, one or two short sentences), " + _OPTIONS + " The one you think is right is first. "
+            "Hebrew, one or two short sentences), " + asking.OPTIONS + " The one you think is right is first. "
             "The same question in several submissions is one item. `fixes`: the list \"תיקונים מוצעים למחוון\", only edits that no "
             "guess of yours already asks about, at most 5, each with `q`, `letter`, `text` (one concrete edit, in Hebrew) and "
             "`options` as above (what the grader would then do, the edit's own answer first). Both lists empty when you could "
@@ -464,11 +455,12 @@ class _Run:
     def _tasks(self) -> list[_Task]:
         """הבודקים קודם (הם הארוכים), ואחריהם ארבעת התפקידים של הדף; לכל אחד הקבצים של SKILL.md Step 2."""
         points, solutions, sheet = self._points_line(), self.inputs / SOLUTIONS, self.inputs / "sheet"
+        team = team_words.section(self.details)
 
         def have(name: str) -> list[Path]:
             return [self.inputs / name] if (self.inputs / name).is_file() else []
         tasks: list[_Task] = []
-        prompt = skill.role_prompt("grader", lines=LINES["grader"], points=points)
+        prompt = skill.role_prompt("grader", lines=LINES["grader"], points=points) + team
         listed = self.manifest.get("pages") or {}
         for k, group in enumerate(groups(self.manifest), 1):
             files = [self.pages_folder / name for n in group for name in listed[n]]
@@ -478,7 +470,7 @@ class _Run:
                   "ta": [solutions, *have(METHODS), *self._council_for("ta"), *have(FINDINGS)]}
         model = grade.default_model()
         for name in SHEET_ROLES:
-            tasks.append(_Task(name, skill.role_prompt(name, lines=LINES[name], points=points), inputs[name], model, None))
+            tasks.append(_Task(name, skill.role_prompt(name, lines=LINES[name], points=points) + team, inputs[name], model, None))
         return tasks
 
     def _committee(self) -> bool:
@@ -537,7 +529,7 @@ class _Run:
         council = bool(self._council_for("ta"))
         base = _chair_prompt(course=self._course(), questions=grade.question_labels(self.details) or list(self.points),
                              points=self._points_line(), date=_date(self.details.get("due")), y=self.y,
-                             k=len(groups(self.manifest)), council=council)
+                             k=len(groups(self.manifest)), council=council) + team_words.section(self.details)
         inputs = [*self.reports, *self._council_for("ta")]
         asked, extra, line = 0, "", ""
         while True:
@@ -596,30 +588,17 @@ class _Run:
             r["max_grade"] = int(total)
         self._write(self.agents / SUMMARY, str(answer.get("findings") or ""))
         self._write(self.w / METHODS, str(answer.get("methods") or ""))
-        questions = self._asked(answer.get("questions"))[:CHAIR_MAX]
+        questions = asking.clean(answer.get("questions"), self.names)[:CHAIR_MAX]
         atomic.write_atomic(self.agents / CHAIR_QUESTIONS, json.dumps(questions, ensure_ascii=False, indent=1))
         atomic.write_atomic(self.w / "rubric.json", json.dumps(r, ensure_ascii=False, indent=2) + "\n")
         return r
 
-    def _asked(self, raw) -> list[dict]:
-        """שאלות לאדם מתשובה של תפקיד, `{q, letter, text, options}`: בלי פרטים של אדם ובלי שאלה בלי נוסח."""
-        got = []
-        for x in raw if isinstance(raw, list) else []:
-            x = {"text": x} if isinstance(x, str) else x if isinstance(x, dict) else {}      # a string: an answer saved before 2026-12-25
-            q, letter, text = (privacy.scrub(str(x.get(k) or ""), self.names).strip() for k in ("q", "letter", "text"))
-            if text:
-                got.append({"q": q, "letter": letter, "text": text, "options": self._options(x.get("options"))})
-        return got
-
     def _item(self, r: dict, source: str, x: dict, **more) -> dict:
-        """שאלה כדילמה של הסעיף שלה ב-`r`, או של כל השאלה / כל המטלה."""
-        q, letter = self._place(r, x["q"], x["letter"])
-        return {"source": source, "q": q, "section": {"q": q, "letter": letter} if q and letter else None,
-                "text": x["text"], "options": x["options"], **more}
+        return asking.item(r, list(self.points), source, x, **more)
 
     def _chair_questions(self, r: dict) -> None:
         """מה שהיו"ר השאיר פתוח למרצה, כדילמות: מי שעובד מהאתר לא פותח את findings.md. שאלה זהה לא נוספת פעמיים."""
-        items = [self._item(r, "chair", x) for x in self._asked(_read_json(self.agents / CHAIR_QUESTIONS))]
+        items = [self._item(r, "chair", x) for x in asking.clean(_read_json(self.agents / CHAIR_QUESTIONS), self.names)]
         if items:
             dilemmas.add(self.a_dir, items)
 
@@ -649,7 +628,7 @@ class _Run:
             # role 6 of roles.md as it is (it says 3 submissions; SKILL.md Step 4 says 4: Ruling Q5/P23) and what to
             # return instead of text. Not SKILL.md's Step 4 itself: it tells the one who runs the role to apply the fixes
             prompt = (skill.role_prompt("new-grader", lines=LINES["new-grader"], points=self._points_line())
-                      + _new_grader_answer(len(chosen)))
+                      + _new_grader_answer(len(chosen)) + team_words.section(self.details))
             files = [self.w / "rubric.json", *(self.pages_folder / name for n in sorted(chosen) for name in listed[n])]
             raw = self.role(prompt, files, schemas.NEW_GRADER, model=SONNET, tools="Read")
             draft.keep(self.lock)
@@ -668,40 +647,18 @@ class _Run:
         for g in raw.get("guesses") or []:
             number = str(g.get("number") or "").strip() if isinstance(g, dict) else ""
             guesses += [{"number": number if re.fullmatch(r"\d{1,6}", number) else "", **x}
-                        for x in (self._asked([g]) if isinstance(g, dict) else [])]
-        return {"guesses": guesses, "fixes": self._asked(raw.get("fixes"))}
-
-    def _options(self, raw) -> list[str]:
-        """ההכרעות המוכנות של ניחוש, נקיות ובלי כפולות: שתיים או שלוש, או אף אחת (הכרעה יחידה היא לא בחירה)."""
-        texts = [privacy.scrub(x, self.names).strip() for x in (raw if isinstance(raw, list) else []) if isinstance(x, str)]
-        got = list(dict.fromkeys(t for t in texts if t))[:3]
-        return got if len(got) > 1 else []
-
-    def _place(self, r: dict, q: str, letter: str) -> tuple[str, str]:
-        """(ה-`n` של השאלה ב-rubric.json, אות הסעיף או "") של ניחוש: `q` שהוא `n`, או תווית של הבדיקה דרך המיפוי היחיד
-        (`deliver.label_matches`); אות שאין בשאלה, או שאלה שלא נמצאה, = בלי סעיף."""
-        entries = [e for e in r.get("questions") or [] if isinstance(e, dict)]
-        found = next((e for e in entries if str(e.get("n", "")).strip() == q), None)
-        if found is None:
-            for e in entries:
-                match = next((m for m in deliver.label_matches(e, list(self.points)) if m["label"] == q), None)
-                if match is not None:
-                    found, letter = e, letter or match["letter"]
-                    break
-        if found is None:
-            return q, ""
-        letters = {x.strip() for s in found.get("sections") or [] if isinstance(s, dict)
-                   for x in str(s.get("letter") or "").split(",") if x.strip()}
-        return str(found.get("n", "")).strip(), letter if letter in letters else ""
+                        for x in (asking.clean([g], self.names) if isinstance(g, dict) else [])]
+        return {"guesses": guesses, "fixes": asking.clean(raw.get("fixes"), self.names)}
 
     def _dilemmas(self, answer: dict, r: dict) -> list[dict]:
         """כל ניחוש הוא דילמה של הסעיף שלו (`seen` = כמה ניחושים היו על אותו סעיף, `work` = העבודה שבה הוא עלה), עם ההכרעות
         המוכנות שלו. תיקון מוצע בסעיף שיש בו ניחוש הוא אותה שאלה שוב: הוא נשאר בדוח של הבודק החדש ולא נשאל פעמיים."""
-        guesses = [(self._place(r, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
+        labels = list(self.points)
+        guesses = [(asking.place(r, labels, g["q"], g["letter"]), g) for g in answer.get("guesses") or []]
         seen = Counter(where for where, _ in guesses)
         items = [self._item(r, "new-grader", g, seen=seen[where], work=g.get("number") or "") for where, g in guesses]
         for fix in answer.get("fixes") or []:
-            q, letter = self._place(r, fix["q"], fix["letter"])
+            q, letter = asking.place(r, labels, fix["q"], fix["letter"])
             if not (q and (q, letter) in seen):
                 items.append(self._item(r, "new-grader", fix))
         return items
@@ -822,12 +779,12 @@ def report(work: Path, r: dict) -> list[str]:
     findings = _read_text(work / "agents" / SUMMARY).splitlines()
     lines += [f"שווה לדעת: {_clip(l)}" for l in _most_common(findings, len(manifest.get("sample") or []))[:2]]
     asked = len(_read_json(work / "agents" / CHAIR_QUESTIONS) or [])
-    council_asked = f"הוועדה השאירה {_count(asked, 'שאלה פתוחה אחת', 'שאלות פתוחות')}, עכשיו בדילמות. " if asked else ""
+    council_asked = f"הוועדה השאירה {_count(asked, 'שאלה פתוחה אחת', 'שאלות פתוחות')}, עכשיו בשלב השאלות. " if asked else ""
     saved = _read_json(work / "agents" / NEW_GRADER_SAVED)
     listed = manifest.get("pages") or {}
     if isinstance(saved, dict):
         g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
-        lines.append(council_asked + f"הבודק החדש: {_count(g, 'ניחוש אחד', 'ניחושים')}, {_count(f, 'תיקון מוצע אחד', 'תיקונים מוצעים')}. מה שעלה מהם עכשיו בדילמות" if g or f
+        lines.append(council_asked + f"הבודק החדש: {_count(g, 'ניחוש אחד', 'ניחושים')}, {_count(f, 'תיקון מוצע אחד', 'תיקונים מוצעים')}. מה שעלה מהם עכשיו בשלב השאלות" if g or f
                      else council_asked + "הבודק החדש בדק את המכוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
         lines.append(council_asked + NO_NEW_GRADER)

@@ -23,6 +23,7 @@
 - `skill`: new_rubric_skill.skill_state: {"names": the published packages of the assignment, "published": there is one, "behind": {name: [what changed
   since it was built]} (tools.assignment_skill.stale: hashes the few files of the assignment's folder, so it is computed only when a
   package exists), "approved", "canPublish": a Moodle id, a delivered Rubric.md and an APPROVED rubric, "error"?: why the packages cannot be read}.
+- `guidance`: new_guidance.view: {text, level, by, at, max}, what the team wrote about this assignment.
 - `calibration`: calibration.view: {graded, needed, ok, cost, imported, open, last, uncounted} (rubric/calibration.py): how many works of the CURRENT rubric were graded,
   how many more until the round may run (50, or all of them), the cost line, whether the delivered rubric is an import (no calibration)
   the last round saved in the draft, and how many works graded with no fingerprint do not count (graded before the site delivered the
@@ -37,7 +38,7 @@ from pathlib import Path
 from grading import grade as grading
 from rubric import calibration, dilemmas, draft, edit, importing, materials, remarks, rounds, samples, stale, tex, work
 
-from . import actions, new_jobs, usage
+from . import actions, new_guidance, new_jobs, usage
 from .new_rubric_skill import skill_state
 
 TEX_INSTALL_KEY, TEX_CHECK_KEY = "tex/install", "tex/check"      # computer-wide jobs: no assignment's key, not the `job` of a state
@@ -123,7 +124,7 @@ def state(root: Path, a_dir: Path) -> dict:
     out = {"moodleId": moodle_id, "materials": materials.materials(a_dir), "file": file, "draft": draft_view(a_dir),
            "lock": _lock_view(a_dir), "job": job.view() if job else None, "work": _work_view(moodle_id), "tex": tex_view(),
            "dilemmas": _dilemmas_view(a_dir), "remarks": remarks_view(a_dir), "rounds": [], "samples": _samples_view(a_dir),
-           "calibration": _calibration_view(a_dir),
+           "calibration": _calibration_view(a_dir), "guidance": new_guidance.view(a_dir),
            "imported": importing.delivered_import(a_dir)}      # the delivered rubric came from an import: no table to reopen, no round
     out["skill"] = skill_state(a_dir, scan=not (job is not None and job.running))
     try:

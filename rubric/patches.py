@@ -135,6 +135,22 @@ def _log(a_dir: Path, line: str) -> None:
     atomic.write_atomic(log, text.rstrip("\n") + ("\n" if text.strip() else "") + line + "\n")
 
 
+def drop_note(a_dir: Path, q: str, letter: str, note: str, *, by: str) -> bool:
+    """Takes a sentence that a `note` patch wrote out of the section's note (a person answered otherwise than the default). False when it
+    is not there any more: the table was edited since, and it stays as the person left it."""
+    a_dir, note, dropped = Path(a_dir), _sentence(note), False
+    with draft.writing(a_dir):
+        r = draft.read_rubric(a_dir) or {}
+        for s in _sections(r, {"q": q, "letter": letter}):
+            before = str(s.get("note") or "")
+            if note in before:
+                s["note"], dropped = re.sub(r"  +", " ", before.replace(note, "", 1)).strip(), True
+        if dropped:
+            draft.save_rubric(a_dir, r)
+            draft.write_state(a_dir, rendered_from=None, edited_by=by, edited_at=datetime.now().isoformat(timespec="seconds"))
+    return dropped
+
+
 def apply_to_draft(a_dir: Path, items: list[dict], *, by: str, line: str = "", then: Callable[[], None] | None = None,
                    check: Callable[[], None] | None = None, build: bool = True) -> list[str]:
     """מחילה את התיקונים על `rubric.json` של הטיוטה, בונה את ה-PDF מחדש ורושמת שורה ביומן השינויים של הטיוטה (`line`, או

@@ -2,7 +2,7 @@
 
 The settings (moodle/course_settings.py) are saved per course from the site: the grading level, mistakes to ignore,
 rules the team taught the grader, and free text. `load_context` adds `for_assignment(assignment_dir)` to the
-instructions, after the assignment's own `grading_instructions` and before the run's, so Claude reads it under
+instructions, after the assignment's own (guidance.block, `grading_instructions`) and before the run's, so Claude reads it under
 "הנחיות מהמרצה" in the cached part of every request of the assignment (grade.context_text).
 
 A course with no settings, or with only the defaults, gives "" and adds nothing, not even a newline: such an assignment
@@ -23,6 +23,8 @@ import json
 from pathlib import Path
 
 from moodle import course_settings, grades, paths
+
+from . import guidance
 
 FROZEN = "Course settings.json"   # a skill package's copy of its course's settings (tools/assignment_skill.py build)
 
@@ -163,5 +165,7 @@ def for_assignment(assignment_dir: Path) -> str:
     """The block for this assignment folder (text of settings_for): "" when its course has no settings. NO_POINTS when
     its students get only comments (grades.feedback_only: the course's mode "none", from the frozen copy in a package,
     and no `moodle_grade` of the assignment's own)."""
-    settings = settings_for(assignment_dir)
-    return text(settings, grades.feedback_only(grades.details(Path(assignment_dir)), settings))
+    settings, details = settings_for(assignment_dir), grades.details(Path(assignment_dir))
+    if guidance.level_of(details):   # this assignment's own level (guidance.block says it) replaces the course's
+        settings = {**settings, "level": "normal"}
+    return text(settings, grades.feedback_only(details, settings))

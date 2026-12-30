@@ -13,9 +13,10 @@ import { stalePanelHTML } from "../../parts/regrade.js";
 import { rbApproveHTML } from "./approve.js";
 import { rbBuildingHTML, rbElsewhereHTML, rbInterruptedHTML, rbStartHTML } from "./build.js";
 import { rbDiscardBtn, rbJobHTML } from "./common.js";
-import { rbDilemmasHTML } from "./dilemmas.js";
+import { dlKeep, rbDilemmasHTML } from "./dilemmas.js";
 import { rbDo, rbForget, rbLoad } from "./engine.js";
-import { claudePanel, instrPanel, keyPanel, rubricFileHTML } from "./files.js";
+import { claudePanel, keyPanel, rubricFileHTML } from "./files.js";
+import { guidePanel } from "./guidance.js";
 import { rbImportingHTML, rbReimportHTML } from "./import.js";
 import { rbCalibrationHTML, rbNextHTML, rbReopenHTML, rbSkillHTML } from "./publish.js";
 import { rbRemarksHTML } from "./remarks.js";
@@ -26,6 +27,7 @@ import { refPanel } from "./wording.js";
 import { hooks as table } from "./table.js";
 import { hooks as build } from "./build.js";
 import { hooks as dilemmas } from "./dilemmas.js";
+import { hooks as guidance } from "./guidance.js";
 import { hooks as samples } from "./samples.js";
 import { hooks as approve } from "./approve.js";
 import { hooks as remarks } from "./remarks.js";
@@ -53,19 +55,19 @@ function rubricView() {
   return `${heroHTML(2, "מכוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
     ${rbReadyHTML(A)}${rbHTML(A)}
     <div class="split wide-first">
-      <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
+      <div class="stack">${S.rb.data && NM.rubricPhase(S.rb.data) !== "start" ? guidePanel(A) : ""}${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}</div>
       <div class="stack">${rubricFileHTML(A)}${claudePanel(A)}</div>
     </div>
     ${kind === "done" ? `<div class="row-end" style="margin-top:16px"><a class="btn primary" href="#grade">${ICON.grade}לשלב הבא: הבדיקה ←</a></div>` : ""}`;
 }
 // the phase → its title, its "מה קורה כאן" and what it shows
 const RUBRIC_PHASES = {
-  start: { title: "מכוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r) },
+  start: { title: "מכוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r, cur()) },
   importing: { title: "מייבאים מכוון", lg: "rubricImporting", body: (r) => rbImportingHTML(r) },
   building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
   interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
   elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
-  dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
+  dilemmas: { title: "שאלות על המכוון", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
   samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
   approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
   publishing: { title: "המכוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המכוון לתיקיית פדגוגי…") },
@@ -115,6 +117,7 @@ function rubricPanel(A) {
 function goStep(step) {
   if (tbDirty()) { toast("יש שינויים שלא נשמרו בטבלה: שומרים אותם לפני שעוברים שלב.", ICON.warn); return; }
   rbDo("step", async (A) => {
+    await dlKeep(A);                                        // the answers picked and not saved yet go into the draft first
     const got = await NA.setStep(A, step);
     if (got.error) toast(`ה-PDF לא נבנה: ${got.error}`, ICON.warn);
   });
@@ -134,4 +137,4 @@ export const hooks = [{
     return false;
   },
   acts: { "rb-step": (btn) => goStep(btn.dataset.step) },
-}, table, build, dilemmas, samples, approve, remarks, importing, publish, tex, wording, files];
+}, table, build, guidance, dilemmas, samples, approve, remarks, importing, publish, tex, wording, files];

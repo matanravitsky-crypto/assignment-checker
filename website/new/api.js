@@ -170,6 +170,9 @@ export const NA = {
   // review (the points against the details, unmatched, problems)
   importRubric: (A, name, data, restart) => post("api/new/rubric/import", { course: A.courseFolder, assignment: A.folder, name, data, confirm: true, ...(restart ? { restart: true } : {}) }),
   importText: (A, markdown) => post("api/new/rubric/import-text", { course: A.courseFolder, assignment: A.folder, markdown }),
+  // what the team writes about the assignment in its own words (dashboard/new_guidance.py): body = NM.guideBody → {guidance, skill: "building" | "later" | ""};
+  // 409 {guidance} = someone else saved since this page read it, and nothing was written
+  saveGuidance: (body) => post("api/new/rubric/guidance", body),
   rubricStop: (A) => post("api/new/rubric/stop", { course: A.courseFolder, assignment: A.folder }),
   discard: (A) => post("api/new/rubric/discard", { course: A.courseFolder, assignment: A.folder, yes: true }),
   // the dilemmas of the draft (rubric/dilemmas.py): GET → {items, open, decided}; each POST answers the same list (and `item`, the one
@@ -188,6 +191,8 @@ export const NA = {
   removeRemark: (A, id) => post("api/new/rubric/remark-remove", { course: A.courseFolder, assignment: A.folder, id }),
   rubricRound: (A, ids) => post("api/new/rubric/round", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
   acceptPatches: (A, round, accept) => post("api/new/rubric/patches", { course: A.courseFolder, assignment: A.folder, round, accept }),
+  // "עוד 10 שאלות" on the open draft (rubric/questions.py; 202 {job}, followed through `rubric`): the button says what it costs
+  rubricQuestions: (A) => post("api/new/rubric/questions", { course: A.courseFolder, assignment: A.folder, confirm: true }),
   // five sample works graded by the draft (rubric/samples.py): GET → {count, numbers, at, by, failed, stopped, older, next, cost, results}
   // (by work number only); the run (202 {job}, followed through `rubric`) only after the person's yes, with `numbers` only when given
   samples: (A) => call(withQ("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder })),

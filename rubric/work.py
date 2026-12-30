@@ -7,6 +7,7 @@ rubric-builder: האתר לא קורא, לא מנקה ולא מוחק שם שו�
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -39,6 +40,18 @@ def folder(moodle_id: str) -> Path:
 def pages_dir(moodle_id: str) -> Path:
     """עמודי ההגשות של המטלה (`inputs/submissions`): זה מה שנמחק."""
     return folder(moodle_id).joinpath(*PAGES)
+
+
+def sample_numbers(moodle_id: str | None) -> list[str]:
+    """The numbers of the works a build sampled, while their pages are still here: their names are taken out of every text of the rubric
+    that goes to a role."""
+    if not moodle_id:
+        return []
+    try:
+        manifest = json.loads((pages_dir(moodle_id) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(n) for key in ("sample", "fresh") for n in (manifest.get(key) or [])] if isinstance(manifest, dict) else []
 
 
 def _make_writable(folder: Path) -> None:

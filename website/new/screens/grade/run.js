@@ -30,21 +30,21 @@ async function changeClaims(body) {
 }
 
 // "בדוק N" (website/app.js gradePicked + runLocalGrade, with the current site's body): my works not graded yet, then
-// free ones picked at random (NM.gradeIds). Nothing is claimed and no work changes here before the server takes the
+// free ones picked at random (NM.gradeIds); or `chosen`, the works pointed at on the map (pick.js). Nothing is claimed and no work changes here before the server takes the
 // run: the run itself claims what it grades and leaves what someone else took in the meantime (grading/grade.py). So
 // a run the server refuses (no Claude, no rubric, another run) leaves no claims and no works stuck "בבדיקה"
-export async function gradeGo() {
+export async function gradeGo(chosen) {
   const A = cur(), G = S.grade;
   if (!A || G.busy || gradeRunOf(A) || otherGradeRun(A)) return;
-  G.pick = null;
   if (NM.gradeOff(S.state, S.health)) { G.error = { aid: A.id, text: NM.GRADE_NO_KEY }; render(); return; }
   if (A.noRubric) { render(); toast(A.noRubric, ICON.warn); return; }
   if (NM.runBlock("grade", runsOf(A))) { render(); return; }
-  const ids = NM.gradeIds(A, myName(), G.count);
+  const ids = chosen || NM.gradeIds(A, myName(), G.count);
   if (!ids.length) { render(); return; }
   G.busy = true; G.aid = A.id; G.error = null; render();
   try {
     G.job = await NA.grade(NM.gradeBody(A, ids, savedGrade()));
+    if (G.map) G.map.picked = [];
     // the server took the run: only now its works show as being graded here
     (A.subs || []).filter((s) => ids.includes(s.id) && s.status === "pulled").forEach((s) => { s.status = "grading"; });
     followGrade();
@@ -72,7 +72,6 @@ async function gradeStop() {
 export const hooks = {
   unsaved: () => S.grade.busy,
   acts: {
-    "grade-go": () => { gradeGo(); },
     "grade-stop": () => { gradeStop(); },
     "grade-error-close"() { S.grade.error = null; render(); },
     "claim-next": () => { changeClaims({ next: Math.max(1, S.grade.teamCount || 1) }); },

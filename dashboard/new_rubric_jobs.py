@@ -35,6 +35,10 @@ starts only with `confirm: true`, a person's yes after they saw the price.
   current rubric and its patches and questions go to the dilemma screen, where they apply only on a person's yes). Only after the person's
   yes (the cost is shown first, ruling 12). 400 without `confirm: true`, for an imported rubric, before 50 graded works (or all of them), with
   no rubric or on a draft whose build stopped; 409 while a job runs here or another computer holds the assignment;
+- POST /api/new/rubric/questions {confirm: true} (`can:rubric`): "עוד 10 שאלות" on the open draft, as a job of kind "questions" (202 {job};
+  rubric/questions.py `more` on its own thread: one Claude run reads the draft, the reports and what was asked, and up to 10 new questions
+  join the dilemmas; the result is {added}). The button says the cost, so pressing it is the yes. 400 without `confirm: true`, without a
+  draft or while its build stopped; 409 while a job runs here or another computer holds the assignment;
 - POST /api/new/rubric/approve {confirmPoints?}: the checks that need no write run in the request (409 first when a job of the
   assignment runs here or another computer's run holds it; a PDF of an older table or one still syncing, the
   blocking line of deliver.precheck, 409 {pointsChange: {count, now, new}} until confirmPoints is that count), then a job of kind
@@ -59,7 +63,7 @@ from typing import Callable
 from grading import claude_jobs
 from grading import grade as grading
 from moodle import paths
-from rubric import build, calibration, deliver, draft, edit, importing, remarks, rounds, samples, tex
+from rubric import build, calibration, deliver, draft, edit, importing, questions, remarks, rounds, samples, tex
 
 from . import new_jobs, new_rubric_skill
 from .new_requests import ACCEPTED, CONFLICT, OK, err, grading_here, me
@@ -74,6 +78,8 @@ SAMPLES_NEEDS_YES = ("בדיקה של עבודות לדוגמה מתחילה ר�
                      f"שלוחץ ({samples.COST})")
 CALIBRATE_NEEDS_YES = ("כיול מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ "
                        f"({calibration.COST})")
+QUESTIONS_NEED_YES = ("שאלות נוספות נשאלות רק אחרי כן: צריך לשלוח {\"confirm\": true}, והן עולות ממנוי ה-Claude של מי שלוחץ "
+                      f"({questions.COST})")
 NEEDS_YES = "ההתקנה מתחילה רק אחרי כן: צריך לשלוח {\"yes\": true}"
 
 
@@ -233,6 +239,21 @@ def start_calibration(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     def run(job):
         return calibration.run_calibration(a_dir, job, by=by, role=role)
     return started("calibrate", a_dir, run)
+
+
+def start_questions(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST questions {confirm: true}: the next questions of Claude on the open draft (`questions.more`)."""
+    if body.get("confirm") is not True:
+        return err(QUESTIONS_NEED_YES)
+    why = questions.refuse(a_dir)
+    if why:
+        return err(why)
+    nothing_runs(a_dir)
+    by = me()
+
+    def run(job):
+        return questions.more(a_dir, job, by=by, role=role)
+    return started("questions", a_dir, run)
 
 
 def start_approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:

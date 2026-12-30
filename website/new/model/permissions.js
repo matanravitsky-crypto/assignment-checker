@@ -49,7 +49,7 @@ export const admin = (me) => !me || me.role === "admin";
 export const ACT_THING = {};
 for (const [thing, acts] of Object.entries({
   pull: ["pull-take", "pull-release", "pull-pick", "pull-go", "pull-full", "pull-script-go", "pull-script-copy", "pull-script-cancel"],
-  grade: ["grade-pick", "grade-go", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
+  grade: ["grade-go", "grade-tile", "grade-picked", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
   upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
     "grades-flow", "grades-confirm"],
   key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],
@@ -59,7 +59,7 @@ for (const [thing, acts] of Object.entries({
   admin: ["integrity-fix", "integrity-fix-yes", "courses-edit", "course-edit-open", "course-edit-go"],
   // every action of the rubric screen whose route is can:rubric (dashboard/permissions.py); moving around the screen is not one
   build: ["rb-build", "rb-resume", "rb-stop", "rb-approve", "rb-approve-asis", "rb-calibrate", "rb-discard", "rb-import", "rb-open",
-    "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-edit", "dl-remove", "imp-save", "rm-apply", "rm-del", "rm-round",
+    "rb-publish", "rb-step", "tb-save", "tb-render", "dl-add", "dl-save", "dl-more", "dl-edit", "dl-remove", "guide-level", "guide-save", "imp-save", "rm-apply", "rm-del", "rm-round",
     "sm-run", "sm-stop", "tex-check", "tex-install"],
   reports: ["report-open"],
   review: ["place", "note-edit", "note-save", "note-del", "note-drop", "notes-drop", "note-unmove", "note-auto", "rv-handed", "rv-handed-save", "rv-handed-undo", "fb-save", "fg-save", "fg-zero", "fg-handed", "resave", "wk-done", "wk-undone", "sec-next", "sec-unmark",
