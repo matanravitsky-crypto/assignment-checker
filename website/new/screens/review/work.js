@@ -2,7 +2,7 @@
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
 import { lgBox, lgBtn } from "../../core/help.js";
-import { esc, noteHTML, num, plural } from "../../core/html.js";
+import { esc, num, plural } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
 import { openFirst } from "../../core/registry.js";
 import { render } from "../../core/router.js";
@@ -11,26 +11,14 @@ import { asg, myName, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { denyBanner, levelHTML } from "../../core/ui.js";
 import { gradeRunOf, otherGradeRun } from "../../parts/runs.js";
-import { boxStyle, canPoints, editedTitle, kindTitle, maxOf, pagesQ, seenSet, visibleWorks, workKey } from "../../parts/works.js";
-import { curSub, fbOf, FRESH } from "./draft.js";
+import { canPoints, editedTitle, kindTitle, maxOf, seenSet, visibleWorks, workKey } from "../../parts/works.js";
+import { curSub, fbOf, FRESH, heldBy } from "./draft.js";
 import { firstGradeHTML, handedHTML } from "./first.js";
 import { historyHTML } from "./history.js";
-import { noteEditHTML, placeNote } from "./note.js";
+import { openEdit, placeNote } from "./note.js";
+import { besideHTML, canChange, notesOf, waitingBar } from "./notes.js";
 import { pagesFor, warmAround } from "./pages.js";
 import { saveWork } from "./save.js";
-
-// a change is open (an edit, a note being placed): leaving the work would drop it
-const workBusy = () => S.work && (S.work.edit || S.work.placing || S.work.busy);
-
-// the notes of a work, numbered by page and then from the top: the work's marks ("m<i>") and a note being placed ("new")
-function notesOf(A, s) {
-  const out = (s.marks || []).map((m, i) => ({ key: `m${i}`, i, m, page: Number(m.page), mine: false }));
-  const e = S.work.edit, q = e && e.add && (A.rubric || [])[e.qi];
-  if (e && e.add) out.push({ key: "new", m: { ...e.add, text: e.text, deduct: e.deduct, part: q ? q.label : "" }, page: e.add.page, mine: true });
-  out.sort((a, b) => (a.page || 0) - (b.page || 0) || (Number(a.m.y0) || 0) - (Number(b.m.y0) || 0));
-  out.forEach((x, k) => { x.n = k + 1; });
-  return out;
-}
 
 export function workView() {
   const W = S.work, A = asg(W.aid), s = curSub(), rubric = A.rubric || [], short = NM.shortLabels(rubric.map((r) => r.label)), max = maxOf(A), bare = NM.noGrade(A);
@@ -40,35 +28,8 @@ export function workView() {
   // no points per question yet (failed, never finished): a first grade from the form; the notes wait for it
   const first = !R && NM.firstGrade(A, s);
   const block = first || (R && NM.firstGrade(A, s)) ? "" : NM.saveBlock(A, s, q), noRv = mayNot("review");
-  const canEdit = !block && !first && !W.busy && !R && !noRv;
+  const canEdit = canChange(A, s), held = !!heldBy();
   const fb = fbOf(A, s), fbDirty = fb !== (s.feedback ?? "");
-  const qName = (part) => { const i = NM.questionOf(A, part); return i >= 0 ? rubric[i].label : (part || "בלי סעיף"); };
-  const markHTML = (x) => `<div class="mk ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-mark="${x.key}" style="${boxStyle(x.m)}" title="${esc(NM.mathIsolated(x.m.text))}"><b>${x.n}</b></div>`;
-  const noteCard = (x) => {
-    const editing = W.edit && W.edit.key === x.key, ded = Number(x.m.deduct) || 0;
-    return `<div class="note ${x.mine ? "mine" : ""} ${W.sel === x.key ? "sel" : ""}" data-note="${x.key}">
-      <div class="note-top"><span class="note-n">${x.n}</span><span class="note-q">${esc(qName(x.m.part))}</span>${x.mine ? `<span class="note-who">שלך</span>` : ""}
-        ${bare ? "" : `<span class="note-ded ${ded ? "" : "zero"}">${ded ? `−${num(ded)}` : "בלי הורדה"}</span>`}
-        ${editing || !canEdit || W.edit ? "" : `<button type="button" class="plus" data-act="note-edit" data-key="${x.key}" title="שינוי ההערה${bare ? "" : ": טקסט ונקודות"}" aria-label="שינוי הערה ${x.n}">${ICON.plus}</button>`}</div>
-      ${editing ? noteEditHTML(A, s, x) : `<p>${noteHTML(x.m.text) || `<span class="muted">(בלי טקסט)</span>`}</p>`}</div>`;
-  };
-  const imgOf = (p) => NA.pageUrl({ ...pagesQ(A, s.id), page: p, v: pg.v });
-  const onPage = (p) => notes.filter((x) => x.page === p);
-  const pagesHTML = pg === null ? `<div class="rv-page loading">${ICON.spin}טוען את העבודה…</div>`
-    : pg.error ? `<div class="rv-page empty">העמודים לא נטענו: ${esc(pg.error)} <button class="btn secondary small" data-act="pages-retry">לנסות שוב</button></div>`
-    : !pg.n ? `<div class="rv-page empty">אין בהגשה עמודים שאפשר להציג.</div>`
-    : Array.from({ length: pg.n }, (_, k) => k + 1).map((p) => {
-      const size = pg.sizes[p - 1];
-      return `<div class="wk-page">
-        <div class="paper real ${W.placing ? "placing" : ""}" data-paper="${p}">
-          <img src="${esc(imgOf(p))}" alt="עבודה ${esc(s.id)}, עמוד ${p}" ${p === 1 ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false"${size ? ` style="aspect-ratio:${size[0]} / ${size[1]}"` : ""}>
-          ${onPage(p).map(markHTML).join("")}
-        </div>
-        <div class="notes">${pg.n > 1 ? `<div class="page-no">עמוד ${p} מתוך ${pg.n}</div>` : ""}${onPage(p).map(noteCard).join("") || `<div class="notes-empty">אין הערות בעמוד ${p}</div>`}</div>
-      </div>`;
-    }).join("");
-  // a mark on no page of the file (or a file that shows no pages): its note still shows, under the pages
-  const stray = pg && !pg.error ? notes.filter((x) => !(x.page >= 1 && x.page <= pg.n)) : [];
   return `<div class="wk-head">
       <button type="button" class="wk-back" data-act="wk-back">${ICON.back}לכל העבודות</button>
       <h1>עבודה ${esc(s.id)}</h1>
@@ -96,10 +57,10 @@ export function workView() {
       <section class="rv-col wk-main">
         <div class="rv-col-head"><div class="rv-col-t"><small>העבודה</small><h2>${pg && pg.n ? `${plural(pg.n, "עמוד אחד", "עמודים")} · ` : ""}${plural(notes.length, "הערה אחת", "הערות")}</h2></div>
           <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${lgBtn("wkNotes")}
-          ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && !W.edit && pg && pg.n ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
+          ${canPoints() ? `<button type="button" class="btn secondary small add-mine" data-act="place" aria-pressed="${W.placing}" ${canEdit && pg && pg.n ? "" : "disabled"}>${ICON.plus}${W.placing ? "לחצו על המקום בדף…" : "הערה משלי"}</button>` : ""}</span></div>
         ${lgBox("wkNotes")}
-        <div class="wk-pages">${pagesHTML}
-          ${stray.length ? `<div class="wk-page"><div class="notes-empty">${plural(stray.length, "הערה אחת שאין לה מקום", "הערות שאין להן מקום")} בעמודים שמוצגים</div><div class="notes">${stray.map(noteCard).join("")}</div></div>` : ""}
+        ${waitingBar(canEdit)}
+        <div class="wk-pages">${besideHTML(A, s, pg, notes, canEdit)}
           ${historyHTML(A, s)}</div>
       </section>
       <aside class="rv-col wk-side">
@@ -113,14 +74,14 @@ export function workView() {
             return `<li class="${lost ? "lost" : ""}"><b>${esc(r.label)}</b><span class="track"><i style="width:${has && r.points ? Math.max(0, Math.min(100, (100 * v) / r.points)) : 0}%"></i></span><span class="num">${num(q[i])} / ${num(r.points)}</span></li>`;
           }).join("")}</ul>` : ""}
           ${s.approved ? `<p class="hint" style="margin:0">${esc(editedTitle(s))}.</p>` : ""}
-          ${A.coursePolicy ? handedHTML(A, s, canEdit && !W.edit && !W.placing) : ""}
+          ${A.coursePolicy ? handedHTML(A, s, canEdit && !held) : ""}
           <div class="wk-fb"><label for="wk-fb">משוב כללי לסטודנט (בעמוד הראשון של ה-PDF)</label><textarea id="wk-fb" rows="3" ${block || W.busy || noRv ? "disabled" : ""}>${esc(fb)}</textarea>
-            ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !W.edit ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
-          ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || W.edit || W.placing || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
+            ${fbDirty ? `<div class="fb-dirty"><span>המשוב השתנה ועוד לא נשמר.</span><button type="button" class="btn secondary small" data-act="fb-save" ${canEdit && !held ? "" : "disabled"}>שמור משוב</button><button type="button" class="link" data-act="fb-undo" style="background:none;border:0;padding:0">ביטול</button></div>` : ""}</div>`}
+          ${NM.regradable(s, myName()) ? `<div class="wk-regrade"><button type="button" class="btn secondary" data-act="regrade-one" ${W.busy || held || R || S.grade.busy || gradeRunOf(A) || otherGradeRun(A) ? "disabled" : ""}>${ICON.grade}לבדוק שוב עם Claude</button>
             <p class="hint" style="margin:0">${bare ? "ההערות" : "הציון וההערות"} של העבודה יוחלפו בבדיקה החדשה</p></div>` : ""}
           <div class="wk-done">
-            <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || W.edit || W.placing || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
-            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : W.edit || W.placing ? "קודם שומרים או מבטלים את ההערה הפתוחה." : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
+            <button class="btn ${first ? "secondary" : "primary"}" data-act="wk-done" ${W.busy || held || R || noRv ? "disabled" : ""}>${W.busy ? ICON.spin : ICON.check}${seen ? "עברתי" : "סיימתי עם העבודה"}${next ? " · לבאה" : ""}</button>
+            <p class="hint" style="margin:0">${R ? `קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.` : first ? `"סיימתי" רק רושם שעברת על העבודה. ${bare ? `הבדיקה נשמרת ב"שמור בדיקה" שלמעלה.` : `הציון נשמר ב"שמור ציון" שלמעלה.`}` : held ? esc(heldBy()) : `"שמור" בהערה נשמר מיד במערכת. "סיימתי" רק רושם שעברת על העבודה${fbDirty ? ", ושומר קודם את המשוב" : ""}.`}</p>
           </div>
         </div>
       </aside>
@@ -130,7 +91,9 @@ export function workView() {
 // "סיימתי עם העבודה": the feedback first (when it changed), then "עברתי" (POST api/new/reviewed), then the next work
 async function workDone() {
   const W = S.work, A = asg(W.aid), s = curSub();
-  if (!A || !s || workBusy()) return;
+  if (!A || !s || W.busy) return;
+  const why = heldBy();
+  if (why) { toast(why, ICON.warn); return; }
   if (S.retry[workKey(A.id, s.id)]) { toast(`קודם "שמור שוב": העבודה נשמרה רק בחלק מהמקומות.`, ICON.warn); return; }
   const fb = S.fb[workKey(A.id, s.id)];
   if (fb !== undefined && fb !== (s.feedback ?? "")) {
@@ -171,10 +134,12 @@ function goTo(id) {
   render();
   warmAround(asg(W.aid), W.ids, W.ids.indexOf(id));
 }
-// a mark on the page: its note on the side comes into view
-function showMark(key) {
-  S.work.sel = key;
-  render();
+// a click on a box or on its note: the note opens to be changed, and comes into view. Where nothing may be changed it is
+// only marked. Words picked with the mouse (to copy them) are not a click
+function pickNote(key, t) {
+  if (t.closest("[data-note]") && String(getSelection() || "").trim()) return;
+  const A = asg(S.work.aid), s = curSub();
+  if (!canChange(A, s) || !openEdit(key)) { S.work.sel = key; render(); }
   document.querySelector(`[data-note="${key}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 function backToList() {
@@ -196,7 +161,9 @@ export const hooks = {
     const paper = t.closest("[data-paper]");
     if (paper && W.placing && !W.busy) { placeNote(paper, e); return true; }
     const mark = t.closest("[data-mark]");
-    if (mark) { showMark(mark.dataset.mark); return true; }
+    if (mark) { pickNote(mark.dataset.mark, t); return true; }
+    const card = t.closest("[data-note]");
+    if (card && !W.busy && !t.closest("a, button, .note-edit")) { pickNote(card.dataset.note, t); return true; }
     return false;
   },
   acts: {

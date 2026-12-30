@@ -361,3 +361,18 @@ def test_the_pull_report_compares_with_what_moodle_showed(tmp_path, monkeypatch)
     _hand_zip(tmp_path / f"{STEM}.zip", ["1004", "1005"])
     ingest.ingest("3438636", tmp_path / f"{STEM}.zip", expected=5)
     assert "תואם" in (target / paths.PULL_REPORT).read_text(encoding="utf-8-sig")
+
+
+def test_pulled_by_says_who_brought_how_many_new_works(tmp_path):
+    assert ingest.pulled_by(tmp_path) == []
+    (tmp_path / paths.PULL_LOG).write_text(
+        "pulled_at,by,students,new,files,parts,partial\n"
+        "2026-12-28T09:08:31,yossi34 (LAPTOP),668,468,668,29,\n"
+        "2026-12-28T07:25:55,dana (MacBook.local),200,200,200,5,200\n"
+        "2026-12-29T00:06:00,yossi34 (LAPTOP),668,,668,0,\n", encoding="utf-8-sig")
+    assert ingest.pulled_by(tmp_path) == [
+        {"at": "2026-12-28T07:25:55", "who": "dana", "mine": False, "new": 200},
+        {"at": "2026-12-28T09:08:31", "who": "yossi34", "mine": False, "new": 468},
+        {"at": "2026-12-29T00:06:00", "who": "yossi34", "mine": False, "new": 0}]
+    ingest.log_pull(tmp_path, [{"number": "0001"}, {"number": "0002"}], {1}, 1)
+    assert [(r["mine"], r["new"]) for r in ingest.pulled_by(tmp_path) if r["mine"]] == [(True, 1)]

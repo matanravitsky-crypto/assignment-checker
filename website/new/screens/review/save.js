@@ -9,11 +9,13 @@ import { asg, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { rmQueueAdd } from "../../parts/remark-queue.js";
 import { canPoints, workKey } from "../../parts/works.js";
+import { carryOver, closeNotes } from "./draft.js";
 
 // The work right now, as the system has it: this page may show an older one (the state reloads every few seconds).
 // A change made on another work (regraded, saved somewhere else) is refused here, and the server refuses a mark that
 // moved since (`was`, website/app.js movedMarks). Returns true when saved.
-export async function saveWork(d, okMsg, remark) {
+// remarks: what goes to the team about the rubric once the notes are saved (NM.remarkBody)
+export async function saveWork(d, okMsg, remarks = []) {
   const W = S.work, aid = W.aid, id = W.id, key = workKey(aid, id);
   W.busy = true; W.error = ""; W.notice = "";
   render();
@@ -22,11 +24,10 @@ export async function saveWork(d, okMsg, remark) {
     await freshState();
     const A = asg(aid);
     s = A && (A.subs || []).find((x) => x.id === id);
-    if (!s) { W.error = `עבודה ${id} כבר לא בתיקייה, ולכן שום דבר לא נשמר.`; W.edit = null; W.placing = false; W.base = null; return false; }
+    if (!s) { W.error = `עבודה ${id} כבר לא בתיקייה, ולכן שום דבר לא נשמר.` + carryOver(null); return false; }
     if (W.base != null && NM.subSig(s) !== W.base) {
       W.error = "העבודה השתנתה מאז שהתחלת לשנות אותה (נבדקה מחדש, או נשמרה במחשב אחר), ולכן שום דבר לא נשמר: "
-        + "ההערה שערכת אולי כבר לא אותה הערה. זו העבודה כמו שהיא עכשיו; אפשר לשנות שוב.";
-      W.edit = null; W.placing = false; W.base = null;
+        + "ההערה שערכת אולי כבר לא אותה הערה. זו העבודה כמו שהיא עכשיו." + carryOver(s);
       return false;
     }
     body = NM.reviewBody(A, s, d);
@@ -38,8 +39,8 @@ export async function saveWork(d, okMsg, remark) {
     }
     const r = await NA.review(body);
     await saved(aid, id, body, r, okMsg, false);
-    W.edit = null; W.placing = false; W.base = null;
-    if (remark) rmQueueAdd(remark);                       // the edit is saved: the reason goes to the team (kept and retried if refused)
+    closeNotes(W);
+    remarks.forEach((x) => rmQueueAdd(x));                // the edit is saved: the reason goes to the team (kept and retried if refused)
     return true;
   } catch (e) {
     const why = NA.describeError(e), dot = /[.!?]$/.test(why) ? "" : ".";
@@ -48,10 +49,10 @@ export async function saveWork(d, okMsg, remark) {
       // grade_edit.EditIncomplete: the places before the failed one were written (the notes come before the grade).
       // What was sent is kept, to save again (NM.resendBody); nothing else changes on this work until then
       S.retry[key] = { body, before: s, why: `${why}${dot}`, updated: (e.data && e.data.updated) || [] };
-      if (remark) rmQueueAdd(remark);                     // partly saved (EditIncomplete): the reason is kept too, never dropped with the edit
+      remarks.forEach((x) => rmQueueAdd(x));              // partly saved (EditIncomplete): the reason is kept too, never dropped with the edit
       if (S.fb[key] === body.feedback) delete S.fb[key];
       delete S.logs[key];
-      W.edit = null; W.placing = false; W.base = null;
+      closeNotes(W);
       await loadFresh();
       return false;
     }
@@ -60,8 +61,7 @@ export async function saveWork(d, okMsg, remark) {
     await loadFresh();
     const now = (asg(aid) && asg(aid).subs.find((x) => x.id === id)) || null;
     if (!now || W.base == null || NM.subSig(now) !== W.base) {
-      W.edit = null; W.placing = false; W.base = null;
-      W.error += " העבודה נטענה מחדש, כמו שהיא עכשיו.";
+      W.error += " העבודה נטענה מחדש, כמו שהיא עכשיו." + carryOver(now);
     } else W.error += " מה שכתבת נשאר פתוח.";
     return false;
   } finally {

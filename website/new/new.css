@@ -300,6 +300,16 @@
 .note { background: var(--sheet); border: 1px solid var(--rule); border-inline-start: 3px solid var(--red); border-radius: var(--r-md); padding: 10px 12px; font-size: 13.5px; }
 .note.mine { border-inline-start-color: var(--blue); }
 .note.sel { box-shadow: var(--lift); border-color: var(--rule-strong); }
+.who-n { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.note.opens, .mk { cursor: pointer; }
+.note.opens:hover { border-color: var(--blue); }
+.note.dirty { border-style: dashed; border-color: var(--warn); }
+.note-wait { font-size: 11.5px; font-weight: 700; color: var(--warn); }
+.note-undo { background: none; border: 0; padding: 4px 0 0; font-size: 12.5px; }
+.mk.dirty { border-style: dashed; border-color: var(--warn); }
+.wk-wait { position: sticky; top: 124px; z-index: 6; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 10px 16px 0; padding: 8px 12px; font-size: 13.5px;
+  background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-md); }
+.wk-wait > span { flex: 1 1 auto; }
 .note-top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .note-n { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--red); color: #fff; font: 700 11px/20px var(--font-ui); text-align: center; }
 .note.mine .note-n { background: var(--blue); }

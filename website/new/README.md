@@ -29,7 +29,7 @@ main.js        רושם את כל המסכים ומתחיל. הקובץ היחי
 | **1** משיכה | `#pull` | `screens/pull.js`, `parts/by-script.js` | `pull` | `/api/pull`, `/api/tasks` |
 | **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב) | `rubric/` (אותם שמות), `official-key`, `wording` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key`, `/api/reference` |
 | **3** בדיקה | `#grade` | `screens/grade/`, `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
-| **4** סקירה והעלאה | `#review` | `screens/review/` (עבודה: `work`, `note`, `first`, `save`; העלאה: `upload-*`) | `review`, `first-grade`, `levels`, `questions`, `upload` | `/api/review`, `/api/new/reviewed`, `/api/pages`, `/api/upload*`, `/api/grades*` |
+| **4** סקירה והעלאה | `#review` | `screens/review/` (עבודה: `work`, `notes`, `note`, `feedback`, `first`, `draft`, `save`; העלאה: `upload-*`) | `review`, `note-draft`, `first-grade`, `levels`, `questions`, `upload` | `/api/review`, `/api/new/reviewed`, `/api/pages`, `/api/upload*`, `/api/grades*` |
 | הגדרות הקורס, "במילים שלי" | `#course-settings`, `#course-free` | `screens/course-settings/`, `parts/course-policy.js` | `course-settings`, `moodle-grade`, `understand`, `rubric/learned` | `/api/new/course-settings*` (`new_api.py`, `new_understand.py`), `/api/new/rubric/learned` |
 | סטטיסטיקה והדוח לסגל | `#stats` | `screens/stats.js`, `parts/report.js` | `statistics` | `/api/stats`, `/api/report` |
 | הרשאות | `#access` | `screens/access.js` | `access`, `permissions` | `/api/access` |

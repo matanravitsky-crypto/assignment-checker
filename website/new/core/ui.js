@@ -36,6 +36,9 @@ export function runStepsHTML(label, steps) {
       <span class="rs-icon">${st === "done" ? ICON.check : st === "running" ? ICON.spin : `<span>${i + 1}</span>`}</span>
       <span class="rs-text"><b>${t}</b><small>${esc(note || (st === "done" ? "הושלם" : st === "running" ? "רץ עכשיו…" : "ממתין"))}</small></span></li>`).join("")}</ol>`;
 }
+// who did how many ("מתן 12", "אורי 8"): NM.pulledBy, NM.takenBy. `none`: what to say when nobody did
+export const peopleHTML = (list, none = "—") => (list.length ? `<span class="who-n">${list.map((p) => `<span class="claim ${p.mine ? "mine" : ""}">${p.mine ? "את/ה" : esc(p.who)} <b class="num">${p.n}</b></span>`).join("")}</span>`
+  : `<span class="muted">${esc(none)}</span>`);
 export const blockBanner = (why) => (why ? `<div class="banner">${ICON.spin}<div>${esc(why)}</div></div>` : "");
 // an action that is not theirs (mayNot): one line on the page, where its buttons are
 export const denyBanner = (why) => (why ? `<div class="banner perm-note" role="note">${ICON.warn}<div>${esc(why)}</div></div>` : "");

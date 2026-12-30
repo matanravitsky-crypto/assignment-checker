@@ -30,6 +30,11 @@ export function settingsLine(s) {
   ].filter(Boolean).join(" · ");
 }
 
+// who took how many works to grade (website/app.js peopleHTML), most first
+export function takenBy(a, me) {
+  const g = gradeInfo(a, me);
+  return [...(g.mine.all ? [{ who: g.mine.who, n: g.mine.all, mine: true }] : []), ...g.others.map((p) => ({ who: p.who, n: p.all, mine: false }))].sort((x, y) => y.n - x.n);
+}
 // The team's split of the grading (website/app.js info()): what waits for grading, what of it is mine, what is free,
 // who holds the rest. `grading`: works this computer grades right now
 export function gradeInfo(a, me) {

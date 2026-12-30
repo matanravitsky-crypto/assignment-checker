@@ -204,10 +204,10 @@ test("the screens wire the remarks, the round with its yes dialog, the ticked pa
   const round = code("rmRound");
   assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
   const save = code("saveNote");
-  assert.ok(save.includes('"review"') && save.includes("number: s.id") && /\.\", remark\);/.test(save), save);   // handed to saveWork with the work's number and source
+  assert.ok(save.includes('"review"') && save.includes("number: s.id") && save.includes("saveWork(d, savedLine(A, s, list), remarks)"), save);   // handed to saveWork with the work's number and source
   // saveWork queues the remark after a saved edit AND after a partly saved one (EditIncomplete 409), never drops it
   const sw = code("saveWork");
-  assert.strictEqual((sw.match(/rmQueueAdd\(remark\)/g) || []).length, 2, sw);
+  assert.strictEqual((sw.match(/remarks\.forEach\(\(x\) => rmQueueAdd\(x\)\)/g) || []).length, 2, sw);
   // the queue is durable (localStorage via store), whole bodies (number, source), resent on opening the rubric screen and by a button
   const q = read("website", "new", "parts", "remark-queue.js");
   assert.ok(q.includes('store.set("pendingRemarks"') && q.includes("NA.addRemark(b)") && q.includes("NM.pendingAfterSend(") && q.includes("NM.pendingAdd("), q);

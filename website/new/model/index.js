@@ -12,9 +12,9 @@ export { FEMALE, greeting, ROLE_NAMES, roleName, firstName, hello } from "./peop
 export { admin, MAY, denied, sees, NO_WORKS, ACT_THING, actDenied } from "./permissions.js";
 export { localIso, ltrParts, mathParts, mathIsolated } from "./text.js";
 export { mathReady, lowered, fieldSelector } from "./page.js";
-export { parseMoodleId, moodleIdTaken, pullBody, pullPhase, pullProgress, pullsOf, pullManualCmd } from "./pull.js";
+export { parseMoodleId, moodleIdTaken, pullBody, pullPhase, pullProgress, pullsOf, pulledBy, pullManualCmd } from "./pull.js";
 export {
-  gradeLeft, usageLine, settingsLine, gradeInfo, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody,
+  gradeLeft, usageLine, settingsLine, gradeInfo, takenBy, gradeCount, gradeChips, GRADE_INSTR, GRADE_CLAUDE, gradeBody,
   regradable, regradeBody, gradeProgress, gradeEnd, gradeOff, claudeVia, GRADE_NO_KEY, gradeIds,
 } from "./grading.js";
 export { GRADE_MODELS, claudeOf, claudeWith, parallelOf } from "./claude-settings.js";
@@ -25,6 +25,7 @@ export {
   resendBody, reviewable, gradedWhen, gradedSig, BOX, sendBox, newBox, noteText, draftEdits, markItems, isChanged, reviewBody, subSig,
   gradeFor, saveBlock, FIRST_FIRST, GRADE_TARGET, partialSaved, partialTitle, goneKeys, goneAssignments,
 } from "./review.js";
+export { newEdit, editChanged, pendingEdits, parkEdit, newKey, draftFrom, badEdit, rebaseEdits, lostWords } from "./note-draft.js";
 export { shortLabels, normLabel, questionOf } from "./questions.js";
 export {
   firstGrade, firstDraft, halfPoint, firstCheck, firstBody, firstDirty, firstZero, courseGroups, handedSet,

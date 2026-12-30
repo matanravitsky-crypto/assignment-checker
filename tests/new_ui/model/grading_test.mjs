@@ -39,6 +39,11 @@ test("gradeInfo: mine, free, held by others (website/app.js info())", () => {
   assert.deepStrictEqual(g.mine, { who: "מתן", all: 3, left: 1 });
   assert.deepStrictEqual(g.others, [{ who: "יוסי", all: 2, left: 1 }, { who: "דנה", all: 1, left: 1 }]);
 });
+test("takenBy: who took how many works, most first", () => {
+  assert.deepStrictEqual(NM.takenBy(team, "מתן"), [{ who: "מתן", n: 3, mine: true }, { who: "יוסי", n: 2, mine: false }, { who: "דנה", n: 1, mine: false }]);
+  assert.deepStrictEqual(NM.takenBy(team, "").map((p) => p.who), ["מתן", "יוסי", "דנה"]);
+  assert.deepStrictEqual(NM.takenBy({ subs: [] }, "מתן"), []);
+});
 test("gradeInfo: no name, no claims", () => {
   const g = NM.gradeInfo({ subs: [{ id: "1", status: "pulled", claim: null }, { id: "2", status: "pulled", claim: { who: "x", at: "t" } }] }, "");
   assert.deepStrictEqual(g.myLeft, []);

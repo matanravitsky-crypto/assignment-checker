@@ -2354,6 +2354,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
                     + [f"עותק כפול של יומן ההעלאה: {c}" for c in upload_log.log_conflicts(a.dir)]
                     + ([f"משיכה בתהליך: {who_pull}"] if (who_pull := _fresh_lock_holder(a.dir / LOCK_FILE)) else [])
                     + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
+        "pulls": moodle_ingest.pulled_by(a.dir),  # מי משך כמה: הממשק החדש
         "subs": subs, "log": _activity(a, log, ctx.feedback_only), "owners": owners, "copying": copying_state(a.dir),
         "gradesToSend": _grades_to_send(a.dir, returned),
         # תיקייה שהאתר פתח מראש ועוד לא נמשכה: אין לה מזהה מודל. המשיכה הראשונה מקבלת אותו (new_assignment)
