@@ -302,6 +302,9 @@ def auto(work: Path, source: Path, output: Path, ask=None, zoom=zoom_ask, all_re
                                invert_dark=bool(ctx.options["invert_dark"]))
     ask = grade.with_tiles(ask or grade.claude_ask(), grade.small_writing_tiles((work / SUBMISSION).read_bytes(), images))
     raw = (ask or grade.claude_ask())(grade.build_request(ctx, images, grade.default_model()))
+    if ctx.sheet:
+        from . import checklist
+        raw = checklist.closed_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
     raw = grade.synced_answer(raw, ctx, images, ask or grade.claude_ask(), grade.default_model())
     # a part it could not read is read again on a close-up (the final quality gate, 9.12)
     raw = grade.zoomed_answer(raw, (work / SUBMISSION).read_bytes(), ctx, images, ask or grade.claude_ask(),

@@ -73,15 +73,18 @@ def _dark(pix: pymupdf.Pixmap, drop_red: bool = False, dark_under: int = DARK) -
     return int(dark.sum())
 
 
-def page_ink(page: pymupdf.Page, annots: bool = True, drop_red: bool = False, dark_under: int = DARK) -> int:
+def page_ink(page: pymupdf.Page, annots: bool = True, drop_red: bool = False, dark_under: int = DARK, zoom: float = 1.0) -> int:
     """Dark pixels of a page as it is displayed (rotation and CropBox applied), with or without its annotations."""
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(SCALE, SCALE), annots=annots, alpha=False, colorspace=pymupdf.csRGB)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(SCALE * zoom, SCALE * zoom), annots=annots, alpha=False, colorspace=pymupdf.csRGB)
     return _dark(pix, drop_red, dark_under)
 
 
-def pen_ink(page: pymupdf.Page) -> int:
-    """The ink compared between the student's page and the marked one (ink_findings): pen-dark, red left out."""
-    return page_ink(page, True, drop_red=True, dark_under=INK_DARK)
+def pen_ink(page: pymupdf.Page, height: float = 0) -> int:
+    """The ink compared between the student's page and the marked one (ink_findings): pen-dark, red left out. `height`: the
+    student's page's own, so a page drawn at another size (0045, 30.12: a photo of 2,030 points made as wide as A4) is
+    looked at as large as theirs, and not read as ink that is gone. By the height: a margin for notes adds only width."""
+    zoom = height / page.rect.height if height and abs(height / page.rect.height - 1) > 0.02 else 1.0
+    return page_ink(page, True, drop_red=True, dark_under=INK_DARK, zoom=zoom)
 
 
 def page_paper(page: pymupdf.Page) -> dict:
@@ -135,6 +138,7 @@ def student_pages(folder: Path) -> list[dict]:
                 rect = page.rect
                 out.append({
                     "file": f.name, "page": i + 1, "ink": with_a, "ink_without_annots": without_a, "pen": pen_ink(page),
+                    "height": rect.height,
                     "annots": {t: n for t, n in _annot_types(page).items()},
                     "inline_annots": suffix == ".pdf" and inline_annots(pdf, page),
                     "rotate": page.rotation,
@@ -226,15 +230,17 @@ def improper_findings(pages: list[dict], work: dict) -> list[dict]:
     return found
 
 
-def graded_pages_ink(graded_pdf: Path, n_student: int) -> list[int]:
+def graded_pages_ink(graded_pdf: Path, n_student: int, heights: list[float] | None = None) -> list[int]:
     """The ink of the marked PDF's student pages, the grader's red marks left out. The grade page is dropped: the
     page whose text says "לפי המחוון", or, in a PDF flattened to pictures, the first page when there is one page more
-    than the student handed in."""
+    than the student handed in. `heights`: of the student's pages, when there is one for each page here (pen_ink)."""
     with pymupdf.open(graded_pdf) as doc:
         pages = list(doc)
         summary = [i for i, p in enumerate(pages) if "לפי המחוון" in p.get_text()]
         skip = set(summary) if summary else ({0} if len(pages) == n_student + 1 else set())
-        return [pen_ink(p) for i, p in enumerate(pages) if i not in skip]
+        work = [p for i, p in enumerate(pages) if i not in skip]
+        same = heights if heights and len(heights) == len(work) else [0] * len(work)
+        return [pen_ink(p, h) for p, h in zip(work, same)]
 
 
 def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list[dict]:
@@ -248,7 +254,7 @@ def ink_findings(pages: list[dict], graded_pdf: Path | None, work: dict) -> list
     pen = [p.get("pen", p["ink"]) for p in real]  # measured alike on both sides (INK_DARK)
     original = sum(pen)
     if graded_pdf and Path(graded_pdf).is_file():
-        kept = graded_pages_ink(Path(graded_pdf), len(real))
+        kept = graded_pages_ink(Path(graded_pdf), len(real), [p.get("height", 0) for p in real])
         if len(kept) == len(real):  # page by page when the pages line up (no long page was cut)
             for p, o, k in zip(real, pen, kept):
                 if p["ink"] >= WRITTEN and o >= WRITTEN and k < INK_KEPT * o:

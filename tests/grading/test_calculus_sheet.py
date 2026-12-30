@@ -5,7 +5,7 @@ import json
 import pymupdf
 import pytest
 
-from grading import calculus, calculus_rules, course_rules, grade, rtl
+from grading import calculus, calculus_rules, checklist, course_rules, grade, rtl
 from moodle import course_settings, paths
 
 SHEET = "3504546"
@@ -57,16 +57,18 @@ def answer(points=(1, 0.5, 0)):
     marks = [box(ys[1], text="חסר: נימוק. נכון: x=8.5/2=4.25", part="98טו", deduct=0.5, row="98טו.1", anchor="f'(x)"),
              box(ys[2], text="שגוי: `x=1`. נכון: x=2.", part="116", deduct=1, row="116.1", anchor="f'(x)")]
     return {"questions": qs, "feedback": "עבודה טובה.", "annotations": marks, "typed": False, "printed": False,
-            "needs_review": False, "review_reason": "", "review_kind": "", "right_lines": []}
+            "needs_review": False, "review_reason": "", "review_kind": "", "right_lines": [],
+            "checklist": ["98ז.1|לא|הנגזרת נכונה", "98טו.1|כן|אין נימוק", "116.1|כן|x=1"]}
 
 
 def test_the_sheet_is_asked_by_its_own_instructions(ctx):
-    assert grade.system_for(ctx) == calculus_rules.SYSTEM
+    assert grade.system_for(ctx) == calculus_rules.SYSTEM + checklist.RULES
     assert {q.points for q in ctx.questions} == {1}
     assert course_rules.LEVELS not in ctx.instructions
     assert ctx.options["repeat_notes"] == "full" and ctx.options["manual_review"] == "doubt"
     schema = grade.schema_for(ctx)
     assert "answer" in schema["properties"]["questions"]["items"]["required"] and "printed" in schema["required"]
+    assert next(iter(schema["properties"])) == "checklist" == schema["required"][0]   # written before the marks
     assert "printed" not in grade.SCHEMA["properties"]   # the shared schema is not changed by it
 
 
@@ -77,7 +79,7 @@ def test_any_other_assignment_and_a_course_with_grades_are_as_before(tmp_path, m
     monkeypatch.setattr(calculus, "mark_pdf", lambda *a, **k: pytest.fail("calculus drawing for another assignment"))
     c = grade.load_context(home)
     assert c.sheet == "" and grade.system_for(c) != calculus_rules.SYSTEM
-    assert "printed" not in grade.schema_for(c)["properties"]
+    assert not {"printed", "checklist"} & set(grade.schema_for(c)["properties"])
     raw = answer((c.questions[0].points,) * 3)
     raw["annotations"] = []
     g = grade.parse_answer(json.dumps(raw), c, 1)
@@ -113,6 +115,10 @@ def test_facts_follow_the_hebrew_only_while_the_sheet_is_drawn():
         assert rtl.segments("נימוק ש-f'(x)>0: sin x≤1")[1:] == [("f'(x)>0", True), (": ", False), ("sin x≤1", True)]
         assert ("{x: x>0, x<1}", True) in rtl.segments("בקבוצה {x: x>0, x<1} כאן")
         assert ("x₁, x₂, x₃", True) in rtl.segments("מי אלו x₁, x₂, x₃?")
+        # a quote around a Hebrew sentence that ends in math closes the sentence; around math alone it stays with it
+        assert rtl.segments('"רציפות ב-x=1" ו"שוויון"') == [('"רציפות ב-', False), ("x=1", True), ('" ו"שוויון"', False)]
+        assert rtl.segments('כתבו "x=1 כאן"')[:2] == [('כתבו "', False), ("x=1", True)]
+        assert ('"0/0"', True) in rtl.segments('הצורה היא "0/0".')
     assert rtl.segments(text) == before
 
 
@@ -129,6 +135,65 @@ def test_boxes_in_pixels_come_back_in_thousandths():
     raw = {"questions": [], "annotations": [{"page": 1, "x0": 600, "y0": 1500, "x1": 1200, "y1": 1560}]}
     a = json.loads(calculus.in_thousandths(json.dumps(raw), [PageImage(1, b"", 1200, 1600, None)]))["annotations"][0]
     assert a["x1"] == 1000 and a["y0"] == pytest.approx(937.5)
+
+
+def test_the_checklist_is_closed_before_a_work_is_finished(ctx):
+    """Every row of the rubric is looked at: a row that was skipped, and one that applies with no note, are asked about once
+    more; what is still open goes to a person."""
+    good, skipped, bare = answer(), answer(), answer()
+    skipped["checklist"] = skipped["checklist"][1:]
+    bare["checklist"][0] = "98ז.1|כן|אין כלל שרשרת"
+    dump = lambda a: json.dumps(a, ensure_ascii=False)  # noqa: E731
+    assert checklist.gaps(dump(good), ctx) == ([], [])
+    assert checklist.gaps(dump(skipped), ctx) == (["98ז.1"], []) and checklist.gaps(dump(bare), ctx) == ([], ["98ז.1"])
+    left_out = answer()
+    left_out["questions"][0]["submitted"], left_out["checklist"] = False, left_out["checklist"][1:]
+    assert checklist.gaps(dump(left_out), ctx) == ([], [])   # a section that was not handed in has no rows to check
+
+    for first in (skipped, bare):   # the second request returns only what it adds
+        asked = []
+        said = iter([dump(first), dump({"checklist": ["98ז.1|לא|הנגזרת נכונה"], "annotations": [], "sections": []})])
+        g, _ = grade.grade_one(work(), ctx, lambda r: (asked.append(r), next(said))[1], "m")
+        assert len(asked) == 2 and "98ז.1" in asked[1]["messages"][0]["content"][-1]["text"] and not g.review
+        assert set(asked[1]["output_config"]["format"]["schema"]["properties"]) == {"checklist", "annotations", "sections"}
+    note = {**good["annotations"][0], **box(60), "part": "98ז", "row": "98ז.1", "text": "חסר: כלל השרשרת."}
+    said = iter([dump(bare), dump({"checklist": [], "annotations": [note], "sections": [{"label": "98ז", "points": 0.5, "comment": "חסר כלל"}]})])
+    g, _ = grade.grade_one(work(), ctx, lambda r: next(said), "m")
+    assert g.points == [0.5, 0.5, 0] and any("כלל השרשרת" in m.text for m in g.marks) and not g.review
+    g, _ = grade.grade_one(work(), ctx, lambda r: dump(skipped), "m")
+    assert "98ז.1" in g.review
+    asked = []
+    grade.grade_one(work(), ctx, lambda r: (asked.append(r), dump(good))[1], "m")
+    assert len(asked) == 1   # a closed list costs nothing more
+
+
+def test_a_general_row_is_closed_in_every_section_it_names():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| N.8 | סימון שגוי | הערה | נוסח | תיאור |")
+    note = lambda part: {"row": "N.8", "part": part}
+    data = {"questions": [{"label": q} for q in ("112ב", "116", "121")], "annotations": [note("121")],
+            "checklist": ["N.8|כן|112ב f'(x) עולה; 121 [x₃,x₄]"]}
+    assert checklist.gaps(json.dumps(data), ctx) == ([], ["N.8 ב-112ב"])
+    data["annotations"].append(note("112ב"))
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+    for said in ("121 [x₃,x₄] (116 ב-K.5)", "121 [x₃,x₄]; ב-116 לא, K.5 כבר אומרת"):   # said by another row's note there
+        assert checklist.gaps(json.dumps({**data, "checklist": ["N.8|כן|" + said]}), ctx) == ([], [])
+
+
+@pytest.mark.parametrize("line, open_", [
+    ("98טו.8|לא|שני הכללים", True), ("98טו.8|לא|שרשרת: אין; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: ; מכפלה: x'·y", True),
+    ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: f'(x)=10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True),
+    ("98טו.8|לא|שרשרת: e^u·(ln(sin x)·cos x)'; מכפלה: כלל המכפלה", False),
+    ("98טו.8|לא|שרשרת: המילה מעל החץ; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: המילה שרשרת מעל החץ; מכפלה: x'·y+x·y'", True),
+    ("98טו.8|לא|שרשרת: שרשרת, לא תזכורת; מכפלה: x'·y+x·y'", False), ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
+def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| 98טו.7 | אף כלל | חסר | נוסח | ת |\n| 98טו.8 | רק אחד | חסר | נוסח | ת |")
+    data = {"questions": [{"label": "98טו"}], "annotations": [{"row": "98טו.8", "part": "98טו"}], "checklist": ["98טו.7|לא|", line]}
+    assert checklist.gaps(json.dumps(data), ctx) == (["98טו.8"] if open_ else [], [])
+    data["checklist"][0] = "98טו.7|כן|אין כלל"
+    data["annotations"].append({"row": "98טו.7", "part": "98טו"})
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
 
 
 def photo_pages(*sizes):
@@ -213,3 +278,56 @@ def test_a_box_is_not_drawn_through_the_lines_above_and_below_it():
         assert tidy.y0 < 142 and tidy.y1 > 152   # the line itself is still inside
         clean = pymupdf.Rect(50, 60, 500, 230)
         assert calculus._off_the_writing(clean, ink, page.rect) == clean
+
+
+def test_a_photo_made_smaller_is_not_ink_lost(tmp_path):
+    """0045, 30.12: the pages of a photographed work are drawn as wide as A4, and the guard counted fewer dark pixels."""
+    from grading.factory import safety
+    lines = lambda n: [(200, 300 + 90 * i, "f(x) = sin(x) cos(x) + 3 = 0") for i in range(n)]
+    def pdf(rows, name):
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=2030, height=2821)
+            for x, y, t in rows:
+                page.insert_text((x, y), t, fontsize=70)
+            pix = page.get_pixmap()
+        with pymupdf.open() as doc:
+            doc.new_page(width=2030, height=2821).insert_image(pymupdf.Rect(0, 0, 2030, 2821), pixmap=pix)
+            (tmp_path / name).mkdir(); (tmp_path / name / "00.pdf").write_bytes(doc.tobytes())
+        return tmp_path / name
+    whole, half = pdf(lines(24), "whole"), pdf(lines(6), "half")
+    work = {"questions": [], "grade": None}
+    for sent, lost in ((whole, False), (half, True)):
+        small = tmp_path / f"{sent.name}.pdf"
+        small.write_bytes(calculus._even_pages((sent / "00.pdf").read_bytes()))
+        with pymupdf.open(small) as doc:
+            assert round(doc[0].rect.width) == 595
+        assert bool(safety.ink_findings(safety.student_pages(whole), small, work)) is lost
+
+
+def test_lhopital_is_one_note_and_not_two():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| 135ג.6 | צורה | חסר | נ | ת |\n| 135ג.7 | גזירות | חסר | נ | ת |")
+    data = {"questions": [{"label": "135ג"}], "checklist": ["135ג.6|כן|רק 0/0", "135ג.7|כן|אין גזירות"],
+            "annotations": [{"row": "135ג.6", "part": "135ג", "text": "חסר: למה הצורה \"0/0\", ותנאי לופיטל."}]}
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+    data["annotations"][0]["text"] = "חסר: למה הצורה \"0/0\"."
+    assert checklist.gaps(json.dumps(data), ctx) == ([], ["135ג.7"])
+    data["annotations"][0]["row"] = "135ג.6, 135ג.7"   # one note with both rows
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+
+
+def test_what_is_read_over_is_quoted():
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| K.6 | העתקה | טעות | נ | ת |\n| N.8 | סימון | הערה | נ | ת |")
+    lines = {"K.6": "לא|", "N.8": "לא|", "בדיקה.1": "לא|תקין: 109 ברציפות: 3·1³, לפני הגזירה: 3x³/(x−2)²", "בדיקה.2": "לא|תקין: 112ב לפני המילה: f עולה",
+             "בדיקה.3": "לא|תקין: 112ב", "בדיקה.4": "לא|"}
+    def open_rows(notes=(), **changed):
+        data = {"questions": [{"label": q} for q in ("109", "112ב", "116")], "annotations": [{"row": r, "part": q} for r, q in notes],
+                "checklist": [f"{k}|{v}" for k, v in {**lines, **{k.replace("_", "."): v for k, v in changed.items()}}.items()]}
+        return checklist.gaps(json.dumps(data), ctx)
+    assert open_rows() == ([], [])
+    assert open_rows(בדיקה_1="לא|הכול תקין") == (["בדיקה.1"], [])   # 109 was not quoted
+    assert open_rows(בדיקה_1="לא|תקין: 109 3x³/(x−2)²") == (["בדיקה.1"], [])   # only the question's own line was
+    assert open_rows(בדיקה_2="לא|112ב לפני המילה: f'(x) יורדת, f'(x) עולה") == (["בדיקה.2"], [])   # quoted, and not seen
+    assert open_rows(בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], ["בדיקה.2 ב-112ב"])
+    assert open_rows([("N.8", "112ב")], בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], [])

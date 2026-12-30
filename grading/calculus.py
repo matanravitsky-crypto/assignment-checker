@@ -19,6 +19,7 @@ from dataclasses import replace
 
 import pymupdf
 
+from . import checklist
 from . import options as _options
 from . import rtl
 from .grade import (GREEN, MAX_BYTES, NOTE_EDGE, NOTE_SIZE, ORANGE, RED, TINY_SIDE, Context, Graded, Ink, Mark, PageImage,
@@ -44,7 +45,7 @@ def schema(out: dict) -> dict:
     one["required"] = [*one["required"], "answer"]
     out["properties"]["printed"] = {"type": "boolean"}
     out["required"] = [*out["required"], "printed"]
-    return out
+    return checklist.schema(out)
 
 
 def recommendation(g: Graded) -> str:
