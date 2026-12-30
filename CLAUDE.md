@@ -474,7 +474,7 @@ CLI: `python -m moodle send <id> [--dry-run] [--yes]` (files only) and `send-gra
   sites says "לחדש עד 26.1"; signed out, it says "לחיצה מחברת". One click there opens Claude's page, the person presses
   Authorize, and it holds for 30 more days. A person may instead put a year-long key of their own
   (`claude setup-token`) in their own `.env` as `CLAUDE_CODE_OAUTH_TOKEN`: the grading then works also when the sign-in
-  ended. Claude in Chrome refuses that key, so its runs never see it (`claude_code.login_env`). The site never asks for
+  ended, and the site stops reminding them to renew. Claude in Chrome refuses that key, so its runs never see it (`claude_code.login_env`). The site never asks for
   that key, shows it or saves it: Anthropic's terms forbid an app to collect or store people's Claude sign-ins.
 - **The run's folder.** Each upload run starts in a fresh temp folder outside OneDrive (`tempfile.mkdtemp`) that holds
   only a copy of the ZIP, checked against the batch's sha256. That folder is the run's working folder and its only

@@ -100,6 +100,11 @@ def test_a_sign_in_that_ends_soon_can_be_renewed_and_a_fresh_one_is_left_alone(m
 def test_the_site_hears_the_day_only_when_it_is_close(monkeypatch):
     monkeypatch.setattr(actions, "quick_status", lambda: {"logged_in": True, "ends": iso(days=4)})
     assert actions.claude_ends_soon() == (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    for key in (claude_code.YEAR_KEY, "ANTHROPIC_API_KEY"):  # a key of their own: nothing to renew, so no reminder
+        with monkeypatch.context() as m:
+            m.setattr(claude_driver, "find_claude", lambda: "claude")
+            m.setenv(key, "a-key")
+            assert actions.claude_ends_soon() is None
     monkeypatch.setattr(actions, "quick_status", lambda: {"logged_in": True, "ends": iso(days=25)})
     assert actions.claude_ends_soon() is None
     monkeypatch.setattr(actions, "quick_status", lambda: None)  # not known yet

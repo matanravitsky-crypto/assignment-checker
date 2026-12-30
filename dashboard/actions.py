@@ -1674,8 +1674,9 @@ def _year_key() -> bool:
 
 
 def claude_ends_soon() -> str | None:
-    """היום (ISO) שבו ההתחברות ל-Claude עומדת להיגמר, כשהוא קרוב (claude_code.ends_soon). בלי לחכות לבדיקה."""
-    return claude_code.ends_soon(quick_status())
+    """היום (ISO) שבו ההתחברות ל-Claude עומדת להיגמר, כשהוא קרוב (claude_code.ends_soon). בלי לחכות לבדיקה.
+    למי שיש מפתח משלו (שנתי או API) אין מה להזכיר: הבדיקה לא תלויה בהתחברות."""
+    return None if cfg.claude_key() or _year_key() else claude_code.ends_soon(quick_status())
 
 
 def grading_via() -> str | None:
