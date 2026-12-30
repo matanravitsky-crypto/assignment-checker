@@ -62,7 +62,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, schema, settings
 
-from . import course_rules, damaged, inflate, mathtext, rescue
+from . import calculus_rules, course_rules, damaged, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -192,6 +192,9 @@ class Context:
     # points, a wrong line and the right answer of one part get a ✗ and a ✓ of their own (right_lines), and Claude gets
     # course_rules.COMMENTS_ONLY with its rules. Every other mode is asked exactly as before
     feedback_only: bool = False
+    # the instructions of an assignment graded by a text of its own (calculus_rules.SHEETS: Calculus 1, assignment 7), drawn
+    # by calculus.py. Empty for every other assignment, which is asked and drawn exactly as before
+    sheet: str = ""
 
 
 def require_rubric(ctx: Context) -> None:
@@ -432,7 +435,10 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
             no_rubric = f"במחוון אין ניקוד ל{', '.join(unset)}. {RUBRIC_RULE}"
     if pedagogy:
         rubric_text = "\n\n".join(t for t in (rubric_text, "חומר הבדיקה של המטלה (מחוון, פתרונות ודרכי פתרון):\n\n" + pedagogy) if t)
-    if rubric_text:
+    course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
+    comments_only, levels = grades.feedback_only(d, course), ""
+    sheet = calculus_rules.SHEETS.get(str(d.get("id") or ""), "") if comments_only else ""
+    if rubric_text and not sheet:   # a sheet's rubric has general rules of its own; the shared ones speak of points
         rubric_text = with_universal_rules(rubric_text)
     key = official_key(assignment_dir)
     if key:
@@ -443,19 +449,23 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         no_rubric = f"במכוון אין ניקוד ל{', '.join(unset)}: מזינים אותו באתר, בלשונית \"מחוון והנחיות לבדיקה\". {RUBRIC_RULE}" if unset else ""
     solution = assignment_dir / SOLUTION
     try:
-        opts = _options.read(d)
+        own = d.get("grading_options") if isinstance(d.get("grading_options"), dict) else {}
+        opts = _options.read({**d, "grading_options": {**calculus_rules.OPTIONS, **own}} if sheet else d)
     except _options.BadOptions as e:  # שגיאת כתיב לא בודקת מטלה שלמה לפי ברירת המחדל
         raise GradingError(f"ב-{paths.INFO} יש אפשרות בדיקה שגויה, ולכן לא בדקתי: {e}") from e
-    course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
-    comments_only, levels = grades.feedback_only(d, course), ""
     if comments_only:
-        opts = {**opts, "manual_review": "unreadable"}  # a doubt in points nobody sees is not a reason to call a person
+        if not sheet:   # of a sheet the doubt is between ✓, half a ✓ and ✗, which the student does see
+            opts = {**opts, "manual_review": "unreadable"}  # a doubt in points nobody sees is not a reason to call a person
         if no_rubric:  # no points for every question: expected here. Every question gets the same hidden scale
             no_rubric = "" if key else _comments_rubric_missing(d, files, qs)
             if not no_rubric:  # refused: the questions stay as they were read
                 for q in qs:
                     q.points = course_rules.LEVEL_POINTS
                 levels = course_rules.LEVELS
+        if sheet and not no_rubric:   # its instructions speak of 1, 0.5 and 0
+            levels = ""
+            for q in qs:
+                q.points = 1
     return Context(
         title=d.get("title") or assignment_dir.name, course=d.get("course_title") or assignment_dir.parent.name,
         questions=qs, max_grade=max_grade,
@@ -465,7 +475,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
                                if t and t.strip()),
         solution=solution.read_bytes() if send_solution and solution.is_file() else None, official_key=key,
         no_rubric=no_rubric, policy=grades.course_policy(d, course), options=opts,
-        feedback_only=comments_only,
+        feedback_only=comments_only, sheet=sheet,
     )
 
 
@@ -552,6 +562,8 @@ def system_for(ctx: "Context | None" = None) -> str:
     """The grading rules for this assignment: SYSTEM, with the sentences its grading_options replace (options.py)."""
     if ctx is None:
         return SYSTEM
+    if ctx.sheet:
+        return ctx.sheet
     rules = SYSTEM if _options.is_default(ctx.options) else _options.fill(_SYSTEM_TEMPLATE, ctx.options)
     return rules + "\n" + course_rules.COMMENTS_ONLY if ctx.feedback_only else rules
 
@@ -564,6 +576,9 @@ def schema_for(ctx: "Context | None" = None) -> dict:
     if ctx.feedback_only:   # the right line that gets a ✓ of its own (course_rules.COMMENTS_ONLY)
         out = {**out, "properties": {**out["properties"], "right_lines": RIGHT_LINES},
                "required": [*out["required"], "right_lines"]}
+    if ctx.sheet:
+        from . import calculus
+        out = calculus.schema(out)
     return out
 
 
@@ -793,6 +808,8 @@ class Graded:
     margins: dict = field(default_factory=dict)  # page -> the share of the marked page's width the work takes (a margin was added on its right for the notes)
     release: list[str] = field(default_factory=list)         # הצ'קליסט לפני שחרור (options.release_check): מה תוקן ומה נשאר
     blocked: list[str] = field(default_factory=list)         # מה שהצ'קליסט לא הצליח לתקן: העבודה לא יוצאת (9.12)
+    answers: list[Mark] = field(default_factory=list)        # ctx.sheet: the final answer of each question (page 0 = none), where its sign is drawn
+    printed: bool = False                                    # ctx.sheet: the solution itself is typed, not a photo of one
     right_lines: list = field(default_factory=list)   # "רק הערות": the right answer of a part with a mistake on the way (Mark)
 
 
@@ -819,6 +836,9 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise GradingError("התשובה של Claude לא הייתה בפורמט הנכון. כדאי לנסות שוב.") from e
+    if ctx.sheet:
+        from . import calculus
+        calculus._drawable_answer(data)
     got = _answers_by_label(data, ctx)
     review = str(data.get("review_reason") or "").strip()
     kind = str(data.get("review_kind") or "").strip()
@@ -861,7 +881,7 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
             lost.append(f"עמוד {page} (אין עמוד כזה): {text}")
             continue
         # « ... / ... » בהערה קבועה של המחוון = שתי שורות ("שגוי: ... / נכון: ...")
-        mark = _box(a, pages, plain(text).replace(" / ", "\n"))
+        mark = _box(a, pages, calculus.two_lines(plain(text)) if ctx.sheet else plain(text).replace(" / ", "\n"))
         if mark is not None:
             mark.part = part_label(a.get("part"), [q.label for q in ctx.questions])
             mark.deduct = max(_num(a.get("deduct")), 0.0)
@@ -891,10 +911,14 @@ def parse_answer(text: str, ctx: Context, pages: int) -> Graded:
     g = Graded(points, [plain(c) for c in comments], compute_grade(points, ctx), plain(str(data.get("feedback") or "").strip()),
                marks, review.strip(), mistakes, unsure, kind, places, lost, firsts, submitted, data.get("typed") is True)
     g.right_lines = right
+    if ctx.sheet:
+        g.answers = calculus.read_answers(ctx, got, pages)
+        g.printed = data.get("printed") is True
+        g.typed = g.typed or g.printed
     if ctx.options["typed_rule"] == "not_written" and g.typed:  # G.12 (3.12.2026): a solution the student did not write
-        set_not_graded(g, ctx, _options.NOT_GRADED_TYPED)
+        set_not_graded(g, ctx, _options.NOT_GRADED_TYPED if not ctx.sheet else calculus.PRINTED if g.printed else calculus.NOT_WRITTEN)
     elif ctx.options["typed_rule"] == "not_written" and data.get("pasted") is True:
-        g.pasted_note = _options.PASTED_NOTE
+        g.pasted_note = calculus.PASTED if ctx.sheet else _options.PASTED_NOTE
     if ctx.options["technical_note"]:
         g.technical_note = plain(" ".join(str(data.get("technical_note") or "").split()))
         if data.get("not_graded") is True and not g.not_graded:
@@ -1168,7 +1192,7 @@ def once_per_work(g: Graded, ctx: Context) -> None:
     for m in sorted(g.marks, key=lambda m: (order.get(m.part, len(order)), m.page, m.y0)):
         if not m.text or m.deduct:
             continue
-        key = _same_note(m.text)
+        key = (m.part + "|" if ctx.sheet else "") + _same_note(m.text)   # a sheet's rubric: once in every section
         if key in seen:
             g.marks.remove(m)
         seen.add(key)
@@ -1270,7 +1294,7 @@ def set_not_graded(g: Graded, ctx: Context, why: str) -> None:
     g.grade, g.feedback, g.marks, g.lost = None if ctx.feedback_only else 0, "", [], []
     g.places = [Mark(0, 0, 0, 0, 0, q.label) for q in ctx.questions]
     g.firsts = [""] * n
-    g.right_lines = []
+    g.right_lines, g.answers = [], []
     if g.review_kind == "uncertain":  # a doubt in points that are no longer given
         g.review, g.review_kind = "", ""
     g.not_graded = why
@@ -1480,7 +1504,7 @@ def canonical_tag(tag: str, rows: tuple[str, ...]) -> str:
     return t
 
 
-_ID = r"[A-Zא-ת]\.\d+[א-ת]?|\d+[א-ת]?['׳]?\.\d+[א-ת]?"  # "H.11", "G.6", "מ.1" | "9א.1", "10.7", "9א.3א"
+_ID = r"[A-Zא-ת]\.\d+[א-ת]?|\d+[א-ת]{0,2}['׳]?\.\d+[א-ת]?"  # "H.11", "G.6", "מ.1" | "9א.1", "10.7", "9א.3א", "98טו.1"
 _ID_CELL = re.compile(rf"^(?:{_ID})$")
 _ID_RULE = re.compile(rf"\*\*\[({_ID})\]\s*([^*]*?)\s*:?\*\*")
 _ID_HEADERS = ("מזהה", "row_id", "id")
@@ -2335,7 +2359,10 @@ def _write(page: pymupdf.Page, rect: pymupdf.Rect, note: _Note, archive, backdro
 
 def _summary_page(doc: pymupdf.Document, g: Graded, ctx: Context, archive, extra: list[str] | None = None) -> None:
     """עמוד ראשון חדש: הציון בטבעת, מפת השאלות (ירוק/כתום/אדום) ורק מה שירד, עם ההערה (grading/summary.py)."""
-    from .summary import summary_page
+    if ctx.sheet:
+        from .calculus import summary_page
+    else:
+        from .summary import summary_page
     summary_page(doc, g, ctx, archive, extra)
 
 
@@ -2887,6 +2914,9 @@ def mark_pdf(pdf: bytes, g: Graded, ctx: Context, max_bytes: int = MAX_BYTES) ->
     A page where a note could only cover the student's writing gets a white margin on its right first (the team,
     2026-12-08: "we are staff, and they take our notes very seriously"): the work itself is unchanged, the notes go
     beside it. g's boxes stay in thousandths of the page itself; g.margins says which pages got a margin."""
+    if ctx.sheet:
+        from . import calculus
+        return calculus.mark_pdf(pdf, g, ctx, max_bytes)
     archive = _archive()
     crowded = _crowded(pdf, g, ctx, archive)
     shares: dict[int, float] = {}
@@ -3011,6 +3041,9 @@ def graded_notes(g: Graded, model: str, via: str = "", fingerprint: str = "") ->
             "places": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.places],
             **({"right_lines": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "part": m.part}
                                 for m in g.right_lines]} if g.right_lines else {}),
+            **({"answers": [{"page": m.page, "x0": m.x0, "y0": m.y0, "x1": m.x1, "y1": m.y1, "text": m.text} for m in g.answers]}
+               if g.answers else {}),
+            **({"printed": True} if g.printed else {}),
             "firsts": g.firsts, "submitted": g.submitted, "typed": g.typed,
             "course_grade": g.course, "course_why": g.course_why, "model": model, "graded_at": _now(),
             **({"technical_note": g.technical_note} if g.technical_note else {}),
@@ -3310,6 +3343,8 @@ def zoom_marks(pdf: bytes, g: Graded, ask: Ask) -> None:
     moved, g.places = locate.relocate_all(pdf, asked, g.places, g.firsts, ask, Mark)
     g.marks = moved[:n]
     g.right_lines = [replace(old, x0=m.x0, y0=m.y0, x1=m.x1, y1=m.y1) for old, m in zip(g.right_lines, moved[n:])]
+    if g.answers:
+        g.answers = locate.relocate_answers(pdf, g.answers, ask, Mark)
 
 
 def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, names: list[str] | None = None,
@@ -3327,6 +3362,9 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     raw = ask(build_request(ctx, images, model))
     if whole:
         raw = whole_answer(raw, ctx, images, ask, model)
+    if ctx.sheet:
+        from . import calculus
+        raw = calculus.in_thousandths(raw, images)
     raw = synced_answer(raw, ctx, images, ask, model)
     raw = zoomed_answer(raw, pdf, ctx, images, ask, model)
     g = parse_answer(raw, ctx, len(images))
@@ -3339,6 +3377,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     g.marks = marks_to_page(g.marks, images)
     g.places = marks_to_page(g.places, images)
     g.right_lines = marks_to_page(g.right_lines, images)
+    g.answers = marks_to_page(g.answers, images)
     if locate_ask is not None and not g.not_graded:
         zoom_marks(pdf, g, locate_ask)
     scrub_graded(g, names or [])
@@ -3349,6 +3388,8 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     clean_text(g, ctx)
     # ניכוי על צעד שחסר ואין לו סימון: סימון "חסר" בכותרת הסעיף, גם כשהסימון של הבודק לא נמצא לו מקום בציור
     marked = draw_marked(pdf, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
+    if ctx.sheet:
+        calculus.ask_person(g, ctx)
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
 
@@ -3398,6 +3439,9 @@ def _release_findings(files: list[Path], marked: bytes, g: Graded, ctx: Context,
     # note that reads like AI) is written in the work's notes like any other line left
     failed.update({x["id"]: [f for f in x["findings"] if f["severity"] >= 2]
                    for x in res.get("final", []) if not x["ok"] and x["findings"]})
+    if ctx.sheet:
+        from . import calculus
+        failed = calculus.findings(g, failed)
     return blocked, failed
 
 
@@ -3521,7 +3565,7 @@ def release_check(files: list[Path], pdf: bytes, marked: bytes, g: Graded, ctx: 
             marked = mark_pdf(pdf, g, ctx)
             g.release += ["תוקן: " + "; ".join(done)]
             blocked, failed = _release_findings(files, marked, g, ctx, reference)
-    if any(k in failed for k in LAST_RESORT):
+    if not ctx.sheet and any(k in failed for k in LAST_RESORT):   # a sheet has a margin with room for every note
         moved = _last_resort(g, failed)
         if moved:
             marked = mark_pdf(pdf, g, ctx)
