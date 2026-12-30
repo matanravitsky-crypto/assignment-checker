@@ -61,14 +61,14 @@ function basisHTML(A) {
   const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
   const rubricText = A.noRubric ? `אין: ${esc(A.noRubric)}`
     : NM.pointsOnly(A) ? `${rubric.length} שאלות, ${total} נקודות · ${esc(NM.POINTS_ONLY)}`
-    : rubric.length ? `${bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}${rf.approved ? " · אושר" : ""}` : "הניקוד מהמכוון של המרצה";
+    : rubric.length ? `${bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}${rf.approved ? " · אושר" : ""}` : "הניקוד ממכוון המרצה";
   const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
-    key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המחוון" : "לא הועלה";
+    key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המכוון" : "לא הועלה";
   const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}`
     : esc(NM.settingsLine(cs.data) + (feedbackOnlyOf(A) ? " · רק הערות, בלי ציון" : ""));
   return panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv basis">
-      <div><dt>המחוון</dt><dd>${rubricText}</dd></div>
-      <div><dt>המכוון של המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">${key ? "לשנות" : "להעלות"}</a></dd></div>
+      <div><dt>המכוון</dt><dd>${rubricText}</dd></div>
+      <div><dt>מכוון המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">${key ? "לשנות" : "להעלות"}</a></dd></div>
       <div><dt>הגדרות הקורס</dt><dd><span class="cs-line">${csText}</span> · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
       <div><dt>ההנחיות לבדיקה</dt><dd>${saved.instr != null ? `${plural(lines, "שורה אחת", "שורות")}, כמו שנשמרו בדפדפן הזה` : `ברירת המחדל (${plural(lines, "שורה אחת", "שורות")})`} · <a class="link" href="#rubric">לשנות</a></dd></div>
       <div><dt>Claude</dt><dd><span dir="ltr">${esc(body.model)}</span> · ${esc(body.parallel)} במקביל${body.sendSolution === false ? "" : " · עם הפתרון הרשמי"}</dd></div>
@@ -93,8 +93,8 @@ function gradeView() {
   const otherA = other && asgOf(G.job.course, G.job.assignment);
   const notes = [
     denyBanner(no),
-    A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מחוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
-    NM.pointsOnly(A) && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>${esc(NM.POINTS_ONLY)}</b> אפשר לבדוק, אבל הבדיקה תחליט לבד כמה כל טעות מורידה. עדיף קודם לבנות מחוון.</div><a class="btn secondary small" href="#rubric">לעמוד המחוון</a></div>` : "",
+    A.noRubric && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>אין מכוון, ולכן אי אפשר לבדוק.</b> ${esc(A.noRubric)}</div><a class="btn secondary small" href="#rubric">לעמוד המכוון</a></div>` : "",
+    NM.pointsOnly(A) && I.toGrade ? `<div class="banner warn">${ICON.warn}<div><b>${esc(NM.POINTS_ONLY)}</b> אפשר לבדוק, אבל הבדיקה תחליט לבד כמה כל טעות מורידה. עדיף קודם לבנות מכוון.</div><a class="btn secondary small" href="#rubric">לעמוד המכוון</a></div>` : "",
     other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו בדיקה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר לבדוק כאן כשהיא תסתיים.</div></div>` : "",
     // what the server answered when "בדוק" did not start (its NO_KEY has lines), or the same text before any click
     G.error && G.error.aid === A.id ? `<div class="banner warn" role="alert">${ICON.warn}<div class="pre-line">${ltrHTML(G.error.text)}</div><button class="icon-act" data-act="grade-error-close" aria-label="סגירה">${ICON.close}</button></div>`
@@ -104,7 +104,7 @@ function gradeView() {
   // after a run (here or on another computer): what was graded so far, of all the works pulled
   const ran = n.graded > 0;
   const steps = [
-    ["קריאת המחוון, המכוון וההגדרות", job ? "done" : ran ? "done" : "pending"],
+    ["קריאת המכוון, מכוון המרצה וההגדרות", job ? "done" : ran ? "done" : "pending"],
     ["בדיקת העבודות ב-Claude", job ? "running" : ran ? "done" : "pending", job ? `${p.done} מתוך ${p.total}` : ran && I.toGrade ? `נבדקו ${n.graded} מתוך ${n.pulled}` : ""],
     ["סימון ההערות על ה-PDF", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
     [NM.noGrade(A) ? "שמירת ההערות" : "שמירת הציונים", job ? (p.done ? "running" : "pending") : ran ? "done" : "pending", job && p.done ? "לכל עבודה שנבדקה" : ""],
@@ -117,7 +117,7 @@ function gradeView() {
         <div class="send-bar" role="progressbar" aria-label="התקדמות הבדיקה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><i style="width:${p.pct}%"></i></div>
         <p class="hint">${left ? "" : `בדרך כלל 1–4 דקות לעבודה${p.total > 1 ? ": הראשונה נבדקת לבד, והשאר אחריה כמה ביחד" : ""}. `}הבדיקה רצה במחשב הזה ברקע: אפשר לעבור לעמוד אחר. "עצור" לא שולח עוד עבודות ל-Claude; מה שכבר נשלח מסתיים ונשמר.</p>
       </div></section>` : "";
-  return `${heroHTML(3, stageTitle(A, "grade"), `כל עבודה נבדקת לפי המחוון, המכוון של המרצה והגדרות הקורס, ומקבלת ${NM.noGrade(A) ? "" : "ציון, "}הערה במקום של כל טעות ומשוב קצר${NM.noGrade(A) ? ", בלי ציון" : ""}. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.`, kind, side, "grade")}
+  return `${heroHTML(3, stageTitle(A, "grade"), `כל עבודה נבדקת לפי המכוון, מכוון המרצה והגדרות הקורס, ומקבלת ${NM.noGrade(A) ? "" : "ציון, "}הערה במקום של כל טעות ומשוב קצר${NM.noGrade(A) ? ", בלי ציון" : ""}. עבודה שהבדיקה מבקשת שאדם יסתכל בה מסומנת ⚑ בסקירה.`, kind, side, "grade")}
     <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}
     ${toReview ? `<div class="row-end">${toReview}</div>` : ""}
     ${runStepsHTML("שלבי הבדיקה", steps)}

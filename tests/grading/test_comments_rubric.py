@@ -43,7 +43,7 @@ def test_known_mistakes_in_the_details_are_a_rubric_too(tmp_path):
     assert grade.load_context(a).no_rubric == ""
 
 
-@pytest.mark.parametrize("md, why", [(None, "עוד אין מחוון הערות"), (TEMPLATE, "תבנית ריקה")])
+@pytest.mark.parametrize("md, why", [(None, "עוד אין מכוון הערות"), (TEMPLATE, "תבנית ריקה")])
 def test_with_no_real_rubric_grading_refuses_and_the_questions_keep_no_points(tmp_path, md, why):
     ctx = grade.load_context(assignment(tmp_path, md))
     assert why in ctx.no_rubric and course_rules.LEVELS not in ctx.instructions

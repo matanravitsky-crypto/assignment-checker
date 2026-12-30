@@ -14,7 +14,7 @@ test("firstGrade: the form shows for a work with no points per question, and onl
   assert.strictEqual(NM.firstGrade(A8, { ...S8, q: [20, 25] }), true);  // points that do not fit the rubric
   assert.strictEqual(NM.firstGrade(A8, { ...S8, q: [20, "x", 35] }), true);
   assert.strictEqual(NM.firstGrade(A8, S8), false);  // graded: notes are edited, as before
-  assert.strictEqual(NM.firstGrade({ ...A8, noRubric: "אין מחוון" }, FAILED), false);
+  assert.strictEqual(NM.firstGrade({ ...A8, noRubric: "אין מכוון" }, FAILED), false);
   assert.strictEqual(NM.firstGrade({ ...A8, rubric: [] }, FAILED), false);
   assert.strictEqual(NM.firstGrade(A8, { ...FAILED, status: "grading" }), false);
   assert.strictEqual(NM.firstGrade(null, FAILED), false);

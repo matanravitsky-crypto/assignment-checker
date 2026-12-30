@@ -229,7 +229,7 @@ def graded_pages_ink(graded_pdf: Path, n_student: int) -> list[int]:
     than the student handed in."""
     with pymupdf.open(graded_pdf) as doc:
         pages = list(doc)
-        summary = [i for i, p in enumerate(pages) if "לפי המחוון" in p.get_text()]
+        summary = [i for i, p in enumerate(pages) if re.search("לפי המ[חכ]וון", p.get_text())]
         skip = set(summary) if summary else ({0} if len(pages) == n_student + 1 else set())
         return [pen_ink(p) for i, p in enumerate(pages) if i not in skip]
 

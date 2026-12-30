@@ -7,7 +7,7 @@ import { S } from "./state.js";
 
 export const STAGES = [
   ["pull", "משיכת הגשות", "pull"],
-  ["rubric", "יצירת מחוון", "rubric"],
+  ["rubric", "יצירת מכוון", "rubric"],
   ["grade", "בדיקה וציון", "grade"],
   ["review", "סקירה והעלאה למודל", "review"],
 ];

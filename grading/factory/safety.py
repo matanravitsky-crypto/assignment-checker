@@ -236,7 +236,7 @@ def graded_pages_ink(graded_pdf: Path, n_student: int, heights: list[float] | No
     than the student handed in. `heights`: of the student's pages, when there is one for each page here (pen_ink)."""
     with pymupdf.open(graded_pdf) as doc:
         pages = list(doc)
-        summary = [i for i, p in enumerate(pages) if "לפי המחוון" in p.get_text()]
+        summary = [i for i, p in enumerate(pages) if re.search("לפי המ[חכ]וון", p.get_text())]
         skip = set(summary) if summary else ({0} if len(pages) == n_student + 1 else set())
         work = [p for i, p in enumerate(pages) if i not in skip]
         same = heights if heights and len(heights) == len(work) else [0] * len(work)

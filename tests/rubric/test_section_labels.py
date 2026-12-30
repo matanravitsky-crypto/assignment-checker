@@ -203,14 +203,14 @@ def test_a_section_with_no_label_in_the_details_only_warns(la1):
     r["questions"][1]["points"] += 5
     r["max_grade"] += 5
     assert pdf.problems(r) == []
-    line = f"סעיף ד של {N11} במחוון ואין לו שאלה בפרטי המטלה"
+    line = f"סעיף ד של {N11} במכוון ואין לו שאלה בפרטי המטלה"
     assert edit.check_table(la1, r) == ([], [line])
     assert edit.coverage(la1, r) == [line]
 
 
 def test_a_label_no_section_covers_only_warns(assignment):
     _write_details(assignment, {**LA1_NOW, "12א": 6})                                 # the details ask 12א; the table has no 12
-    line = "12א בפרטי המטלה ואין לו סעיף במחוון"
+    line = "12א בפרטי המטלה ואין לו סעיף במכוון"
     assert edit.check_table(assignment, la1_rubric()) == ([], [line])
     assert edit.coverage(assignment, la1_rubric()) == [line]
 
@@ -219,7 +219,7 @@ def test_two_questions_matching_one_label_block_and_rubric_points_takes_the_firs
     other = {"n": "מטריצות 8", "points": 5, "sections": [_section("א", 5)]}           # "8א" is the tail of both
     r = with_question(la1_rubric(), other)
     blocking, _ = edit.check_table(la1, r)
-    assert blocking == [f"8א מתאים ליותר משאלה אחת במחוון ({N8}, מטריצות 8)"]
+    assert blocking == [f"8א מתאים ליותר משאלה אחת במכוון ({N8}, מטריצות 8)"]
     assert deliver.rubric_points(r, LA1)["8א"] == 7                                    # the first question's section, not 5
     assert edit.check_table(la1, la1_rubric({"8א": 6, "8ב": 9}))[0] == []              # one question per label: nothing blocks
 

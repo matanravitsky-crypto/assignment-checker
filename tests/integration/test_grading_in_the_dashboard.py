@@ -203,7 +203,7 @@ def test_without_a_rubric_there_are_no_grades(root, server):
     a = asg(root)
     save_details(a, {**a.details(), "rubric": None})
     ctx = grading.load_context(a.dir)
-    assert [q.points for q in ctx.questions] == [0] * 5 and "אין מחוון" in ctx.no_rubric
+    assert [q.points for q in ctx.questions] == [0] * 5 and "אין מכוון" in ctx.no_rubric
     fake = FakeClaude()
     with pytest.raises(grading.NoRubric):
         grading.grade_assignment(a.dir, ["0001"], ask=fake)
@@ -211,9 +211,9 @@ def test_without_a_rubric_there_are_no_grades(root, server):
     with pytest.raises(grading.NoRubric):
         grading.save_review(a.dir, "0001", [20] * 5, [], "", by="x")
     st, out = call(server, "POST", "/api/grade", {"course": COURSE, "assignment": HW})
-    assert st == 422 and out["noRubric"] and "אך ורק לפי המחוון" in out["error"]
+    assert st == 422 and out["noRubric"] and "אך ורק לפי המכוון" in out["error"]
     A = hw(actions.state(root))
-    assert "אין מחוון" in A["noRubric"] and [q["points"] for q in A["rubric"]] == [0] * 5
+    assert "אין מכוון" in A["noRubric"] and [q["points"] for q in A["rubric"]] == [0] * 5
 
 
 def test_a_usage_limit_stops_grading_and_fails_no_work(root):

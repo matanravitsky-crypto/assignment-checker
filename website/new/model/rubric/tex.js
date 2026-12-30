@@ -2,7 +2,7 @@
 
 // MiKTeX on this computer (GET api/new/tex: {found, checked, ok, message, install, check}; install and check are the views of
 // the two background jobs): the one line of the tex panel
-export const TEX_INSTALL_ASK = "להתקין MiKTeX במחשב הזה?\nההתקנה היא של התוכנה שבונה את ה-PDF של המחוון: בערך ג'יגה אחד, 5 עד 15 דקות. היא עשויה להתקין גם Python 3.12 ושתי חבילות של Python (pymupdf ו-pillow), ואפשר להמשיך לעבוד בינתיים.";
+export const TEX_INSTALL_ASK = "להתקין MiKTeX במחשב הזה?\nההתקנה היא של התוכנה שבונה את ה-PDF של המכוון: בערך ג'יגה אחד, 5 עד 15 דקות. היא עשויה להתקין גם Python 3.12 ושתי חבילות של Python (pymupdf ו-pillow), ואפשר להמשיך לעבוד בינתיים.";
 export const texBusy = (t) => !!(t && ((t.install && t.install.running) || (t.check && t.check.running)));
 export function texLine(t) {
   if (!t) return "";

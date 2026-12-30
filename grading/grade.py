@@ -114,8 +114,8 @@ class GradingError(Exception):
 
 
 # הכלל: מי שנותן ניקוד (Claude או מתרגל) נותן אותו רק לפי המחוון. בלי מחוון אין ציון
-RUBRIC_RULE = ("הניקוד ניתן אך ורק לפי המחוון של המטלה: לכל שאלה הניקוד שלה במחוון, ולא יותר. "
-               "המערכת לא מחלקת ניקוד בעצמה, ובלי מחוון אין ציונים.")
+RUBRIC_RULE = ("הניקוד ניתן אך ורק לפי המכוון של המטלה: לכל שאלה הניקוד שלה במכוון, ולא יותר. "
+               "המערכת לא מחלקת ניקוד בעצמה, ובלי מכוון אין ציונים.")
 
 
 class NoRubric(GradingError):
@@ -135,9 +135,9 @@ def _comments_rubric_missing(d: dict, files: list[Path], qs: list[Question]) -> 
                       or any(q.criteria or q.deductions for q in qs))
     texts = [pedagogy_text([f]) for f in files if re.search(r"rubric|מחוון", f.stem, re.I)]
     if any(_TEMPLATE.search(t) for t in texts):
-        return f"המחוון בתיקייה \"{paths.PEDAGOGY[1]}\" הוא עדיין תבנית ריקה. כשמחוון ההערות יהיה מוכן, שמים אותו במקומו."
+        return f"המכוון בתיקייה \"{paths.PEDAGOGY[1]}\" הוא עדיין תבנית ריקה. כשמכוון ההערות יהיה מוכן, שמים אותו במקומו."
     if not in_details and not texts:
-        return f"עוד אין מחוון הערות למטלה. כשהוא מוכן, שמים אותו בתיקייה \"{paths.PEDAGOGY[1]}\" (Rubric.md). לא צריך בו ניקוד."
+        return f"עוד אין מכוון הערות למטלה. כשהוא מוכן, שמים אותו בתיקייה \"{paths.PEDAGOGY[1]}\" (Rubric.md). לא צריך בו ניקוד."
     if not (isinstance(rubric, dict) and rubric.get("questions")) and not question_labels(d):
         return "חסרה רשימת השאלות של המטלה: ממלאים אותה ב\"פרטי המטלה\" בממשק החדש. לא צריך ניקוד."
     return ""
@@ -420,7 +420,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         rubric_text = str(rubric.get("notes") or "")
         unset = [q.label for q in qs if not q.points]
         if unset:
-            no_rubric = f"במחוון אין ניקוד ל{', '.join(unset)}. {RUBRIC_RULE}"
+            no_rubric = f"במכוון אין ניקוד ל{', '.join(unset)}. {RUBRIC_RULE}"
     else:
         # בלי rubric: הניקוד מטבלת המחוון שבתיקייה "פדגוגי". שאלה שאין לה שם ניקוד נשארת 0, ואין חלוקה שווה או אחרת
         labels = question_labels(d) or ["כל המטלה"]
@@ -430,9 +430,9 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
             rubric_text = rubric
         unset = [q.label for q in qs if not q.points]
         if len(unset) == len(qs):
-            no_rubric = f"למטלה אין מחוון (rubric ב-{paths.INFO}, או טבלת ניקוד בתיקייה \"{paths.PEDAGOGY[1]}\"). {RUBRIC_RULE}"
+            no_rubric = f"למטלה אין מכוון (rubric ב-{paths.INFO}, או טבלת ניקוד בתיקייה \"{paths.PEDAGOGY[1]}\"). {RUBRIC_RULE}"
         elif unset:
-            no_rubric = f"במחוון אין ניקוד ל{', '.join(unset)}. {RUBRIC_RULE}"
+            no_rubric = f"במכוון אין ניקוד ל{', '.join(unset)}. {RUBRIC_RULE}"
     if pedagogy:
         rubric_text = "\n\n".join(t for t in (rubric_text, "חומר הבדיקה של המטלה (מחוון, פתרונות ודרכי פתרון):\n\n" + pedagogy) if t)
     course = course_rules.settings_for(assignment_dir)  # once for the run: a skill package reads its frozen copy
@@ -446,7 +446,7 @@ def load_context(assignment_dir: Path, instructions: str = "", send_solution: bo
         for q in qs:
             q.points = key.points.get(q.label, q.points)
         unset = [q.label for q in qs if not q.points]
-        no_rubric = f"במכוון אין ניקוד ל{', '.join(unset)}: מזינים אותו באתר, בלשונית \"מחוון והנחיות לבדיקה\". {RUBRIC_RULE}" if unset else ""
+        no_rubric = f"במכוון המרצה אין ניקוד ל{', '.join(unset)}: מזינים אותו באתר, בלשונית \"מכוון והנחיות לבדיקה\". {RUBRIC_RULE}" if unset else ""
     solution = assignment_dir / SOLUTION
     try:
         own = d.get("grading_options") if isinstance(d.get("grading_options"), dict) else {}

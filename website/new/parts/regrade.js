@@ -57,7 +57,7 @@ export function regradeQueueHTML(A) {
     <span class="hint">עבודות שנכשלו או שמחכות לבדיקה ידנית, בבדיקה חדשה של Claude</span></div>`;
 }
 
-// "N עבודות לא מאושרות נבדקו במחוון קודם" (item 21, the grade page and the approved rubric): read again when the assignment changed
+// "N עבודות לא מאושרות נבדקו במכוון קודם" (item 21, the grade page and the approved rubric): read again when the assignment changed
 // (its sig). Reading never starts a grading: "לבדוק שוב" asks first (the works, the cost) and only its yes goes to regradeGo
 function loadStale(A) {
   if (mayNot("grade") || S.newApi === false) return;
@@ -77,7 +77,7 @@ export function stalePanelHTML(A) {
   loadStale(A);
   const T = S.stale;
   if (!T || T.aid !== A.id) return "";
-  if (T.error) return `<section class="panel stale-panel" role="alert"><div class="panel-body"><p class="send-line">${ICON.warn}<b>לא הצלחתי לבדוק אילו עבודות נבדקו במחוון קודם:</b> ${esc(T.error)}</p></div></section>`;
+  if (T.error) return `<section class="panel stale-panel" role="alert"><div class="panel-body"><p class="send-line">${ICON.warn}<b>לא הצלחתי לבדוק אילו עבודות נבדקו במכוון קודם:</b> ${esc(T.error)}</p></div></section>`;
   if (!T.data) return "";
   const d = T.data, line = NM.staleLine(d), ids = NM.staleIds(d, T.unknown), held = NM.staleHolders(d);
   if (!line && !(d.unknown || []).length) return "";
@@ -87,14 +87,14 @@ export function stalePanelHTML(A) {
     ? `<label class="check"><input type="checkbox" data-act="stale-unknown" ${T.unknown ? "checked" : ""}> ${NM.STALE_UNKNOWN} (${d.unknown.length})</label>` : "";
   const holders = held.length ? `<p class="hint">${held.map(([who, k]) => `${esc(who)}: ${k}`).join(" · ")}. העבודות האלה נשארות אצל מי שלקח אותן.</p>` : "";
   const ask = T.confirm && ids.length
-    ? `<div class="banner" role="alertdialog" aria-label="בדיקה חוזרת במחוון החדש">${ICON.warn}<div><b>${esc(NM.staleAsk(ids.length, d.perWorkUsd))}</b></div>
+    ? `<div class="banner" role="alertdialog" aria-label="בדיקה חוזרת במכוון החדש">${ICON.warn}<div><b>${esc(NM.staleAsk(ids.length, d.perWorkUsd))}</b></div>
         <button class="btn primary small" data-act="stale-yes" ${running ? "disabled" : ""}${why}>${ICON.grade}כן, לבדוק שוב ${ids.length}</button>
         <button class="btn ghost small" data-act="stale-no">ביטול</button></div>` : "";
   const button = ids.length && !T.confirm
     ? `<button class="btn secondary" data-act="stale" ${running ? "disabled" : ""}${why}>${ICON.grade}לבדוק שוב ${ids.length}</button>` : "";
   const none = !ids.length ? `<p class="hint">${line ? "אין כאן עבודות שאפשר לבדוק שוב: הן אצל בודקים אחרים." : "סמנו כדי לבדוק גם אותן."}</p>` : "";
-  return `<section class="panel stale-panel" aria-label="עבודות שנבדקו במחוון קודם"><div class="panel-body">
-    <p class="send-line">${ICON.warn}<b>${esc(line || `${d.unknown.length} עבודות לא מאושרות בלי רישום של המחוון שבדק אותן`)}</b></p>
+  return `<section class="panel stale-panel" aria-label="עבודות שנבדקו במכוון קודם"><div class="panel-body">
+    <p class="send-line">${ICON.warn}<b>${esc(line || `${d.unknown.length} עבודות לא מאושרות בלי רישום של המכוון שבדק אותן`)}</b></p>
     ${holders}${unknown}${none}
     <div class="rq-bar">${button}<span class="hint">רק עבודות שלי ועבודות חופשיות. שום דבר לא נבדק בלי "כן".</span></div>${ask}</div></section>`;
 }

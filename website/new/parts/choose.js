@@ -12,7 +12,7 @@ function nowLine(A) {
   if (!A) return "אין עדיין הגשות בקורס";
   const c = NM.countsOf(A), at = `עכשיו ב${esc(shortTitle(A))}: `;
   if (A.empty || !c.pulled) return `${at}עוד לא נמשכו הגשות`;
-  if ((A.noRubric || NM.pointsOnly(A)) && !c.graded) return `${at}נמשכו <b>${c.pulled}</b> · מחכה למחוון`;
+  if ((A.noRubric || NM.pointsOnly(A)) && !c.graded) return `${at}נמשכו <b>${c.pulled}</b> · מחכה למכוון`;
   if (c.graded < c.pulled) return `${at}נבדקו <b>${c.graded}</b> מתוך ${c.pulled}`;
   if (c.review) return `${at}<b>${c.review}</b> מחכות לאדם · הוחזרו ${c.returned} מתוך ${c.graded}`;
   return `${at}הוחזרו <b>${c.returned}</b> מתוך ${c.graded}`;
@@ -48,7 +48,7 @@ export function courseTable(c, list) {
   const rbTag = (A) => (A.empty ? `<span class="tag">—</span>` : A.noRubric ? `<span class="tag warn">אין</span>` : NM.pointsOnly(A) ? `<span class="tag warn" title="${esc(NM.POINTS_ONLY)}">ניקוד בלבד</span>` : `<span class="tag ok">יש</span>`);
   const num = (A, n) => (A.empty ? `<span class="muted">—</span>` : n);
   if (!list.length) return panel("ההגשות", `<div class="empty"><strong>ב${esc(c.name)} עוד אין מטלות בסמסטר הזה</strong>מטלות לקורס נפתחות ב״הקורסים שלי״, בכפתור ״עריכת קורסים״.</div>`);
-  return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מחוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
+  return `${panel("ההגשות", `<div class="table-wrap"><table><thead><tr><th>הגשה</th><th>נמשכו</th><th>מכוון</th><th>נבדקו</th><th>מחכות לאדם</th><th>אושרו</th><th>הוחזרו</th><th></th></tr></thead><tbody>
       ${list.map((A) => {
         const n = NM.countsOf(A);
         return `<tr class="clickable ${A.empty ? "slot-empty" : ""}" data-asg="${A.id}">

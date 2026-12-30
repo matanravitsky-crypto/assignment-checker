@@ -51,7 +51,7 @@ class Busy(Exception):
     """ריצת מחוון אחרת מחזיקה את המטלה: `who` ("שם (מחשב)", בלי pid ובלי שעה) ו-`since` (מתי התעדכנה הנעילה)."""
 
     def __init__(self, who: str, since: datetime):
-        super().__init__(f"ריצת מחוון של {who} מחזיקה את המטלה מאז {since:%H:%M}")
+        super().__init__(f"ריצת מכוון של {who} מחזיקה את המטלה מאז {since:%H:%M}")
         self.who = who
         self.since = since
 
@@ -60,7 +60,7 @@ class Conflict(Exception):
     """OneDrive השאיר עותק מתנגש בתיקיית המחוון: `names` שמות הקבצים. אדם ממזג ומוחק אותם לפני שכותבים."""
 
     def __init__(self, names: list[str]):
-        super().__init__("עותק מתנגש של OneDrive בתיקיית המחוון: " + ", ".join(names))
+        super().__init__("עותק מתנגש של OneDrive בתיקיית המכוון: " + ", ".join(names))
         self.names = names
 
 
@@ -295,7 +295,7 @@ def open_draft(a_dir: Path, by: str) -> dict:
             return existing
         approved = atomic.read_json(notes / paths.RUBRIC_JSON)
         if not isinstance(approved, dict):
-            raise ValueError("אין מחוון מאושר (Working notes/rubric.json) שאפשר לפתוח ממנו טיוטה")
+            raise ValueError("אין מכוון מאושר (Working notes/rubric.json) שאפשר לפתוח ממנו טיוטה")
         if draft_dir(a_dir).exists():
             # קבצים בלי State.json: אולי OneDrive עוד מביא טיוטה שמחשב אחר פתח, אולי פתיחה שנקטעה. לא מוחקים כאן אף פעם:
             # מחיקה היא `discard`, פעולה מפורשת של אדם

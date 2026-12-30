@@ -27,7 +27,7 @@ test("approveGates for an imported draft: an unmatched label blocks, a [?] left 
 });
 test("discardAsk: the yes before a discard says how many remarks its rounds handled come back open (Ruling F3)", () => {
   const two = NM.discardAsk({ rounds: [{ n: 1, remarks: ["a-1", "b-2"] }, { n: 2, remarks: ["b-2", "c-3"] }], remarks: { open: [{ id: "c-3" }], handled: 2 } });
-  assert.ok(two.startsWith("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא."), two);
+  assert.ok(two.startsWith("לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמכוון שנמסר נשאר כמו שהוא."), two);
   assert.ok(two.includes("2 הערות שטופלו בסבבי הטיוטה יחזרו להיות פתוחות"), two);
   const one = NM.discardAsk({ rounds: [{ n: 1, remarks: ["a-1"] }], remarks: { open: [], handled: 1 } });
   assert.ok(one.includes("הערה אחת שטופלה בסבבי הטיוטה תחזור להיות פתוחה"), one);

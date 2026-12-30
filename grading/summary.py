@@ -310,9 +310,9 @@ def _cell(page: pymupdf.Page, pen: _Pen, r: pymupdf.Rect, it: dict) -> None:
 def course_text(g: Graded, ctx: Context) -> str:
     """The line under the grade that says what goes into the course grade and why."""
     got, course = _pts(g.grade), _pts(g.course)
-    exam = f"הציון בעיגול ({got}) הוא לפי המחוון, כדי שתראו איך הייתם נבדקים במבחן."
+    exam = f"הציון בעיגול ({got}) הוא לפי המכוון, כדי שתראו איך הייתם נבדקים במבחן."
     if not ctx.options.get("exam_word", True):  # הצוות הפדגוגי, 30.11.2026: בלי המילה "מבחן"
-        exam = f"הציון בעיגול ({got}) הוא לפי המחוון. לא נרשם במודל."
+        exam = f"הציון בעיגול ({got}) הוא לפי המכוון. לא נרשם במודל."
     if g.course_why:
         return f"{exam} בציון הקורס נספר 0: {g.course_why}."
     labels = [q.label for q in ctx.questions]

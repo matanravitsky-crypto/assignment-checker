@@ -30,7 +30,7 @@ test("denied: a grader who grades and reviews only may not pull, upload, change 
   assert.strictEqual(NM.denied(m, "review"), "");
   for (const t of ["pull", "upload", "key", "settings"]) assert.ok(/^אין לך הרשאה/.test(NM.denied(m, t)), t);
   assert.ok(NM.denied(m, "settings").includes("הגדרות הקורס"));
-  assert.ok(NM.denied(m, "key").includes("המכוון"));
+  assert.ok(NM.denied(m, "key").includes("מכוון המרצה"));
 });
 test("denied: a read-only viewer may do nothing that writes, and each refusal is one line that says whom to ask", () => {
   THINGS.forEach((t) => {
@@ -199,7 +199,7 @@ test("actDenied: every action button of the rubric screen is gated by what its r
   for (const a of RUBRIC_REVIEW_ACTS) assert.strictEqual(NM.ACT_THING[a], "review", a);
   const grader = { role: "editor", can: ["grade", "review"] }, builder = { role: "editor", can: ["rubric"] };
   for (const a of RUBRIC_BUILD_ACTS) {
-    assert.ok(NM.actDenied(grader, a).includes("אין לך הרשאה לבנות מחוון"), a);
+    assert.ok(NM.actDenied(grader, a).includes("אין לך הרשאה לבנות מכוון"), a);
     assert.strictEqual(NM.actDenied(builder, a), "", a);
   }
   for (const a of RUBRIC_REVIEW_ACTS) {

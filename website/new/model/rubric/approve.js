@@ -10,7 +10,7 @@ export function discardAsk(r) {
   for (const round of (r && r.rounds) || []) for (const id of (round && round.remarks) || []) if (!open.has(id)) back.add(id);
   const n = back.size;
   const more = n === 1 ? "\nהערה אחת שטופלה בסבבי הטיוטה תחזור להיות פתוחה." : n > 1 ? `\n${n} הערות שטופלו בסבבי הטיוטה יחזרו להיות פתוחות.` : "";
-  return `לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמחוון שנמסר נשאר כמו שהוא.${more}`;
+  return `לזרוק את הטיוטה?\nהשינויים שנערכו בה יאבדו, והמכוון שנמסר נשאר כמו שהוא.${more}`;
 }
 // what stands between the draft and its approval: not rendered from the table as it is blocks (or still syncing from another
 // computer); open dilemmas and no sample works only warn (r.dilemmas / r.samples come with their tasks: absent = nothing known, and
@@ -25,11 +25,11 @@ export function approveGates(r) {
     if (imported) for (const p of r.table.problems) gates.push({ text: p, blocking: true });           // an import: each line names its label
     else gates.push({ text: "בטבלה יש שגיאות שצריך לתקן לפני האישור", blocking: true });
   }
-  if (imported && /\[\?\]/.test(r.table.markdown || "")) gates.push({ text: "במחוון נשארו סימוני [?] (מילים לא ברורות): אפשר לאשר, והבדיקה תקרא אותם כמו שהם", blocking: false });
+  if (imported && /\[\?\]/.test(r.table.markdown || "")) gates.push({ text: "במכוון נשארו סימוני [?] (מילים לא ברורות): אפשר לאשר, והבדיקה תקרא אותם כמו שהם", blocking: false });
   const open = r.dilemmas && Number(r.dilemmas.open) || 0;
   if (open > 0) gates.push({ text: `עוד ${open} דילמות פתוחות: אפשר לאשר, והבדיקה תכריע בהן לפי הכללים`, blocking: false });
   const remarks = ((r.remarks || {}).open || []).length;
-  if (remarks) gates.push({ text: `${remarks === 1 ? "הערה אחת" : `${remarks} הערות`} על המחוון עוד לא נכנסו אליו: אפשר לאשר גם ככה, והן יישארו פתוחות`, blocking: false });
+  if (remarks) gates.push({ text: `${remarks === 1 ? "הערה אחת" : `${remarks} הערות`} על המכוון עוד לא נכנסו אליו: אפשר לאשר גם ככה, והן יישארו פתוחות`, blocking: false });
   if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
   return gates;
 }

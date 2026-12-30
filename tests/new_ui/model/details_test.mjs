@@ -35,7 +35,7 @@ test("detailsBody never sends points when a key or a rubric holds them", () => {
   const d = NM.detailsDraft(view5), p = { ...d, points: [20, 20, 20, 20, 20] };
   assert.strictEqual("points" in NM.detailsBody(p, { ...view5, key: true }), false);
   assert.strictEqual("points" in NM.detailsBody(p, { ...view5, pedagogyRubric: true }), false);
-  assert.ok(NM.pointsLocked({ ...view5, pedagogyRubric: true }).includes("במטלה יש מחוון"));
+  assert.ok(NM.pointsLocked({ ...view5, pedagogyRubric: true }).includes("במטלה יש מכוון"));
   assert.ok(NM.pointsLocked({ ...view5, key: true }).includes("מכוון"));
   assert.strictEqual(NM.pointsLocked(view5), "");
 });

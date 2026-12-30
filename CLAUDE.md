@@ -157,6 +157,9 @@ button "הוספה" (admin-only when permissions are on; `moodle/new_folders.py`
 itself), a course (an existing name fills in its other language; a new one takes a Hebrew and an English name) and
 1-15 assignments, numbered from 0 or 1; assignments only grow, nothing is deleted. Assignment folders are exactly
 `Assignment N`. `new_folders.open_years` opens years ahead (on 2026-12-21 it opened 2025-2026 to 2030-2031).
+**The site's word for a rubric is "מכוון"** (Matan, 2026-12-30), never "מחוון"; the lecturer's own key is always "מכוון
+המרצה" there, so the two don't mix. The instructions Claude grades by, file names (`מחוון.md`), the headings code reads and
+the texts kept in grade files (`grading.NO_ROW`) keep "מחוון": changing them would change how works are graded.
 Permissions (`moodle/access.py`) are per course NAME ("Linear Algebra"), valid in every semester
 (`paths.course_name`); everything else names a course by its id, `2026-2027/A/Linear Algebra` (`paths.course_id`).
 
@@ -234,6 +237,12 @@ the pull is registered to someone else (`claims.task_owners` decides only who pu
 - **The right folder:** a ZIP is taken only by its exact `-<id>` ending, and `paths.find_assignment` refuses an id that
   two assignment folders carry (`TwoFolders`), so הגשה 0 of Linear Algebra can never land in הגשה 1 of Discrete Mathematics.
   When Moodle's grading table listed fewer students than the key has (a filter left on), the pull says so.
+- **A practice assignment** (Matan, 2026-12-30; the course "Shira and Matan"): its works come from a real assignment that
+  already has a folder of its own. Its `Assignment details.json` has `"practice_of": "<the real Moodle id>"`
+  (`paths.PRACTICE_OF`) and a made-up `id`, `99` + that number, so the rule above stays whole. The script opens the real
+  assignment's page and the works land in the practice folder with its own key; the real folder is not touched. Nothing
+  goes back: the site refuses files and grades (`actions._not_practice`), and Moodle has no assignment with the made-up
+  id. No night pull and no team skill are made from it.
 
 Then:
 - Team: grade from `1 - Submissions to grade`, write `Grades by <name>.csv` and `2 - Graded with comments` next to it

@@ -33,15 +33,15 @@ from . import deliver, draft, pdf, work
 
 APPROVED_LINE = "- מאושר ({by}, {date})"        # ביומן השינויים, אחרי "- נמסר"; draft.approved_after_delivery קורא אותה
 STEPS = ("dilemmas", "samples", "approve")      # השלבים שאדם יכול לעבור אליהם במסך
-KEY, DETAILS, TABLE = "מכוון", "פרטי המטלה", "מחוון"     # מאיפה הניקוד של שאלה מגיע היום (D6)
+KEY, DETAILS, TABLE = "מכוון המרצה", "פרטי המטלה", "מכוון"     # מאיפה הניקוד של שאלה מגיע היום (D6)
 IMPORTED = "imported"
 NO_DRAFT = "אין טיוטה לערוך: פותחים טיוטה קודם"
 STALE = ("ה-PDF וה-Rubric.md של הטיוטה לא נבנו מהטבלה האחרונה (הבנייה האחרונה נכשלה או לא רצתה): "
          "בונים אותם שוב מהמסך לפני האישור")
 CHANGED = "הטבלה השתנתה בזמן שה-PDF נבנה: הבנייה של הטבלה החדשה היא הקובעת"
-NOTHING_DELIVERED = "אין מחוון שנמסר, ולכן אין מה לאשר: מוסרים טיוטה"
-ALREADY = "המחוון כבר מאושר"
-IMPORTED_TEXT = "מחוון מיובא נערך כטקסט (Rubric.md), לא כטבלה: אין לו rubric.json"
+NOTHING_DELIVERED = "אין מכוון שנמסר, ולכן אין מה לאשר: מוסרים טיוטה"
+ALREADY = "המכוון כבר מאושר"
+IMPORTED_TEXT = "מכוון מיובא נערך כטקסט (Rubric.md), לא כטבלה: אין לו rubric.json"
 SYNCING = ("הטיוטה עוד מסתנכרנת ממחשב אחר: ה-Rubric.md או ה-Rubric.pdf שבמחשב הזה אינם אלה שנבנו. "
            "יש לחכות שהסנכרון יסתיים ולנסות שוב")
 
@@ -111,9 +111,9 @@ def _coverage(r: dict, labels: list[str]) -> list[str]:
                 continue
             for letter in deliver._letters(sec):
                 if not any(m["section"] == j and m["letter"] == letter for m in got):
-                    lines.append(f"סעיף {letter} של {n} במחוון ואין לו שאלה בפרטי המטלה")
+                    lines.append(f"סעיף {letter} של {n} במכוון ואין לו שאלה בפרטי המטלה")
     covered = deliver.rubric_points(r, labels)
-    return lines + [f"{label} בפרטי המטלה ואין לו סעיף במחוון" for label in labels if label not in covered]
+    return lines + [f"{label} בפרטי המטלה ואין לו סעיף במכוון" for label in labels if label not in covered]
 
 
 def coverage(a_dir: Path, r: dict) -> list[str]:
@@ -145,7 +145,7 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
             owners.setdefault(label, []).append(str(q.get("n", "")).strip())
     for label, ns in owners.items():
         if len(ns) > 1:
-            blocking.append(f"{label} מתאים ליותר משאלה אחת במחוון ({', '.join(ns)})")
+            blocking.append(f"{label} מתאים ליותר משאלה אחת במכוון ({', '.join(ns)})")
     warnings: list[str] = []
     for label, new in deliver.rubric_points(r, labels).items():
         if not now[label] or new == now[label]:
@@ -153,7 +153,7 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
         source = _source(a_dir, label)
         line = f"{label}: {_fmt(new)} בטבלה, {_fmt(now[label])} ב{source}"
         if source == KEY:
-            blocking.append(line + ": המכוון הרשמי קובע את הניקוד, משנים קודם את המכוון")
+            blocking.append(line + ": מכוון המרצה קובע את הניקוד, משנים קודם את מכוון המרצה")
         else:
             warnings.append(line)
     return blocking, warnings + _coverage(r, labels)
@@ -335,7 +335,7 @@ def approve(a_dir: Path, by: str, *, confirm_points: int | None = None,
             try:
                 draft.discard(a_dir)
             except OSError as e:                      # delivered and approved already; only the folder is left behind
-                result["draftError"] = f"המחוון נמסר ואושר, אבל תיקיית הטיוטה לא נמחקה ({e}): זורקים אותה ידנית"
+                result["draftError"] = f"המכוון נמסר ואושר, אבל תיקיית הטיוטה לא נמחקה ({e}): זורקים אותה ידנית"
         if publish is not None:
             try:
                 result["skill"] = publish(a_dir, by)

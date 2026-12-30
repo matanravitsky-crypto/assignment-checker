@@ -8,7 +8,7 @@ export function usageLine(u) {
   if (!u) return "";
   const parts = [];
   if (u.runs) parts.push(`עלות הבדיקה עד עכשיו, בכל המטלות: $${u.costUsd} · ${u.runs} ריצות`);
-  if (u.rubric && u.rubric.runs) parts.push(`${parts.length ? "בניית מחוונים" : "עלות בניית המחוונים עד עכשיו"}: $${u.rubric.costUsd}`);
+  if (u.rubric && u.rubric.runs) parts.push(`${parts.length ? "בניית מכוונים" : "עלות בניית המכוונים עד עכשיו"}: $${u.rubric.costUsd}`);
   return parts.length ? `${parts.join(" · ")} · שווה ערך ל-API, לא חיוב` : "";
 }
 
@@ -82,7 +82,7 @@ export const gradeChips = (max) => [...new Set([25, 50, 100, max].filter((c) => 
 // runs, the official solution and the grading instructions as saved on this computer by the current site
 // (localStorage "ac:claude", "ac:instr.grade": the same origin), with its defaults when nothing was saved
 export const GRADE_INSTR = [
-  "לבדוק כל שאלה בנפרד, לפי המחוון ולפי הפתרון הרשמי.",
+  "לבדוק כל שאלה בנפרד, לפי המכוון ולפי הפתרון הרשמי.",
   "פתרון נכון בדרך אחרת מקבל ניקוד מלא.",
   "טענה בלי הוכחה או נימוק לא מקבלת ניקוד.",
   "לסמן על גבי העבודה את המקום המדויק של כל טעות, ולכתוב לידו הערה קצרה.",

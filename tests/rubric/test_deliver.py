@@ -69,7 +69,7 @@ def test_the_changelog_gets_the_line_and_the_rules_file_is_not_replaced(assignme
 @pytest.mark.parametrize("stray", ["פדגוגי/Rubric-DESKTOP1.md", "Grading part 1 in progress.txt",
                                    "פדגוגי/Working notes/rubric-DESKTOP1.json"])
 def test_a_conflict_copy_or_running_grading_delivers_nothing(assignment, draft_files, tree_hash, stray):
-    (ped(assignment) / "Rubric.md").write_text("מחוון קיים", encoding="utf-8")
+    (ped(assignment) / "Rubric.md").write_text("מכוון קיים", encoding="utf-8")
     (notes(assignment)).mkdir(parents=True, exist_ok=True)
     (notes(assignment) / "rubric.json").write_text("{}", encoding="utf-8")   # the file a conflict copy is a copy of
     before = tree_hash(assignment)
@@ -81,7 +81,7 @@ def test_a_conflict_copy_or_running_grading_delivers_nothing(assignment, draft_f
     with pytest.raises(deliver.NotDelivered):
         deliver.deliver(assignment, files, by="מתן")
     assert tree_hash(assignment) == before_with_stray != before
-    assert read(ped(assignment) / "Rubric.md") == "מחוון קיים"
+    assert read(ped(assignment) / "Rubric.md") == "מכוון קיים"
 
 
 def test_grading_that_runs_now_on_this_computer_delivers_nothing(assignment, draft_files, tree_hash):
@@ -232,7 +232,7 @@ def test_the_official_key_decides_the_points_and_a_rubric_that_disagrees_is_not_
     d["official_key_points"] = {A_LABEL: 50}
     (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     before = tree_hash(assignment)
-    with pytest.raises(deliver.NotDelivered, match="המכוון הרשמי") as e:
+    with pytest.raises(deliver.NotDelivered, match="מכוון המרצה") as e:
         deliver.deliver(assignment, deliver.from_draft(make_draft((40, 60))), by="מתן", confirm_points=0)
     assert A_LABEL in str(e.value) and B_LABEL not in str(e.value) and not isinstance(e.value, deliver.PointsChange)
     assert tree_hash(assignment) == before

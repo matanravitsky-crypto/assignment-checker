@@ -36,7 +36,7 @@ import { hooks as wording } from "./wording.js";
 import { hooks as files } from "./files.js";
 
 // grading/grade.py RUBRIC_RULE, as the current site says it (website/app.js RUBRIC_RULE)
-const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המחוון של המטלה: לכל שאלה הניקוד שלה במחוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מחוון אין ציונים.";
+const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המכוון של המטלה: לכל שאלה הניקוד שלה במכוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מכוון אין ציונים.";
 
 // what the grading of this assignment reads: the rubric (read only, from Assignment details.json), its PDF, the
 // lecturer's official key (saved here for the whole team), and the instructions and Claude settings kept in this
@@ -48,9 +48,9 @@ function rubricView() {
   const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), k = A.officialKey;
   const only = NM.pointsOnly(A);
   const kind = A.noRubric || only || (!rubric.length && !k) ? "todo" : "done";
-  const status = A.noRubric ? "אין מחוון" : only ? `יש ניקוד (${total}), עוד אין מחוון` : rubric.length ? `${ICON.check}${NM.noGrade(A) ? `${rubric.length} סעיפים, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}` : k ? `${ICON.check}הניקוד מהמכוון` : "אין מחוון";
-  const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המחוון שלפיו נבדקות כל העבודות של ההגשה, המכוון של המרצה וההנחיות לבדיקה.`;
-  return `${heroHTML(2, "מחוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
+  const status = A.noRubric ? "אין מכוון" : only ? `יש ניקוד (${total}), עוד אין מכוון` : rubric.length ? `${ICON.check}${NM.noGrade(A) ? `${rubric.length} סעיפים, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}` : k ? `${ICON.check}הניקוד ממכוון המרצה` : "אין מכוון";
+  const desc = `${esc(course() ? course().name : "")} · ${esc(A.title)}. המכוון שלפיו נבדקות כל העבודות של ההגשה, מכוון המרצה וההנחיות לבדיקה.`;
+  return `${heroHTML(2, "מכוון והנחיות לבדיקה", desc, kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
     ${rbReadyHTML(A)}${rbHTML(A)}
     <div class="split wide-first">
       <div class="stack">${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}${instrPanel()}</div>
@@ -60,19 +60,19 @@ function rubricView() {
 }
 // the phase → its title, its "מה קורה כאן" and what it shows
 const RUBRIC_PHASES = {
-  start: { title: "מחוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r) },
-  importing: { title: "מייבאים מחוון", lg: "rubricImporting", body: (r) => rbImportingHTML(r) },
+  start: { title: "מכוון חדש", lg: "rubricStart", body: (r) => rbStartHTML(r) },
+  importing: { title: "מייבאים מכוון", lg: "rubricImporting", body: (r) => rbImportingHTML(r) },
   building: { title: "הבנייה רצה", lg: "rubricBuilding", body: (r) => rbBuildingHTML(r) },
   interrupted: { title: "הבנייה נקטעה", lg: "rubricBuilding", body: (r) => rbInterruptedHTML(r) },
   elsewhere: { title: "מחשב אחר בונה", lg: "rubricElsewhere", body: (r) => rbElsewhereHTML(r) },
   dilemmas: { title: "דילמות", lg: "rubricDilemmas", body: (r) => rbDilemmasHTML(r) },
   samples: { title: "5 עבודות לדוגמה", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) },
   approve: { title: "ממתין לאישור", lg: "rubricApprove", body: (r) => rbApproveHTML(r) },
-  publishing: { title: "המחוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המחוון לתיקיית פדגוגי…") },
-  delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
-  approved: { title: "מחוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המחוון מאושר, והבדיקה הולכת לפיו.</p>${rbNextHTML()}${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
+  publishing: { title: "המכוון נמסר עכשיו", lg: "rubricApprove", body: (r) => rbJobHTML(r, r.job && r.job.kind === "publish" ? "בונים את סקיל הבדיקה…" : "מוסרים את המכוון לתיקיית פדגוגי…") },
+  delivered: { title: "נמסר, ממתין לאישור", lg: "rubricApprove", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המכוון נמסר לתיקיית פדגוגי וממתין לאישור של אדם מהצוות.</p>${rbSkillHTML(r, false)}<p class="hint">${esc(NM.publishNote(r.skill))}</p>${r.imported ? rbReimportHTML(r, true) : rbReopenHTML(r, true)}${rbRemarksHTML(r)}` },
+  approved: { title: "מכוון מאושר", lg: "rubricApproved", body: (r) => `<p class="lead-line" style="margin:0 0 10px">המכוון מאושר, והבדיקה הולכת לפיו.</p>${rbNextHTML()}${rbSkillHTML(r, true)}${stalePanelHTML(cur())}${rbCalibrationHTML(r)}${r.imported ? rbReimportHTML(r, false) : rbReopenHTML(r, false)}${rbRemarksHTML(r)}` },
 };
-const rbStepsHTML = (phase, r) => `<ol class="rb-steps" aria-label="שלבי בניית המחוון">${NM.rubricSteps(phase, r).map((st, i) => {
+const rbStepsHTML = (phase, r) => `<ol class="rb-steps" aria-label="שלבי בניית המכוון">${NM.rubricSteps(phase, r).map((st, i) => {
     const inner = `<span class="rb-n">${st.state === "done" ? ICON.check : i + 1}</span><span>${esc(st.label)}${st.note ? ` <small>· ${esc(st.note)}</small>` : ""}</span>`;
     return `<li class="${st.state}" ${st.state === "now" ? `aria-current="step"` : ""}>${st.go ? `<button type="button" data-act="rb-step" data-step="${st.key}" ${S.rb.busy ? "disabled" : ""}>${inner}</button>` : inner}</li>`;
   }).join("")}</ol>`;
@@ -84,8 +84,8 @@ function rbReadyHTML(A) {
 function rbHTML(A) {
   const R = S.rb;
   if (!R.data) {
-    return panel("מחוון חדש", `<div class="panel-body">${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>`
-      : `<div class="banner">${ICON.spin}<div>קורא את מצב המחוון…</div></div>`}</div>`);
+    return panel("מכוון חדש", `<div class="panel-body">${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>`
+      : `<div class="banner">${ICON.spin}<div>קורא את מצב המכוון…</div></div>`}</div>`);
   }
   const r = R.data, phase = NM.rubricPhase(r), P = RUBRIC_PHASES[phase];
   const bad = r.draft && r.draft.error
@@ -101,12 +101,12 @@ function rubricPanel(A) {
       <span class="rq">${esc(q.label)}</span>
       ${NM.noGrade(A) ? "" : `<span class="rpts"><b class="num">${esc(q.points)}</b><span>נק׳</span></span>`}
       <span>${q.criteria ? esc(q.criteria) : ""}</span></div>`).join("");
-  const body = A.noRubric ? `<div class="banner warn">${ICON.warn}<div><b>${NM.noGrade(A) ? "עוד אין מחוון הערות." : "אין מחוון, ולכן אין ציונים."}</b> ${esc(A.noRubric)}</div></div>`
+  const body = A.noRubric ? `<div class="banner warn">${ICON.warn}<div><b>${NM.noGrade(A) ? "עוד אין מכוון הערות." : "אין מכוון, ולכן אין ציונים."}</b> ${esc(A.noRubric)}</div></div>`
     : rubric.length ? `${rows}${NM.noGrade(A) ? "" : `<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>`}`
-    : `<p class="lead-line">${A.officialKey ? "אין מחוון בקובץ המטלה: הניקוד לכל שאלה מגיע מהמכוון של המרצה." : "עוד אין מחוון למטלה הזו."}</p>`;
-  return panel("המחוון", `<div class="panel-body">${body}
-      <p class="hint">${NM.noGrade(A) ? `בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במחוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.` : `כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}`}</p>
-      <p class="hint">בונים מחוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../#/">באתר הנוכחי</a>.</p>
+    : `<p class="lead-line">${A.officialKey ? "אין מכוון בקובץ המטלה: הניקוד לכל שאלה מגיע ממכוון המרצה." : "עוד אין מכוון למטלה הזו."}</p>`;
+  return panel("המכוון", `<div class="panel-body">${body}
+      <p class="hint">${NM.noGrade(A) ? `בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במכוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.` : `כך הבדיקה קוראת את המכוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)}`}</p>
+      <p class="hint">בונים מכוון ומשנים אותו בחלון שלמעלה. כשהוא מאושר, הוא מופיע כאן, וגם <a class="link" href="../#/">באתר הנוכחי</a>.</p>
       <p class="hint"><a class="link" href="#details">פרטי המטלה</a>: הסעיפים, ${NM.noGrade(A) ? "" : "הניקוד והציון המרבי, "}דף התרגיל והפתרון הרשמי.</p></div>`,
     { meta: `${esc(course() ? course().name : "")}, ${esc(A.title)}` });
 }

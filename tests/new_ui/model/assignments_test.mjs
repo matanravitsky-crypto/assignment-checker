@@ -37,7 +37,7 @@ test("pointsOnly: points typed in the details are not a rubric yet (the trial ru
 });
 test("stageOf: rubric before the first pull", () => {
   assert.strictEqual(NM.stageOf({ noRubric: "", subs: [] }).rubric, "done");
-  assert.strictEqual(NM.stageOf({ noRubric: "במחוון אין ניקוד...", subs: [] }).rubric, "now");
+  assert.strictEqual(NM.stageOf({ noRubric: "במכוון אין ניקוד...", subs: [] }).rubric, "now");
   assert.strictEqual(NM.stageOf({ noRubric: "", subs: [] }).grade, "wait");
 });
 test("stageOf: hand-entered grades without a rubric", () => {

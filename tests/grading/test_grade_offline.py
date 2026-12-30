@@ -72,7 +72,7 @@ def test_grade_offline_of_a_number_with_no_file(assignment, fake_ask):
 
 def test_grade_offline_refuses_a_context_with_no_rubric(assignment, fake_ask):
     ctx = grade.load_context(assignment)
-    ctx.no_rubric = "במחוון אין ניקוד"
+    ctx.no_rubric = "במכוון אין ניקוד"
     with pytest.raises(grade.NoRubric):
         grade.grade_offline(assignment, "0001", ctx, ask=fake_ask, model="m")
     assert fake_ask.requests == []

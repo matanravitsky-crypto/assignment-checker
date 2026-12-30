@@ -23,7 +23,7 @@ from moodle import paths
 from rubric import work
 
 SWEEP_EVERY_S = 6 * 3600
-RUNNING = "ריצה של המחוון הזה כבר רצה כאן. אפשר לעצור אותה, או לחכות שתסתיים"
+RUNNING = "ריצה של המכוון הזה כבר רצה כאן. אפשר לעצור אותה, או לחכות שתסתיים"
 
 _lock = threading.Lock()
 _jobs: dict[str, Job] = {}
@@ -99,7 +99,7 @@ def start_sweep(interval_s: float = SWEEP_EVERY_S) -> threading.Thread:
             try:
                 sweep_once()
             except Exception as e:           # the sweep is housekeeping: it never stops the server
-                print(f"ניקוי תיקיית העבודה של המחוון נכשל: {e}")
+                print(f"ניקוי תיקיית העבודה של המכוון נכשל: {e}")
             if _sweep_stop.wait(interval_s):
                 return
 

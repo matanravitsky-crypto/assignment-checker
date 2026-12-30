@@ -62,20 +62,20 @@ NO_NAME = "חסר שם לקובץ"
 BAD_TYPE = "סוג הקובץ {ext} לא נתמך. אפשר: {accept}"
 TOO_BIG = f"הקובץ גדול מדי (עד {MAX_BYTES // 1_000_000} MB)"
 EMPTY_FILE = "הקובץ ריק"
-HAS_DRAFT = ("כבר יש טיוטה של המחוון. ייבוא פותח טיוטה חדשה: מי שרוצה, מתחיל מחדש, והטיוטה הקיימת עוברת הצידה "
+HAS_DRAFT = ("כבר יש טיוטה של המכוון. ייבוא פותח טיוטה חדשה: מי שרוצה, מתחיל מחדש, והטיוטה הקיימת עוברת הצידה "
              "(Working notes/Earlier drafts) ולא נמחקת")
 NOT_IMPORTING = "אין ייבוא שמחכה לריצה: מעלים את הקובץ מההתחלה"
 NOT_IMPORTED = "הטיוטה הזו לא יובאה מקובץ"
 STILL_RUNNING = "הייבוא עוד לא הסתיים: מחכים לו, או מעלים את הקובץ מחדש"
-EMPTY_TEXT = "המחוון ריק: אין מה לשמור"
+EMPTY_TEXT = "המכוון ריק: אין מה לשמור"
 TOO_LONG = f"הטקסט ארוך מדי (עד {MAX_TEXT:,} תווים)"
 UNREADABLE = "הקובץ לא נקרא כמסמך תקין. מעלים אותו שוב, או בוחרים קובץ אחר"
 EMPTY_SOURCE = "בקובץ אין טקסט"
 EMPTY_ANSWER = "התמלול חזר ריק: לא נשמר כלום. אפשר להעלות שוב"
 LINK = "הניקוד והשאלות של המטלה נקבעים במסך 'פרטי המטלה' (#details)"
-REIMPORT = ("זה מחוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. מחוון מיובא משתנה בייבוא מחדש: מעלים את הקובץ החדש "
+REIMPORT = ("זה מכוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. מכוון מיובא משתנה בייבוא מחדש: מעלים את הקובץ החדש "
             "ואחרי האישור הוא מחליף את הנוכחי")
-NO_ROUND = "במחוון מיובא אין סבב ועדה: מתקנים את הטקסט של המחוון, שומרים, ואז מסירים את ההערה"
+NO_ROUND = "במכוון מיובא אין סבב ועדה: מתקנים את הטקסט של המכוון, שומרים, ואז מסירים את ההערה"
 LOG_LINE = "- יובא מ-{source} ({by}, {date})"
 
 
@@ -261,17 +261,17 @@ def review(a_dir: Path) -> dict:
     warnings = []
     if not rows:
         if labels and _points_confirmed(a_dir, labels):
-            warnings.append("אין טבלת ניקוד במחוון המיובא: הבדיקה תקרא את הניקוד מפרטי המטלה (שאושר)")
+            warnings.append("אין טבלת ניקוד במכוון המיובא: הבדיקה תקרא את הניקוד מפרטי המטלה (שאושר)")
         else:
-            problems.append(f"אין טבלת ניקוד במחוון המיובא, והניקוד של המטלה עוד לא אושר: מוסיפים טבלה בטקסט, או מאשרים את הניקוד. {LINK}")
+            problems.append(f"אין טבלת ניקוד במכוון המיובא, והניקוד של המטלה עוד לא אושר: מוסיפים טבלה בטקסט, או מאשרים את הניקוד. {LINK}")
     else:
-        warnings += [f"{label} בפרטי המטלה ואין לו שורה במחוון המיובא" for label in now if label not in matched]
+        warnings += [f"{label} בפרטי המטלה ואין לו שורה במכוון המיובא" for label in now if label not in matched]
     stated, summed = info.get("total"), sum(float(q["points"] or 0) for q in qs)
     if isinstance(stated, (int, float)) and not isinstance(stated, bool) and got and abs(float(stated) - summed) > 1e-9:
-        warnings.append(f"סכום הניקוד בטבלה ({_fmt(summed)}) שונה מהסך שהמחוון אומר ({_fmt(stated)})")
+        warnings.append(f"סכום הניקוד בטבלה ({_fmt(summed)}) שונה מהסך שהמכוון אומר ({_fmt(stated)})")
     top = grade.load_context(a_dir, send_solution=False).max_grade
     if fresh and abs(summed - top) > 1e-9:
-        warnings.append(f"סכום הניקוד במחוון ({_fmt(summed)}) שונה מהציון המרבי של המטלה ({_fmt(top)}): הציון יחושב באופן יחסי")
+        warnings.append(f"סכום הניקוד במכוון ({_fmt(summed)}) שונה מהציון המרבי של המטלה ({_fmt(top)}): הציון יחושב באופן יחסי")
     return {"kind": KIND, "step": state.get("step"), "source": state.get("source") or info.get("source") or "",
             "markdown": markdown, "noTable": not rows,
             "points": [{"label": r["label"], "points": r["points"], "match": r["match"]} for r in got], "now": now, "writes": writes,
@@ -365,9 +365,9 @@ def lint_dilemmas(report: dict, names=(), qmap: dict | None = None) -> list[dict
         if q.get("state") == "open":
             add("", str(q.get("what") or ""))
     for c in report.get("contradictions") or []:
-        add("", f"{c.get('what', '')} (שורה {c['line']} במחוון)" if c.get("line") else str(c.get("what") or ""))
+        add("", f"{c.get('what', '')} (שורה {c['line']} במכוון)" if c.get("line") else str(c.get("what") or ""))
     for label in report.get("sections_without_rows") or []:
-        add((qmap or {}).get(str(label), str(label)), f"בסעיף {label} יש ניקוד ואין שורות טעות שהבדיקה מזהה: חסרות במחוון, או כתובות בלי מזהה לשורה (למשל 9א.1)")
+        add((qmap or {}).get(str(label), str(label)), f"בסעיף {label} יש ניקוד ואין שורות טעות שהבדיקה מזהה: חסרות במכוון, או כתובות בלי מזהה לשורה (למשל 9א.1)")
     return out
 
 
@@ -425,7 +425,7 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
         names = _names(a_dir)
         labels = deliver.assignment_labels(a_dir)
         instructions = prompt()
-        job.step("import", 0, 1, "מתמללים את המחוון מילה במילה")
+        job.step("import", 0, 1, "מתמללים את המכוון מילה במילה")
         scratch = Path(tempfile.mkdtemp(prefix="rubric-import-")).absolute()
         try:
             inputs = _inputs(source, scratch)
@@ -435,12 +435,12 @@ def run_import(a_dir: Path, source: Path, job: claude_jobs.Job, *, by: str,
         draft.keep(lock)
         markdown, points, unsure, total = _sanitized(answer, names)
         qs, _ = import_points.merged(table_rows(markdown), points)      # a transcription with no table is still saved: the review says so (never thrown away)
-        job.step("lint", 0, 1, "בודקים את המחוון מול הפרטים")
+        job.step("lint", 0, 1, "בודקים את המכוון מול הפרטים")
         lint_points, back = _lint_points(qs, labels)
         try:
             found = lint_dilemmas(_lint(a_dir, markdown, lint_points), names, back)
         except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            found = [{"source": "lint", "q": "", "text": f"בדיקת המחוון (rubric_lint) לא רצה ({type(e).__name__}): קוראים את המחוון בעצמם"}]
+            found = [{"source": "lint", "q": "", "text": f"בדיקת המכוון (rubric_lint) לא רצה ({type(e).__name__}): קוראים את המכוון בעצמם"}]
         found += [{"source": "import", "q": "", "text": u} for u in unsure]
         job.step("draft", 0, 1, "שומרים את הטיוטה")
         folder = draft.draft_dir(a_dir)

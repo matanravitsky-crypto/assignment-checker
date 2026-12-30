@@ -1040,14 +1040,14 @@ def test_box_on_blank_paper_moves_to_the_nearest_line_and_never_over_a_separator
 def test_load_context_reads_pedagogy_from_another_folder(root, tmp_path):
     a = asg(root).dir
     (a / "פדגוגי").mkdir()
-    (a / "פדגוגי" / "Rubric.md").write_text("מחוון של המטלה", encoding="utf-8")
+    (a / "פדגוגי" / "Rubric.md").write_text("מכוון של המטלה", encoding="utf-8")
     other = tmp_path / "other"
     other.mkdir()
     (other / "Rubric.md").write_text("מחוון אחר", encoding="utf-8")
     ctx = grading.load_context(a, pedagogy_dir=other)
-    assert "מחוון אחר" in ctx.rubric_text and "מחוון של המטלה" not in ctx.rubric_text
+    assert "מחוון אחר" in ctx.rubric_text and "מכוון של המטלה" not in ctx.rubric_text
     assert grading.load_context(a) == grading.load_context(a, pedagogy_dir=None)
-    assert "מחוון של המטלה" in grading.load_context(a).rubric_text
+    assert "מכוון של המטלה" in grading.load_context(a).rubric_text
 
 
 def test_pedagogy_files_reads_another_folder_with_the_same_rules(root, tmp_path):

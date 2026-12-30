@@ -25,13 +25,13 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     shared_folder.use_for_commands()
-    p = argparse.ArgumentParser(prog="python -m rubric", description="מסירת מחוון לתיקייה הפדגוגית של מטלה")
+    p = argparse.ArgumentParser(prog="python -m rubric", description="מסירת מכוון לתיקייה הפדגוגית של מטלה")
     sub = p.add_subparsers(dest="command", required=True)
     d = sub.add_parser("deliver", help="מוסר את קבצי ריצת הסקיל ל-פדגוגי/")
     d.add_argument("assignment_id", help="מזהה המטלה במודל (id ב-Assignment details.json)")
     d.add_argument("--work", required=True, help="תיקיית העבודה של הריצה (~/.rubric-work/<מזהה>)")
     d.add_argument("--confirm-points", type=int, default=None, metavar="N",
-                   help="מספר העבודות שכבר נבדקו, אחרי שאדם אישר שהמחוון משנה את הניקוד שלהן")
+                   help="מספר העבודות שכבר נבדקו, אחרי שאדם אישר שהמכוון משנה את הניקוד שלהן")
     d.add_argument("--line", default="", help="שורה שמתווספת ליומן השינויים")
     args = p.parse_args(argv)
 

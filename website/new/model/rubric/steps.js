@@ -65,8 +65,8 @@ export function lockAgeMinutes(lock, now) {
 }
 export function lockLine(lock, now) {
   const t = lock && lock.since ? new Date(lock.since) : null, age = lockAgeMinutes(lock, now);
-  if (age == null) return `${lock && lock.who ? lock.who : "מחשב אחר"} בונה את המחוון עכשיו.`;
+  if (age == null) return `${lock && lock.who ? lock.who : "מחשב אחר"} בונה את המכוון עכשיו.`;
   const hh = String(t.getHours()).padStart(2, "0"), mm = String(t.getMinutes()).padStart(2, "0");
   const ago = age < 60 ? `${age} דקות` : `${Math.floor(age / 60)} שעות`;
-  return `${lock.who} בונה את המחוון, מאז ${hh}:${mm} (לפני ${ago}).`;
+  return `${lock.who} בונה את המכוון, מאז ${hh}:${mm} (לפני ${ago}).`;
 }

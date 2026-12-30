@@ -16,11 +16,11 @@ test("staleIds: mine and free works only, the unknown ones only when asked", () 
 test("staleLine: how many unapproved works were graded by an older rubric, and who holds the rest", () => {
   const s = { older: ["0003", "0004"], unknown: ["0005"], mine: ["0003"], free: ["0005"], others: { "יוסי": 1 }, approved: 2 };
   const line = NM.staleLine(s, 0.5);
-  assert.ok(line.includes("2 עבודות לא מאושרות נבדקו במחוון קודם"), line);
+  assert.ok(line.includes("2 עבודות לא מאושרות נבדקו במכוון קודם"), line);
   assert.ok(line.includes("עבודה אחת אצל יוסי"), "a holder is named with the count: " + line);
   assert.ok(NM.staleLine({ older: ["0003", "0004", "0006", "0007"], others: { "יוסי": 3 } }, 0.5).includes("3 עבודות אצל יוסי"));
   assert.strictEqual(NM.staleLine({ older: ["0003"], unknown: [], mine: ["0003"], free: [], others: {} }, null),
-    "עבודה אחת לא מאושרת נבדקה במחוון קודם");
+    "עבודה אחת לא מאושרת נבדקה במכוון קודם");
   assert.strictEqual(NM.staleLine({ older: [], unknown: [], mine: [], free: [], others: {} }, 0.5), "");
   assert.strictEqual(NM.staleLine(null, 0.5), "");
 });

@@ -89,7 +89,7 @@ def test_without_points_for_every_question_there_are_no_grades(root):
     save_details(a, {**a.details(), "rubric": None})
     actions.save_official_key(root, COURSE, HW, text="המכוון", points={LABELS[0]: 20})
     ctx = grading.load_context(a.dir)
-    assert "במכוון אין ניקוד" in ctx.no_rubric and LABELS[4] in ctx.no_rubric
+    assert "במכוון המרצה אין ניקוד" in ctx.no_rubric and LABELS[4] in ctx.no_rubric
     with pytest.raises(grading.NoRubric):
         grading.grade_assignment(a.dir, ["0001"], ask=FakeClaude())
     actions.save_official_key(root, COURSE, HW, points={l: 20 for l in LABELS})

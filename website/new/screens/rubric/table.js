@@ -32,7 +32,7 @@ export const tbDirty = () => !!(S.rb.tb && S.rb.tb.edit && JSON.stringify(S.rb.t
 // what is typed on the rubric page and not saved: the table (or the text of an imported rubric), an answer to a dilemma, a remark on a
 // sample work. Another page or assignment would drop it (rbForget), so openFirst refuses to leave, and dirtyDrafts counts it
 function rbUnsaved() {
-  if (tbDirty()) return "קודם שומרים או מבטלים את השינויים בטבלת המחוון.";
+  if (tbDirty()) return "קודם שומרים או מבטלים את השינויים בטבלת המכוון.";
   if (!(S.rb.data && S.rb.data.draft)) return "";                       // the draft is gone, and what was typed about it with it
   const items = (S.dl.data && S.dl.data.items) || [], card = (d) => (S.dl.cards || {})[d.id], mine = S.dl.mine;
   if (items.some((d) => card(d) && card(d).pick === "other" && card(d).other.trim() && card(d).other !== ((d.decision || {}).text || ""))
@@ -118,7 +118,7 @@ export function rbApproveFoot(r, T) {
     <p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>
     <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
       <button class="btn ghost" data-act="rb-step" data-step="samples" ${S.rb.busy ? "disabled" : ""}>← ל-5 עבודות לדוגמה</button>
-      <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המחוון ובניית סקיל הבדיקה</button></div>`;
+      <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המכוון ובניית סקיל הבדיקה</button></div>`;
 }
 const tbSave = () => rbDo("save", async (A) => {
   const T = S.rb.tb;

@@ -181,7 +181,7 @@ def test_patches_become_dilemmas_and_apply_on_yes(six_graded, built_draft, fake_
     # nothing touched the draft's table before a person's yes
     assert (draft.draft_dir(a) / paths.RUBRIC_JSON).read_bytes() == table_before
     [item] = dilemmas.read(a)
-    assert item["source"] == "calibration" and item["options"] == ["להוסיף למחוון", "לא"] and item["decision"] is None
+    assert item["source"] == "calibration" and item["options"] == ["להוסיף למכוון", "לא"] and item["decision"] is None
     assert item["patch"]["action"] == "add" and item["section"] == {"q": item["patch"]["q"], "letter": "א"}
     assert done["n"] == 1 and done["works"] == 6 and done["dilemmas"] == [item["id"]] and draft.read_state(a)["step"] == "dilemmas"
     saved = json.loads((draft.draft_dir(a) / "Rounds" / "calibration-1.json").read_text(encoding="utf-8"))
@@ -189,7 +189,7 @@ def test_patches_become_dilemmas_and_apply_on_yes(six_graded, built_draft, fake_
     # the first option applies the patch through the re-render flow
     rows = lambda: [e["desc"] for e in draft.read_rubric(a)["questions"][0]["sections"][0]["errors"]]
     assert "חיתוך ריק בלי נימוק" not in rows()
-    decided = dilemmas.decide(a, item["id"], "להוסיף למחוון", "section", "נועה")
+    decided = dilemmas.decide(a, item["id"], "להוסיף למכוון", "section", "נועה")
     assert "חיתוך ריק בלי נימוק" in rows() and decided["decision"]["scope"] == "section" and fake_render.calls
     assert draft.read_state(a)["rendered_from"] == draft.rubric_sha(a)
 
@@ -204,7 +204,7 @@ def test_the_changelog_line_comes_when_every_dilemma_of_the_round_is_decided(six
     calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
     log = draft.draft_dir(a) / paths.RUBRIC_LOG
     items = dilemmas.read(a)
-    assert [i["options"][0] for i in items] == ["להוסיף למחוון", "לנסח מחדש", "להוסיף הערה"] and all(i["options"][1] == "לא" for i in items)
+    assert [i["options"][0] for i in items] == ["להוסיף למכוון", "לנסח מחדש", "להוסיף הערה"] and all(i["options"][1] == "לא" for i in items)
     dilemmas.decide(a, items[0]["id"], items[0]["options"][0], "section", "נועה")
     assert calibration.close_decided(a) == [] and "כיול מ-" not in log.read_text(encoding="utf-8")       # one of three: not yet
     dilemmas.decide(a, items[1]["id"], items[1]["options"][0], "section", "נועה")
@@ -360,7 +360,7 @@ def test_an_imported_rubric_cannot_be_calibrated(six_graded, fake_roles, tree_ha
     before = tree_hash(draft.notes_dir(a))
     with pytest.raises(ValueError) as e:
         calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
-    assert str(e.value) == "כיול צריך מחוון שנבנה מ-rubric.json"
+    assert str(e.value) == "כיול צריך מכוון שנבנה מ-rubric.json"
     assert fake_roles.calls == [] and draft.read_state(a) is None and tree_hash(draft.notes_dir(a)) == before
     assert calibration.imported(a) is True
 
@@ -368,14 +368,14 @@ def test_an_imported_rubric_cannot_be_calibrated(six_graded, fake_roles, tree_ha
 def test_an_imported_draft_cannot_be_calibrated_either(six_graded, fake_roles):
     a = six_graded
     draft.write_state(a, kind="imported", step="dilemmas", by="מתן")                 # a draft with no rubric.json: an import being reviewed
-    with pytest.raises(ValueError, match="כיול צריך מחוון שנבנה מ-rubric.json"):
+    with pytest.raises(ValueError, match="כיול צריך מכוון שנבנה מ-rubric.json"):
         calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
     assert fake_roles.calls == []
 
 
 def test_no_rubric_at_all_is_told_and_a_stopped_build_is_refused(six_graded, fake_roles, rubric_json):
     a = six_graded
-    with pytest.raises(ValueError, match="אין מחוון"):
+    with pytest.raises(ValueError, match="אין מכוון"):
         calibration.run_calibration(a, JOB(), by="נועה", role=fake_roles)
     draft.save_rubric(a, rubric_json)
     draft.write_state(a, kind="built", step="building", by="מתן")

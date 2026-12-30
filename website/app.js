@@ -27,15 +27,15 @@
   const START_FILE = IS_MAC ? "start.sh" : "start.bat";  // מפעיל את המערכת ביד
   const AUTOSTART_FILE = IS_MAC ? "install-autostart.sh" : "install-autostart.bat";
   const DEFAULT_GRADE_INSTR = [
-    "לבדוק כל שאלה בנפרד, לפי המחוון ולפי הפתרון הרשמי.",
+    "לבדוק כל שאלה בנפרד, לפי המכוון ולפי הפתרון הרשמי.",
     "פתרון נכון בדרך אחרת מקבל ניקוד מלא.",
     "טענה בלי הוכחה או נימוק לא מקבלת ניקוד.",
     "לסמן על גבי העבודה את המקום המדויק של כל טעות, ולכתוב לידו הערה קצרה.",
     "אם כתב היד לא קריא או שהביטחון בציון נמוך, לסמן את העבודה לבדיקה ידנית.",
     "משוב בעברית, ענייני ומעודד. לפתוח במה שנעשה טוב.",
   ].join("\n");
-  // הכלל, כמו RUBRIC_RULE ב-grading/grade.py: ניקוד רק לפי המחוון. האתר אף פעם לא מחלק ניקוד בעצמו
-  const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המחוון של המטלה: לכל שאלה הניקוד שלה במחוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מחוון אין ציונים.";
+  // הכלל, כמו RUBRIC_RULE ב-grading/grade.py: ניקוד רק לפי המכוון. האתר אף פעם לא מחלק ניקוד בעצמו
+  const RUBRIC_RULE = "הניקוד ניתן אך ורק לפי המכוון של המטלה: לכל שאלה הניקוד שלה במכוון, ולא יותר. המערכת לא מחלקת ניקוד בעצמה, ובלי מכוון אין ציונים.";
   // המערכת במחשב: האם היא עונה, ומה היא יודעת
   const LOCAL = {
     on: false, health: null, report: null,
@@ -72,7 +72,7 @@
     tab: { pull: "list", grade: "list", ret: "list" },
     filter: "all",
     query: { pull: "", grade: "", ret: "" },
-    keyDraft: {},     // assignmentId -> המכוון שעוד לא נשמר: { file, text, points: {שאלה: ניקוד} }
+    keyDraft: {},     // assignmentId -> מכוון המרצה שעוד לא נשמר: { file, text, points: {שאלה: ניקוד} }
     moodleDraft: {},  // assignmentId -> מה שהוקלד בשדה "מזהה המטלה במודל" של הגשה שעוד לא נמשכה
     run: {},          // assignmentId -> { stage, steps[] }
     seenDone: {},     // assignmentId:stage -> true, כדי להנפיש את ה-V רק ברגע ההשלמה
@@ -108,9 +108,9 @@
     },
     grade: {
       no: 2, route: "/grade", name: "בדיקה וציון",
-      desc: "כל הגשה ממוספרת נשלחת ל-Claude כתמונות של העמודים, עם השאלות, המחוון, ההנחיות והפתרון הרשמי. Claude נותן ניקוד ומשפט לכל שאלה, כותב משוב ומסמן כל טעות במקום שלה. המערכת מחשבת את הציון, מציירת את ההערות על ה-PDF ושומרת אותו ב-\"2 - Graded with comments\", ואת הציון בקובץ הציונים של הבודק. אפשר לחלק את העבודות בין חברי הצוות: כל אחד לוקח עבודות, וכולם רואים מי בודק מה. עבודה ש-Claude לא בטוח בה מסומנת לבדיקה ידנית.",
-      steps: ["קריאת השאלות, המחוון וההנחיות", "שליחת ההגשות ל-Claude", "סימון ההערות על ה-PDF", "שמירת הציונים"],
-      tabs: [["list", "העבודות"], ["instr", "מחוון והנחיות לבדיקה"], ["conn", "חיבור ל-Claude"]],
+      desc: "כל הגשה ממוספרת נשלחת ל-Claude כתמונות של העמודים, עם השאלות, המכוון, ההנחיות והפתרון הרשמי. Claude נותן ניקוד ומשפט לכל שאלה, כותב משוב ומסמן כל טעות במקום שלה. המערכת מחשבת את הציון, מציירת את ההערות על ה-PDF ושומרת אותו ב-\"2 - Graded with comments\", ואת הציון בקובץ הציונים של הבודק. אפשר לחלק את העבודות בין חברי הצוות: כל אחד לוקח עבודות, וכולם רואים מי בודק מה. עבודה ש-Claude לא בטוח בה מסומנת לבדיקה ידנית.",
+      steps: ["קריאת השאלות, המכוון וההנחיות", "שליחת ההגשות ל-Claude", "סימון ההערות על ה-PDF", "שמירת הציונים"],
+      tabs: [["list", "העבודות"], ["instr", "מכוון והנחיות לבדיקה"], ["conn", "חיבור ל-Claude"]],
     },
     ret: {
       no: 3, route: "/return", name: "החזרה לאוניברסיטה",
@@ -122,7 +122,7 @@
   const ROUTE_STAGE = { "/pull": "pull", "/grade": "grade", "/return": "ret" };
   const RET_LOCAL_STEPS = STAGES.ret.steps;
   const stepsOf = (stage) => STAGES[stage].steps;
-  const moodleGradingUrl = (A) => `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.moodleId || "")}&action=grading`;
+  const moodleGradingUrl = (A) => `https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${encodeURIComponent(A.practiceOf || A.moodleId || "")}&action=grading`;
   // הגשה שעוד לא נמשכה אין לה מזהה מודל, אז אין לאן לקשר
   const moodleLink = (A, cls = "") => A.moodleId ? `<a class="btn secondary ${cls}" href="${moodleGradingUrl(A)}" target="_blank" rel="noopener">פתח את ההגשות במודל</a>` : "";
   // "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading" או "3438636" → "3438636"
@@ -164,9 +164,9 @@
   const course = () => D.courses.find((c) => c.id === state.courseId);
   const cur = () => D.assignments.find((a) => a.id === state.assignmentId);
   const rubric = () => (LOCAL.on && cur()?.rubricQ) || D.rubrics[state.courseId];
-  // למה אין ציונים במטלה (אין מחוון עם ניקוד לכל שאלה). ריק = יש מחוון
+  // למה אין ציונים במטלה (אין מכוון עם ניקוד לכל שאלה). ריק = יש מכוון
   const noRubric = () => rubric().missing || "";
-  // שאלות שהניקוד בהן עובר את המחוון: נבדקו לפי חלוקה אחרת, ואסור לאשר אותן ככה
+  // שאלות שהניקוד בהן עובר את המכוון: נבדקו לפי חלוקה אחרת, ואסור לאשר אותן ככה
   const overRubric = (points) => rubric().questions.map((q, i) => ({ q, i, p: points?.[i] })).filter((x) => x.p > x.q.pts);
   // "רק הערות, בלי ציון" (הגדרות הקורס, feedbackOnly מהשרת): שום מסך של המטלה לא מראה ציון, ממוצע או נקודות. לכל סעיף יש
   // רמה (תקין / יש מה לתקן / שגוי או חסר), כמו ה-✓ וה-✗ שעל העבודה (check_kind ב-grading/grade.py). הניקוד הפנימי רק מאחוריה
@@ -182,9 +182,9 @@
     .replace("Claude נותן ניקוד ומשפט לכל שאלה, כותב", "Claude כותב משפט על כל סעיף וקובע אם הוא תקין, יש בו מה לתקן או שהוא שגוי או חסר, כותב")
     .replace("המערכת מחשבת את הציון, מציירת", "המערכת מציירת").replace(", ואת הציון בקובץ הציונים של הבודק", "") : STAGES[stage].desc);
   const stageName = (stage, A = cur()) => (stage === "grade" && noGrade(A) ? "בדיקה והערות" : STAGES[stage].name);
-  const rubricNoticeHTML = () => noGrade() ? `<div class="notice rule-notice">${ICON.warn}<div><b>עוד אין מחוון הערות.</b> ${esc(noRubric())}
-    <span class="muted" style="display:block">בקורס הזה נותנים רק הערות, בלי ציון, ולכן לא צריך טבלת ניקוד.</span></div></div>` : `<div class="notice rule-notice">${ICON.warn}<div><b>אין ציונים בלי מחוון.</b> ${esc(noRubric())}
-    <span class="muted" style="display:block">כדי לתת ציונים, שמים בתיקייה "פדגוגי" שבתיקיית המטלה את המחוון (Rubric.md) עם טבלת ניקוד לכל שאלה.</span></div></div>`;
+  const rubricNoticeHTML = () => noGrade() ? `<div class="notice rule-notice">${ICON.warn}<div><b>עוד אין מכוון הערות.</b> ${esc(noRubric())}
+    <span class="muted" style="display:block">בקורס הזה נותנים רק הערות, בלי ציון, ולכן לא צריך טבלת ניקוד.</span></div></div>` : `<div class="notice rule-notice">${ICON.warn}<div><b>אין ציונים בלי מכוון.</b> ${esc(noRubric())}
+    <span class="muted" style="display:block">כדי לתת ציונים, שמים בתיקייה "פדגוגי" שבתיקיית המטלה את המכוון (Rubric.md) עם טבלת ניקוד לכל שאלה.</span></div></div>`;
   const pad = (n) => String(n).padStart(2, "0");
   const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   function when(iso) {
@@ -1536,8 +1536,8 @@
     const more = found.length - rows.length;
     const K = A.officialKey;
     const keyLine = `<div class="notice ${K ? "ok" : ""}">${K ? ICON.check : ICON.warn}<div>${K
-      ? `<b>הבדיקה הולכת לפי המכוון הרשמי</b>${K.at ? ` (הועלה ${esc(when(K.at))})` : ""}. כדאי להתחיל ב"בדוק" על כמה עבודות ולעבור עליהן לפני שבודקים את כולן.`
-      : `<b>עוד אין מכוון רשמי.</b> כשהוא מגיע מהמרצה מעלים אותו`} <button class="btn ghost small" data-tab="grade:instr">${K ? "לצפייה במכוון" : "בלשונית \"מחוון והנחיות\""}</button></div></div>`;
+      ? `<b>הבדיקה הולכת לפי מכוון המרצה</b>${K.at ? ` (הועלה ${esc(when(K.at))})` : ""}. כדאי להתחיל ב"בדוק" על כמה עבודות ולעבור עליהן לפני שבודקים את כולן.`
+      : `<b>עוד אין מכוון מהמרצה.</b> כשהוא מגיע מעלים אותו`} <button class="btn ghost small" data-tab="grade:instr">${K ? "לצפייה במכוון המרצה" : "בלשונית \"מכוון והנחיות\""}</button></div></div>`;
     return `${teamHTML()}
       ${keyLine}
       <section class="panel">
@@ -1688,7 +1688,7 @@
       noGrade(A) ? "השאלות (רק הערות, בלי ציון):" : `השאלות והניקוד (מתוך ${A.maxGrade || 100}):`,
       ...R.questions.map((q) => `${q.req || `שאלה ${q.n}`}${noGrade(A) ? "" : `: ${q.pts} נק'`}${q.criteria ? `. ${q.criteria}` : ""}`),
       "",
-      ...(A.officialKey ? ["המכוון הרשמי של המרצה מצורף, והבדיקה הולכת לפיו (הוא גובר על המחוון)."] : []),
+      ...(A.officialKey ? ["מכוון המרצה מצורף, והבדיקה הולכת לפיו (הוא גובר על המכוון)."] : []),
       state.claude.sendSolution && A.solution ? "מצורפים: הפתרון הרשמי ועמודי ההגשה כתמונות." : "מצורפים: עמודי ההגשה כתמונות.",
       "Claude מחזיר JSON לפי הסכמה.",
     ].join("\n");
@@ -1707,19 +1707,19 @@
   "review_reason": ""
 }`;
 
-  // המחוון שבנה הסקיל rubric-builder: Rubric.pdf לאנשים ו-Rubric.md לבוט, שניהם מ-rubric.json. המצב לפי היומן ב-Working notes
+  // המכוון שבנה הסקיל rubric-builder: Rubric.pdf לאנשים ו-Rubric.md לבוט, שניהם מ-rubric.json. המצב לפי היומן ב-Working notes
   function rubricFilePanel(A) {
     const r = A.rubricFile || {};
     if (!r.pdf) return `<section class="panel">
-      <div class="panel-head"><h3>המחוון (PDF)</h3><span class="end tag warn">אין מחוון</span></div>
-      <div class="panel-body"><p class="lead" style="margin:0">עוד אין מחוון למטלה הזאת.${r.md === "council" ? " יש בתיקייה \"פדגוגי\" Rubric.md ישן, והבוט עובד לפיו בינתיים." : ""}
-        <span class="muted" style="display:block">בונים אותו ב-Claude Code בתיקיית הריפו: "מחוון לדף תרגילים X, תמשוך Y עבודות". כשייבנה, ה-PDF יופיע כאן.</span></p></div>
+      <div class="panel-head"><h3>המכוון (PDF)</h3><span class="end tag warn">אין מכוון</span></div>
+      <div class="panel-body"><p class="lead" style="margin:0">עוד אין מכוון למטלה הזאת.${r.md === "council" ? " יש בתיקייה \"פדגוגי\" Rubric.md ישן, והבוט עובד לפיו בינתיים." : ""}
+        <span class="muted" style="display:block">בונים אותו ב-Claude Code בתיקיית הריפו: "מכוון לדף תרגילים X, תמשוך Y עבודות". כשייבנה, ה-PDF יופיע כאן.</span></p></div>
     </section>`;
     const url = AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(r.path)}`);
-    const bot = r.md === "rendered" ? "הבוט בודק לפי אותו מחוון (Rubric.md מיוצר מאותו מקור)."
+    const bot = r.md === "rendered" ? "הבוט בודק לפי אותו מכוון (Rubric.md מיוצר מאותו מקור)."
       : r.md === "council" ? "שימו לב: Rubric.md של הבוט ישן ולא מאותו מקור." : "אין Rubric.md לבוט.";
     return `<section class="panel">
-      <div class="panel-head"><h3>המחוון (PDF)</h3><span class="end tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span></div>
+      <div class="panel-head"><h3>המכוון (PDF)</h3><span class="end tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span></div>
       <div class="panel-body">
         <p class="lead" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? `, ${r.rounds} סבבי ועדה` : ""}. ${bot}
           ${r.approved ? "" : " הוועדה ממתינה להערות המתרגל; \"מאושר\" סוגר את הלופ."}</p>
@@ -1729,8 +1729,8 @@
     </section>`;
   }
 
-  // המכוון הרשמי של המרצה (grading.official_key): קובץ (PDF, תמונה, Word, טקסט) או טקסט מודבק, וניקוד לכל שאלה.
-  // כשיש מכוון, כל "בדוק" שולח אותו ל-Claude עם כל עבודה, והוא גובר על המחוון. נשמר בתיקיית המטלה, אז כל הצוות רואה אותו
+  // מכוון המרצה (grading.official_key): קובץ (PDF, תמונה, Word, טקסט) או טקסט מודבק, וניקוד לכל שאלה.
+  // כשיש מכוון מהמרצה, כל "בדוק" שולח אותו ל-Claude עם כל עבודה, והוא גובר על המכוון. נשמר בתיקיית המטלה, אז כל הצוות רואה אותו
   const KEY_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.txt,.md";
   function keyDraft(A) {
     const k = A.officialKey;
@@ -1743,27 +1743,27 @@
       ? `<a class="btn secondary small" href="${AUTH.withKey(`${BASE}api/file?path=${encodeURIComponent(f.path)}`)}" target="_blank" rel="noopener">${ICON.folder}${esc(f.name)}</a>`
       : `<span class="tag">${esc(f.name)}</span>`).join(" ");
     return `<section class="panel" id="official-key">
-      <div class="panel-head"><h2>המכוון הרשמי</h2><span class="end tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span></div>
+      <div class="panel-head"><h2>מכוון המרצה</h2><span class="end tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span></div>
       <div class="panel-body">
         <p class="lead" style="margin:0 0 10px">${k
-          ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון.`
-          : "כשהמכוון מגיע מהמרצה, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
+          ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המכוון ועל הפתרון.`
+          : "כשמכוון המרצה מגיע, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
         ${files ? `<div class="row-start" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">${files}</div>` : ""}
-        <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ המכוון"}</label>
+        <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ מכוון המרצה"}</label>
           <input id="ok-file" type="file" accept="${KEY_ACCEPT}" data-key-file>
           ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB). יישמר בלחיצה על "שמור".</p>` : ""}
           <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
-        <div class="field"><label for="ok-text">טקסט המכוון${k?.files?.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
-          <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את המכוון, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
-        ${noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
+        <div class="field"><label for="ok-text">טקסט מכוון המרצה${k?.files?.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
+          <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את מכוון המרצה, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
+        ${noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי מכוון המרצה</label>
           ${qs.length ? qs.map((q) => `<div class="rubric-row">
               <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${q.points} נק׳</small>` : ""}</span>
               <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" value="${d.points[q.label] ?? ""}" placeholder="${q.points || ""}"><span>נק׳</span></span>
             </div>`).join("") : `<p class="muted">למטלה עוד אין רשימת שאלות.</p>`}
-          <p class="hint">${missing.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${esc(missing.map((q) => q.label).join(", "))}.` : "ריק = הניקוד מהמחוון."}</p></div>`}
+          <p class="hint">${missing.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${esc(missing.map((q) => q.label).join(", "))}.` : "ריק = הניקוד מהמכוון."}</p></div>`}
         <div class="row-start" style="gap:8px">
-          <button class="btn primary small" data-act="key-save">${ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
-          ${k ? `<button class="btn ghost small" data-act="key-remove">הוצא את המכוון מהבדיקה</button>` : ""}
+          <button class="btn primary small" data-act="key-save">${ICON.check}${k ? "שמור שינויים" : "שמור את מכוון המרצה"}</button>
+          ${k ? `<button class="btn ghost small" data-act="key-remove">הוצא את מכוון המרצה מהבדיקה</button>` : ""}
         </div>
       </div>
     </section>`;
@@ -1771,7 +1771,7 @@
 
   async function saveOfficialKey(remove) {
     const A = cur(), d = keyDraft(A);
-    if (remove && !confirm("להוציא את המכוון מהבדיקה? הקבצים לא נמחקים: הם עוברים לתיקייה Earlier official keys.")) return;
+    if (remove && !confirm("להוציא את מכוון המרצה מהבדיקה? הקבצים לא נמחקים: הם עוברים לתיקייה Earlier official keys.")) return;
     const body = { course: A.courseFolder, assignment: A.folder };
     if (remove) body.remove = true;
     else {
@@ -1788,22 +1788,22 @@
       await api("api/official-key", { method: "POST", body: JSON.stringify(body) });
       delete state.keyDraft[A.id];
       await loadLocal();
-      toast(remove ? "המכוון הוצא מהבדיקה." : "המכוון נשמר. מעכשיו כל בדיקה הולכת לפיו.");
+      toast(remove ? "מכוון המרצה הוצא מהבדיקה." : "מכוון המרצה נשמר. מעכשיו כל בדיקה הולכת לפיו.");
     } catch (e) {
       toast(e.message, ICON.warn);
     }
   }
 
-  // שלב 2: ההנחיות נשלחות ל-Claude. המחוון והפתרון נקראים מתיקיית המטלה (grading/grade.py)
+  // שלב 2: ההנחיות נשלחות ל-Claude. המכוון והפתרון נקראים מתיקיית המטלה (grading/grade.py)
   function gradeInstr() {
     const R = rubric(), A = cur();
     const total = R.questions.reduce((a, q) => a + q.pts, 0);
     return `<div class="split wide-first">
       <div class="stack">
         ${officialKeyPanel(A)}
-        ${instrBox("grade", "הנחיות לבדיקה", "ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המחוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה ונשלחות בכל לחיצה על \"בדוק\".")}
+        ${instrBox("grade", "הנחיות לבדיקה", "ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המכוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה ונשלחות בכל לחיצה על \"בדוק\".")}
         <section class="panel">
-          <div class="panel-head"><h2>מחוון</h2><span class="meta">${esc(course().name)}, ${esc(A.title)}</span></div>
+          <div class="panel-head"><h2>מכוון</h2><span class="meta">${esc(course().name)}, ${esc(A.title)}</span></div>
           <div class="panel-body">
             ${R.missing ? rubricNoticeHTML() : ""}
             ${R.questions.map((q) => `
@@ -1812,8 +1812,8 @@
                 ${noGrade(A) ? "" : `<span class="rpts"><b class="num">${q.pts}</b><span>נק׳</span></span>`}
                 <span>${esc(q.req)}${q.criteria ? `<small class="muted" style="display:block">${esc(q.criteria)}</small>` : ""}</span>
               </div>`).join("")}
-            ${noGrade(A) ? `<p class="hint">בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במחוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.</p>` : `<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>
-            <p class="hint">כך הבדיקה קוראת את המחוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>`}
+            ${noGrade(A) ? `<p class="hint">בקורס הזה נותנים רק הערות. מה נחשב טעות ומה כותבים עליה נקבע במכוון (Rubric.md בתיקייה "פדגוגי"), ולא צריך בו ניקוד.</p>` : `<div class="total-line"><span>סך הכל</span><span class="num">${total} נק׳</span></div>
+            <p class="hint">כך הבדיקה קוראת את המכוון מהקובץ Assignment details.json שבתיקיית המטלה. ${esc(RUBRIC_RULE)} כדי לשנות, עורכים את הקובץ.</p>`}
             <div class="row-start"><button class="btn secondary small" data-act="open-folder">${ICON.folder}פתח את תיקיית המטלה</button></div>
           </div>
         </section>
@@ -1975,8 +1975,10 @@
   }
 
   // טעויות נפוצות: מה הכי הרבה סטודנטים טעו בו. לחיצה על טעות מראה את העבודות שעשו אותה
-  // טקסט של טעות: נוסחה שהמחוון כתב בין גרשיים אחוריים מוצגת משמאל לימין, שלא תתבלגן בתוך העברית
-  const mistakeText = (text) => window.PlainMath.html(text, esc).replace(/`([^`]+)`/g, '<bdi dir="ltr">$1</bdi>');
+  // טקסט של טעות: נוסחה שהמכוון כתב בין גרשיים אחוריים מוצגת משמאל לימין, שלא תתבלגן בתוך העברית
+  // השם שהבדיקה שומרת בקובצי הציונים לטעות בלי שורה (grading.NO_ROW), במילה של האתר: "מכוון"
+  const noRowName = (text) => String(text ?? "").replace("טעות בלי שורה במחוון", "טעות בלי שורה במכוון");
+  const mistakeText = (text) => window.PlainMath.html(noRowName(text), esc).replace(/`([^`]+)`/g, '<bdi dir="ltr">$1</bdi>');
   // הטקסט הקצר מעמודת "לדוח" לפי המזהה שבתחילת הניסוח ("2ב.15: ..."), או הניסוח עצמו
   const shortMistake = (text, short) => {
     const id = /^\s*((?:[A-Za-zא-ת]|\d+[א-ת]?)\.\d+[א-ת]?)\s*(?::|$)/.exec(text);
@@ -2294,7 +2296,7 @@
               : s.score != null ? `${noGrade() ? `<p style="margin:0"><b>${okText(s)}</b><br><span class="muted">${s.approved ? "אושרה" : "עוד לא אושרה"}</span></p>
                   ${s.q && s.q.length === qs.length ? `<ul class="lvl-list">${qs.map((q, i) => `<li>${levelHTML(s.q[i], q.pts)}<span>${esc(q.req || `שאלה ${q.n}`)}</span></li>`).join("")}</ul>` : ""}`
                 : `<div class="grade-top"><span class="big num">${s.score}</span><span class="lbl"><b>${s.approved ? "מאושר" : "עוד לא אושר"}</b>מתוך ${cur().maxGrade || 100}</span></div>`}
-                ${!noGrade() && s.q && s.q.length === qs.length && !noRubric() ? `<ul class="breakdown">${qs.map((q, i) => `<li><label>${esc(q.req || `שאלה ${q.n}`)}</label><span class="num ${s.q[i] > q.pts ? "over" : ""}" ${s.q[i] > q.pts ? `title="יותר מהניקוד של השאלה במחוון: צריך לבדוק מחדש"` : ""}>${s.q[i]} / ${q.pts}</span><span class="track"><i class="${s.q[i] < q.pts ? "short" : ""}" style="width:${Math.min(100, (s.q[i] / q.pts) * 100)}%"></i></span></li>`).join("")}</ul>` : ""}
+                ${!noGrade() && s.q && s.q.length === qs.length && !noRubric() ? `<ul class="breakdown">${qs.map((q, i) => `<li><label>${esc(q.req || `שאלה ${q.n}`)}</label><span class="num ${s.q[i] > q.pts ? "over" : ""}" ${s.q[i] > q.pts ? `title="יותר מהניקוד של השאלה במכוון: צריך לבדוק מחדש"` : ""}>${s.q[i]} / ${q.pts}</span><span class="track"><i class="${s.q[i] < q.pts ? "short" : ""}" style="width:${Math.min(100, (s.q[i] / q.pts) * 100)}%"></i></span></li>`).join("")}</ul>` : ""}
                 ${s.review ? `<p class="hint"><span class="flag" style="white-space: normal">${s.approved ? "נבדקה ידנית" : "לבדיקה ידנית"}: ${esc(s.review)}</span></p>` : ""}`
               : `<p class="muted" style="margin:0">עוד לא נבדקה.</p>`}
             ${busy ? "" : gradedWithHTML(s)}
@@ -2311,7 +2313,7 @@
 
   // ---------- בדיקה ידנית ----------
   // לכאן Claude שולח כל עבודה שהוא לא בטוח בה (needs_review), וגם עבודות שהבדיקה שלהן נכשלה. לכל עבודה: מה הבעיה ואיפה,
-  // הערות מוכנות מהמחוון ומהטעויות הנפוצות עם הניקוד שלהן, והציון מחושב לבד. "אשר" שומר ועובר לעבודה הבאה.
+  // הערות מוכנות מהמכוון ומהטעויות הנפוצות עם הניקוד שלהן, והציון מחושב לבד. "אשר" שומר ועובר לעבודה הבאה.
   const hashParam = (k) => new URLSearchParams(location.hash.split("?")[1] || "").get(k);
 
   function reviewList(A = cur()) {
@@ -2319,7 +2321,7 @@
     return { queue, done: A.subs.filter(wasReviewed) };
   }
 
-  // ההערות המוכנות לשאלה: הטעויות המוכרות מהמחוון, הטעויות הנפוצות במטלה, ומה ש-Claude מצא בעבודה הזו. לכל אחת: בכמה מורידים
+  // ההערות המוכנות לשאלה: הטעויות המוכרות מהמכוון, הטעויות הנפוצות במטלה, ומה ש-Claude מצא בעבודה הזו. לכל אחת: בכמה מורידים
   function readyComments(qi, s) {
     const q = rubric().questions[qi], out = new Map();
     (q.deductions || []).forEach((d) => out.set(d.text, { text: d.text, pts: d.points, src: "rubric", n: 0 }));
@@ -2364,7 +2366,7 @@
       marks: boxes(),   // איפה כל סימון עכשיו (אלפיות של העמוד): מה שהוזז נשלח בשמירה
       notes: texts(),   // מה כתוב בכל סימון עכשיו: אדם יכול לכתוב את ההערה מחדש
       gone: (s.marks || []).map(() => false),   // סימונים שהאדם מחק
-      // מה הוגש, לכל סעיף במחוון (רק במטלה שהציון שלה במודל נקבע לפי זה). עבודה בלי הנתון (נכשלה): הכול הוגש, עד שאומרים אחרת
+      // מה הוגש, לכל סעיף במכוון (רק במטלה שהציון שלה במודל נקבע לפי זה). עבודה בלי הנתון (נכשלה): הכול הוגש, עד שאומרים אחרת
       handed: cur()?.coursePolicy ? qs.map((q, i) => (s.submitted?.length === qs.length ? !!s.submitted[i] : true)) : null,
       handedChanged: false,
     };
@@ -2376,7 +2378,7 @@
   };
 
   // ציון הקורס (מה שעולה למודל) במטלה שהוא נקבע בה לפי מה שהוגש, כמו moodle/grades.course_grade: לכל שאלה חלק שווה,
-  // כולו כשהוגש ממנה סעיף אחד לפחות ("any") או לפי חלק הסעיפים שהוגשו ("share"). null: למודל עולה ציון המחוון
+  // כולו כשהוגש ממנה סעיף אחד לפחות ("any") או לפי חלק הסעיפים שהוגשו ("share"). null: למודל עולה ציון המכוון
   const courseGroups = (A) => { const out = []; (A.coursePolicy?.groups || []).forEach((g, i) => { let x = out.find((y) => y.name === g); if (!x) out.push(x = { name: g, at: [] }); x.at.push(i); }); return out; };
   function courseOf(A, s, d) {
     if (!A.coursePolicy || !d.handed) return null;
@@ -2672,7 +2674,7 @@
     rvPageTick = requestAnimationFrame(() => { rvPageTick = 0; const el = $("#rv-pnow"), now = rvPageNow(); if (el && now) el.textContent = now; });
   }, { capture: true, passive: true });
 
-  // השאלה והפתרון של המרצה לכל שאלה במחוון (api/reference: מגיליון התרגילים של המרצה, ואם אין - מהמחוון)
+  // השאלה והפתרון של המרצה לכל שאלה במכוון (api/reference: מגיליון התרגילים של המרצה, ואם אין - מהמכוון)
   function refOf(A) {
     const known = state.review.ref[A.id];
     if (known !== undefined) return known;
@@ -2698,7 +2700,7 @@
   }
   const qLabel = (qi) => rubric().questions[qi]?.req || `שאלה ${qi + 1}`;
 
-  // מפת הסעיפים: כל סעיפי המחוון בשורה אחת, עם הניקוד וכמה סימונים יש בו בעבודה. לחיצה פותחת את הסעיף בשתי
+  // מפת הסעיפים: כל סעיפי המכוון בשורה אחת, עם הניקוד וכמה סימונים יש בו בעבודה. לחיצה פותחת את הסעיף בשתי
   // העמודות (השאלה והפתרון, הניקוד) ומביאה את העבודה לסימון הראשון שלו
   function mapHTML(s, d, qi) {
     return `<nav class="rv-map" aria-label="מפת הסעיפים" data-scroll="map">
@@ -2741,10 +2743,10 @@
       { key: "question", title: "השאלה", cls: "",
         html: `${r?.stem ? `<div class="rf-stem">${mtSheet(r.stem)}</div>` : ""}${r?.question ? `<div class="rf-q">${mtSheet(r.question)}</div>` : ""}`,
         text: () => [r?.stem, r?.question].filter(Boolean).map(htmlToText).join("\n\n") },
-      { key: "final", title: rubricOnly ? "התשובה לפי המחוון" : "התשובה הסופית", cls: "rf-final",
+      { key: "final", title: rubricOnly ? "התשובה לפי המכוון" : "התשובה הסופית", cls: "rf-final",
         html: rubricOnly ? (r.answer ? `<div>${mtSheet(r.answer)}</div>` : "") : (r?.final || []).map((x) => `<div>${mtSheet(x)}</div>`).join(""),
         text: () => (rubricOnly ? [r.answer] : r?.final || []).filter(Boolean).map(htmlToText).join("\n") },
-      { key: "solution", title: rubricOnly ? "קווי הפתרון לפי המחוון" : "פתרון המרצה", cls: "",
+      { key: "solution", title: rubricOnly ? "קווי הפתרון לפי המכוון" : "פתרון המרצה", cls: "",
         html: rubricOnly ? (r.outline ? `<div class="rf-sol">${mtSheet(r.outline)}</div>` : "") : (r?.solutions || []).map((x) => `<div class="rf-sol">${mtSheet(x)}</div>`).join(""),
         text: () => (rubricOnly ? [r.outline] : r?.solutions || []).filter(Boolean).map(htmlToText).join("\n\n") },
     ];
@@ -2833,8 +2835,8 @@
       ${opts.length ? `<div class="rq-block"><h4>הערות מוכנות</h4><div class="rq-chips" role="group" aria-label="הערות מוכנות">${opts.map((o) => {
         const on = d.picks[qi].includes(o.text);
         return `<button type="button" class="rc" data-rv-pick="${qi}" data-text="${esc(o.text)}" aria-pressed="${on}"
-          title="${o.src === "rubric" ? "מהמחוון" : o.src === "common" ? `טעות נפוצה במטלה (${o.n} עבודות)` : "Claude מצא את זה בעבודה"}">
-          <span>${mt(o.text)}</span>${o.pts && !noGrade() ? `<b class="num">−${fmt(o.pts)}</b>` : ""}</button>`;
+          title="${o.src === "rubric" ? "מהמכוון" : o.src === "common" ? `טעות נפוצה במטלה (${o.n} עבודות)` : "Claude מצא את זה בעבודה"}">
+          <span>${mt(noRowName(o.text))}</span>${o.pts && !noGrade() ? `<b class="num">−${fmt(o.pts)}</b>` : ""}</button>`;
       }).join("")}</div></div>` : ""}
       <div class="rq-block"><h4><label for="rv-c-${qi}">ההערה לסטודנט בסעיף הזה</label></h4>
         ${d.comments[qi] && !state.review.editing.has(`${dkey(s)}:${qi}`)
@@ -2881,11 +2883,11 @@
     const unsure = (s.unsure || []).map((u, i) => (u ? i : -1)).filter((i) => i >= 0);
     const over = overRubric(d.points), edit = isEdit(s);
     const blocked = !!noRubric() || over.length > 0;
-    // הכלל קודם לכל: בלי מחוון אין טופס ניקוד, וניקוד שעובר את המחוון לא מאושר
+    // הכלל קודם לכל: בלי מכוון אין טופס ניקוד, וניקוד שעובר את המכוון לא מאושר
     const rule = noRubric() ? rubricNoticeHTML()
-      : over.length ? `<div class="notice rule-notice">${ICON.warn}<div><b>הניקוד בעבודה הזו לא לפי המחוון.</b>
-          ${over.map((x) => `${esc(x.q.req || `שאלה ${x.i + 1}`)} קיבלה ${fmt(x.p)}, ובמחוון יש לה ${fmt(x.q.pts)}.`).join(" ")}
-          כנראה היא נבדקה לפי חלוקה אחרת של הניקוד, אז צריך לתת ניקוד מחדש לכל השאלות לפי המחוון, או לבדוק אותה שוב עם Claude.
+      : over.length ? `<div class="notice rule-notice">${ICON.warn}<div><b>הניקוד בעבודה הזו לא לפי המכוון.</b>
+          ${over.map((x) => `${esc(x.q.req || `שאלה ${x.i + 1}`)} קיבלה ${fmt(x.p)}, ובמכוון יש לה ${fmt(x.q.pts)}.`).join(" ")}
+          כנראה היא נבדקה לפי חלוקה אחרת של הניקוד, אז צריך לתת ניקוד מחדש לכל השאלות לפי המכוון, או לבדוק אותה שוב עם Claude.
           ${LOCAL.health?.claude && !s.approved ? `<button type="button" class="btn secondary small" data-act="grade-one" data-id="${s.id}" ${state.run[A.id] ? "disabled" : ""}>${ICON.redo}לבדוק שוב עם Claude</button>` : ""}</div></div>`
       : "";
     // מה בדיוק מאשרים: באילו סעיפים ירדו נקודות, והאם שינית משהו ממה ש-Claude נתן
@@ -2949,7 +2951,7 @@
             ${edit ? `<div class="rv-reason"><label for="rv-reason">סיבה לשינוי <small>לא חובה</small></label>
               <textarea id="rv-reason" data-rv-reason rows="1" maxlength="1000" placeholder="למשל: ערעור, הנימוק נמצא בעמוד 2" title="אם כותבים, נרשם ביומן עם השם שלך${level ? " והשעה" : ", השעה, הציון הקודם והחדש"}">${esc(d.reason)}</textarea></div>` : ""}
             ${level ? `<div class="rv-total" ${sum ? `title="${esc(sum)}"` : ""}><span>${fix ? plural(fix, "סעיף אחד עם מה לתקן", "סעיפים עם מה לתקן") : "כל הסעיפים תקינים"}</span></div>` : `<div class="rv-total" ${sum ? `title="${esc(sum.replace(/<[^>]+>/g, ""))}"` : ""}><span>הציון</span><b class="num" id="rv-total">${draftTotal(d)}</b><span>/ ${max}</span>${A.coursePolicy && d.handed ? `<span class="rv-course" title="במטלה הזו הציון שעולה למודל נקבע לפי השאלות שהוגשו">במודל <b class="num" id="rv-course-bar">${fmt(courseOf(A, s, d))}</b></span>` : ""}</div>`}
-            <button type="submit" class="btn primary" ${savingNow.has(`${A.id}:${s.id}`) || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המחוון" : "Ctrl+Enter"}" data-rv-submit>${savingNow.has(`${A.id}:${s.id}`) ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
+            <button type="submit" class="btn primary" ${savingNow.has(`${A.id}:${s.id}`) || blocked ? "disabled" : ""} title="${blocked ? "אפשר לאשר רק ניקוד לפי המכוון" : "Ctrl+Enter"}" data-rv-submit>${savingNow.has(`${A.id}:${s.id}`) ? ICON.spin : ICON.check}${needsReview(s) ? (next ? "אשר ועבור לבאה" : "אשר") : edit ? "שמור שינוי" : "שמור"}</button>
           </div>
         </form>` : ""}
       </div>
@@ -2964,7 +2966,7 @@
     const A = cur(), s = A?.subs.find((x) => x.id === id), key = `${A?.id}:${id}`;
     if (!s || savingNow.has(key)) return;
     const d = draft(s), wasQueued = needsReview(s);
-    if (noRubric() || overRubric(d.points).length) { toast(noRubric() || `אפשר לאשר רק ניקוד לפי המחוון. ${RUBRIC_RULE}`, ICON.warn); return; }
+    if (noRubric() || overRubric(d.points).length) { toast(noRubric() || `אפשר לאשר רק ניקוד לפי המכוון. ${RUBRIC_RULE}`, ICON.warn); return; }
     const { queue } = reviewList(A), moved = movedMarks(s, d);
     const at = queue.findIndex((x) => x.id === id);
     const next = wasQueued ? (queue[at + 1] || queue.find((x) => x.id !== id)) : null;
@@ -3024,7 +3026,7 @@
   const successBar = (pct) => `<i style="width:${pct ?? 0}%${pct == null ? "" : `;background:${successColor(pct)}`}"></i>`;
 
   // הסטטיסטיקה של מטלה, מאותו מסד נתונים (Statistics/ בדרייב): בשלב "בדיקה וציון" לכל מטלה שיש בה עבודות בדוקות
-  // השם האמיתי של הסעיף במחוון ("קבוצות 11א", "8ב"), כי כך מתייחסים אליו. בלי שם: מספר הסידור
+  // השם האמיתי של הסעיף במכוון ("קבוצות 11א", "8ב"), כי כך מתייחסים אליו. בלי שם: מספר הסידור
   const qName = (q) => (q.label && window.RubricPoints.shortName(q.label)) || `שאלה ${q.index}`;
   const statKeyOf = (A) => (A ? `${A.courseFolder}/Assignment ${A.n - 1}` : null);
   const statOfAssignment = (A) => statOf(statKeyOf(A));
@@ -3149,7 +3151,7 @@
     const hardest = S.per_question.filter((q) => pctOf(q) != null).sort((a, b) => pctOf(a) - pctOf(b))[0];
     const live = cur() && `${cur().courseFolder}/Assignment ${cur().n - 1}` === S.key && mistakeStats(cur()).length ? cur() : null;
     const mkList = top.length ? `<ol class="mk-list">${top.map((m) => `<li><div class="mk-row">
-        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map((x) => x.ql)))}${m.parts.some((x) => x.in_rubric) ? " · במחוון" : ""}${!bare && sameDeduction(m.parts.map((x) => x.deduction)) != null ? ` · בדרך כלל −${fmt(sameDeduction(m.parts.map((x) => x.deduction)))}` : ""}</small></span>
+        <span class="mk-text"><b>${mistakeText(m.text)}</b><small>${esc(questionsOf(m.parts.map((x) => x.ql)))}${m.parts.some((x) => x.in_rubric) ? " · במכוון" : ""}${!bare && sameDeduction(m.parts.map((x) => x.deduction)) != null ? ` · בדרך כלל −${fmt(sameDeduction(m.parts.map((x) => x.deduction)))}` : ""}</small></span>
         <span class="track"><i style="width:${(m.count / mostM) * 100}%"></i></span>
         <span class="mk-n num">${m.count}<small>מקרים</small></span></div></li>`).join("")}</ol>
       ${mistakes.length > top.length ? `<p class="hint">ועוד ${mistakes.length - top.length} סוגי טעויות פחות נפוצים.</p>` : ""}` : `<p class="muted empty-line">אין טעויות רשומות.</p>`;
@@ -3172,10 +3174,10 @@
           sum: mistakes.length ? `${mistakes.length} סוגים · הנפוצה: ${mistakeText(mistakes[0].text)} (${mistakes[0].count})` : "אין טעויות רשומות",
           body: () => (live ? mistakesHTML(live, S.short_texts) : mkList) })}
         ${foldHTML("stats:questions", { title: "לפי שאלה",
-          sum: hardest ? `${S.per_question.length} שאלות · הקשה ביותר: ${esc(qName(hardest))} (${bare ? `תקינה ב-${pctCell(pctOf(hardest))} מהעבודות` : `${pctCell(hardest.success_pct)} הצלחה`})` : bare ? "עוד אין נתונים לפי שאלה" : "אין מחוון, אז אין ניקוד לפי שאלה",
-          body: () => `${S.over_rubric ? `<p class="hint">${S.over_rubric} עבודות עם ניקוד מחוץ למחוון לא נספרות כאן.</p>` : ""}<div class="table-wrap"><table class="st-table st-q">
+          sum: hardest ? `${S.per_question.length} שאלות · הקשה ביותר: ${esc(qName(hardest))} (${bare ? `תקינה ב-${pctCell(pctOf(hardest))} מהעבודות` : `${pctCell(hardest.success_pct)} הצלחה`})` : bare ? "עוד אין נתונים לפי שאלה" : "אין מכוון, אז אין ניקוד לפי שאלה",
+          body: () => `${S.over_rubric ? `<p class="hint">${S.over_rubric} עבודות עם ניקוד מחוץ למכוון לא נספרות כאן.</p>` : ""}<div class="table-wrap"><table class="st-table st-q">
           <thead><tr><th>שאלה</th>${bare ? `<th>נבדקו</th><th>תקין</th><th class="col-hide">שגוי או חסר</th>` : `<th>ניקוד</th><th>נבדקו</th><th>ממוצע</th><th>הצלחה</th><th class="col-hide">ניקוד מלא</th><th class="col-hide">אפס</th>`}<th>לא בטוח</th><th>הטעות הנפוצה ביותר</th></tr></thead>
-          <tbody>${qRows || `<tr><td colspan="9" class="muted">אין מחוון, אז אין ניקוד לפי שאלה.</td></tr>`}</tbody></table></div>` })}
+          <tbody>${qRows || `<tr><td colspan="9" class="muted">אין מכוון, אז אין ניקוד לפי שאלה.</td></tr>`}</tbody></table></div>` })}
       </div>
       <p class="hint">בודקים: ${S.graders.by.map((x) => `${esc(x.name)} (${x.graded})`).join(", ") || "—"}</p>
     </section>`;
@@ -3206,7 +3208,7 @@
             body: () => overviewHTML(),
           })}
           ${foldHTML("home:rubric", {
-            title: "מחוון", sum: noRubric() ? "עוד אין מחוון" : noGrade(A) ? `${plural(rubric().questions.length, "סעיף אחד", "סעיפים")} · רק הערות` : `${rubric().questions.length} שאלות · ${A.maxGrade || 100} נקודות`,
+            title: "מכוון", sum: noRubric() ? "עוד אין מכוון" : noGrade(A) ? `${plural(rubric().questions.length, "סעיף אחד", "סעיפים")} · רק הערות` : `${rubric().questions.length} שאלות · ${A.maxGrade || 100} נקודות`,
             body: () => rubricSummaryHTML(),
             link: `<a class="end link" href="#/grade" data-goto-tab="grade:instr">פרטים</a>`,
           })}
@@ -4154,8 +4156,8 @@
     }
   }
 
-  // בלי מחוון יש רק את שמות השאלות. ניקוד 0 לכל אחת: לא מחלקים את הציון בעצמנו, ואין ציונים
-  const noRubricQ = (labels, why) => ({ questions: labels.map((l, i) => ({ n: i + 1, pts: 0, req: l })), missing: why || `למטלה אין מחוון. ${RUBRIC_RULE}` });
+  // בלי מכוון יש רק את שמות השאלות. ניקוד 0 לכל אחת: לא מחלקים את הציון בעצמנו, ואין ציונים
+  const noRubricQ = (labels, why) => ({ questions: labels.map((l, i) => ({ n: i + 1, pts: 0, req: l })), missing: why || `למטלה אין מכוון. ${RUBRIC_RULE}` });
 
   // המערכת בודקת ברקע אם Claude Code מחובר (זה לוקח כמה שניות). שואלים שוב עד שיש תשובה, ומעדכנים את המסך
   let healthTimer = null;

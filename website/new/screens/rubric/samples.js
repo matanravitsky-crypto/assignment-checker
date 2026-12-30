@@ -39,7 +39,7 @@ function smPages(A, n) {
 function smBlock(r, n) {
   if (!n) return "אין עבודות לבדוק: עוד לא נמשכו עבודות";
   if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
-  if (r.lock) return "מחשב אחר עובד עכשיו על המחוון של המטלה";
+  if (r.lock) return "מחשב אחר עובד עכשיו על המכוון של המטלה";
   return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
 }
 export function rbSamplesHTML(r) {
@@ -117,15 +117,15 @@ function smWorkHTML(A, r, res) {
       <div class="note-top"><span class="note-q"><b>${esc(q.label)}</b></span>${NM.noGrade(A) ? `<span>${(NM.LEVELS[NM.levelOf(pts[i], q.points)] || ["—"])[0]}</span>` : `<span class="num" dir="ltr">${esc(num(pts[i]))}/${esc(num(q.points))}</span>`}${unsure ? `<span class="note-who">לא בטוח</span>` : ""}</div>
       ${comment ? `<p>${noteHTML(comment)}</p>` : ""}
       ${rmOpen(S.rb.data || {}).filter((x) => x.source === "sample" && x.number === res.number && x.q === q.label).map((x) => `<p class="hint" dir="auto">${ICON.check} ההערה שלכם: ${noteHTML(x.text)}</p>`).join("")}
-      <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במחוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
-      <div class="rb-acts" style="margin-top:6px"><button class="btn secondary small" data-act="sm-remark" data-i="${i}" ${why || S.rb.busy ? "disabled" : ""} title="${esc(why)}">הוספה להערות על המחוון</button></div></div>`;
+      <label class="tb-note">מה לא נכון כאן?<textarea class="tb-in" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-sm-q="${i}" placeholder="מה במכוון צריך להשתנות כדי שהסעיף ייבדק נכון, ולמה">${esc(t)}</textarea></label>
+      <div class="rb-acts" style="margin-top:6px"><button class="btn secondary small" data-act="sm-remark" data-i="${i}" ${why || S.rb.busy ? "disabled" : ""} title="${esc(why)}">הוספה להערות על המכוון</button></div></div>`;
   }).join("");
   return `<div class="wk-head">
       <button type="button" class="wk-back" data-act="sm-back">${ICON.back}לכל העבודות לדוגמה</button>
       <h1>עבודה ${esc(res.number)}</h1><span class="st todo">לפי הטיוטה, לקריאה בלבד</span>
       ${NM.noGrade(A) ? "" : `<span class="num" dir="ltr" style="margin-inline-start:auto;font-weight:700">${esc(num(res.grade))} / ${esc(num(res.max_grade ?? 100))}</span>`}
     </div>
-    <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. ${NM.noGrade(A) ? "התוצאה לא נשמרת" : "הציון לא נשמר"} בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המחוון שבשלב האישור.</p>
+    <p class="hint" style="margin:0 0 10px">כך הבדיקה תבדוק את העבודה הזו אחרי שהטיוטה תאושר. ${NM.noGrade(A) ? "התוצאה לא נשמרת" : "הציון לא נשמר"} בשום מקום. משהו לא נכון? כותבים מתחת לסעיף, וזה נכנס להערות על המכוון שבשלב האישור.</p>
     ${res.review || res.not_graded ? `<div class="rv-issue" style="margin-bottom:10px"><span class="rv-kind">⚑ הבדיקה הייתה שולחת אותה לאדם</span><p>${esc(res.not_graded || res.review)}</p></div>` : ""}
     ${res.feedback ? `<p class="hint fb-text"><b>המשוב לסטודנט:</b>\n${noteHTML(res.feedback.trim())}</p>` : ""}
     <div class="notes" style="margin-bottom:12px">${qCards}</div>
@@ -149,7 +149,7 @@ function smRemark(i) {
   const key = smKey(i), text = S.sm.text[key] || "", why = NM.remarkCheck(text);
   if (why) { toast(why, ICON.warn); return; }
   const body = NM.remarkBody(A, { text, number: res.number, q: q.label }, "sample");
-  rbDo("remark", async () => { await NA.addRemark(body); S.sm.text[key] = ""; toast("ההערה נוספה להערות על המחוון, והיא מחכה בשלב האישור."); });
+  rbDo("remark", async () => { await NA.addRemark(body); S.sm.text[key] = ""; toast("ההערה נוספה להערות על המכוון, והיא מחכה בשלב האישור."); });
 }
 
 // "מה לא נכון כאן?" under a question of a sample work: kept as typed, the button follows

@@ -66,7 +66,7 @@ test("gradeBody: the body the current site sends, from its saved choices on this
   assert.strictEqual(b.parallel, 5);
   assert.strictEqual(b.sendSolution, true);
   assert.strictEqual(b.instructions, NM.GRADE_INSTR);
-  assert.ok(NM.GRADE_INSTR.startsWith("לבדוק כל שאלה בנפרד, לפי המחוון ולפי הפתרון הרשמי.\n"));
+  assert.ok(NM.GRADE_INSTR.startsWith("לבדוק כל שאלה בנפרד, לפי המכוון ולפי הפתרון הרשמי.\n"));
   const mine = NM.gradeBody(A, ["0003"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "רק זה" });
   assert.deepStrictEqual([mine.model, mine.parallel, mine.sendSolution, mine.instructions], ["claude-sonnet-5-5", 2, false, "רק זה"]);
 });
@@ -99,7 +99,7 @@ test("gradeProgress and gradeEnd (website/app.js followGrade)", () => {
   assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 3", report: { failed: {}, stopped: [] } }), { text: "הבדיקה הסתיימה: נבדקו 3", warn: false });
   assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 1", report: { failed: {}, stopped: ["0004"] } }), { text: "הבדיקה נעצרה: נבדקו 1", warn: true });
   assert.deepStrictEqual(NM.gradeEnd({ summary: "נבדקו 2", report: { failed: { "0003": "x" }, stopped: [] } }), { text: "הבדיקה הסתיימה: נבדקו 2", warn: true });
-  assert.deepStrictEqual(NM.gradeEnd({ error: "אין מחוון", summary: "" }), { text: "אין מחוון", warn: true });
+  assert.deepStrictEqual(NM.gradeEnd({ error: "אין מכוון", summary: "" }), { text: "אין מכוון", warn: true });
 });
 test("settingsLine: a level that is not a string counts as the normal one", () => {
   assert.strictEqual(NM.settingsLine({ level: ["strict"] }), "רמה רגילה");
@@ -133,8 +133,8 @@ test("gradeIds: my works first, then free ones at random; nothing is claimed bef
 });
 test("usageLine: empty without usage, else the cost, the runs and that it is an API equivalent", () => {
   assert.strictEqual(NM.usageLine(null), "");
-  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120, rubric: { runs: 8, costUsd: 3.55 } }), "עלות הבדיקה עד עכשיו, בכל המטלות: $12.3 · 120 ריצות · בניית מחוונים: $3.55 · שווה ערך ל-API, לא חיוב");
-  assert.strictEqual(NM.usageLine({ costUsd: 0, runs: 0, rubric: { runs: 8, costUsd: 3.55 } }), "עלות בניית המחוונים עד עכשיו: $3.55 · שווה ערך ל-API, לא חיוב");   // a rubric was built, nothing graded
+  assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120, rubric: { runs: 8, costUsd: 3.55 } }), "עלות הבדיקה עד עכשיו, בכל המטלות: $12.3 · 120 ריצות · בניית מכוונים: $3.55 · שווה ערך ל-API, לא חיוב");
+  assert.strictEqual(NM.usageLine({ costUsd: 0, runs: 0, rubric: { runs: 8, costUsd: 3.55 } }), "עלות בניית המכוונים עד עכשיו: $3.55 · שווה ערך ל-API, לא חיוב");   // a rubric was built, nothing graded
   assert.strictEqual(NM.usageLine({ costUsd: 12.3, runs: 120 }), "עלות הבדיקה עד עכשיו, בכל המטלות: $12.3 · 120 ריצות · שווה ערך ל-API, לא חיוב");
 });
 test("gradeLeft: the time left by the pace, only after 5 works", () => {

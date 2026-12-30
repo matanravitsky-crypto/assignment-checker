@@ -319,7 +319,7 @@ def test_the_draft_is_never_sent_to_grading(assignment, rubric_json):
 def test_open_draft_without_rubric_json_says_so(assignment):
     with pytest.raises(ValueError) as e:
         draft.open_draft(assignment, "מתן")
-    assert "מחוון" in str(e.value) and "rubric.json" in str(e.value)
+    assert "מכוון" in str(e.value) and "rubric.json" in str(e.value)
     assert draft.read_state(assignment) is None and not draft.draft_dir(assignment).exists()
 
 

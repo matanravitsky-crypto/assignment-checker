@@ -12,7 +12,7 @@ test("the official key: its questions, draft, missing points, body (website/app.
   assert.deepStrictEqual(d, { file: null, text: "פתרון", points: { 11: 30 } });
   d.points[11] = 31;
   assert.strictEqual(A.officialKey.points[11], 30);  // a copy
-  assert.strictEqual(NM.keyHint(A, d), "ריק = הניקוד מהמחוון.");
+  assert.strictEqual(NM.keyHint(A, d), "ריק = הניקוד מהמכוון.");
   const noRubric = { rubric: [], questionLabels: ["1", "2"] }, nd = { file: null, text: "", points: { 1: "10", 2: "" } };
   assert.deepStrictEqual(NM.keyMissing(noRubric, nd).map((q) => q.label), ["2"]);
   assert.strictEqual(NM.keyHint(noRubric, nd), "אין ציונים בלי ניקוד לכל שאלה: חסר ל2.");

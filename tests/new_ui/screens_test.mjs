@@ -172,7 +172,7 @@ test("the tex panel shows in the start and approve phases, with its two buttons,
 test("the approve screen wires the table, the gates, the points dialog and the discard", () => {
   assert.ok(SCREENS.includes("NA.saveTable(") && SCREENS.includes("NA.approve(") && SCREENS.includes("NA.openDraft(") && SCREENS.includes("NA.discard("));
   assert.ok(SCREENS.includes("NM.approveGates(") && SCREENS.includes("NM.pointsAsk(") && SCREENS.includes("NM.tableTotals("));
-  assert.ok(SCREENS.includes("אישור המחוון ובניית סקיל הבדיקה") && SCREENS.includes("זריקת הטיוטה") && SCREENS.includes("פתיחה לעריכה") && SCREENS.includes("אישור כמו שהוא"));
+  assert.ok(SCREENS.includes("אישור המכוון ובניית סקיל הבדיקה") && SCREENS.includes("זריקת הטיוטה") && SCREENS.includes("פתיחה לעריכה") && SCREENS.includes("אישור כמו שהוא"));
   assert.ok(SCREENS.includes("pc.count") && SCREENS.includes("e.data.pointsChange"));                       // a 409 with the count is sent again with it
   assert.ok(API.includes("confirmPoints"));
 });
@@ -192,15 +192,15 @@ test("resume is gated like start: the materials and Claude Code of this computer
 });
 test("the build screens wire the start, the cost, the yes dialog, the follow, the stop and the resume", () => {
   for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["בניית מחוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(SCREENS.includes(t), t);
+  for (const t of ["בניית מכוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(SCREENS.includes(t), t);
   assert.ok(!SCREENS.includes("כפתור ההתחלה יבוא בהמשך"));
-  assert.strictEqual(NM.denied({ role: "editor", can: ["grade"] }, "build").includes("אין לך הרשאה לבנות מחוון"), true);
+  assert.strictEqual(NM.denied({ role: "editor", can: ["grade"] }, "build").includes("אין לך הרשאה לבנות מכוון"), true);
   assert.strictEqual(NM.denied({ role: "editor", can: ["rubric"] }, "build"), "");
   assert.ok(API.includes("api/new/rubric/build") && API.includes("confirm: true") && API.includes("api/new/rubric/stop"));
 });
 test("the screens wire the remarks, the round with its yes dialog, the ticked patches and the work's checkbox", () => {
   for (const f of ["NA.addRemark(", "NA.rubricRound(", "NA.acceptPatches(", "NM.roundAsk(", "NM.patchLine(", "NM.patchesLeft(", "NM.remarkBody(", "rbRemarksHTML(r)"]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למחוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(SCREENS.includes(t), t);
+  for (const t of ["לכנס את הוועדה", "החלת התיקונים שסומנו", "זו הערה למכוון", "הוספת הערה", "data-rm-tick", "data-rm-pick"]) assert.ok(SCREENS.includes(t), t);
   const round = code("rmRound");
   assert.ok(round.indexOf("confirm(NM.roundAsk") > -1 && round.indexOf("confirm(NM.roundAsk") < round.indexOf("NA.rubricRound("), round);     // the yes first
   const save = code("saveNote");

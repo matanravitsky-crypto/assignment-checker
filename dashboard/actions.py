@@ -75,6 +75,21 @@ def _moodle_id(a: folder_view.Assignment) -> str:
     return str(mid)
 
 
+PRACTICE = "זו מטלת תרגול: מושכים ממנה עבודות, בונים מכוון ובודקים, ולא מחזירים ממנה כלום למודל."
+
+
+def _pull_from(a: folder_view.Assignment) -> str:
+    """המזהה במודל שממנו מושכים: של המטלה עצמה, ובמטלת תרגול (paths.PRACTICE_OF) של המטלה שממנה היא לוקחת עבודות."""
+    of = str(a.details().get(paths.PRACTICE_OF) or "")
+    return of if of.isdigit() else _moodle_id(a)
+
+
+def _not_practice(a: folder_view.Assignment) -> None:
+    """לפני כל דבר שהולך למודל: מטלת תרגול לא מחזירה כלום."""
+    if a.details().get(paths.PRACTICE_OF):
+        raise UserError(PRACTICE)
+
+
 def _hebrew_error(e: Exception, mid: str) -> str:
     text = str(e)
     if moodle_ingest.NO_FOLDERS in text or "not in a folder per student" in text:  # before "incomplete" and "7-Zip"
@@ -338,7 +353,7 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
     # pulls into is the one that counts, and anonymize.prepare keeps every number in it
     a = new_assignment(root, course, assignment, moodle_id) if moodle_id else find_assignment(root, course, assignment)
     _take_task_if_free(a.dir.parent, assignment, "pull")
-    mid = _moodle_id(a)
+    mid, source = _moodle_id(a), _pull_from(a)
     conflicts = key_conflicts(a)
     if conflicts:
         raise UserError(f"ב-OneDrive נוצר עותק כפול של טבלת המפתח ({', '.join(conflicts)}). "
@@ -366,8 +381,8 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
     lock = _take_lock(a)
     _pull_lock_state.update(path=lock, at=time.monotonic())
     try:
-        zip_path = _list_from_script(mid) if by_script else _zip_from_moodle(a, mid, 0 if full else _since(a), limit)
-        _title_from_zip(a, zip_path, mid)
+        zip_path = _list_from_script(source) if by_script else _zip_from_moodle(a, source, 0 if full else _since(a), limit)
+        _title_from_zip(a, zip_path, source)
         listing = _listing(zip_path)
         _due_from_moodle(a, listing)
         without_file = _without_file(zip_path)
@@ -385,7 +400,7 @@ def _do_pull(root: Path, course: str, assignment: str, moodle_id: str | None, fu
         lock.unlink(missing_ok=True)
     numbers = {r["number"] for r in rows}
     new = sorted(numbers - before)
-    worksheet_notes = [] if by_script else _worksheet_with_pull(a, mid)  # the worksheet came through Claude in Chrome
+    worksheet_notes = [] if by_script or source != mid else _worksheet_with_pull(a, mid)  # the worksheet came through Claude in Chrome
     return {
         "course": course, "assignment": assignment,
         "result": {"total": len(numbers), "new": len(new), "files": len(rows)},
@@ -423,13 +438,15 @@ def pull_script(root: Path, course: str, assignment: str, moodle_id: str | None 
     """הסקריפט של המטלה והכתובת של עמוד ההגשות שלה, לכפתור "משוך" באתר. לא מתחיל משיכה ולא נוגע במודל.
     הגשה שעוד לא נמשכה (`moodle_id` מהשדה בעמוד המשיכה): את כולם."""
     _use_root(root)
-    mid = str(moodle_id) if moodle_id else _moodle_id(find_assignment(root, course, assignment))
+    a = None if moodle_id else find_assignment(root, course, assignment)
+    mid = str(moodle_id) if a is None else _moodle_id(a)
+    source = mid if a is None else _pull_from(a)
     try:
         since = 0 if full or moodle_id else console_script.since_ms(mid)
-        text = console_script.build(mid, since, limit)
+        text = console_script.build(source, since, limit)
     except ValueError as e:
         raise UserError(_hebrew_error(e, mid)) from e
-    return {"id": mid, "url": console_script.grading_url(mid), "script": text, "since": since, "limit": limit}
+    return {"id": source, "url": console_script.grading_url(source), "script": text, "since": since, "limit": limit}
 
 
 def cancel_script_wait() -> dict:
@@ -661,6 +678,7 @@ def _download_with_chrome(a: folder_view.Assignment, mid: str, changed_since: in
 # ---------- החזרה ----------
 def prepare_return(root: Path, course: str, assignment: str) -> dict:
     a = find_assignment(root, course, assignment)
+    _not_practice(a)
     mid = _moodle_id(a)
     who = _upload_lock_holder(a)
     with _send_lock:
@@ -1224,6 +1242,7 @@ def start_grades(root: Path, course: str, assignment: str, driver=None, wait: bo
     של ההעלאה (העלאה אחת בכל פעם). האתר שואל על המצב ב-GET /api/upload, כמו בקבצים. זורק RuntimeError אם משהו רץ."""
     global _send, _script
     a = find_assignment(root, course, assignment)
+    _not_practice(a)
     if not by_script:
         require_moodle(root, course, assignment, "העליתי")
     base_driver = driver if driver is not None else script_upload.ScriptDriver(1, should_stop=_stop.is_set) \
@@ -1452,6 +1471,7 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
     במחשב הזה) ואת הכתובת של העמוד (`url`). ההעלאה מחכה שידביק, והציונים לא עולים אחריה."""
     global _send, _script
     a = find_assignment(root, course, assignment)
+    _not_practice(a)
     if not by_script:
         require_moodle(root, course, assignment, "העליתי")
     base_driver = driver if driver is not None else script_upload.ScriptDriver(should_stop=_stop.is_set) \
@@ -1905,7 +1925,7 @@ def reference_edit(root: Path, course: str, assignment: str, label, field, text)
     a = find_assignment(root, course, assignment)
     labels = [q.label for q in grading.load_context(a.dir, send_solution=False).questions]
     if label not in labels:
-        raise UserError("הסעיף הזה לא נמצא במחוון של המטלה")
+        raise UserError("הסעיף הזה לא נמצא במכוון של המטלה")
     try:
         report.save_reference_edit(a.dir, label, field, text)
     except ValueError as e:
@@ -2341,6 +2361,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
         "courseFolder": paths.course_id(course_dir), "folder": a.dir.name, "title": a.title,
         "n": ai + 1, "due": d.get("due"), "questions": a.question_count(), "questionLabels": a.question_labels(),
         "pulledAt": pulled, "returnedAt": max((r["uploaded_at"] for r in log), default=None), "moodleId": d.get("id"),
+        **({"practiceOf": d[paths.PRACTICE_OF]} if d.get(paths.PRACTICE_OF) else {}),
         "gradedAt": datetime.fromtimestamp(graded_at).isoformat(timespec="minutes") if graded_at else None,
         "rubric": [{"label": q.label, "points": q.points, "criteria": q.criteria, "deductions": q.deductions}
                    for q in ctx.questions],
@@ -2582,7 +2603,7 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
     remove: המכוון יוצא מהבדיקה (גם הוא עובר ל-Earlier official keys)."""
     a = find_assignment(root, course, assignment)
     if _job.running and _job.assignment == assignment and _job.course == course:
-        raise UserError("בדיקה של המטלה הזאת רצה עכשיו. מחליפים מכוון אחרי שהיא נגמרת (או עוצרים אותה), "
+        raise UserError("בדיקה של המטלה הזאת רצה עכשיו. מחליפים את מכוון המרצה אחרי שהיא נגמרת (או עוצרים אותה), "
                         "כדי שכל העבודות ייבדקו לפי אותו מכוון.")
     d = grading.read_details(a.dir)
     if remove:
@@ -2596,7 +2617,7 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
         name = Path(str(file_name or "")).name.strip()
         ext = Path(name).suffix.lower()
         if not name or ext not in KEY_FILE_TYPES:
-            raise UserError("המכוון צריך להיות PDF, תמונה (PNG/JPG), Word (.docx) או קובץ טקסט.")
+            raise UserError("מכוון המרצה צריך להיות PDF, תמונה (PNG/JPG), Word (.docx) או קובץ טקסט.")
         if not data or len(data) > MAX_KEY_BYTES:
             raise UserError(f"הקובץ ריק או גדול מ-{MAX_KEY_BYTES // 1_000_000} MB.")
         extracted = ""
@@ -2616,13 +2637,13 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
                 "\n\n".join(t for t in (extracted, text) if t) + "\n", encoding="utf-8")
     elif text is not None:
         if len(text) > MAX_KEY_TEXT:
-            raise UserError("הטקסט של המכוון ארוך מדי.")
+            raise UserError("הטקסט של מכוון המרצה ארוך מדי.")
         if text:
             (a.dir / paths.OFFICIAL_KEY_TEXT).write_text(text + "\n", encoding="utf-8")
         else:
             (a.dir / paths.OFFICIAL_KEY_TEXT).unlink(missing_ok=True)
     if grading.official_key(a.dir) is None:
-        raise UserError("עוד אין מכוון: מעלים קובץ או מדביקים את הטקסט שלו.")
+        raise UserError("עוד אין מכוון מהמרצה: מעלים קובץ או מדביקים את הטקסט שלו.")
     if points is not None:
         labels = {q.label for q in grading.load_context(a.dir, send_solution=False).questions}
         clean = {}

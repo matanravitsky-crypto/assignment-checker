@@ -123,11 +123,11 @@ def resolve(qs: list[dict], labels: list[str]) -> list[dict]:
             if not label:
                 why = "שורה בטבלת הניקוד בלי תווית"
             elif not mine:
-                why = f"{label} במחוון לא מתאים לאף שאלה של המטלה ({', '.join(labels)})"
+                why = f"{label} במכוון לא מתאים לאף שאלה של המטלה ({', '.join(labels)})"
             elif len(mine) > 1:
-                why = f"{label} במחוון מתאים ליותר משאלה אחת במטלה ({', '.join(mine)})"
+                why = f"{label} במכוון מתאים ליותר משאלה אחת במטלה ({', '.join(mine)})"
             elif mine[0] in taken:
-                why = f"{label} ו-{taken[mine[0]]} במחוון מתאימים לאותה שאלה ({mine[0]})"
+                why = f"{label} ו-{taken[mine[0]]} במכוון מתאימים לאותה שאלה ({mine[0]})"
             else:
                 match = mine[0]
                 taken[match] = label

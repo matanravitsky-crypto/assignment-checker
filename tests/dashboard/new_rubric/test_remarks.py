@@ -124,7 +124,7 @@ def test_a_round_request_is_checked_before_a_job_starts(server, a_dir, hw_draft,
 def test_a_round_with_no_rubric_at_all_is_a_400_before_a_job_starts(server, a_dir, fake_round):
     rid = remark_it(server)[1]["remarks"]["open"][0]["id"]
     st, got = round_it(server, [rid])
-    assert st == 400 and "אין מחוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
+    assert st == 400 and "אין מכוון" in got["error"] and new_jobs.get(new_jobs.key_of(a_dir)) is None
 
 
 def test_a_second_round_while_one_runs_is_refused_but_a_remark_is_added_and_stays_open(server, a_dir, hw_draft, fake_round):

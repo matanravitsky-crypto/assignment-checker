@@ -35,7 +35,7 @@ export function refPanel(A) {
       ${no ? denyBanner(no) : ""}
       ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>`
         : !R.data ? `<div class="banner">${ICON.spin}<div>טוען את הנוסח…</div></div>`
-        : !rows.length ? `<p class="lead-line">אין מחוון למטלה הזו, ולכן אין שאלות.</p>`
+        : !rows.length ? `<p class="lead-line">אין מכוון למטלה הזו, ולכן אין שאלות.</p>`
         : rows.map(refRowHTML).join("")}</div>`;
   }
   return `<details class="panel ref-panel" data-ref-open${S.ref.open ? " open" : ""}>${head}${body}</details>`;

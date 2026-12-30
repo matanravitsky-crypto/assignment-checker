@@ -9,7 +9,7 @@ import { ROLE_NAMES } from "./people.js";
 export const accManages = (me) => !!me && (me.role === "admin" || me.manages === true);
 export const ACC_OFFERED = ["editor", "manager", "admin"];  // "viewer" stays on the server, and the page does not offer it
 export const ACC_ROLE_TEXT = {
-  editor: "עובד בקורסים שלו: משיכה, מחוון, בדיקה, דוחות והחזרה. לא נותן הרשאות.",
+  editor: "עובד בקורסים שלו: משיכה, מכוון, בדיקה, דוחות והחזרה. לא נותן הרשאות.",
   manager: "כמו בודק, וגם מוסיף ומסיר בודקים בקורסים שלו.",
   admin: "הכול, בכל הקורסים: קורס חדש, מנהלי קורס, והמסך הזה כולו.",
   viewer: "רק מסתכל. תפקיד ישן: אפשר להחליף אותו בלחיצה.",

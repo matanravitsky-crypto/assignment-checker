@@ -44,7 +44,7 @@ class PointsChange(NotDelivered):
 
     def __init__(self, count: int, now: dict[str, float], new: dict[str, float]):
         changed = [f"{label}: {_fmt(now[label])} ← {_fmt(new[label])}" for label in now if new.get(label) != now[label]]
-        super().__init__(f"המחוון משנה את הניקוד ({'; '.join(changed)}), ו-{count} עבודות כבר נבדקו (או נבדקות) לפי הניקוד "
+        super().__init__(f"המכוון משנה את הניקוד ({'; '.join(changed)}), ו-{count} עבודות כבר נבדקו (או נבדקות) לפי הניקוד "
                          f"הקודם. לאשר: מספר העבודות הוא {count}")
         self.count, self.now, self.new = count, now, new
 
@@ -72,7 +72,7 @@ class Check:
     @property
     def blocking(self) -> str | None:
         if self.conflicts:
-            return ("OneDrive השאיר עותק מתנגש בתיקיית המחוון (" + ", ".join(self.conflicts)
+            return ("OneDrive השאיר עותק מתנגש בתיקיית המכוון (" + ", ".join(self.conflicts)
                     + "): אדם ממזג ומוחק אותו, ואז מוסרים")
         if self.grading:
             return "; ".join(self.grading)
@@ -361,7 +361,7 @@ def _read_rubric(files: dict[str, Path]) -> dict | None:
         return None
     r = atomic.read_json(files[paths.RUBRIC_JSON])
     if not isinstance(r, dict) or not isinstance(r.get("questions"), list):
-        raise NotDelivered("rubric.json לא נקרא כמחוון (אין בו רשימת questions)")
+        raise NotDelivered("rubric.json לא נקרא כמכוון (אין בו רשימת questions)")
     return r
 
 
@@ -390,13 +390,13 @@ def _build(a_dir: Path, files: dict[str, Path], staging: Path, grading_now: bool
     check = Check()
     check.conflicts = sorted(set(draft.conflict_copies(draft.pedagogy_dir(a_dir)) + draft.conflict_copies(draft.notes_dir(a_dir))
                                  + draft.conflict_copies(draft.draft_dir(a_dir))))
-    check.grading = [f"בדיקה רצה על המטלה ({p.name}): מחכים שתסתיים לפני שמחליפים את המחוון"
+    check.grading = [f"בדיקה רצה על המטלה ({p.name}): מחכים שתסתיים לפני שמחליפים את המכוון"
                      for p in sorted(Path(a_dir).glob("Grading part * in progress.txt"))]
     if grading_now:
-        check.grading.append("בדיקה של המטלה רצה עכשיו במחשב הזה: מחכים שתסתיים לפני שמחליפים את המחוון")
+        check.grading.append("בדיקה של המטלה רצה עכשיו במחשב הזה: מחכים שתסתיים לפני שמחליפים את המכוון")
     other = draft.busy(a_dir)
     if other:
-        check.grading.append(f"ריצת מחוון של {other[0]} מחזיקה את המטלה מאז {other[1]:%H:%M}")
+        check.grading.append(f"ריצת מכוון של {other[0]} מחזיקה את המטלה מאז {other[1]:%H:%M}")
     ctx = grade.load_context(a_dir, send_solution=False)           # מה שהבדיקה משתמשת בו עכשיו
     check.points_now = {q.label: _clean(q.points) for q in ctx.questions}
     labels = list(check.points_now)
@@ -432,7 +432,7 @@ def _official_key_decides(a_dir: Path, check: Check) -> None:
     clash = [label for label, p in check.points_new.items()
              if key and key.points.get(label) and p != check.points_now[label]]
     if clash:
-        raise NotDelivered(f"המכוון הרשמי קובע את הניקוד של {', '.join(clash)}; משנים קודם את המכוון")
+        raise NotDelivered(f"מכוון המרצה קובע את הניקוד של {', '.join(clash)}; משנים קודם את מכוון המרצה")
 
 
 def _check_the_result(a_dir: Path, files: dict[str, Path], staging: Path, check: Check) -> None:

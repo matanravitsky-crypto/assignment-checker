@@ -297,7 +297,7 @@ def test_a_round_after_approval_opens_a_draft_and_grading_waits(assignment, buil
 
 def test_a_round_without_a_rubric_or_on_a_stopped_build_is_refused_and_keeps_the_remark_open(assignment, fake_roles):
     r = remarks.add(assignment, "דנה", "הערה", q="קבוצות 11")
-    with pytest.raises(ValueError, match="אין מחוון"):
+    with pytest.raises(ValueError, match="אין מכוון"):
         rounds.run_round(assignment, [r["id"]], JOB(), by="נועה", role=fake_roles)
     draft.write_state(assignment, kind="built", step="building", y=5, by="מתן")
     with pytest.raises(ValueError, match="לא הסתיימה"):

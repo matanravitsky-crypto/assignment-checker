@@ -9,7 +9,7 @@ export function buildLeftLine(y, n) {
   const left = (Number(n) || 0) - y;
   return left >= 9 ? "" : left > 0
     ? `${left === 1 ? "נשארת עבודה אחת" : `נשארות ${left} עבודות`} שהוועדה לא תקרא: הבודק החדש ו-5 העבודות לדוגמה יתחלקו בהן.`
-    : "הוועדה תקרא את כל העבודות: הבודק החדש, שמנסה את המחוון על עבודות שלא נקראו, לא ירוץ.";
+    : "הוועדה תקרא את כל העבודות: הבודק החדש, שמנסה את המכוון על עבודות שלא נקראו, לא ירוץ.";
 }
 // chips for "how many works": 10, 20, 30 that the assignment has, and all of them; only below 50 works (above, the default 30 is typed over)
 export function buildChips(n) {
@@ -31,14 +31,14 @@ export function buildCostLine(y) {
   return `כ-${thousands(c.tokens)} טוקנים מהמנוי של Claude שלך, ${c.minutes} דקות.`;
 }
 // the yes dialog: the cost first, then the question
-export const buildAsk = (y) => `${buildCostLine(y)} אפשר לצאת מהעמוד.\n\nלהתחיל לבנות מחוון מ-${y} עבודות?`;
+export const buildAsk = (y) => `${buildCostLine(y)} אפשר לצאת מהעמוד.\n\nלהתחיל לבנות מכוון מ-${y} עבודות?`;
 // going on with a build that stopped: only what is not finished yet runs, so the full cost is the most it can be
 export const resumeAsk = (y) => `ממשיכים רק את מה שלא הסתיים, מהמנוי של Claude שלך: פחות מבנייה שלמה (כ-${thousands(buildCost(y).tokens)} טוקנים). אפשר לצאת מהעמוד.\n\nלהמשיך את הבנייה מ-${y} עבודות?`;
 // the line under a running build (job.phase: rubric/build.py `job.step`): what it does now, and how far when it counts
 const JOB_PHASES = { prepare: "מכינים את דף התרגיל ואת העבודות", solutions: "כותבים את הפתרון המלא", committee: "הוועדה קוראת",
-  merge: "היושב ראש מאחד את הדוחות למחוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המחוון על עבודות שהוועדה לא ראתה",
+  merge: "היושב ראש מאחד את הדוחות למכוון", pdf: "בונים את ה-PDF", "new-grader": "בודק חדש מנסה את המכוון על עבודות שהוועדה לא ראתה",
   draft: "שומרים את הטיוטה", round: "הוועדה קוראת את ההערות וכותבת תיקונים", calibration: "הוועדה קוראת את דוחות הבדיקה ומציעה שורות וניסוחים",
-  import: "מתמללים את המחוון מילה במילה", lint: "בודקים את המחוון מול פרטי המטלה" };
+  import: "מתמללים את המכוון מילה במילה", lint: "בודקים את המכוון מול פרטי המטלה" };
 export function jobLine(job) {
   const j = job || {}, text = JOB_PHASES[j.phase];
   if (!text) return j.message || "";

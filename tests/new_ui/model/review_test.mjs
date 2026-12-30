@@ -120,8 +120,8 @@ test("gradeFor: like grading.compute_grade (each point to half a point, sum over
 });
 test("saveBlock: what stops a save before it reaches the server", () => {
   assert.strictEqual(NM.saveBlock(A8, S8, [20, 25, 35]), "");
-  assert.match(NM.saveBlock({ ...A8, noRubric: "אין מחוון" }, S8, [20, 25, 35]), /מחוון/);
-  assert.match(NM.saveBlock({ ...A8, rubric: [] }, S8, []), /מחוון/);
+  assert.match(NM.saveBlock({ ...A8, noRubric: "אין מכוון" }, S8, [20, 25, 35]), /מכוון/);
+  assert.match(NM.saveBlock({ ...A8, rubric: [] }, S8, []), /מכוון/);
   // no points per question yet: a note can't change them; the work gets a first grade from the form (NM.firstGrade)
   assert.strictEqual(NM.saveBlock(A8, { ...S8, score: null, q: [] }, [0, 0, 0]), NM.FIRST_FIRST);
   assert.strictEqual(NM.saveBlock(A8, { ...S8, q: [20, 25] }, [20, 25, 0]), NM.FIRST_FIRST);

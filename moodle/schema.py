@@ -110,11 +110,11 @@ def check_grade_row(row: dict, *, max_grade: float | None = None, question_point
             out.append(Problem("points_not_numeric", f"עבודה {n}: הניקוד לפי שאלה אינו מספרים", REJECT, where, n))
         else:
             if question_points is not None and len(pts) != len(question_points):
-                out.append(Problem("points_length", f"עבודה {n}: {len(pts)} ניקודים במקום {len(question_points)} שאלות במחוון", REJECT, where, n))
+                out.append(Problem("points_length", f"עבודה {n}: {len(pts)} ניקודים במקום {len(question_points)} שאלות במכוון", REJECT, where, n))
             elif question_points is not None:
                 over = [i + 1 for i, (p, q) in enumerate(zip(pts, question_points)) if p < 0 or (q is not None and p > q + 1e-9)]
                 if over:
-                    out.append(Problem("points_out_of_rubric", f"עבודה {n}: ניקוד מחוץ למחוון בשאלות {', '.join(map(str, over))}", REJECT, where, n))
+                    out.append(Problem("points_out_of_rubric", f"עבודה {n}: ניקוד מחוץ למכוון בשאלות {', '.join(map(str, over))}", REJECT, where, n))
             elif any(p < 0 for p in pts):
                 out.append(Problem("points_out_of_rubric", f"עבודה {n}: ניקוד שלילי", REJECT, where, n))
     at = str(row.get("graded_at") or "").strip()
@@ -136,7 +136,7 @@ def check_notes(note, *, number: str = "", n_questions: int | None = None, where
         if not isinstance(ms, list) or not all(isinstance(q, list) and all(isinstance(t, str) for t in q) for q in ms):
             out.append(Problem("notes_mistakes_shape", f"עבודה {number}: mistakes צריך להיות רשימה של רשימות טקסט", REJECT, where, n))
         elif n_questions is not None and ms and len(ms) != n_questions:
-            out.append(Problem("notes_length", f"עבודה {number}: {len(ms)} שאלות בהערות במקום {n_questions} במחוון", WARN, where, n))
+            out.append(Problem("notes_length", f"עבודה {number}: {len(ms)} שאלות בהערות במקום {n_questions} במכוון", WARN, where, n))
     for key in ("unsure",):
         v = note.get(key)
         if v is not None and (not isinstance(v, list) or not all(isinstance(x, (bool, int)) for x in v)):
@@ -181,21 +181,21 @@ def check_details(d, *, where: str = paths.INFO) -> list[Problem]:
             total = 0.0
             for i, q in enumerate(qs or [], start=1):
                 if not isinstance(q, dict):
-                    out.append(Problem("details_rubric", f"שאלה {i} במחוון אינה אובייקט", REJECT, where))
+                    out.append(Problem("details_rubric", f"שאלה {i} במכוון אינה אובייקט", REJECT, where))
                     continue
                 p = q.get("points")
                 if p is not None:
                     v = _num(p)
                     if v is None or v < 0:
-                        out.append(Problem("details_rubric_points", f"שאלה {i} במחוון: ניקוד לא תקין", REJECT, where))
+                        out.append(Problem("details_rubric_points", f"שאלה {i} במכוון: ניקוד לא תקין", REJECT, where))
                     else:
                         total += v
                 for dd in q.get("deductions") or []:
                     if not isinstance(dd, dict) or not isinstance(dd.get("text"), str):
-                        out.append(Problem("details_rubric_deduction", f"שאלה {i} במחוון: הורדה בלי טקסט", WARN, where))
+                        out.append(Problem("details_rubric_deduction", f"שאלה {i} במכוון: הורדה בלי טקסט", WARN, where))
             mg_v = _num(mg) if mg is not None else 100.0
             if total and mg_v and total > mg_v + 1e-9:
-                out.append(Problem("details_rubric_sum", f"סכום הניקוד במחוון ({total:g}) גדול מהציון המרבי ({mg_v:g})", WARN, where))
+                out.append(Problem("details_rubric_sum", f"סכום הניקוד במכוון ({total:g}) גדול מהציון המרבי ({mg_v:g})", WARN, where))
     elif rubric is not None and not isinstance(rubric, str):
         out.append(Problem("details_rubric", "rubric צריך להיות אובייקט או טקסט", REJECT, where))
     qs = d.get("questions")

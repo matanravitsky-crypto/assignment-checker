@@ -53,7 +53,7 @@ def test_the_source_of_the_points_is_named_the_table_when_the_details_have_none(
     (draft.pedagogy_dir(assignment) / "Rubric.md").write_text(md_for({A: 50, B: 50}), encoding="utf-8")
     assert edit.question_points(assignment) == {A: 50, B: 50}
     warnings = edit.check_table(assignment, move(rubric_json, 45, 55))[1]
-    assert warnings[0] == f"{A}: 45 בטבלה, 50 במחוון"
+    assert warnings[0] == f"{A}: 45 בטבלה, 50 במכוון"
 
 
 def test_the_official_key_that_disagrees_blocks_and_names_the_key(assignment, rubric_json):
@@ -273,7 +273,7 @@ def test_approve_of_a_chat_rubric_without_a_draft_only_writes_the_line(assignmen
 
 def test_approve_with_nothing_delivered_and_no_draft_is_refused(assignment, tree_hash):
     before = tree_hash(assignment)
-    with pytest.raises(deliver.NotDelivered, match="אין מחוון"):
+    with pytest.raises(deliver.NotDelivered, match="אין מכוון"):
         edit.approve(assignment, "מתן")
     assert tree_hash(assignment) == before
 
@@ -303,7 +303,7 @@ def test_a_refused_delivery_leaves_the_draft_and_releases_the_hold(assignment, r
     d = grade.read_details(assignment)
     d["official_key_points"] = {A: 50}
     (assignment / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    with pytest.raises(deliver.NotDelivered, match="המכוון הרשמי"):                 # a check only deliver runs
+    with pytest.raises(deliver.NotDelivered, match="מכוון המרצה"):                 # a check only deliver runs
         edit.approve(assignment, "מתן", confirm_points=0)
     assert draft.draft_dir(assignment).is_dir() and not (draft.notes_dir(assignment) / paths.RUBRIC_LOCK).exists()
 
