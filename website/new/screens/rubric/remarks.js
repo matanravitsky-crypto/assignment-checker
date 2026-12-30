@@ -42,16 +42,16 @@ export function rbRemarksHTML(r) {
       <button class="icon-act" data-act="rm-del" data-id="${esc(x.id)}" ${busy ? "disabled" : ""} title="הסרת ההערה" aria-label="הסרת ההערה">${ICON.close}</button>
       <small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></li>`).join("");
   const rounds = (r.rounds || []).slice().reverse().filter((rd, i) => i < 3 || NM.patchesLeft(rd).length).map((rd) => rmRoundHTML(rd, busy)).join("");
-  return `<div class="rm-box" role="group" aria-label="הערות על המחוון">
-    <h4 style="margin:16px 0 6px">הערות על המחוון</h4>
+  return `<div class="rm-box" role="group" aria-label="הערות על המכוון">
+    <h4 style="margin:16px 0 6px">הערות על המכוון</h4>
     ${R.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(R.error)}</div></div>` : ""}${r.roundsError ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(r.roundsError)}</div></div>` : ""}
     ${rmWaiting(asg(S.rb.aid) || {}).length ? `<div class="banner warn" role="status">${ICON.warn}<div>${rmWaiting(asg(S.rb.aid)).length === 1 ? "הערה אחת שנכתבה בבדיקה עוד לא נשלחה" : `${rmWaiting(asg(S.rb.aid)).length} הערות שנכתבו בבדיקה עוד לא נשלחו`}:
       ${rmWaiting(asg(S.rb.aid)).map((b) => `<span dir="auto">"${esc(b.text.slice(0, 60))}"</span>`).join(", ")}
       <button class="btn secondary small" data-act="rm-flush">שליחה עכשיו</button></div></div>` : ""}
     ${running ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(job) || "הוועדה בסבב הערות…")}</div></div>` : ""}${jobError}
-    ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למחוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
+    ${open.length ? `<ul class="rm-list">${list}</ul>` : `<p class="hint">אין הערות פתוחות. הערות מגיעות מהבדיקה (עריכת ציון שמסומנת "זו הערה למכוון"), מעבודות לדוגמה, או מהתיבה כאן.</p>`}
     <div class="rm-add">
-      <label class="tb-note">הערה חדשה על המחוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במחוון, ולמה">${esc(S.rm.text)}</textarea></label>
+      <label class="tb-note">הערה חדשה על המכוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במכוון, ולמה">${esc(S.rm.text)}</textarea></label>
       <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
         <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
         <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>

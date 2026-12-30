@@ -258,7 +258,7 @@ function pullView() {
     ${idField}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}
     ${runStepsHTML("שלבי המשיכה", steps)}
     <div class="split wide-first">${status2}${log}</div>
-    ${n.pulled && !run ? `<div class="row-end"><a class="btn primary" href="#rubric">${ICON.check}לשלב הבא: המחוון ←</a></div>` : ""}</div>`;
+    ${n.pulled && !run ? `<div class="row-end"><a class="btn primary" href="#rubric">${ICON.check}לשלב הבא: המכוון ←</a></div>` : ""}</div>`;
 }
 
 // "משוך" of the pick: the flow keeps how many, and the pick starts again from "הכול"

@@ -42,7 +42,7 @@ PAGES_MAX = 24
 VOICES = ("solver", "student", "lecturer", "ta", "grader")
 BUILDING = "הבנייה של הטיוטה לא הסתיימה: ממשיכים אותה (או זורקים) לפני סבב הערות"
 NO_REMARKS = "אין הערות פתוחות מהמספרים שנבחרו (אולי כבר טופלו בסבב)"
-NO_TABLE = "אין מחוון שאפשר לעבוד עליו (rubric.json): בונים או מייבאים מחוון קודם"
+NO_TABLE = "אין מכוון שאפשר לעבוד עליו (rubric.json): בונים או מייבאים מכוון קודם"
 EMPTY = "הוועדה החזירה תשובה ריקה"
 NO_ROUND = "אין סבב {n}"
 BAD_PICK = "הבחירה לא תקינה: מספרים של תיקונים שיש בסבב ושעוד לא נקלטו"
@@ -314,7 +314,7 @@ def _remarks_md(items: list[dict], names, marks: dict[str, list[dict]] | None = 
 def takes(table: dict, good: list[dict], questions: list[str]) -> tuple[list[dict], list[str]]:
     """(התיקונים שהמחוון `table` מקבל, השאלות): אדם מסמן רק מה שייקלט (`patches.refused`), והשאר נאמר לו כשאלה עם הסיבה."""
     no = patching.refused(table, good)
-    said = [f"הוועדה הציעה ({p['q']} {p['letter']}): {p.get('note') or p['desc']}. זה לא נכנס למחוון כמו שהוא: {no[i]}. "
+    said = [f"הוועדה הציעה ({p['q']} {p['letter']}): {p.get('note') or p['desc']}. זה לא נכנס למכוון כמו שהוא: {no[i]}. "
             "אפשר להוסיף את זה בעורך הטבלה, בניסוח ובניקוד שלכם" for i, p in enumerate(good) if i in no]
     return [p for i, p in enumerate(good) if i not in no], questions + said
 

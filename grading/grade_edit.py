@@ -306,7 +306,7 @@ def edit_grade(assignment_dir: Path, number: str, points: list, comments: list, 
     pts = [g_._round_half_up(g_._num(p)) for p in points]
     over = [f"{q.label}: {g_._pts(p)} מתוך {g_._pts(q.points)}" for p, q in zip(pts, ctx.questions) if p > q.points]
     if over:  # לא חותכים בשקט: מי שמאשר רואה שהניקוד עובר את המחוון
-        raise g_.GradingError(f"הניקוד עובר את המחוון ({'; '.join(over)}). {g_.RUBRIC_RULE}")
+        raise g_.GradingError(f"הניקוד עובר את המכוון ({'; '.join(over)}). {g_.RUBRIC_RULE}")
     texts = [str(c or "").strip()[:500] for c in (comments if isinstance(comments, list) else [])]
     texts = (texts + [""] * len(pts))[:len(pts)]
     picked = [g_._mistakes(m) for m in mistakes] if isinstance(mistakes, list) and len(mistakes) == len(pts) else None

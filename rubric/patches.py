@@ -24,7 +24,7 @@ from . import draft, edit, skill
 
 ACTIONS = {"add": ("desc", "type", "regular", "strict"), "reword": ("old_desc", "desc"), "note": ("note",),
            "points": ("desc", "regular", "strict")}
-WHOLE = "הורדה במחוון היא מספר שלם של נקודות"
+WHOLE = "הורדה במכוון היא מספר שלם של נקודות"
 SCRIPT = "apply_patches"                      # scripts/apply_patches.py של הסקיל
 
 

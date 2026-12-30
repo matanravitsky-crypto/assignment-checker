@@ -65,7 +65,7 @@ from . import new_jobs, new_rubric_skill
 from .new_requests import ACCEPTED, CONFLICT, OK, err, grading_here, me
 from .new_rubric_state import TEX_CHECK_KEY, TEX_INSTALL_KEY
 
-CALIBRATE_NOT_APPROVED = "כיול רק למחוון מאושר: מאשרים את המחוון לפני כיול (הכיול מתחיל ממה שאושר)"
+CALIBRATE_NOT_APPROVED = "כיול רק למכוון מאושר: מאשרים את המכוון לפני כיול (הכיול מתחיל ממה שאושר)"
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
 MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
@@ -251,7 +251,7 @@ def start_approve(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     by = me()
 
     def run(job):
-        job.step("publishing", 0, 0, "מוסרים את המחוון לתיקיית פדגוגי…")
+        job.step("publishing", 0, 0, "מוסרים את המכוון לתיקיית פדגוגי…")
         return edit.approve(a_dir, by, confirm_points=confirm, grading_now=here, publish=lambda d, b: new_rubric_skill.publish(d, b))
     return started("approve", a_dir, run)
 

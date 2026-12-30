@@ -24,10 +24,10 @@ export function importTokens(name, size) {
   return Math.ceil(t / 1000) * 1000;
 }
 // a round changes the table of a rubric that was built; an imported draft is a text, and a person changes it
-export const IMPORT_FIX_LINE = "במחוון מיובא אין סבב ועדה: מתקנים את הטקסט של המחוון למעלה, שומרים, ואז מסירים את ההערה.";
+export const IMPORT_FIX_LINE = "במכוון מיובא אין סבב ועדה: מתקנים את הטקסט של המכוון למעלה, שומרים, ואז מסירים את ההערה.";
 // "" when a round of the committee can run on this rubric, else the line that says how it changes
 export const noRound = (r) => (r && r.imported ? REIMPORT_LINE : r && r.draft && r.draft.kind === "imported" ? IMPORT_FIX_LINE : "");
-export const REIMPORT_LINE = "זה מחוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. הוא משתנה בייבוא מחדש של קובץ חדש.";
+export const REIMPORT_LINE = "זה מכוון מיובא: אין לו טבלה לפתוח ולא סבב הערות. הוא משתנה בייבוא מחדש של קובץ חדש.";
 export const importCostLine = (name, size) => `≈ ${thousands(importTokens(name, size))} טוקנים מהמנוי של Claude שלך, בדרך כלל כמה דקות.`;
 // the yes before the transcription: the cost first (whoever clicks pays), then the question; a stopped import starts over (the draft that is there goes aside, not away)
 export const importAsk = (name, size, restart) => `${importCostLine(name, size)} אפשר לצאת מהעמוד.\n\n${restart ? "הטיוטה הקיימת תעבור הצידה (לא תימחק). " : ""}לתמלל את ${name} ולהפוך אותו לטיוטה?`;
@@ -53,6 +53,6 @@ export function importWritesLine(info) {
   const w = (info && info.writes) || [];
   if (!w.length) return "";
   const what = `${plural(w.length, "סעיף אחד", "סעיפים")}, ${num(w.reduce((a, p) => a + num(p.points), 0))} נקודות`;
-  return Object.keys(info.now || {}).length ? `באישור ייכתב בפרטי המטלה הניקוד של כל סעיף, מהמחוון (${what}).`
-    : `בפרטי המטלה עוד אין שאלות וניקוד. האישור ימלא אותם מהמחוון (${what}): אין צורך להקליד כלום.`;
+  return Object.keys(info.now || {}).length ? `באישור ייכתב בפרטי המטלה הניקוד של כל סעיף, מהמכוון (${what}).`
+    : `בפרטי המטלה עוד אין שאלות וניקוד. האישור ימלא אותם מהמכוון (${what}): אין צורך להקליד כלום.`;
 }

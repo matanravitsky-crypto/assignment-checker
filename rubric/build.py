@@ -82,15 +82,15 @@ NEEDS = (("sheet", "בלי דף התרגיל אין בנייה"), ("solution", "
          ("submissions", "בלי עבודות שנמשכו אין בנייה"))
 BUILT_LINE = "- נבנה מ-{y} עבודות ({by})"
 STOPPED = "הבנייה נעצרה. מה שהסתיים נשמר, ואפשר להמשיך מאיפה שנעצרה"
-HAS_DRAFT = "כבר יש טיוטה של המחוון: ממשיכים בה, או זורקים אותה ובונים מחדש"
+HAS_DRAFT = "כבר יש טיוטה של המכוון: ממשיכים בה, או זורקים אותה ובונים מחדש"
 ORPHAN = ("בתיקיית הטיוטה יש קבצים בלי State.json: אולי OneDrive עוד מביא אותה. חכו לסנכרון, או זרקו את הטיוטה")
 NO_PAGES = "לאף עבודה במדגם אין עמוד שאפשר לקרוא: אין מה לתת לבודקים"
 SAMPLED = ("הבנייה שנעצרה היא של {have} עבודות ולא {y}: ממשיכים עם {have}, או זורקים את הטיוטה ומתחילים מחדש")
-COUNCIL_WHOLE = ("במחוון המועצה (Rubric.md) אין הכותרות §0–§4: המרצה, המתרגל והיו\"ר קיבלו את כולו, וזה עלה יותר")
+COUNCIL_WHOLE = ("במכוון המועצה (Rubric.md) אין הכותרות §0–§4: המרצה, המתרגל והיו\"ר קיבלו את כולו, וזה עלה יותר")
 STEP4_WORKS = re.compile(r"(?<!\d)(\d+) of the `fresh` submissions")
 STEP4_CHANGED = ('הסקיל rubric-builder השתנה: "## Step 4" ב-SKILL.md כבר לא אומר {n} עבודות לבודק החדש '
                  '(NEW_GRADER_WORKS בקוד): צריך לעדכן את build.py')
-NOT_MERGED = "המחוון לא עבר את הבדיקה גם אחרי {n} ניסיונות של היו\"ר:\n{line}"
+NOT_MERGED = "המכוון לא עבר את הבדיקה גם אחרי {n} ניסיונות של היו\"ר:\n{line}"
 EMPTY = "התפקיד {name} החזיר תשובה ריקה"
 NO_NEW_GRADER = "הבודק החדש לא רץ: לא נשארו עבודות שהוועדה לא קראה"
 NO_PDF = "ה-PDF לא נבנה (אין MiKTeX במחשב הזה): בונים אותו מהמסך אחרי ההתקנה"
@@ -547,7 +547,7 @@ class _Run:
                 self._stopped()
                 for p in (self.agents / NEW_GRADER_SAVED, self.agents / "new-grader.md", self.agents / CHAIR_QUESTIONS):   # of another rubric
                     p.unlink(missing_ok=True)
-                self.job.step("merge", asked + 1, MERGE_RETRIES + 1, "היו\"ר מאחד את הדוחות למחוון")
+                self.job.step("merge", asked + 1, MERGE_RETRIES + 1, "היו\"ר מאחד את הדוחות למכוון")
                 answer = self.role(base + extra, inputs, schemas.MERGE, model=grade.default_model(), tools="Read")
                 asked += 1
                 draft.keep(self.lock)
@@ -645,7 +645,7 @@ class _Run:
         answer = _read_json(saved)
         if not isinstance(answer, dict):
             self._stopped()
-            self.job.step("new-grader", 0, 1, f"בודק חדש מנסה את המחוון על {len(chosen)} עבודות")
+            self.job.step("new-grader", 0, 1, f"בודק חדש מנסה את המכוון על {len(chosen)} עבודות")
             # role 6 of roles.md as it is (it says 3 submissions; SKILL.md Step 4 says 4: Ruling Q5/P23) and what to
             # return instead of text. Not SKILL.md's Step 4 itself: it tells the one who runs the role to apply the fixes
             prompt = (skill.role_prompt("new-grader", lines=LINES["new-grader"], points=self._points_line())
@@ -810,7 +810,7 @@ def report(work: Path, r: dict) -> list[str]:
     manifest = manifest if isinstance(manifest, dict) else {}
     entries = [q for key in ("questions", "american") for q in r.get(key) or [] if isinstance(q, dict)]
     total = sum(_num(q.get("points")) for q in entries)
-    lines = [f"מחוון של {_fmt(total)} נקודות, נבנה מ-{len(manifest.get('sample') or [])} עבודות",
+    lines = [f"מכוון של {_fmt(total)} נקודות, נבנה מ-{len(manifest.get('sample') or [])} עבודות",
              "ניקוד לשאלה: " + ", ".join(f"{q.get('n')}: {_fmt(_num(q.get('points')))}" for q in entries)]
     rows = [(_deduction(e.get("regular")), str(e.get("desc", "")).strip(), q.get("n"), s.get("letter"), e.get("regular"))
             for q in r.get("questions") or [] if isinstance(q, dict)
@@ -828,7 +828,7 @@ def report(work: Path, r: dict) -> list[str]:
     if isinstance(saved, dict):
         g, f = len(saved.get("guesses") or []), len(saved.get("fixes") or [])
         lines.append(council_asked + f"הבודק החדש: {_count(g, 'ניחוש אחד', 'ניחושים')}, {_count(f, 'תיקון מוצע אחד', 'תיקונים מוצעים')}. מה שעלה מהם עכשיו בדילמות" if g or f
-                     else council_asked + "הבודק החדש בדק את המחוון בלי לנחש")
+                     else council_asked + "הבודק החדש בדק את המכוון בלי לנחש")
     elif not any(listed.get(n) for n in manifest.get("fresh") or []):
         lines.append(council_asked + NO_NEW_GRADER)
     council = _read_text(work / "inputs" / COUNCIL)

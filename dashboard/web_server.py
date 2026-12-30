@@ -776,7 +776,7 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError as e:
                 return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
             except OSError as e:  # OneDrive באמצע סנכרון, קובץ פתוח
-                return self._json({"error": f"המכוון לא נשמר: {e}"}, HTTPStatus.CONFLICT)
+                return self._json({"error": f"מכוון המרצה לא נשמר: {e}"}, HTTPStatus.CONFLICT)
         if url.path == "/api/report/edits":
             # עריכות הצוות בדוח לפני ההפקה (report/edits.py): נשמרות ליד הדוח
             course, assignment = body.get("course"), body.get("assignment")

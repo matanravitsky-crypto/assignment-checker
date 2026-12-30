@@ -1,7 +1,7 @@
-// The lecturer's official key (המכוון): its draft, and the body of POST api/official-key.
+// The lecturer's official key (מכוון המרצה): its draft, and the body of POST api/official-key.
 
 export const KEY_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.txt,.md";
-export const KEY_REMOVE_CONFIRM = "להוציא את המכוון מהבדיקה? הקבצים לא נמחקים: הם עוברים לתיקייה Earlier official keys.";
+export const KEY_REMOVE_CONFIRM = "להוציא את מכוון המרצה מהבדיקה? הקבצים לא נמחקים: הם עוברים לתיקייה Earlier official keys.";
 // the questions the key gives points to: the rubric's, else the assignment's question labels with no points
 export const keyQuestions = (a) => (a && Array.isArray(a.rubric) && a.rubric.length ? a.rubric
   : ((a && a.questionLabels) || []).map((l) => ({ label: l, points: 0 })));
@@ -16,7 +16,7 @@ export const questionsToPick = (a) => keyQuestions(a).filter((q) => q.label !== 
 export const keyMissing = (a, d) => keyQuestions(a).filter((q) => !(Number(d.points[q.label]) > 0) && !(q.points > 0));
 export const keyHint = (a, d) => {
   const m = keyMissing(a, d);
-  return m.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${m.map((q) => q.label).join(", ")}.` : "ריק = הניקוד מהמחוון.";
+  return m.length ? `אין ציונים בלי ניקוד לכל שאלה: חסר ל${m.map((q) => q.label).join(", ")}.` : "ריק = הניקוד מהמכוון.";
 };
 // a file's bytes as base64, in chunks of 0x8000 (String.fromCharCode.apply takes only so many arguments), as app.js
 export function b64(bytes, toB64) {

@@ -7,7 +7,7 @@ export const remarkSource = (s) => REMARK_SOURCES[s] || "";
 // what a typed remark may be: a line saying why not, or "" when it can be sent
 export function remarkCheck(text) {
   const t = String(text == null ? "" : text).trim();
-  if (!t) return "כותבים מה לשנות במחוון";
+  if (!t) return "כותבים מה לשנות במכוון";
   return t.length > REMARK_MAX ? `ההערה ארוכה מדי: ${t.length} תווים, עד ${REMARK_MAX}` : "";
 }
 // where a remark is about, in a few words: "עבודה 0003 · דף קבוצות 11 · סעיף א"
@@ -18,7 +18,7 @@ export function remarkBody(A, d, source) {
   for (const k of ["number", "q", "letter"]) if (d[k] != null && String(d[k]).trim() !== "") out[k] = String(d[k]).trim();
   return out;
 }
-// The remarks waiting to be sent (a "זו הערה למחוון" of an edited grade whose send was refused): a list of whole request bodies,
+// The remarks waiting to be sent (a "זו הערה למכוון" of an edited grade whose send was refused): a list of whole request bodies,
 // kept by app.js in localStorage. Pure: every function returns a new list.
 const pendingKey = (b) => [b.course, b.assignment, b.number || "", b.q || "", b.letter || "", b.source || "", String(b.text || "").trim()].join("\u0001");
 const pendingValid = (b) => !!(b && typeof b === "object" && String(b.text || "").trim() && b.course && b.assignment);

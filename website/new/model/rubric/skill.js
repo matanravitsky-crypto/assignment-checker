@@ -7,13 +7,13 @@ export function skillLine(s) {
   if (!s) return "";
   if (s.error) return `הסקיל לא נקרא: ${s.error}`;
   const names = s.names || [], behind = s.behind || {};
-  if (!names.length) return s.canPublish ? "עוד אין סקיל בדיקה למטלה הזו" : "עוד אין סקיל בדיקה למטלה הזו (אפשר לבנות אחרי שיש מחוון שנמסר ומזהה במודל)";
+  if (!names.length) return s.canPublish ? "עוד אין סקיל בדיקה למטלה הזו" : "עוד אין סקיל בדיקה למטלה הזו (אפשר לבנות אחרי שיש מכוון שנמסר ומזהה במודל)";
   const lagging = names.filter((n) => (behind[n] || []).length);
   if (!lagging.length) return `סקיל הבדיקה ${names.join(", ")} פורסם ומעודכן`;
   return `הסקיל מאחור: ${[...new Set(lagging.flatMap((n) => behind[n]))].map(skillChange).join(", ")}`;
 }
 // after a course-settings save: the skills of the course that do not have the saved settings yet (the save's `skillsBehind`)
-export const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המחוון של המטלה (לבנות שוב).`;
+export const skillsBehindLine = (list) => `הסקילים של ${list.length === 1 ? "מטלה אחת" : `${list.length} מטלות`} עוד לא מכירים את ההגדרות שנשמרו: הם נבנים מחדש במסך המכוון של המטלה (לבנות שוב).`;
 // before the approve click: a FIRST publish writes the team's standard grading options into the assignment's details; one that
 // already has a skill keeps its rules (assignment_skill.build / standard_options)
 export const SKILL_FIRST = "הסקיל של המטלה הזו עוד לא פורסם. הפרסום הראשון כותב לפרטי המטלה את אפשרויות הבדיקה הרגילות של הצוות: הערות שלמות במקומן, בדיקה ידנית רק כשהספק בניקוד גדול, עמוד ארוך אחד לא נבדק, ועוד.";

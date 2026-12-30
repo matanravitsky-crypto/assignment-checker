@@ -12,14 +12,14 @@ export const MAY = {
   pull: ["pull", "אין לך הרשאה למשוך הגשות."],
   grade: ["grade", "אין לך הרשאה להריץ בדיקה או לקחת עבודות."],
   upload: ["return", "אין לך הרשאה להעלות למודל."],
-  key: ["rubric", "אין לך הרשאה לשנות את המכוון של המרצה."],
+  key: ["rubric", "אין לך הרשאה לשנות את מכוון המרצה."],
   settings: ["rubric", "אין לך הרשאה לשמור את הגדרות הקורס."],
   review: ["review", "אין לך הרשאה לשנות ציונים והערות או לסמן \"עברתי\"."],
   reports: ["reports", "אין לך הרשאה להפיק דוח."],
   // the integrity fix (POST api/integrity/fix, ADMIN on the server): no action of the list gives it, only the admin role
   // and "הוספה" (POST api/course, ADMIN on the server too): a year, a course or assignments
   material: ["rubric", "אין לך הרשאה לשנות את פרטי המטלה או את החומרים שלה."],
-  build: ["rubric", "אין לך הרשאה לבנות מחוון."],
+  build: ["rubric", "אין לך הרשאה לבנות מכוון."],
   admin: [null, "רק האדמין יכול לעשות את זה: לתקן את שלמות הנתונים, או לפתוח שנה, קורס ומטלות."],
 };
 // what a viewer may see (moodle/access.allows "sees:<what>", website/access.js sees): no list (me null) and the admin

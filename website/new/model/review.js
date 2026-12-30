@@ -201,8 +201,8 @@ export function gradeFor(a, pts) {
 // why nothing of this work can be saved from here ("" = something can): no rubric, being graded
 export function baseBlock(a, sub) {
   const rubric = (a && a.rubric) || [];
-  if (a && a.noRubric) return a.feedbackOnly ? a.noRubric : `אין ציונים בלי מחוון: ${a.noRubric}`;
-  if (!rubric.length) return "למטלה אין מחוון עם ניקוד לכל סעיף, ולכן אין כאן ניקוד לשמור.";
+  if (a && a.noRubric) return a.feedbackOnly ? a.noRubric : `אין ציונים בלי מכוון: ${a.noRubric}`;
+  if (!rubric.length) return "למטלה אין מכוון עם ניקוד לכל סעיף, ולכן אין כאן ניקוד לשמור.";
   if (sub.status === "grading") return "העבודה נבדקת עכשיו במחשב הזה. אפשר לשמור אחרי שהבדיקה שלה מסתיימת.";
   return "";
 }
@@ -219,7 +219,7 @@ export function saveBlock(a, sub, pts) {
   if (base) return base;
   if (noPoints(a, sub)) return FIRST_FIRST;
   const over = rubric.map((r, i) => ({ r, p: Number((pts || [])[i]) || 0 })).filter((x) => x.p > Number(x.r.points));
-  return over.length ? `הניקוד עובר את המחוון: ${over.map((x) => `הניקוד של ${x.r.label} (${x.p}) עובר את המחוון (${x.r.points})`).join("; ")}. `
+  return over.length ? `הניקוד עובר את המכוון: ${over.map((x) => `הניקוד של ${x.r.label} (${x.p}) עובר את המכוון (${x.r.points})`).join("; ")}. `
     + "כנראה העבודה נבדקה לפי חלוקה אחרת של הניקוד; נותנים לה ניקוד מחדש בבדיקה הידנית באתר הנוכחי." : "";
 }
 

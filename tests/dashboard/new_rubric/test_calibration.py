@@ -80,13 +80,13 @@ def test_a_calibration_is_a_job_that_needs_a_yes_and_its_patch_applies_only_on_a
     got = dilemmas_of(server)[1]
     assert [i["source"] for i in got["items"]] == ["calibration"] * 3 and got["open"] == 3
     add, note, question = got["items"]
-    assert add["options"] == ["להוסיף למחוון", "לא"] and add["patch"]["action"] == "add" and note["patch"]["action"] == "note"
+    assert add["options"] == ["להוסיף למכוון", "לא"] and add["patch"]["action"] == "add" and note["patch"]["action"] == "note"
     assert question["patch"] is None and question["section"] is None
     now = state(server)[1]
     assert now["draft"]["step"] == "dilemmas" and now["lock"] is None and now["job"]["kind"] == "calibrate"
     assert now["calibration"]["last"]["n"] == 1 and now["calibration"]["last"]["dilemmas"] == 3
     # yes to the row: it is in the draft and the PDF is built again
-    st, got = act(server, "dilemmas", action="decide", id=add["id"], text="להוסיף למחוון", scope="section")
+    st, got = act(server, "dilemmas", action="decide", id=add["id"], text="להוסיף למכוון", scope="section")
     assert st == 200
     rows = [e["desc"] for e in draft.read_rubric(a_dir)["questions"][0]["sections"][0]["errors"]]
     assert "שורה חדשה מהוועדה" in rows and state(server)[1]["draft"]["rendered"] is False     # built once, when moving on
@@ -123,7 +123,7 @@ def test_an_imported_rubric_is_a_400_with_the_briefs_line_and_the_state_says_so(
     (imported / "Rubric.pdf").write_bytes(b"%PDF-1.4\n")
     assert state(server)[1]["calibration"]["imported"] is True
     st, got = _calibrate(server, confirm=True)
-    assert st == 400 and got["error"] == "כיול צריך מחוון שנבנה מ-rubric.json"
+    assert st == 400 and got["error"] == "כיול צריך מכוון שנבנה מ-rubric.json"
     assert new_jobs.get(new_jobs.key_of(a_dir)) is None and fake_round.calls == []
 
 

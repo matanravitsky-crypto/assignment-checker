@@ -18,4 +18,6 @@ export const num = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) 
 // a grader's note: plain text whose formulas keep their direction inside a Hebrew line
 export const noteHTML = (text) => NM.mathParts(text).map((p) => (p.ltr ? `<bdi dir="ltr">${esc(p.t)}</bdi>` : esc(p.t))).join("");
 // a text with LaTeX in it ($...$): drawn by website/plain-math.js when it is there
-export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.lowered(NM.mathReady(t)), noteHTML) : noteHTML(t));
+export const pretty = (t) => (window.PlainMath ? window.PlainMath.html(NM.lowered(NM.mathReady(noRowName(t))), noteHTML) : noteHTML(noRowName(t)));
+// the name grading keeps in the grade files for a mistake with no row (grading.NO_ROW), in the site's word for a rubric
+const noRowName = (t) => String(t ?? "").replace("טעות בלי שורה במחוון", "טעות בלי שורה במכוון");

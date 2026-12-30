@@ -9,8 +9,8 @@ export const detailsDraft = (v) => ({
   points: ((v && v.points) || []).map((p) => (p.points == null ? "" : p.points)), confirm: false,
 });
 // "" when this screen may write the points; else why not (the server's own words): the key's or the rubric's hold them
-export const POINTS_KEY = "למטלה יש מכוון: הניקוד נלקח ממנו";
-export const POINTS_TABLE = "במטלה יש מחוון: הניקוד נלקח ממנו; משנים אותו שם";
+export const POINTS_KEY = "למטלה יש מכוון מהמרצה: הניקוד נלקח ממנו";
+export const POINTS_TABLE = "במטלה יש מכוון: הניקוד נלקח ממנו; משנים אותו שם";
 export const pointsLocked = (v) => (v && v.key ? POINTS_KEY : v && v.pedagogyRubric ? POINTS_TABLE : "");
 // new questions, the points following their labels (a label that stays keeps its points, a new one has none)
 export function detailsQuestions(d, questions) {

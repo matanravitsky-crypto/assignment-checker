@@ -1905,7 +1905,7 @@ def reference_edit(root: Path, course: str, assignment: str, label, field, text)
     a = find_assignment(root, course, assignment)
     labels = [q.label for q in grading.load_context(a.dir, send_solution=False).questions]
     if label not in labels:
-        raise UserError("הסעיף הזה לא נמצא במחוון של המטלה")
+        raise UserError("הסעיף הזה לא נמצא במכוון של המטלה")
     try:
         report.save_reference_edit(a.dir, label, field, text)
     except ValueError as e:
@@ -2582,7 +2582,7 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
     remove: המכוון יוצא מהבדיקה (גם הוא עובר ל-Earlier official keys)."""
     a = find_assignment(root, course, assignment)
     if _job.running and _job.assignment == assignment and _job.course == course:
-        raise UserError("בדיקה של המטלה הזאת רצה עכשיו. מחליפים מכוון אחרי שהיא נגמרת (או עוצרים אותה), "
+        raise UserError("בדיקה של המטלה הזאת רצה עכשיו. מחליפים את מכוון המרצה אחרי שהיא נגמרת (או עוצרים אותה), "
                         "כדי שכל העבודות ייבדקו לפי אותו מכוון.")
     d = grading.read_details(a.dir)
     if remove:
@@ -2596,7 +2596,7 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
         name = Path(str(file_name or "")).name.strip()
         ext = Path(name).suffix.lower()
         if not name or ext not in KEY_FILE_TYPES:
-            raise UserError("המכוון צריך להיות PDF, תמונה (PNG/JPG), Word (.docx) או קובץ טקסט.")
+            raise UserError("מכוון המרצה צריך להיות PDF, תמונה (PNG/JPG), Word (.docx) או קובץ טקסט.")
         if not data or len(data) > MAX_KEY_BYTES:
             raise UserError(f"הקובץ ריק או גדול מ-{MAX_KEY_BYTES // 1_000_000} MB.")
         extracted = ""
@@ -2616,13 +2616,13 @@ def save_official_key(root: Path, course: str, assignment: str, *, file_name: st
                 "\n\n".join(t for t in (extracted, text) if t) + "\n", encoding="utf-8")
     elif text is not None:
         if len(text) > MAX_KEY_TEXT:
-            raise UserError("הטקסט של המכוון ארוך מדי.")
+            raise UserError("הטקסט של מכוון המרצה ארוך מדי.")
         if text:
             (a.dir / paths.OFFICIAL_KEY_TEXT).write_text(text + "\n", encoding="utf-8")
         else:
             (a.dir / paths.OFFICIAL_KEY_TEXT).unlink(missing_ok=True)
     if grading.official_key(a.dir) is None:
-        raise UserError("עוד אין מכוון: מעלים קובץ או מדביקים את הטקסט שלו.")
+        raise UserError("עוד אין מכוון מהמרצה: מעלים קובץ או מדביקים את הטקסט שלו.")
     if points is not None:
         labels = {q.label for q in grading.load_context(a.dir, send_solution=False).questions}
         clean = {}

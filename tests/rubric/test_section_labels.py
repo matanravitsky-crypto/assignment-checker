@@ -203,7 +203,7 @@ def test_a_section_with_no_label_in_the_details_only_warns(la1):
     r["questions"][1]["points"] += 5
     r["max_grade"] += 5
     assert pdf.problems(r) == []
-    line = f"סעיף ד של {N11} במחוון ואין לו שאלה בפרטי המטלה"
+    line = f"סעיף ד של {N11} במכוון ואין לו שאלה בפרטי המטלה"
     assert edit.check_table(la1, r) == ([], [line])
     assert edit.coverage(la1, r) == [line]
 

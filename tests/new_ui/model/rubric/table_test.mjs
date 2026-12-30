@@ -53,7 +53,7 @@ test("tableTotals: labels without the sheet's name (\"8א\", \"16\" of n \"וק�
   assert.deepStrictEqual(NM.tableTotals(r, { "Q8-1": 7 }, [[{ label: "Q8-1", letter: "א" }], []])[0].parts, [{ label: "Q8-1", total: 6, expected: 7, ok: false }]);
 });
 test("tableWarnings: the server's coverage lines (Ruling L1c) and the last save's warnings, each once", () => {
-  const cover = ["סעיף ד של וקטורים 11 במחוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במחוון"];
+  const cover = ["סעיף ד של וקטורים 11 במכוון ואין לו שאלה בפרטי המטלה", "12א בפרטי המטלה ואין לו סעיף במכוון"];
   assert.deepStrictEqual(NM.tableWarnings({ coverage: cover }, null), cover);                             // before any save
   assert.deepStrictEqual(NM.tableWarnings({ coverage: cover }, { error: "", warnings: ["8א: 6 בטבלה, 7 בפרטי המטלה", cover[1]] }),
     [...cover, "8א: 6 בטבלה, 7 בפרטי המטלה"]);

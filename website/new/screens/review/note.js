@@ -20,7 +20,7 @@ function draftOf(A, s, e) {
 const questionOfEdit = (A, s, e) => (e.add ? e.qi : NM.questionOf(A, ((s.marks || [])[e.i] || {}).part));
 
 // ready-made comments for the note being added (NM.readyComments): a click fills the text and, where points may be set, the deduction
-const CHIP_SRC = { rubric: "מהמחוון", common: "נפוצה בהגשה", claude: "של Claude" };
+const CHIP_SRC = { rubric: "מהמכוון", common: "נפוצה בהגשה", claude: "של Claude" };
 function chipsHTML(A, s, qi, busy) {
   const list = NM.readyComments(A, qi, s);
   if (!list.length) return "";
@@ -60,17 +60,17 @@ export function noteEditHTML(A, s, x) {
     <label>${bare ? "מה ההערה אומרת על הסעיף" : "נקודות שירדו בגלל ההערה"}</label>
     ${bare && q && canPoints() ? `<div class="rv-levels" role="group" aria-label="מה ההערה אומרת על הסעיף">${Object.entries(NM.NOTE_LEVELS).map(([k, name]) =>
         `<button type="button" class="lv ${k}" data-act="pts" data-level="${k}" aria-pressed="${NM.noteLevel(e.deduct, q.points) === k}" ${busy ? "disabled" : ""}>${name}</button>`).join("")}</div>`
-      : bare && !q ? `<p class="ne-after">${e.add ? "קודם בוחרים סעיף." : `הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.`}</p>`
+      : bare && !q ? `<p class="ne-after">${e.add ? "קודם בוחרים סעיף." : `הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במכוון, ולכן כאן משנים רק את הטקסט.`}</p>`
       : bare ? `<p class="ne-after">את מצב הסעיף משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
       : q && !canPoints() ? `<p class="ne-after"><b class="num">${num(e.deduct)}</b> מתוך ${num(q.points)}. נקודות של הערה משנים אחרי עדכון של המערכת במחשב הזה; כאן אפשר לשנות את הטקסט או למחוק את ההערה.</p>`
       : q ? `<div class="pts-row"><span class="stepper"><button type="button" id="ne-minus" data-act="pts" data-d="-0.5" aria-label="פחות" ${busy || e.deduct <= 0 ? "disabled" : ""}>−</button><span id="ne-pts" class="num">${num(e.deduct)}</span><button type="button" id="ne-plus" data-act="pts" data-d="0.5" aria-label="יותר" ${busy || e.deduct >= Number(q.points) ? "disabled" : ""}>+</button></span>
       <small>מתוך ${num(q.points)} בסעיף. 0 = הערה בלי הורדה</small></div>`
       : e.add ? `<p class="ne-after">קודם בוחרים סעיף, ואז נקודות.</p>`
-      : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במחוון, ולכן כאן משנים רק את הטקסט.</p>`}
+      : `<p class="ne-after">הסעיף של ההערה (${esc(x.m.part || "—")}) לא נמצא במכוון, ולכן כאן משנים רק את הטקסט.</p>`}
     ${after ? `<p class="ne-after ne-sum">${after}</p>` : ""}
-    <label class="ne-rm"><input type="checkbox" id="ne-rm" ${e.rm && e.rm.on ? "checked" : ""} ${busy ? "disabled" : ""}> זו הערה למחוון</label>
-    ${e.rm && e.rm.on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="מה במחוון צריך להשתנות, ולמה" aria-label="הערה למחוון" ${busy ? "disabled" : ""}>${esc(e.rm.text)}</textarea>
-      <p class="hint" style="margin:2px 0 8px">אחרי השמירה היא נשלחת לצוות כהערה על המחוון, עם מספר העבודה והשאלה. ועדה בוחנת אותה במסך המחוון.</p>` : ""}
+    <label class="ne-rm"><input type="checkbox" id="ne-rm" ${e.rm && e.rm.on ? "checked" : ""} ${busy ? "disabled" : ""}> זו הערה למכוון</label>
+    ${e.rm && e.rm.on ? `<textarea id="ne-rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" placeholder="מה במכוון צריך להשתנות, ולמה" aria-label="הערה למכוון" ${busy ? "disabled" : ""}>${esc(e.rm.text)}</textarea>
+      <p class="hint" style="margin:2px 0 8px">אחרי השמירה היא נשלחת לצוות כהערה על המכוון, עם מספר העבודה והשאלה. ועדה בוחנת אותה במסך המכוון.</p>` : ""}
     <div class="row"><button class="btn primary small" data-act="note-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${busy ? "שומר…" : "שמור"}</button>
       <button class="btn ghost small" data-act="note-cancel" ${busy ? "disabled" : ""}>ביטול</button>
       ${e.add ? "" : `<button class="btn ghost small del" data-act="note-del" ${busy ? "disabled" : ""}>${ICON.trash}מחק הערה</button>`}</div>
@@ -118,7 +118,7 @@ function saveNote() {
   const d = draftOf(A, s, e);
   if (!NM.isChanged(s, d)) { W.edit = null; W.sel = null; releaseBase(); render(); toast("לא השתנה כלום, ולכן אין מה לשמור."); return; }
   const m = e.add ? null : s.marks[e.i];
-  let remark = null;                                   // "זו הערה למחוון": the reason goes to the team once the edit is saved
+  let remark = null;                                   // "זו הערה למכוון": the reason goes to the team once the edit is saved
   if (e.rm && e.rm.on) {
     const why = NM.remarkCheck(e.rm.text);
     if (why) { toast(why, ICON.warn); $("#ne-rm-text")?.focus(); return; }
@@ -186,7 +186,7 @@ export const hooks = {
   change(t) {
     const e = S.work && S.work.edit;
     if (!e) return false;
-    if (t.id === "ne-rm") {                                 // "זו הערה למחוון"
+    if (t.id === "ne-rm") {                                 // "זו הערה למכוון"
       e.rm = { on: t.checked, text: (e.rm || {}).text || "" };
       render();
       if (t.checked) $("#ne-rm-text")?.focus();

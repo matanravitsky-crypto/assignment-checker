@@ -12,7 +12,7 @@ import { rbRemarksHTML, rmOpen, rmRoundJob } from "./remarks.js";
 import { rbApproveFoot, tbDirty, tbTableHTML } from "./table.js";
 
 export function rbApproveHTML(r) {
-  if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמחוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
+  if (!r.draft) return `${rbJobHTML(r, "הוועדה פותחת טיוטה מהמכוון המאושר…")}${rbRemarksHTML(r)}`;      // a round that opens the draft: no table yet
   const T = S.rb.tb, d = r.draft || {}, busy = !!S.rb.busy;
   const head = `<p class="hint" style="margin:0 0 10px">טיוטה${d.by ? ` של ${esc(d.by)}` : ""}${d.at ? `, נפתחה ב-${esc(when(d.at))}` : ""}.</p>${rbReportHTML(r, false)}`;
   if (!T || (T.loading && !T.data)) return `${head}<div class="banner">${ICON.spin}<div>קורא את הטבלה…</div></div>${rbApproveFoot(r, null)}`;
@@ -27,7 +27,7 @@ export function rbApproveHTML(r) {
   const pdf = T.data.pdf ? `<a class="link" href="${esc(NA.fileUrl(T.data.pdf) + "&v=" + (T.data.pdfAt || ""))}" target="_blank" rel="noopener">פתיחת ה-PDF של הטיוטה</a>` : "";
   const table = T.edit ? tbTableHTML(T) : `<p class="hint">בטיוטה אין rubric.json: אין טבלה לערוך. אפשר לאשר אותה כמו שהיא אם היא נבנתה מהחומר שיובא.</p>`;
   const wait = rmOpen(r).length;
-  const jump = wait || rmRoundJob(r) ? `<div class="banner" role="status">${ICON.info || ""}<div>${wait ? `${wait === 1 ? "הערה אחת" : `${wait} הערות`} על המחוון ${wait === 1 ? "מחכה" : "מחכות"} לטיפול, מתחת לטבלה.` : "סבב ההערות מתחת לטבלה."} <button type="button" class="btn secondary small" data-act="rm-jump">להערות</button></div></div>` : "";
+  const jump = wait || rmRoundJob(r) ? `<div class="banner" role="status">${ICON.info || ""}<div>${wait ? `${wait === 1 ? "הערה אחת" : `${wait} הערות`} על המכוון ${wait === 1 ? "מחכה" : "מחכות"} לטיפול, מתחת לטבלה.` : "סבב ההערות מתחת לטבלה."} <button type="button" class="btn secondary small" data-act="rm-jump">להערות</button></div></div>` : "";
   return `${head}${notes}${standing}${diffLine}${jump}
     <div class="tb-bar"><span class="${d.rendered ? "hint" : "warn-text"}">${d.rendered ? ICON.check + "ה-PDF נבנה מהטבלה כמו שהיא" : ICON.warn + "ה-PDF לא נבנה מהטבלה כמו שהיא"}</span>${pdf}
       <span id="tb-dirty" class="warn-text" ${tbDirty() ? "" : "hidden"}>יש שינויים שלא נשמרו<button type="button" class="btn ghost small" data-act="tb-revert">ביטול השינויים</button></span>
@@ -48,10 +48,10 @@ const rbApprove = () => rbDo("approve", async (A) => {
     sent = await NA.approve(A, pc.count);
   }
   S.rb.tb = null;
-  toast("האישור התחיל: מוסרים את המחוון.");
+  toast("האישור התחיל: מוסרים את המכוון.");
   return sent;
 });
-const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמחוון המאושר."); });
+const rbOpen = () => rbDo("open", async (A) => { await NA.openDraft(A); S.rb.tb = null; toast("נפתחה טיוטה מהמכוון המאושר."); });
 const rbDiscard = () => {
   if (!confirm(NM.discardAsk(S.rb.data))) return;      // with how many remarks its rounds handled come back open (Ruling F3)
   rbDo("discard", async (A) => {

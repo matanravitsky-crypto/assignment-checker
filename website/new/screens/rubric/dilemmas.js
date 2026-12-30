@@ -48,7 +48,7 @@ function dlDecidedHTML(d) {
       <button class="btn ghost small" data-act="dl-remove" data-id="${esc(d.id)}" data-in-draft="${inDraft ? 1 : 0}" ${S.rb.busy ? "disabled" : ""}>מחיקה</button></div></li>`;
 }
 export function rbDilemmasHTML(r) {
-  const D = S.dl, head = rbDraftHTML(r, "אלה שאלות על המחוון שהבנייה (או אדם) העלו. מכריעים כאן, או מדלגים והבדיקה תכריע לפי הכללים.");
+  const D = S.dl, head = rbDraftHTML(r, "אלה שאלות על המכוון שהבנייה (או אדם) העלו. מכריעים כאן, או מדלגים והבדיקה תכריע לפי הכללים.");
   if (D.loading || !D.data) {
     return `${head}${D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : `<div class="banner">${ICON.spin}<div>קורא את הדילמות…</div></div>`}${rbStepFoot([["approve", "דלג לאישור"], ["samples", "המשך ל-5 עבודות לדוגמה", true]])}`;
   }

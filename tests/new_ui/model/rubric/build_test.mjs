@@ -28,8 +28,8 @@ test("the line under a running build, by the phase of rubric/build.py", () => {
   assert.strictEqual(NM.jobLine({ phase: "committee", current: 3, total: 9 }), "הוועדה קוראת: 3 מתוך 9");
   assert.strictEqual(NM.jobLine({ phase: "prepare" }), "מכינים את דף התרגיל ואת העבודות");
   assert.strictEqual(NM.jobLine({ phase: "solutions", current: 0, total: 1 }), "כותבים את הפתרון המלא");
-  assert.strictEqual(NM.jobLine({ phase: "merge", current: 1, total: 3 }), "היושב ראש מאחד את הדוחות למחוון");
-  assert.strictEqual(NM.jobLine({ phase: "merge", current: 2, total: 3 }), "היושב ראש מאחד את הדוחות למחוון (ניסיון 2 מתוך 3)");
+  assert.strictEqual(NM.jobLine({ phase: "merge", current: 1, total: 3 }), "היושב ראש מאחד את הדוחות למכוון");
+  assert.strictEqual(NM.jobLine({ phase: "merge", current: 2, total: 3 }), "היושב ראש מאחד את הדוחות למכוון (ניסיון 2 מתוך 3)");
   for (const p of ["pdf", "new-grader", "draft"]) assert.ok(NM.jobLine({ phase: p }).length > 0, p);
   assert.strictEqual(NM.jobLine({ phase: "unknown", message: "משהו אחר" }), "משהו אחר");      // a phase it does not know: the server's own words
   assert.strictEqual(NM.jobLine(null), "");

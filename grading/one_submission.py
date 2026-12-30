@@ -55,7 +55,7 @@ UNTITLED = "מטלה"
 PREVIEW_SIDE = 1568  # פיקסלים בצד הארוך: מה ש-Claude רואה בכל מקרה (תמונה גדולה יותר מוקטנת לזה), וההערות קריאות
 # קובץ פרטים שמגיע לבד, בלי תיקיית המטלה: official_key_points נכתבים בו רק כשהועלה מכוון (POST /api/official-key),
 # אז הוא עומד במקום המכוון, והניקוד שלו גובר כמו במערכת (grade.load_context)
-KEY_STAND_IN = f"הניקוד לכל שאלה נלקח מהמכוון הרשמי של המרצה (official_key_points ב-{paths.INFO})."
+KEY_STAND_IN = f"הניקוד לכל שאלה נלקח ממכוון המרצה (official_key_points ב-{paths.INFO})."
 
 
 # ---------- המחוון ----------
@@ -83,9 +83,9 @@ def context(source: Path) -> grade.Context:
         try:
             data = json.loads(text)
         except ValueError as e:  # PDF, Word או טקסט: Claude קורא אותו וכותב rubric.json (SKILL.md, שלב 2)
-            raise grade.NoRubric(f"אי אפשר לקרוא את המחוון {source.name}: {e}. {grade.RUBRIC_RULE}") from e
+            raise grade.NoRubric(f"אי אפשר לקרוא את המכוון {source.name}: {e}. {grade.RUBRIC_RULE}") from e
         if not isinstance(data, dict):
-            raise grade.NoRubric(f"המחוון {source.name} הוא לא אובייקט JSON. {grade.RUBRIC_RULE}")
+            raise grade.NoRubric(f"המכוון {source.name} הוא לא אובייקט JSON. {grade.RUBRIC_RULE}")
         details = _details(data)
         with tempfile.TemporaryDirectory(prefix="exercise-grader-") as tmp:
             # one level down: the folder above it is its "course" (course_rules), and this one has none

@@ -188,7 +188,7 @@ def remove(a_dir: Path, who: str, id: str) -> None:
     אותה מחדש. הערה שכבר לא פתוחה (מישהו הקדים) נשארת כמו שהיא. `ValueError` כשאין הערה כזו; `Busy` / `Conflict` כמו `mark_handled`."""
     every, handled = read(a_dir)
     if id not in {r.get("id") for r in every}:
-        raise ValueError("אין הערה כזו על המחוון")
+        raise ValueError("אין הערה כזו על המכוון")
     if id not in handled:
         mark_handled(a_dir, who, [id], REMOVED)
 

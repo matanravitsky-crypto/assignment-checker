@@ -143,7 +143,7 @@ def build(assignment_dir: Path, out: Path, n: int = 50, fresh: int = 6, seed: in
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    p = argparse.ArgumentParser(prog="python -m grading.sample", description="מדגם הגשות לבניית מחוון")
+    p = argparse.ArgumentParser(prog="python -m grading.sample", description="מדגם הגשות לבניית מכוון")
     p.add_argument("assignment_id")
     p.add_argument("--out", required=True, help="תיקייה זמנית מחוץ ל-repo")
     p.add_argument("--n", type=int, default=50, help="כמה הגשות למדגם")

@@ -157,6 +157,9 @@ button "הוספה" (admin-only when permissions are on; `moodle/new_folders.py`
 itself), a course (an existing name fills in its other language; a new one takes a Hebrew and an English name) and
 1-15 assignments, numbered from 0 or 1; assignments only grow, nothing is deleted. Assignment folders are exactly
 `Assignment N`. `new_folders.open_years` opens years ahead (on 2026-12-21 it opened 2025-2026 to 2030-2031).
+**The site's word for a rubric is "מכוון"** (Matan, 2026-12-30), never "מחוון"; the lecturer's own key is always "מכוון
+המרצה" there, so the two don't mix. The instructions Claude grades by, file names (`מחוון.md`), the headings code reads and
+the texts kept in grade files (`grading.NO_ROW`) keep "מחוון": changing them would change how works are graded.
 Permissions (`moodle/access.py`) are per course NAME ("Linear Algebra"), valid in every semester
 (`paths.course_name`); everything else names a course by its id, `2026-2027/A/Linear Algebra` (`paths.course_id`).
 

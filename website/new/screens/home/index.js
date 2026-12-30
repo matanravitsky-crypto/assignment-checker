@@ -22,22 +22,22 @@ function homeView() {
   const g = NM.gradesOf(A), bare = NM.noGrade(A);
   const text = {
     pull: st.pull === "done" ? `נמשכו ${when(A.pulledAt)}` : A.empty ? "עוד אין להגשה תיקייה" : "עוד לא נמשכו הגשות",
-    rubric: st.rubric === "done" ? (rubric.length ? "יש מחוון" : "יש מכוון") : A.empty ? "אחרי המשיכה" : "עוד אין מחוון",
-    grade: st.grade === "done" ? "הכל נבדק" : st.grade === "now" ? `${n.pulled - n.graded} מחכות לבדיקה` : n.pulled ? "מחכה למחוון" : "מחכה להגשות",
+    rubric: st.rubric === "done" ? (rubric.length ? "יש מכוון" : "יש מכוון מהמרצה") : A.empty ? "אחרי המשיכה" : "עוד אין מכוון",
+    grade: st.grade === "done" ? "הכל נבדק" : st.grade === "now" ? `${n.pulled - n.graded} מחכות לבדיקה` : n.pulled ? "מחכה למכוון" : "מחכה להגשות",
     review: st.review === "done" ? "הכל הוחזר למודל" : st.review === "now" ? (n.graded > n.returned ? `${n.graded - n.returned} עוד לא הוחזרו` : `${n.review} מחכות לאדם`) : "מחכה לבדיקה",
   };
   const body = {
     pull: `<div class="stage-count num">${n.pulled}<small>הגשות נמשכו</small></div><div class="dots" title="כל ריבוע הוא עבודה שנמשכה">${dots(n.pulled, n.pulled)}</div>`,
-    rubric: A.empty ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div>`
-      : A.noRubric ? `<div class="stage-count num">—<small>אין עדיין מחוון</small></div><p class="stage-note">${esc(A.noRubric)}</p>`
-      : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? bare ? "סעיפים · רק הערות" : `סעיפים · ${total} נקודות` : "המכוון של המרצה"}</small></div>${NM.pointsOnly(A) ? `<p class="stage-note">${esc(NM.POINTS_ONLY)}</p>` : ""}`,
+    rubric: A.empty ? `<div class="stage-count num">—<small>אין עדיין מכוון</small></div>`
+      : A.noRubric ? `<div class="stage-count num">—<small>אין עדיין מכוון</small></div><p class="stage-note">${esc(A.noRubric)}</p>`
+      : `<div class="stage-count num">${rubric.length}<small>${rubric.length ? bare ? "סעיפים · רק הערות" : `סעיפים · ${total} נקודות` : "מכוון המרצה"}</small></div>${NM.pointsOnly(A) ? `<p class="stage-note">${esc(NM.POINTS_ONLY)}</p>` : ""}`,
     grade: `<div class="stage-count num">${n.graded}<small>מתוך ${n.pulled} נבדקו</small></div><div class="dots">${dots(n.pulled, n.graded)}</div>`,
     review: `<div class="stage-count num">${n.returned}<small>מתוך ${n.graded} הוחזרו</small></div><div class="dots">${dots(n.graded, n.returned)}</div>
       ${n.review && n.graded > n.returned ? `<p class="stage-warn">${ICON.flag}${plural(n.review, "עבודה אחת מחכה", "מחכות")} לאדם</p>` : ""}`,
   };
-  const go = { pull: [ICON.pull, "לעמוד המשיכה"], rubric: [ICON.rubric, "לעמוד המחוון"], grade: [ICON.grade, "לעמוד הבדיקה"], review: [ICON.eye, "לסקירה ולהעלאה"] };
+  const go = { pull: [ICON.pull, "לעמוד המשיכה"], rubric: [ICON.rubric, "לעמוד המכוון"], grade: [ICON.grade, "לעמוד הבדיקה"], review: [ICON.eye, "לסקירה ולהעלאה"] };
   const head = A.empty ? `${esc(c.name)}, ${esc(periodText())}. ההגשה עוד לא נמשכה: אין לה עדיין מזהה מודל.`
-    : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${A.noRubric || !rubric.length ? "עוד אין מחוון." : bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}.` : `${rubric.length} שאלות, ${total} נקודות.`}${bare ? " רק הערות, בלי ציון." : ""}`;
+    : `${esc(c.name)}, ${esc(periodText())}. מועד הגשה ${esc(when(A.due))}. ${A.noRubric || !rubric.length ? "עוד אין מכוון." : bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}.` : `${rubric.length} שאלות, ${total} נקודות.`}${bare ? " רק הערות, בלי ציון." : ""}`;
   return `<div class="page-head"><div><h1>${esc(A.title)}</h1><p>${head}</p></div>
       <span style="margin-inline-start:auto">${lgBtn("pipeline")}</span></div>${lgBox("pipeline", true)}
     <section class="pipeline four" aria-label="מסלול הבדיקה">${STAGES.map(([k, , href], i) => `

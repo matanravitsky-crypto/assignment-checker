@@ -13,12 +13,12 @@ import { denyBanner, panel } from "../../core/ui.js";
 
 export function rubricFileHTML(A) {
   const r = A.rubricFile || {};
-  if (!r.pdf) return panel("המחוון (PDF)", `<div class="panel-body"><p class="lead-line" style="margin:0">עוד אין PDF של מחוון למטלה הזו.${r.md === "council" ? ` יש בתיקייה "פדגוגי" Rubric.md ישן, והבדיקה עובדת לפיו בינתיים.` : ""}</p></div>`,
+  if (!r.pdf) return panel("המכוון (PDF)", `<div class="panel-body"><p class="lead-line" style="margin:0">עוד אין PDF של מכוון למטלה הזו.${r.md === "council" ? ` יש בתיקייה "פדגוגי" Rubric.md ישן, והבדיקה עובדת לפיו בינתיים.` : ""}</p></div>`,
     { end: `<span class="tag warn">אין PDF</span>` });
   const url = NA.fileUrl(r.path);
-  const bot = r.md === "rendered" ? "הבדיקה הולכת לפי אותו מחוון (Rubric.md מיוצר מאותו מקור)."
+  const bot = r.md === "rendered" ? "הבדיקה הולכת לפי אותו מכוון (Rubric.md מיוצר מאותו מקור)."
     : r.md === "council" ? "שימו לב: Rubric.md של הבדיקה ישן ולא מאותו מקור." : "אין Rubric.md לבדיקה.";
-  return panel("המחוון (PDF)", `<div class="panel-body">
+  return panel("המכוון (PDF)", `<div class="panel-body">
       <p class="lead-line" style="margin:0 0 8px">נבנה ${esc(when(r.pdfAt))}${r.rounds ? (Number(r.rounds) === 1 ? ", אחרי סבב ועדה אחד" : `, אחרי ${esc(r.rounds)} סבבי ועדה`) : ""}. ${bot}</p>
       <a class="btn secondary small" href="${esc(url)}" target="_blank" rel="noopener">${ICON.link}פתח את ה-PDF</a></div>`,
     { end: `<span class="tag ${r.approved ? "ok" : "warn"}">${r.approved ? "מאושר" : "ממתין לאישור"}</span>` });
@@ -31,19 +31,19 @@ export function keyPanel(A) {
   const files = ((k && k.files) || []).map((f) => (f.path
     ? `<a class="btn secondary small" href="${esc(NA.fileUrl(f.path))}" target="_blank" rel="noopener">${ICON.link}${esc(f.name)}</a>`
     : `<span class="tag">${esc(f.name)}</span>`)).join(" ");
-  return panel("המכוון של המרצה", `<div class="panel-body" id="official-key">
+  return panel("מכוון המרצה", `<div class="panel-body" id="official-key">
       <p class="lead-line" style="margin:0 0 10px">${k
-        ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המחוון ועל הפתרון.`
-        : "כשהמכוון מגיע מהמרצה, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
+        ? `הועלה${k.by ? ` על ידי ${esc(k.by)}` : ""}${k.at ? ` ב-${esc(when(k.at))}` : ""}. כל לחיצה על "בדוק" שולחת אותו ל-Claude עם כל עבודה, והוא גובר על המכוון ועל הפתרון.`
+        : "כשמכוון המרצה מגיע, מעלים אותו כאן (PDF, תמונה, Word או טקסט) או מדביקים את הטקסט שלו. מאותו רגע כל בדיקה הולכת לפיו."}</p>
       ${files ? `<div class="row-start" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">${files}</div>` : ""}
       <fieldset class="plain-set" ${no ? "disabled" : ""}>
-      <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ המכוון"}</label>
+      <div class="field"><label for="ok-file">${k ? "להחליף בקובץ אחר" : "קובץ מכוון המרצה"}</label>
         <input id="ok-file" type="file" accept="${NM.KEY_ACCEPT}" data-key-file>
         ${d.file ? `<p class="hint">נבחר: <b>${esc(d.file.name)}</b> (${Math.ceil(d.file.size / 1024)} KB). יישמר בלחיצה על "שמור".</p>` : ""}
         <p class="hint">PDF ותמונות נשלחים ל-Claude כמו שהם. מ-Word נשלח הטקסט (נוסחאות מורכבות עדיף לשמור כ-PDF).</p></div>
-      <div class="field"><label for="ok-text">טקסט המכוון${k && k.files && k.files.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
-        <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את המכוון, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
-      ${NM.noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי המכוון</label>
+      <div class="field"><label for="ok-text">טקסט מכוון המרצה${k && k.files && k.files.length ? " (לא חובה, נוסף לקובץ)" : ""}</label>
+        <textarea id="ok-text" rows="6" data-key-text placeholder="אפשר להדביק כאן את מכוון המרצה, או הערות נוספות של המרצה לבדיקה">${esc(d.text)}</textarea></div>
+      ${NM.noGrade(A) ? "" : `<div class="field"><label>ניקוד לכל שאלה לפי מכוון המרצה</label>
         ${qs.length ? qs.map((q) => `<div class="rubric-row">
             <span>${esc(q.label)}${q.points ? `<small class="muted" style="display:block">עכשיו: ${esc(q.points)} נק׳</small>` : ""}</span>
             <span class="rpts"><input type="number" min="0" step="0.5" style="width:80px" data-key-pt="${esc(q.label)}" aria-label="ניקוד ל${esc(q.label)}" value="${esc(d.points[q.label] ?? "")}" placeholder="${esc(q.points || "")}"><span>נק׳</span></span>
@@ -51,15 +51,15 @@ export function keyPanel(A) {
         <p class="hint" id="key-hint">${esc(NM.keyHint(A, d))}</p></div>`}
       </fieldset>
       ${no ? denyBanner(no) : `<div class="row-start" style="gap:8px">
-        <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור מכוון"}</button>
-        ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את המכוון מהבדיקה</button>` : ""}
+        <button class="btn primary small" data-act="key-save" ${busy ? "disabled" : ""}>${busy ? ICON.spin : ICON.check}${k ? "שמור שינויים" : "שמור את מכוון המרצה"}</button>
+        ${k ? `<button class="btn ghost small" data-act="key-remove" ${busy ? "disabled" : ""}>הוצא את מכוון המרצה מהבדיקה</button>` : ""}
       </div>`}</div>`, { end: `<span class="tag ${k ? "ok" : "warn"}">${k ? "פעיל: הבדיקה לפיו" : "עוד לא הועלה"}</span>` });
 }
 // the grading instructions, in this browser under the current site's key (ac:instr.grade): the two sites read each other's
 export function instrPanel() {
   const saved = store.get("instr.grade", null), text = saved != null ? saved : NM.GRADE_INSTR;
   return panel("הנחיות לבדיקה", `<div class="panel-body">
-      <p class="lead-line">ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המחוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותן, ונשלחות בכל לחיצה על "בדוק".</p>
+      <p class="lead-line">ההנחיות הכלליות שנשלחות ל-Claude עם כל עבודה, יחד עם המכוון. כדאי לכתוב כאן כל מה שהייתם אומרים למתרגל חדש לפני שהוא מתחיל לבדוק. הן נשמרות בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותן, ונשלחות בכל לחיצה על "בדוק".</p>
       <label class="sr" for="instr-grade">הנחיות לבדיקה</label>
       <textarea id="instr-grade" data-instr="grade" rows="9" class="instr-text" style="width:100%;box-sizing:border-box">${esc(text)}</textarea>
       <div class="row-end"><button class="btn ghost small" data-act="instr-reset">החזר לברירת המחדל</button></div></div>`,
@@ -77,7 +77,7 @@ export function claudePanel(A) {
         <span class="switch"><input type="checkbox" id="c-sol" ${c.sendSolution === false ? "" : "checked"} aria-labelledby="c-sol-l" data-claude="sendSolution"><i></i></span></div>
       <p class="hint">נשמר בדפדפן הזה, באותו מקום שהאתר הנוכחי שומר אותו ("חיבור ל-Claude"), ונשלח בכל לחיצה על "בדוק".</p></div>`);
 }
-// "שמור מכוון" / "הוצא את המכוון מהבדיקה": POST api/official-key, as website/app.js saveOfficialKey (the same body,
+// "שמור את מכוון המרצה" / "הוצא את מכוון המרצה מהבדיקה": POST api/official-key, as website/app.js saveOfficialKey (the same body,
 // the same question before a removal, the same words after)
 async function saveKey(remove) {
   const A = cur();
@@ -91,9 +91,9 @@ async function saveKey(remove) {
     await NA.officialKey(NM.keyBody(A, d, { remove, file }));
     delete S.key[A.id];
     await loadFresh();
-    toast(remove ? "המכוון הוצא מהבדיקה." : "המכוון נשמר. מעכשיו כל בדיקה הולכת לפיו.");
+    toast(remove ? "מכוון המרצה הוצא מהבדיקה." : "מכוון המרצה נשמר. מעכשיו כל בדיקה הולכת לפיו.");
   } catch (e) {
-    toast(`${remove ? "המכוון לא הוצא" : "המכוון לא נשמר"}: ${NA.describeError(e)}`, ICON.warn);
+    toast(`${remove ? "מכוון המרצה לא הוצא" : "מכוון המרצה לא נשמר"}: ${NA.describeError(e)}`, ICON.warn);
   } finally {
     S.keyBusy = null;
     render();

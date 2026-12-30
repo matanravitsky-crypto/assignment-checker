@@ -36,7 +36,7 @@ SCOPES = ("section", "assignment", "course")
 _PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\d{8,}")     # an email, or a run of digits as long as an ID number
 IN_DRAFT = "ההכרעה כבר נכנסה לטיוטה: את הטבלה עורכים בעורך הטבלה (מחיקה כאן מוחקת רק את הרישום)"
 NO_SECTION = "לדילמה הזו אין סעיף: מכריעים על כל המטלה או על הקורס"
-PERSONAL = "בטקסט יש כתובת מייל או מספר זהות: במחוון כותבים מספרים בלבד, בלי פרטים של אדם"
+PERSONAL = "בטקסט יש כתובת מייל או מספר זהות: במכוון כותבים מספרים בלבד, בלי פרטים של אדם"
 
 
 def _file(a_dir: Path) -> Path:

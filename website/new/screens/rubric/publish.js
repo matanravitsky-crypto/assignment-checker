@@ -30,13 +30,13 @@ export function rbCalibrationHTML(r) {
   const off = S.rb.busy || st !== "ready";
   const fail = j && !j.running && j.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
   const none = j && !j.running && !j.error && j.result && j.result.n === 0
-    ? `<div class="banner" role="status">${ICON.check}<div>הכיול לא מצא מה להוסיף למחוון.${j.result.voices ? ` ${esc(NM.voicesText(j.result.voices))}` : ""}</div></div>` : "";
+    ? `<div class="banner" role="status">${ICON.check}<div>הכיול לא מצא מה להוסיף למכוון.${j.result.voices ? ` ${esc(NM.voicesText(j.result.voices))}` : ""}</div></div>` : "";
   const run = st === "running" ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(j) || "הוועדה קוראת את דוחות הבדיקה…")}</div></div>` : "";
   const button = st === "imported" || st === "running" ? ""
     : `<button class="btn secondary small" data-act="rb-calibrate" ${off ? "disabled" : ""}>לכיול ←</button>`;
   return `<div class="rb-skill" role="group" aria-label="כיול מעבודות שנבדקו">${fail}${none}${run}
     <div class="banner ${st === "error" || st === "imported" || st === "open" ? "warn" : ""}" role="status">${st === "error" || st === "open" ? ICON.warn : st === "waiting" ? ICON.clock : ICON.check}<div id="rb-calibration-line">${esc(NM.calibrationLine(c, r.job))}</div>${button}</div>
-    ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למחוון רק ב"כן".</p>` : ""}
+    ${st === "ready" || st === "waiting" ? `<p class="hint">${esc(NM.CALIBRATE_COST)} מהמנוי שלכם. ההצעות מגיעות למסך הדילמות ונכנסות למכוון רק ב"כן".</p>` : ""}
     ${NM.calibrationUncounted(c) ? `<p class="hint" id="rb-calibration-uncounted">${esc(NM.calibrationUncounted(c))}</p>` : ""}</div>`;
 }
 const rbCalibrate = () => {
@@ -53,7 +53,7 @@ const rbPublish = () => {
 export const rbReopenHTML = (r, asIs) => `${rbJobError(r)}<div class="rb-acts">
     <button class="btn secondary" data-act="rb-open" ${S.rb.busy ? "disabled" : ""}>פתיחה לעריכה</button>
     ${asIs ? `<button class="btn secondary" data-act="rb-approve-asis" ${S.rb.busy ? "disabled" : ""}>אישור כמו שהוא</button>` : ""}</div>
-  <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למחוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמחוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
+  <p class="hint">${asIs ? "\"אישור כמו שהוא\" רושם אישור למכוון שנמסר, בלי לשנות בו כלום" : "פתיחה לעריכה פותחת טיוטה מהמכוון המאושר: שום דבר לא משתנה בבדיקה עד שמאשרים שוב"}.</p>`;
 
 export const hooks = {
   acts: {

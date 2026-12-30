@@ -514,10 +514,10 @@ def test_regrade_of_an_unknown_assignment_or_course_is_404(server, root, calls):
 # the root fixture's assignment: five labels, no rubric, no grades, and keys this route never writes (id, due, notes...)
 LABELS = ["דף קבוצות 11", "דף קבוצות 12", "דף מספרים מרוכבים 6", "דף מספרים מרוכבים 7", "דף מספרים מרוכבים 8"]
 RUNNING_HERE = "בדיקה של המטלה הזאת רצה עכשיו"
-KEY_REFUSAL = "למטלה יש מכוון: הניקוד נלקח ממנו"
-TABLE_REFUSAL = "במטלה יש מחוון: הניקוד נלקח ממנו; משנים אותו שם"
-SECTIONS_IN_KEY = "הסעיפים מוגדרים גם במכוון של המטלה; משנים אותם שם"
-SECTIONS_IN_RUBRIC = "הסעיפים מוגדרים גם במחוון של המטלה; משנים אותם שם"
+KEY_REFUSAL = "למטלה יש מכוון מהמרצה: הניקוד נלקח ממנו"
+TABLE_REFUSAL = "במטלה יש מכוון: הניקוד נלקח ממנו; משנים אותו שם"
+SECTIONS_IN_KEY = "הסעיפים מוגדרים גם במכוון המרצה; משנים אותם שם"
+SECTIONS_IN_RUBRIC = "הסעיפים מוגדרים גם במכוון של המטלה; משנים אותם שם"
 TABLE = "| שאלה | ניקוד |\n|---|---|\n" + "".join(f"| {l.split(' ', 1)[1]} | 20 |\n" for l in LABELS)
 
 
@@ -837,7 +837,7 @@ def test_points_never_erase_the_criteria_of_a_question_whose_label_goes(server, 
     renamed = [{"sheet": "דף הקבוצות", "numbers": [11, 12]}, {"sheet": "דף מספרים מרוכבים", "numbers": [6, 7, 8]}]
     before = info_bytes(root)
     st, got = post_details(server, questions=renamed, points=[20] * 5)
-    assert st == 400 and got["error"] == "לסעיפים האלה יש במחוון קריטריונים והורדות שיימחקו: דף קבוצות 11, דף קבוצות 12"
+    assert st == 400 and got["error"] == "לסעיפים האלה יש במכוון קריטריונים והורדות שיימחקו: דף קבוצות 11, דף קבוצות 12"
     assert info_bytes(root) == before
     st, got = post_details(server, questions=[{"sheet": "דף קבוצות", "numbers": [11, 12]}], points=[50, 50])
     assert st == 400 and got["error"].endswith(": דף מספרים מרוכבים 6") and info_bytes(root) == before

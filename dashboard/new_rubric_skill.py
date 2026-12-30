@@ -22,9 +22,9 @@ from . import actions
 SKILLS_DIR: Path | None = None     # where a published skill is installed on this computer (None: ~/.claude/skills); the tests point it at a temp folder
 PUBLISH_TRIES = 3                  # the last rename of a build is tried this many times (Windows: an indexer holds the new folder)
 NO_ID = "אי אפשר לפרסם סקיל: למטלה אין מזהה במודל (Moodle id)"
-NOT_APPROVED = "אי אפשר לפרסם סקיל: המחוון עוד לא אושר (הסקיל נבנה באישור)"
+NOT_APPROVED = "אי אפשר לפרסם סקיל: המכוון עוד לא אושר (הסקיל נבנה באישור)"
 NOT_READ = "אי אפשר לפרסם סקיל: קובצי המטלה לא נקראו עכשיו (אולי נכתבים ברגע זה)"
-NOT_DELIVERED = "אי אפשר לפרסם סקיל: עדיין אין מחוון שנמסר (פדגוגי/Rubric.md)"
+NOT_DELIVERED = "אי אפשר לפרסם סקיל: עדיין אין מכוון שנמסר (פדגוגי/Rubric.md)"
 
 
 def is_approved(a_dir: Path) -> bool:

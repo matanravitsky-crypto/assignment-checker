@@ -1,4 +1,4 @@
-// The step "מחוון חדש": how many works to build from, the build while it runs, and one that was cut in the middle.
+// The step "מכוון חדש": how many works to build from, the build while it runs, and one that was cut in the middle.
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
 import { $, esc } from "../../core/html.js";
@@ -57,7 +57,7 @@ export function rbStartHTML(r) {
     ${form}
     <p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
     <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>
-    <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מחוון מעבודות</button>
+    <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון מעבודות</button>
       ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
     <p class="hint">הבנייה רצה במחשב הזה, מהמנוי של Claude שלך, ושום דבר לא נכנס לבדיקה לפני אישור. אפשר גם לבנות בסקיל rubric-builder.</p>
     ${rbImportZoneHTML(false)}

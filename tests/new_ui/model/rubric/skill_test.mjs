@@ -8,7 +8,7 @@ test("skillLine: published and up to date, behind with the files, none yet, and 
   assert.strictEqual(NM.skillLine({ names: ["grade-linear-1"], published: true, behind: { "grade-linear-1": ["פדגוגי/Rubric.md", "Course settings.json"] }, canPublish: true }),
     "הסקיל מאחור: פדגוגי/Rubric.md, הגדרות הקורס");
   assert.ok(NM.skillLine({ names: [], published: false, behind: {}, canPublish: true }).startsWith("עוד אין סקיל"));
-  assert.ok(NM.skillLine({ names: [], published: false, behind: {}, canPublish: false }).includes("מחוון שנמסר"));
+  assert.ok(NM.skillLine({ names: [], published: false, behind: {}, canPublish: false }).includes("מכוון שנמסר"));
   assert.strictEqual(NM.skillLine({ names: [], behind: {}, error: "boom" }), "הסקיל לא נקרא: boom");
   assert.strictEqual(NM.skillLine(null), "");
 });

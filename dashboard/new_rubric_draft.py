@@ -212,7 +212,7 @@ def import_text(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
     """POST import-text {markdown}: the edited Rubric.md of an imported draft; the answer is the review as it is now."""
     markdown = body.get("markdown")
     if not isinstance(markdown, str):
-        return err("חסר טקסט של המחוון (markdown)")
+        return err("חסר טקסט של המכוון (markdown)")
     running = new_jobs.get(new_jobs.key_of(a_dir))
     if running is not None and running.running:
         raise new_jobs.Running(new_jobs.key_of(a_dir))
