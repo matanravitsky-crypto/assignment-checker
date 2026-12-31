@@ -13,7 +13,7 @@ export function renderNav() {
   const item = (href, icon, text, extra = "") => `<a href="#${href}" ${r === href ? 'aria-current="page"' : ""} ${extra}>${icon}${text}</a>`;
   // the pages of a course are here only while one is open (core/place.js)
   $("#nav").innerHTML = `${item("courses", ICON.grid, "הקורסים שלי")}
-    ${item("home", ICON.dash, "לוח בקרה")}
+    ${course() ? item("home", ICON.dash, "לוח בקרה") : ""}
     ${A ? `<p class="nav-group">מסלול הבדיקה · ${esc(shortTitle(A))}</p>
     ${STAGES.map(([k, , href], i) => `<a href="#${href}" class="nav-stage ${st[k] === "done" ? "done" : ""}" ${r === href ? 'aria-current="page"' : ""}>
       <span class="nav-step">${st[k] === "done" ? ICON.check : `<span>${i + 1}</span>`}</span>${stageTitle(A, k).replace(" למודל", "")}

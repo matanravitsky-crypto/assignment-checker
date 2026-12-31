@@ -12,6 +12,7 @@
 | /api/new/course-settings/understand       | "Claude, מה הבנת?" about the course's free text             | new_understand.py   |
 | /api/new/details                          | the questions, rules and points of an assignment            | new_details.py      |
 | /api/new/material                         | the exercise sheet and the official solution                | new_material.py     |
+| /api/new/moodle-count                     | how many works Moodle has, and the script that counts them  | new_moodle_count.py |
 | /api/new/marked, /api/new/marked-page     | a graded work as the student gets it (the page: a picture)  | new_marked.py       |
 | /api/new/rubric*, /api/new/tex*           | building a rubric in the site                               | new_rubric.py       |
 """
@@ -23,7 +24,7 @@ from pathlib import Path
 from grading import grade as grading
 from moodle import claims, course_settings, grades, reviewed
 
-from . import actions, folder_view, new_details, new_marked, new_material, new_rubric, new_rubric_skill, new_understand
+from . import actions, folder_view, new_details, new_marked, new_material, new_moodle_count, new_rubric, new_rubric_skill, new_understand
 from .new_requests import (ACCEPTED, BAD, CONFLICT, NO_ASSIGNMENT_HERE, NOT_FOUND, NOT_HERE, OK, UNPROCESSABLE, assignment_dir,
                            course_dir_of, err, grading_here, me)
 
@@ -226,6 +227,8 @@ def post(root: Path, path: str, body: dict) -> tuple[dict, HTTPStatus]:
             return _understand(root, body)
         if path == "/api/new/material":
             return _material(root, body)
+        if path == "/api/new/moodle-count":
+            return new_moodle_count.post(root, body)
     except new_details.Refused as e:
         return {"error": e.text, **e.extra}, e.status
     except new_material.Refused as e:

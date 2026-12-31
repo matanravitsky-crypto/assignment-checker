@@ -41,7 +41,7 @@ from copying import check as copying
 from grading import grade as grading, grade_edit
 from moodle import moodle_verify, schema
 from moodle import (anonymize as moodle_anonymize, atomic, claims, claude_code, claude_driver, console_script, grades as moodle_grades, pull_check,
-                    ingest as moodle_ingest, lock as moodle_lock, paths, send as moodle_send, settings as cfg,
+                    ingest as moodle_ingest, lock as moodle_lock, moodle_count, paths, send as moodle_send, settings as cfg,
                     shared_folder, upload as moodle_upload, moodle_table, new_folders, send_grades, upload_log)
 from datastore import doctor as integrity_doctor
 import report
@@ -434,16 +434,18 @@ _script_wait = threading.Event()  # "ביטול" באתר בזמן ההמתנה
 
 
 def pull_script(root: Path, course: str, assignment: str, moodle_id: str | None = None, full: bool = False,
-                limit: int = 0) -> dict:
+                limit: int = 0, rest: bool = False) -> dict:
     """הסקריפט של המטלה והכתובת של עמוד ההגשות שלה, לכפתור "משוך" באתר. לא מתחיל משיכה ולא נוגע במודל.
-    הגשה שעוד לא נמשכה (`moodle_id` מהשדה בעמוד המשיכה): את כולם."""
+    הגשה שעוד לא נמשכה (`moodle_id` מהשדה בעמוד המשיכה): את כולם. `rest`: בלי מי שמשיכה קודמת כבר הביאה
+    (moodle/moodle_count.py), אלא אם הגיש שוב."""
     _use_root(root)
     a = None if moodle_id else find_assignment(root, course, assignment)
     mid = str(moodle_id) if a is None else _moodle_id(a)
     source = mid if a is None else _pull_from(a)
     try:
         since = 0 if full or moodle_id else console_script.since_ms(mid)
-        text = console_script.build(source, since, limit)
+        have = moodle_count.taken(a.dir) if rest and a is not None and not full else None
+        text = console_script.build(source, since, limit, have)
     except ValueError as e:
         raise UserError(_hebrew_error(e, mid)) from e
     return {"id": source, "url": console_script.grading_url(source), "script": text, "since": since, "limit": limit}
@@ -2395,6 +2397,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
                     + ([f"משיכה בתהליך: {who_pull}"] if (who_pull := _fresh_lock_holder(a.dir / LOCK_FILE)) else [])
                     + ([f"העלאה בתהליך: {who}"] if (who := _upload_lock_holder(a)) else []),
         "pulls": moodle_ingest.pulled_by(a.dir),  # מי משך כמה: הממשק החדש
+        "moodle": moodle_count.view(a.dir),  # כמה הגישו במודל וכמה מהן עוד לא נמשכו: הממשק החדש
         "subs": subs, "log": _activity(a, log, ctx.feedback_only), "owners": owners, "copying": copying_state(a.dir),
         "gradesToSend": _grades_to_send(a.dir, returned),
         # תיקייה שהאתר פתח מראש ועוד לא נמשכה: אין לה מזהה מודל. המשיכה הראשונה מקבלת אותו (new_assignment)

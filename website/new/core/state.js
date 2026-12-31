@@ -30,10 +30,11 @@ export const S = {
   // "plan" | "busy", plan: [what would change], shownAt, error}
   integrity: [], integritySig: "[]", integ: { fix: null },
 
-  // ----- stage 1: the pull (screens/pull.js) -----
+  // ----- stage 1: the pull (screens/pull/) -----
+  // count: the count in Moodle going on now {aid, script, url, token, tab, found: {users, submitted, waiting, at}, at}
   // the pick open on an assignment, how many (0: all), the Moodle link typed for an empty slot, the script waiting for
   // its button, the pull running (GET api/pull) and its last report
-  pull: { pick: null, taking: false, limit: 0, draft: {}, busy: false, script: null, run: null, report: null, resuming: false },
+  pull: { count: null, pick: null, taking: false, limit: 0, draft: {}, busy: false, script: null, run: null, report: null, resuming: false },
 
   // ----- stage 2: the rubric (screens/rubric/) -----
   // engine.js: the state of the assignment's rubric (GET api/new/rubric), read again every few seconds while a job runs.

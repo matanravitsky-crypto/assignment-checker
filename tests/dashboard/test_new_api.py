@@ -18,7 +18,7 @@ ASSIGNMENT_KEYS = sorted([
     "id", "courseId", "course", "courseFolder", "folder", "title", "n", "due", "questions", "questionLabels",
     "pulledAt", "returnedAt", "moodleId", "gradedAt", "rubric", "noRubric", "maxGrade", "coursePolicy", "solution",
     "rubricFile", "officialKey", "notes", "rules", "warnings", "subs", "log", "owners", "copying", "gradesToSend",
-    "empty", "feedbackOnly", "handInGrade", "pulls", "sig"])  # "pulls": who pulled how many works, for the new interface (2026-12-30); "sig" is added to each view when /api/state is built
+    "empty", "feedbackOnly", "handInGrade", "pulls", "moodle", "sig"])  # "pulls": who pulled how many works, for the new interface (2026-12-30); "sig" is added to each view when /api/state is built
 
 
 def test_reviewed_round_trip(server):

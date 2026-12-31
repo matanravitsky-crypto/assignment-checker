@@ -30,6 +30,9 @@
     [/already downloading/, "משיכה כבר רצה בלשונית הזו. חכו שתסתיים."],
     [/needs_login|did not open/, "מודל ביקש להתחבר מחדש. התחברו למודל, פתחו שוב את עמוד ההגשות והדביקו שוב."],
     [/no students/, "אין סטודנטים בטבלת ההגשות. בדקו שאין סינון בטבלה, רעננו והדביקו שוב."],
+    [/no choice/, "עברו 15 דקות בלי בחירה. לוחצים שוב באתר ומדביקים שוב. שום דבר לא ירד."],
+    [/no site tab/, "הלשונית של האתר לא נמצאה. פותחים את מודל מהכפתור שבאתר, ומדביקים שוב."],
+    [/no submission dates/, "לא מצאתי בטבלה את העמודה \"עדכון אחרון (הגשה)\". מציגים אותה ומדביקים שוב."],
     [/did not arrive whole/, "הגשות של סטודנט אחד לא הגיעו שלמות אחרי שלושה ניסיונות. רעננו את העמוד והדביקו שוב."],
   ];
   const hebrew = (e) => {
@@ -38,9 +41,12 @@
   };
   const leave = (e) => { e.preventDefault(); e.returnValue = ""; };
   const title = document.title;
+  const after = window.__bodekFromSite ? "אפשר לסגור את הלשונית ולחזור לאתר." : "אפשר לסגור את הלשונית ולכתוב ל-Claude: הורדתי.";
+  window.__bodekFromSite = false;
   say("קורא את טבלת ההגשות...");
   started.then((r) => {
     if (!r || r.error) { say(hebrew(r ? r.error : "no answer"), "bad"); return; }
+    if (r.nothing) { say("כל מה שהוגש במודל כבר נמשך. אפשר לסגור את הלשונית.", "done"); return; }
     window.addEventListener("beforeunload", leave);
     const timer = setInterval(() => {
       const s = window.__moodleParts || {};
@@ -51,8 +57,7 @@
       }
       if (s.state === "saved") {
         say(s.changed ? "המשיכה הסתיימה: " + s.changed + " סטודנטים ב-" + s.done + " חלקים, בתיקיית ההורדות. " +
-          "אפשר לסגור את הלשונית ולכתוב ל-Claude: הורדתי."
-          : "אין הגשות חדשות מאז המשיכה האחרונה. אפשר לסגור את הלשונית ולכתוב ל-Claude: הורדתי.", "done");
+          after : "אין הגשות חדשות מאז המשיכה האחרונה. " + after, "done");
       } else if (s.state === "error") {
         say(hebrew(s.error || "") + " שום דבר לא נקלט מהניסיון הזה.", "bad");
       } else {

@@ -46,6 +46,34 @@ test("pullProgress: the phases of GET api/pull, in words and percent (website/ap
     "מוריד ממודל בחלקים: 3 מתוך 15 חלקים הגיעו · נשארה פחות מדקה להורדה, ואחריה עוד כדקה במחשב");
   assert.strictEqual(NM.pullProgress({ phase: "number", done: 1, total: 20, eta_s: 180 }).text, "ממספר הגשות: 1 מתוך 20 · נשארו בערך 3 דקות");
 });
+const works = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i), status: "pulled" }));
+test("moodleCount: how many were pulled out of how many Moodle has", () => {
+  assert.strictEqual(NM.moodleCount({ subs: works(3) }), null);                                    // a system from before the count says nothing
+  assert.deepStrictEqual(NM.moodleCount({ subs: works(3), moodle: null }), { known: false, here: 3 });
+  const a = { subs: works(3), moodle: { submitted: 12, waiting: 10, at: "2026-12-31T19:00:00" } };  // 9 new and one that submitted again
+  assert.deepStrictEqual(NM.moodleCount(a), { known: true, here: 3, submitted: 12, waiting: 10, at: "2026-12-31T19:00:00", pct: 25 });
+  assert.strictEqual(NM.moodleCount({ ...a, moodle: { ...a.moodle, waiting: null } }).waiting, 9);  // nobody said what is left: the difference
+  assert.strictEqual(NM.moodleCount({ subs: [], moodle: null }, { submitted: 5, waiting: 5, at: "x" }).submitted, 5);   // a count of a moment ago
+  assert.strictEqual(NM.moodleCount({ subs: works(5), moodle: { submitted: 4, waiting: 0, at: "x" } }).pct, 100);
+  assert.deepStrictEqual([NM.pulledText(a), NM.pulledText({ subs: works(3) }), NM.pulledText({ subs: works(3), moodle: { submitted: 3, waiting: 1 } })], ["3 מתוך 12", "3", "3"]);
+});
+test("how many to pull: only choices below what waits, and never more than it", () => {
+  assert.deepStrictEqual([NM.pullChips(0), NM.pullChips(60), NM.pullChips(10)], [[10, 25, 50, 100], [10, 25, 50], []]);
+  assert.deepStrictEqual([NM.pullLimit(25, 60), NM.pullLimit(60, 60), NM.pullLimit(90, 60), NM.pullLimit(90, 0), NM.pullLimit(0, 60), NM.pullLimit(-3, 0)], [25, 0, 0, 90, 0, 0]);
+  assert.deepStrictEqual([NM.pullGoText(25, 60), NM.pullGoText(0, 60), NM.pullGoText(25, 0), NM.pullGoText(0, 0)], ["משוך 25 מתוך 60", "משוך את כל ה-60", "משוך 25", "משוך הכול"]);
+  assert.strictEqual(NM.pullBody({ courseFolder: "c", folder: "a" }, { script: true, rest: true }).rest, true);
+  assert.strictEqual("rest" in NM.pullBody({ courseFolder: "c", folder: "a" }, { script: true, rest: true, full: true }), false);
+});
+test("countSaid: only Moodle's page with this count's token is heard", () => {
+  const M = NM.MOODLE_ORIGIN, d = { bodekCount: "tok", users: 7, submitted: 5, waiting: 3 };
+  assert.deepStrictEqual(NM.countSaid(d, M, null, "tok"), { users: 7, submitted: 5, waiting: 3 });
+  assert.deepStrictEqual(NM.countSaid({ bodekTaking: "tok" }, M, null, "tok"), { taking: true });
+  for (const [data, origin, token] of [[d, "https://evil.example", "tok"], [d, M, "other"], [d, M, undefined], [null, M, "tok"], ["x", M, "tok"],
+    [{ ...d, waiting: -1 }, M, "tok"], [{ ...d, submitted: "5" }, M, "tok"], [{ bodekTaking: "x" }, M, "tok"], [{}, M, undefined]]) assert.strictEqual(NM.countSaid(data, origin, null, token), null);
+  assert.strictEqual(NM.moodleOriginOf({ moodleOrigin: "http://127.0.0.1:8767" }), "http://127.0.0.1:8767");
+  assert.strictEqual(NM.moodleOriginOf(null), M);
+  assert.strictEqual(NM.pullProgress({ phase: "paste" }, true).text, "הלשונית של מודל מתחילה להוריד");     // no second paste
+});
 test("pulledBy: who pulled how many, each person once, the works that were new in their pulls", () => {
   const A = { pulls: [{ at: "2026-12-28T07:25:55", who: "ophir", mine: false, new: 200 }, { at: "2026-12-28T09:08:31", who: "ori34", mine: false, new: 468 },
     { at: "2026-12-29T09:43:54", who: "ori34", mine: false, new: 317 }, { at: "2026-12-30T00:06:00", who: "noa", mine: false, new: 0 }] };

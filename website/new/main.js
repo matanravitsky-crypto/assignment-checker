@@ -22,7 +22,7 @@ import { hooks as details } from "./screens/details.js";
 import { hooks as gate } from "./screens/gate.js";
 import { hooks as grade } from "./screens/grade/index.js";
 import { hooks as home } from "./screens/home/index.js";
-import { hooks as pull } from "./screens/pull.js";
+import { hooks as pull } from "./screens/pull/index.js";
 import { hooks as review } from "./screens/review/index.js";
 import { hooks as rubric } from "./screens/rubric/index.js";
 import { hooks as stats } from "./screens/stats.js";

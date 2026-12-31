@@ -109,6 +109,9 @@ DOWNLOAD_PREFIX = "Moodle download"
 BACKUP = "Backup - Moodle downloads"
 # In the assignment folder: one row per pull (when, who, how many), so every computer sees when it was pulled
 PULL_LOG = "Pull log.csv"
+# In the assignment folder: how many submitted in Moodle and how many were not pulled yet, as the pull script read them
+# there, and who was already asked for (moodle_count.py)
+MOODLE_COUNT = "Moodle count.json"
 # The shared folder is the course's OneDrive folder ("YallaLinearit", or "<owner> - YallaLinearit" as OneDrive names
 # it). in_shared_folder says whether a folder is inside it; since 2026-10-29 a local copy may pull too (the pull
 # owner's key is the one key), so nothing refuses a pull by it any more

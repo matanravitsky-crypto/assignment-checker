@@ -27,6 +27,12 @@
 // download and does not count). The list says "limit" and "available" (how many there were before the cap), so
 // Python knows the pull was partial: the next pull without a cap asks for everyone who was left out
 // (moodle/ingest.py log_pull, dashboard/actions.py _since).
+// What was already brought: __HAVE__ is replaced by {"<when that pull read the table, ms>": [students]} (moodle/moodle_count.py;
+// {} = not known). A student there is asked for again only if they submitted after it, so a pull of 25 and then of
+// 25 more brings 50 works, and the 25 of the first are not downloaded twice.
+// How many there are: the list says "submitted" (how many students Moodle shows with a submission date, in the whole
+// table), "taken" (who was asked for now) and "read_at". With window.__bodekChoose (moodle/console_count.js) the
+// script first says how many there are, and goes on only after the person chose how many to take.
 // The due date: read from the assignment's own page, saved in the list as "due" (local time, "2026-10-26T23:59:00"),
 // so the night pull of dashboard/scheduler.py knows when the assignment closes without anyone typing it.
 // __ASSIGNMENT_ID__ is replaced by the Moodle id (digits only). No backtick and no dollar-brace anywhere: Claude gets
@@ -34,7 +40,14 @@
 (async () => {
   const ID = "__ASSIGNMENT_ID__";
   const SINCE = Number("__SINCE__");
-  const LIMIT = Number("__LIMIT__");
+  let limit = Number("__LIMIT__");
+  const HAVE = new Map();
+  for (const [ms, ids] of Object.entries(JSON.parse('__HAVE__'))) {
+    for (const id of ids) HAVE.set(String(id), Math.max(Number(ms), HAVE.get(String(id)) || 0));
+  }
+  const SAME_MS = 10 * 60 * 1000;  // this computer's clock and Moodle's may differ by a few minutes: rather once more than never
+  const choose = window.__bodekChoose || null;
+  window.__bodekChoose = null;  // for this run only: a pull pasted later in the same tab asks nothing
   const PART_SIZE = 40;  // ~150 MB per part at ~4 MB per submission: about 10 seconds, well before Moodle cuts
   const TRIES = 3;
   const BASE = "/moodle/mod/assign/view.php";
@@ -66,7 +79,8 @@
     pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":00";
 
   // Every student in the grading table, page after page (the table's own filter and page size apply)
-  const users = [], changed = [], dated = new Set();
+  const users = [], changed = [], dated = new Set(), readAt = Date.now();
+  let datesShown = false;  // the table has the column of the submission dates: only then "how many submitted" is known
   for (let page = 0; page < 200; page++) {
     const r = await fetch(BASE + "?id=" + ID + "&action=grading&page=" + page, { credentials: "same-origin" });
     if (!r.ok || /login/.test(r.url)) return { error: "the grading page did not open (" + r.status + ")" };
@@ -76,6 +90,7 @@
     for (const th of doc.querySelectorAll("table thead th")) {
       if (/\((הגשה|submission)\)/i.test(th.textContent)) column = [...th.classList].find((k) => /^c\d+$/.test(k)) || null;
     }
+    if (column) datesShown = true;
     let fresh = 0;
     for (const box of doc.querySelectorAll('input[name="selectedusers"]')) {
       const v = box.value;
@@ -85,17 +100,24 @@
       const cell = column && box.closest("tr") ? box.closest("tr").querySelector("td." + column) : null;
       const text = cell ? cell.textContent : null;
       if (text !== null && /\d{4}/.test(text)) dated.add(v);  // Moodle shows a submission date: there is something to get
-      if ((SINCE > 0 || LIMIT > 0) && text !== null && !/\d{4}/.test(text)) continue;  // no submission: nothing to download
+      if ((SINCE > 0 || limit > 0 || choose || HAVE.size) && text !== null && !/\d{4}/.test(text)) continue;  // no submission: nothing to download
       const at = when(text);
       if (SINCE > 0 && at && at.getTime() < SINCE) continue;  // not changed since the last pull
+      if (HAVE.has(v) && at && at.getTime() < HAVE.get(v) - SAME_MS) continue;  // an earlier pull brought it, and it is as it was
       changed.push(v);
     }
     if (!fresh) break;
   }
   if (!users.length) return { error: "no students in the grading table" };
 
-  const available = changed.length;
-  if (LIMIT > 0 && changed.length > LIMIT) changed.length = LIMIT;
+  const available = changed.length, submitted = datesShown ? dated.size : null;
+  if (choose) {
+    if (submitted === null) return { error: "no submission dates in the table" };
+    const said = await choose({ users: users.length, submitted, waiting: available });
+    if (!said || !Number.isInteger(said.limit)) return said || { error: "no choice" };
+    limit = said.limit;
+  }
+  if (limit > 0 && changed.length > limit) changed.length = limit;
   // For the check after the pull (moodle/pull_check.py): the students asked for that Moodle shows with a submission
   // date. Each of them should come in some part; one that does not is counted for a person to look at
   const withDate = changed.filter((v) => dated.has(v));
@@ -220,7 +242,8 @@
       }
       // The list comes last: parts of a download that stopped halfway have no list, and Python never takes them
       // "since" and "changed": only what changed since then was asked for (0: everyone), so no part is not "incomplete"
-      const list = { users: S.users, changed: S.changed, since: SINCE, limit: LIMIT, available, due, parts: files.length, empty: S.empty,
+      const list = { users: S.users, changed: S.changed, since: SINCE, limit, rest: HAVE.size > 0, available, submitted,
+                     read_at: readAt, taken: changed, due, parts: files.length, empty: S.empty,
                      retried: S.retried, failed: [], files, with_date: withDate };
       save(new Blob([JSON.stringify(list)], { type: "application/json" }), (stem || "moodle-" + ID) + ".json");
       S.state = "saved";

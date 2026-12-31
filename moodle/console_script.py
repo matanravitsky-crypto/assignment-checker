@@ -22,6 +22,7 @@ from pathlib import Path
 from . import anonymize, claude_driver, ingest, paths
 
 WATCH = Path(__file__).with_name("console_watch.js")
+COUNT = Path(__file__).with_name("console_count.js")
 UPLOAD = Path(__file__).with_name("console_upload.js")
 SINCE_MARGIN_S = 60 * 60  # a submission that came in while the last pull ran (the same hour as dashboard/actions._since)
 FILE_NAME = "Moodle pull script {id}.txt"  # in Downloads; not a name `ingest` takes (it takes "...-<id>.zip" / ".json")
@@ -48,14 +49,40 @@ def since_ms(assignment_id: str) -> int:
     return max(0, int((last.timestamp() - SINCE_MARGIN_S) * 1000))
 
 
-def build(assignment_id: str, since: int = 0, limit: int = 0) -> str:
-    """The text to paste: the parts script of this assignment inside the watcher. One expression, no comments."""
+def _text(path: Path) -> str:
+    """A script as it is pasted: line ends are LF, comment lines are left out."""
+    lines = path.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
+    return "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
+
+
+def _origins(origins) -> list[str]:
+    origins = list(origins) if isinstance(origins, (list, tuple)) else []
+    if not origins or not all(isinstance(o, str) and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{2,5})?", o) for o in origins):
+        raise ValueError(f"The site's addresses must be plain origins, not {origins!r}")
+    return origins
+
+
+def _token(token: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,}", token):
+        raise ValueError("The run's token is letters, digits, - and _ only")
+    return token
+
+
+def build(assignment_id: str, since: int = 0, limit: int = 0, have: dict | None = None) -> str:
+    """The text to paste: the parts script of this assignment inside the watcher. One expression, no comments. `have`:
+    who earlier pulls brought (moodle_count.taken): asked for again only if they submitted since."""
     if not str(assignment_id).isdigit():
         raise ValueError(f"A Moodle assignment id is digits only, not {assignment_id!r}")
-    parts, _sha = claude_driver.parts_script(str(assignment_id), since, limit)
-    lines = WATCH.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
-    watch = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
-    return watch.replace("__PARTS_SCRIPT__", parts.rstrip().rstrip(";")) + "\n"
+    parts, _sha = claude_driver.parts_script(str(assignment_id), since, limit, have)
+    return _text(WATCH).replace("__PARTS_SCRIPT__", parts.rstrip().rstrip(";")) + "\n"
+
+
+def build_count(assignment_id: str, origins: list[str], token: str, since: int = 0, have: dict | None = None) -> str:
+    """The same pull, but it counts first: it tells the site's tab that opened Moodle (one of `origins`) how many submitted
+    and how many were not pulled yet, and downloads only after the person chose there how many (moodle/console_count.js).
+    `token` ties the answers to this run."""
+    text = _text(COUNT).replace("__ORIGINS__", json.dumps(_origins(origins))).replace("__TOKEN__", _token(token))
+    return text.replace("__PULL__", build(assignment_id, since, 0, have).strip().rstrip(";")) + "\n"
 
 
 def build_upload(assignment_id: str, origins: list[str], token: str) -> str:
@@ -65,14 +92,8 @@ def build_upload(assignment_id: str, origins: list[str], token: str) -> str:
     session. It holds no file and no student; without a waiting upload on this computer it does nothing."""
     if not str(assignment_id).isdigit():
         raise ValueError(f"A Moodle assignment id is digits only, not {assignment_id!r}")
-    origins = list(origins) if isinstance(origins, (list, tuple)) else []
-    if not origins or not all(isinstance(o, str) and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{2,5})?", o) for o in origins):
-        raise ValueError(f"The site's addresses must be plain origins, not {origins!r}")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{16,}", token):
-        raise ValueError("The run's token is letters, digits, - and _ only")
-    lines = UPLOAD.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
-    text = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
-    return text.replace("__ASSIGNMENT_ID__", str(assignment_id)).replace("__ORIGINS__", json.dumps(origins)).replace("__TOKEN__", token) + "\n"
+    text = _text(UPLOAD).replace("__ASSIGNMENT_ID__", str(assignment_id))
+    return text.replace("__ORIGINS__", json.dumps(_origins(origins))).replace("__TOKEN__", _token(token)) + "\n"
 
 
 def save(assignment_id: str, text: str, downloads: Path | None = None) -> Path:
