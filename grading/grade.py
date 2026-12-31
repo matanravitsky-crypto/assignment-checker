@@ -3552,7 +3552,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     marked = draw_marked(pdf, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
     if ctx.sheet:
         calculus.ask_person(g, ctx)
-        checklist.ask_person(g, raw, ctx)
+        checklist.ask_person(g, raw, ctx, pdf)
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
 
