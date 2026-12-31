@@ -160,3 +160,58 @@ def drop_broken(doc: pymupdf.Document) -> list[int]:
         if trial is not None:
             trial.close()
     return changed
+
+
+_TAIL = 4096       # the page's last commands are enough to see whether its last path was drawn
+_BUILDS = {b"m", b"l", b"c", b"v", b"y", b"re", b"h", b"W", b"W*"}
+
+
+def _left_open(content: bytes) -> bool:
+    """Does the page end with a path that no command draws or drops? Its operators only: numbers are skipped."""
+    left = False
+    for token in _TOKEN.finditer(content[-_TAIL:]):
+        word = token.group()
+        if word in _BUILDS:
+            left = True
+        elif word in _PAINTS:
+            left = False
+    return left
+
+
+def _ends_open(doc: pymupdf.Document, page: pymupdf.Page) -> bool:
+    """The page's own commands, or a form it draws (0350: the tablet app keeps the whole page in one): a path left
+    open inside a form goes on into the page. A form that can't be read counts as open: ending no path does nothing."""
+    if _left_open(page.read_contents()):
+        return True
+    for form in page.get_xobjects():
+        try:
+            if _left_open(doc.xref_stream(form[0]) or b""):
+                return True
+        except (RuntimeError, ValueError):
+            return True
+    return False
+
+
+def end_open_paths(doc: pymupdf.Document) -> list[int]:
+    """Ends a path that a page leaves open, in memory. Returns the pages it changed (from 0).
+
+    LA7 0350 (2026-12-31): the damaged writing of page 7 stops in the middle of a stroke. Nothing shows as the student
+    sent it, but the page's next command is our first mark, and it drew the whole broken stroke too: red lines and
+    patches over the page the student gets back. "n" ends a path without drawing it, and does nothing where none is
+    open. Called on the document the marks are drawn on (grade.submission_pdf). Never raises."""
+    changed: list[int] = []
+    if not doc.is_pdf:
+        return changed
+    for page in doc:
+        try:
+            streams = page.get_contents()
+            if not streams or not _ends_open(doc, page):
+                continue
+            end = doc.get_new_xref()
+            doc.update_object(end, "<<>>")
+            doc.update_stream(end, b"\nn\n", new=True)
+            doc.xref_set_key(page.xref, "Contents", "[" + " ".join(f"{x} 0 R" for x in [*streams, end]) + "]")
+            changed.append(page.number)
+        except (RuntimeError, ValueError):
+            continue
+    return changed
