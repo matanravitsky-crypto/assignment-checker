@@ -19,6 +19,8 @@ from dataclasses import replace
 
 import pymupdf
 
+from moodle import grades
+
 from . import checklist
 from . import options as _options
 from . import rtl
@@ -49,17 +51,19 @@ def schema(out: dict) -> dict:
 
 
 def recommendation(g: Graded) -> str:
-    """The one line on the summary page about Moodle (the rubric, part ג, R.1-R.5)."""
+    """The one line on the summary page about Moodle (the rubric, part ג, R.1-R.5). The number is grades.hand_in_grade,
+    the same one that goes to Moodle; here are only the words."""
+    said = f"המלצה: {grades.hand_in_grade(bool(g.not_graded), g.typed, g.submitted)}. "
     if g.not_graded:
         if g.typed:
-            return "המלצה: 0. " + ("הפתרון מוקלד, וההנחיות דורשות כתב יד." if g.printed else
+            return said + ("הפתרון מוקלד, וההנחיות דורשות כתב יד." if g.printed else
                                    "הוגש צילום של פתרון ולא פתרון בכתב יד.")
         if "דף אחד ארוך" in g.not_graded or g.not_graded == _options.NOT_GRADED_ONE_PAGE:
-            return "המלצה: 100. העבודה לא נבדקה, כי הוגשה כולה בעמוד אחד ארוך."
-        return "המלצה: 100. העבודה לא נבדקה, כי הסריקה אינה קריאה."
+            return said + "העבודה לא נבדקה, כי הוגשה כולה בעמוד אחד ארוך."
+        return said + "העבודה לא נבדקה, כי הסריקה אינה קריאה."
     if not any(g.submitted):
-        return "המלצה: 0. אין בקובץ פתרון של דף 7."
-    return "המלצה: 100. הוגשה עבודה של דף 7."
+        return said + "אין בקובץ פתרון של דף 7."
+    return said + "הוגשה עבודה של דף 7."
 
 
 _FN = r"(?:arc)?(?:sin|cos|tan|cot|ln)[²³]? ?[A-Za-zα-ω](?![\w(])"

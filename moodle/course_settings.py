@@ -4,7 +4,7 @@ what the team taught the grader, and free text. Who reads what:
 - grades.course_policy reads the Moodle mode (mode() below) for "share": the policy by what was handed in, which grading
   then writes as course_grade, like LA Assignment 0;
 - grades.to_moodle uses moodle_grade() below for "fixed" and "table", on the rubric's grade of each row;
-- "none" ("רק הערות, בלי ציון"): no grade goes to Moodle at all (grades.to_moodle blanks every row) and the marked PDF
+- "none" ("רק הערות, בלי ציון"): no grade goes to Moodle (grades.to_moodle blanks every row, except the 100 or 0 of grades.HAND_IN) and the marked PDF
   shows no grade and no points (grading reads feedback_only() below at the start of a run). The team still sees the
   grades on the site and in the statistics.
 

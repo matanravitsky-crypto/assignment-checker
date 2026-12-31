@@ -666,6 +666,8 @@ rebuilt by the next reader) does not stop an edit when it fails; it is logged as
 (mode `none`; `feedbackOnly` in `/api/state`). No screen, report or log shows a grade, an average or points; each section is ✓, ✓✗
 or ✗ (`noGrade` in `website/app.js`, `website/new/model/levels.js`). Its rubric needs no points, only comments and the list of
 questions; the 10 / 5 / 0 behind the sign are internal (`course_rules.LEVELS`). A new screen or number must check `noGrade` first.
+**Moodle still gets 100 or 0 in Calculus 1, assignment 7** (Noa, 2026-12-31; its rubric, part ג): `grades.hand_in_grade` decides it, both for the line on
+the work's first page and for Moodle, so they are always the same number. A 0 goes up only after a person approved the work. Assignments: `grades.HAND_IN`, the ids of `calculus_rules.SHEETS`.
 **No grade is computed there** (Noa, 2026-12-29): the `grade` column holds `schema.NO_GRADE` ("ללא ציון", not a number: the work is checked).
 Its notes (Noa, 2026-12-29): `course_rules.COMMENTS_ONLY` goes after `SYSTEM`, and the answer has `right_lines`: ✗ by a wrong line, ✓ by the right
 answer of the same part. Calculus notation in notes is drawn in every course by `grading/mathbox.py`; an equality is never cut between lines, and a note

@@ -15,8 +15,9 @@ export function settingsOf(A) {
     .then(() => { if (route() === "grade" || S.up.open) render(); });
   return null;
 }
-// the course says "רק הערות, בלי ציון" for A (NM.feedbackOnly): the return draws its grades line from it
-export const feedbackOnlyOf = (A) => { const cs = settingsOf(A), d = cs && cs.data; return !!d && NM.feedbackOnly(d, d.ownPolicy || S.csOwn[A.courseFolder], A.folder); };
+// the course says "רק הערות, בלי ציון" for A (NM.feedbackOnly): the return draws its grades line from it.
+// Not when Moodle still gets the 100 or 0 of the work's first page (A.handInGrade, grades.HAND_IN): those grades go up
+export const feedbackOnlyOf = (A) => { if (A.handInGrade) return false; const cs = settingsOf(A), d = cs && cs.data; return !!d && NM.feedbackOnly(d, d.ownPolicy || S.csOwn[A.courseFolder], A.folder); };
 
 export const hooks = {
   moved: (now) => { if (now === "grade") S.cset = {}; },    // asked again each time the grading page opens
