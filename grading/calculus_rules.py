@@ -11,7 +11,7 @@ from __future__ import annotations
 from . import checklist
 
 OPTIONS = {
-    "repeat_notes": "full", "manual_review": "doubt", "doubt_points": 0.4, "technical_note": True,
+    "repeat_notes": "full", "manual_review": "doubt", "doubt_points": 1, "technical_note": True,
     "long_page": "not_graded", "long_page_ratio": 4, "exam_word": False, "invert_dark": True, "sync_marks": True,
     "sound_notes": False, "row_ids": True, "note_every_mistake": True, "first_by_order": False, "anchors": True,
     "typed_rule": "not_written", "ink_guard": True, "release_check": True, "one_page": False, "note_style": True,
