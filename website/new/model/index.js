@@ -18,6 +18,7 @@ export {
   regradable, regradeBody, gradeProgress, gradeEnd, gradeOff, claudeVia, GRADE_NO_KEY, gradeIds,
 } from "./grading.js";
 export { GRADE_MODELS, claudeOf, claudeWith, parallelOf } from "./claude-settings.js";
+export { stillWaiting } from "./connection.js";
 export { READY_POLL_MS, READY_GIVE_UP_MS, readyStep } from "./ready.js";
 export { runBlock, returnOwner, pullOwner } from "./runs.js";
 export {

@@ -31,7 +31,7 @@ from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
 from rubric import importing
 
-from . import actions, auth, folder_view, new_api, new_jobs, new_marked, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, keeper, new_api, new_jobs, new_marked, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -47,7 +47,7 @@ MOODLE_ORIGIN = "https://moodle.bgu.ac.il"
 SCRIPT_PREFIX = "/api/upload/script/"
 _lock = threading.Lock()  # משיכה אחת בכל פעם
 # התחברות והרשאות (dashboard/auth.py, permissions.py). רק כשיש רשימת הרשאות בתיקייה (moodle/access.py); בלעדיה
-# השרת עובד כמו תמיד. הכניסות בזיכרון של השרת הזה בלבד
+# השרת עובד כמו תמיד. הכניסות בזיכרון של השרת הזה בלבד; שרת שעולה מחדש כדי להתעדכן מוסר אותן לשרת שאחריו
 _sessions = auth.Sessions()
 _keys: auth.GoogleKeys | None = None
 _SESSION_IN_URL = re.compile(r"([?&]" + permissions.QUERY + r"=)[^&\s]+")
@@ -951,7 +951,24 @@ def _busy_jobs() -> list[str]:
     return actions.running_jobs() + new_jobs.running_jobs() + (["night pull"] if scheduler.in_night_window() else [])
 
 
-def serve(port: int = 8765, open_browser: bool = True) -> None:
+def rehearse() -> None:
+    """חזרה של גרסה חדשה לפני שהשרת עובר אליה (updater.prepare), בתהליך נפרד ומתיקייה זמנית. הייבוא של הקובץ הזה הוא
+    הבדיקה שהגרסה עולה. אחר כך התיקייה נקראת בקוד החדש ונשמרת בדיסק (actions.VIEW_CACHE), וכשהשרת עולה בו האתר נפתח מיד
+    ולא מחכה לקריאה של דקה או שתיים. רק קורא מהתיקייה המשותפת. קריאה שנכשלה לא עוצרת עדכון: גם היום השרת עולה בלעדיה."""
+    connect_stores()
+    root = actions.root_info()[0]
+    if not root:
+        return
+    actions._use_root(root)
+    try:
+        actions.state(root)
+    except Exception as e:  # noqa: BLE001
+        print(f"קריאת התיקייה מראש נכשלה: {type(e).__name__}")
+    actions.wait_for_views()
+
+
+def serve(port: int = 8765, open_browser: bool = True, kept: bool = False) -> int:
+    """מחזיר keeper.RESTART כשהשרת נעצר כדי לעלות מיד בגרסה חדשה, אחרת 0. `kept`: רץ תחת keeper, שיעלה אותו שוב."""
     cfg.load_env()
     connect_stores()
     root, err = actions.root_info()
@@ -966,8 +983,15 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
         print("\nהאתר יעלה בכל זאת, ויציג את ההסבר הזה עד שהתיקייה תסתנכרן.")
     httpd = SiteServer(("127.0.0.1", port), Handler)
     scheduler.start(_lock)  # משיכה מתוזמנת ביום שההגשה נגמרת (dashboard/scheduler.py)
-    # מתעדכנת לבד מ-GitHub כשאף אחד לא עובד עליה (dashboard/updater.py): נעצרת, ו-autostart.vbs מעלה אותה מעודכנת
-    updater.start(port, httpd.shutdown, _lock, _busy_jobs)
+    # מתעדכנת לבד מ-GitHub כשאף אחד לא עובד עליה (dashboard/updater.py): מכינה הכול, נעצרת, ו-keeper מעלה אותה מיד מעודכנת
+    restart = threading.Event()
+
+    def stop_to_update() -> None:
+        restart.set()
+        httpd.shutdown()
+
+    updater.start(port, stop_to_update, _lock, _busy_jobs, kept)
+    _sessions.take_over(paths.work_dir() / auth.HANDOVER_FILE)  # מי שהיה מחובר לפני העדכון נשאר מחובר
     # לוח המספרים הציבורי באתר: רק במחשב שיש ב-.env שלו PUBLIC_STATUS_GIST (dashboard/public_status.py)
     public_status.start()
     # הסקיל exercise-grader נבנה מהקוד של המחשב הזה, כך שכל אחד בצוות מקבל את הגרסה שב-main (dashboard/skills.py)
@@ -987,3 +1011,7 @@ def serve(port: int = 8765, open_browser: bool = True) -> None:
         pass
     finally:
         httpd.server_close()
+    if not restart.is_set():
+        return 0
+    _sessions.hand_over(paths.work_dir() / auth.HANDOVER_FILE)
+    return keeper.RESTART

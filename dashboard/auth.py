@@ -7,7 +7,8 @@
     GoogleKeys  המפתחות הציבוריים של Google. נשמרים במחשב (תיקיית העבודה המקומית, לא OneDrive) ומתרעננים פעם
                 ביום, או כשמגיע אישור שחתום במפתח שעוד לא מוכר.
     Sessions    כניסות פתוחות, בזיכרון של השרת בלבד: מפתח אקראי ← מייל, עד SESSION_HOURS שעות. נשמר רק גיבוב
-                של המפתח. הפעלה מחדש של השרת סוגרת את כולן.
+                של המפתח. הפעלה מחדש של השרת סוגרת את כולן, חוץ מעדכון עצמי: השרת שנעצר מוסר אותן לשרת שעולה
+                במקומו (hand_over, take_over; מתן, 2026-12-31: כל עדכון ניתק את כולם מ-Google, כמה פעמים ביום).
     sign_in     הכול יחד: אישור תקין + המייל ברשימת ההרשאות (moodle/access.py) + החשבון הוא זה שרשום ליד המייל
                 ← כניסה. כל ניסיון נרשם ב-`Access/Sign-in log/<מחשב>.jsonl`.
 
@@ -49,6 +50,8 @@ DOMAINS = ("*",)  # כל חשבון Google שכתובתו ברשימת ההרש�
 CLOCK_SKEW_S = 60
 MIN_KEY_BITS = 2048
 SESSION_HOURS = 24
+HANDOVER_FILE = "Open sign-ins.json"      # בתיקיית העבודה המקומית, רק לרגע ההחלפה: נמחק כשהשרת החדש קורא אותו
+HANDOVER_S = 15 * 60                      # ישן מזה: לא עדכון שנגמר עכשיו, ולכן לא פותחים ממנו כניסות
 MAX_SESSIONS = 200
 MAX_TOKEN_CHARS = 8192
 # DigestInfo של SHA-256 (RFC 8017, 9.2): מה שבא לפני הגיבוב בתוך הבלוק החתום
@@ -234,6 +237,34 @@ class Sessions:
                 del self._open[self._h(key)]
                 found = None
         return found[0] if found else None
+
+    def hand_over(self, path: Path, now: float | None = None) -> None:
+        """השרת נעצר כדי להתעדכן: הכניסות הפתוחות לקובץ מקומי. גיבובים בלבד, שאי אפשר להיכנס איתם."""
+        now = time.time() if now is None else now
+        with self._lock:
+            mine = {h: list(v) for h, v in self._open.items() if v[1] > now}
+        try:
+            atomic.write_json_atomic(path, {"at": now, "open": mine})
+        except OSError:
+            pass  # מתחברים שוב, כמו אחרי כל הפעלה
+
+    def take_over(self, path: Path, now: float | None = None) -> None:
+        """השרת שעלה אחרי עדכון ממשיך את הכניסות, כל אחת עד הזמן שלה. הקובץ נמחק תמיד, גם כשהוא ישן או פגום."""
+        now = time.time() if now is None else now
+        data = atomic.read_json(path, None)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            return  # קובץ שלא נמחק היה פותח כניסות גם בהפעלה הבאה
+        try:
+            if not 0 <= now - data["at"] <= HANDOVER_S:
+                return
+            kept = {str(h): (str(email), float(until)) for h, (email, until) in data["open"].items()
+                    if now < until <= now + self._ttl}
+        except (TypeError, KeyError, ValueError, AttributeError):
+            return
+        with self._lock:
+            self._open.update(kept)
 
     def close(self, key) -> None:
         with self._lock:

@@ -35,9 +35,9 @@ function offlineHTML() {
       <p class="login-note">${lgBtn("offline")}</p>${lgBox("offline", true)}
     </div>`;
 }
-// S.reading: the system answered and is reading the shared folder. After an update that is the whole folder
+// S.reading: the system answered and is reading the shared folder. S.waiting: it did not answer yet, and it is waited for
 const loadingHTML = () => `<div class="login-card">${BRAND}<p class="gate-why muted">${S.reading ? "קורא את התיקייה המשותפת…" : "מתחבר למערכת במחשב הזה…"}</p>
-      ${S.reading ? `<p class="gate-hint muted">אחרי עדכון זה יכול לקחת דקה או שתיים.</p>` : ""}</div>`;
+      ${S.reading ? `<p class="gate-hint muted">אחרי עדכון זה יכול לקחת דקה או שתיים.</p>` : S.waiting ? `<p class="gate-hint muted">ייתכן שהיא מתעדכנת. הדף מתחבר לבד.</p>` : ""}</div>`;
 
 async function saveName(name) {
   S.nameDraft = name;

@@ -9,22 +9,25 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from moodle import settings as cfg, shared_folder
 
-from . import folder_view
+from . import folder_view, keeper
 
 
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    outside = dict(os.environ)  # לפני .env: כך keeper מפעיל את השרת, והשרת קורא את .env בכל הפעלה מחדש
     cfg.load_env()
     p = argparse.ArgumentParser(prog="python -m dashboard", description="בודק חכם")
     sub = p.add_subparsers(dest="cmd", required=True)
     s_serve = sub.add_parser("serve", help="מפעיל את האתר המחובר לתיקייה")
     s_serve.add_argument("--port", type=int, default=8765)
     s_serve.add_argument("--no-open", action="store_true", help="לא לפתוח דפדפן")
+    sub.add_parser("rehearse", help="חזרה לפני עדכון (dashboard/updater.py): האם הגרסה הזו עולה, וקריאת התיקייה מראש")
     sub.add_parser("where", help="איפה נמצאת תיקיית המערכת")
     sub.add_parser("list", help="קורסים ומטלות")
     s_access = sub.add_parser("access", help="התחברות והרשאות: מצב, או הקמה ראשונה עם המנהל הראשון")
@@ -39,8 +42,18 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.cmd == "serve":
+        from .updater import WATCHED_PORT
+        kept = keeper.kept()
+        if args.port == WATCHED_PORT and not kept:
+            return keeper.run(["--no-open"] if args.no_open else [], outside)
         from .web_server import serve
-        serve(args.port, not args.no_open)
+        code = serve(args.port, not args.no_open, kept)
+        if code == keeper.RESTART:
+            keeper.leave_soon()
+        return code
+    if args.cmd == "rehearse":
+        from .web_server import rehearse
+        rehearse()
         return 0
 
     try:

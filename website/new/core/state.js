@@ -6,7 +6,7 @@ import * as NM from "../model/index.js";
 
 export const S = {
   // ----- the system (core/loading.js) -----
-  state: null, me: null, error: null, loading: true, reading: false,        // state: GET api/state; me: who this computer's person is
+  state: null, me: null, error: null, loading: true, reading: false, waiting: false,        // state: GET api/state; me: who this computer's person is
   health: null, healthErr: null,                            // core/health.js: GET api/health, once: does the system here pull and upload by a pasted script
 
   // ----- what is open (this file; NM.settle / goToPeriod) -----
