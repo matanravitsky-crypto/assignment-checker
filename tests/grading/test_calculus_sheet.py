@@ -137,6 +137,10 @@ def test_boxes_in_pixels_come_back_in_thousandths():
     assert a["x1"] == 1000 and a["y0"] == pytest.approx(937.5)
 
 
+def test_a_note_that_says_not_right_stays_on_one_line():
+    assert calculus.two_lines("שגוי: a. נכון: b. וגם זה לא נכון: c") == "שגוי: a.\nנכון: b. וגם זה לא נכון: c"
+
+
 def test_the_checklist_is_closed_before_a_work_is_finished(ctx):
     """Every row of the rubric is looked at: a row that was skipped, and one that applies with no note, are asked about once
     more; what is still open goes to a person."""

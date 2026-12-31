@@ -94,7 +94,7 @@ def drawable(text: str) -> str:
 def two_lines(text: str) -> str:
     """A fixed note "שגוי: ... נכון: ..." on two lines. A "/" inside a formula is never a line break (calculus)."""
     text = re.sub(r"\s*/\s*(?=נכון:)", "\n", text)
-    return re.sub(r"(?<=\S)\s+(?=נכון:)", "\n", text) if text.startswith("שגוי") else text
+    return re.sub(r"(?<=\S)(?<!לא)\s+(?=נכון:)", "\n", text) if text.startswith("שגוי") else text
 
 
 def _dark(page: pymupdf.Page, ink: "Ink | None", r: pymupdf.Rect) -> bool:

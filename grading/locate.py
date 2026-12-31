@@ -232,8 +232,10 @@ def apply(answer: str, items: list[Crop], marks: list, make) -> tuple[list, int]
     return out, moved
 
 
-def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) -> list:
-    """The marks with tight boxes, or the same marks when there is nothing to do or the pass fails."""
+def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None, sure: set[int] | None = None) -> list:
+    """The marks with tight boxes, or the same marks when there is nothing to do or the pass fails.
+    sure: given a set, the marks (by index) whose anchor was read in their new box are added to it, and a tall view that
+    found what the close-up did not is believed wherever it is (calculus: relocate_sheet)."""
     items = crops(pdf, [m for m in marks]) if marks else []
     if not items:
         return marks
@@ -251,6 +253,8 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
     # 0.35: a wrong line read 0.24-0.30 against the quote, a right box at least 0.40 (a quote over two lines, 0092)
     missing = {c.mark for c in items if c.i not in ok or not fits(
         marks[c.mark], reads.get(c.i, ""), PLACE_LINE if is_place(marks[c.mark].text) else WRONG_LINE)}
+    if sure is not None:
+        sure |= {c.mark for c in items if c.mark not in missing and _by_anchor(marks[c.mark], reads.get(c.i, ""))}
     # a mark with an anchor whose close-up read something else goes back to where the grader put it: the grader read
     # the place itself, and a box moved onto other writing shows the student a wrong place (LA3 0552 13ב, 2026-12-02:
     # the note on "x=0" was moved 300 points down onto the last word of the next part). The tall view may still find it
@@ -278,6 +282,8 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
     def outside(b: dict) -> bool:
         # a box the close-up had in view stays as the close-up drew it (tighter); only one beyond it replaces it
         c = by_i[int(b["i"])]
+        if sure is not None:   # what the close-up drew there was not it, or it drew nothing: the rough box is no better
+            return True
         x0, y0, x1, y1 = c.area
         try:
             cy = y0 + (float(b["y0"]) + float(b["y1"])) / 2 / (c.size[1] or 1000) * (y1 - y0)
@@ -288,7 +294,15 @@ def relocate(pdf: bytes, marks: list, ask, make, model_id: str | None = None) ->
 
     keep = [b for b in boxes if int(b.get("i", 0)) in by_i and outside(b)
             and fits(out[by_i[int(b["i"])].mark], str(b.get("read") or ""), 0.5)]
+    if sure is not None:
+        sure |= {by_i[int(b["i"])].mark for b in keep if _by_anchor(marks[by_i[int(b["i"])].mark], str(b.get("read") or ""))}
     return apply(json.dumps({"boxes": keep}), wide, out, make)[0]
+
+
+def _by_anchor(mark, read: str) -> bool:
+    """Whether the box was found by what is written in it: the anchor is long enough to tell a place by, and was read."""
+    q = anchor_quote(getattr(mark, "anchor", ""))
+    return len(re.sub(r"\s", "", q)) >= SURE_QUOTE and fits(mark, read, SURE)
 
 
 def suspicious(marks: list, places: list, tol: float = 10) -> set[int]:
@@ -367,7 +381,7 @@ def relocate_all(pdf: bytes, marks: list, places: list, firsts: list[str], ask, 
     return marks, new_places
 
 
-def relocate_answers(pdf: bytes, answers: list, ask, make) -> list:
+def relocate_answers(pdf: bytes, answers: list, ask, make, sure: set[int] | None = None) -> list:
     """Where each section's final answer is, placed again on a close-up (calculus: the ✓ or ✗ is drawn beside it)."""
     at = [k for k, a in enumerate(answers) if a.page >= 1 and a.anchor]
     if not at:
@@ -379,7 +393,7 @@ def relocate_answers(pdf: bytes, answers: list, ask, make) -> list:
         p.part, p.anchor = a.text, a.anchor
         probes.append(p)
     out = list(answers)
-    for k, m in zip(at, relocate(pdf, probes, ask, make)):
+    for k, m in zip(at, relocate(pdf, probes, ask, make, None, sure)):
         old = answers[k]
         out[k] = make(m.page, m.x0, m.y0, m.x1, m.y1, old.text)
         out[k].anchor = old.anchor
@@ -401,6 +415,89 @@ def part_at(places: list, page: int, y: float) -> str | None:
         before = [p for p in places if p is not None and 0 < getattr(p, "page", 0) < page]
         return max(before, key=lambda p: (p.page, p.y0)).text if before else None
     return label
+
+
+SURE_QUOTE = 6      # characters: a shorter anchor ("0/0", "lim") is written in many places of a page
+SURE = 0.6
+PIXELS_OFF = 15     # thousandths: how much nearer the pixels must be to where the writing was found
+
+
+def in_pixels(before: list, after: list, sure: set[int], heights: dict[int, float]) -> set[int]:
+    """The pages whose boxes came in pixels of the page image and not in thousandths, by the boxes that were found by what
+    is written in them (calculus 7, 0295 and 0560, 31.12: a height of 341 on an image of 1568 pixels, and the line is at
+    219). No number there passed 1000, so calculus.in_thousandths could not tell, and only some pages of a work were so."""
+    off: dict[int, list[tuple[float, float]]] = {}
+    for k in sure:
+        o, n = before[k], after[k]
+        if o.page != n.page or not heights.get(o.page):
+            continue
+        a, b = (o.y0 + o.y1) / 2, (n.y0 + n.y1) / 2
+        off.setdefault(o.page, []).append((abs(a - b), abs(a * 1000 / heights[o.page] - b)))
+    mid = lambda v: sorted(v)[(len(v) - 1) // 2]  # noqa: E731
+    return {p for p, v in off.items() if mid([x for x, _ in v]) > mid([y for _, y in v]) + PIXELS_OFF}
+
+
+def relocate_sheet(pdf: bytes, marks: list, places: list, firsts: list[str], answers: list, ask, make,
+                   sizes: dict[int, tuple[float, float]], model_id: str | None = None) -> tuple[list, list, list]:
+    """relocate_all for an assignment with a sheet of its own (calculus.py), where every mark quotes what is written at its
+    place: a box found by its quote stays where it was found, also when the rough start of the part says otherwise, and
+    the start follows it. sizes: each page image's width and height in pixels. Returns (marks, places, answers)."""
+    before, sure = list(marks), set()
+    marks = relocate(pdf, marks, ask, make, model_id, sure) if marks else []
+    pages = in_pixels(before, marks, sure, {p: h for p, (_, h) in sizes.items()})
+
+    def scaled(m):
+        if m is None or m.page not in pages:
+            return m
+        w, h = sizes[m.page]
+        out = make(m.page, min(m.x0 / w * 1000, 1000), min(m.y0 / h * 1000, 1000), min(m.x1 / w * 1000, 1000),
+                   min(m.y1 / h * 1000, 1000), m.text)
+        for extra in ("part", "deduct", "row", "anchor"):
+            if hasattr(m, extra):
+                setattr(out, extra, getattr(m, extra))
+        return out
+
+    rough = [scaled(m) for m in before]
+    places, answers = [scaled(p) for p in places], [scaled(a) for a in answers]
+    again = [k for k, m in enumerate(before) if m.page in pages and k not in sure]
+    if again:   # their close-ups were of the wrong place: once more, around where the numbers really point
+        found_now: set[int] = set()
+        moved = relocate(pdf, [rough[k] for k in again], ask, make, model_id, found_now)
+        for j, k in enumerate(again):
+            marks[k] = moved[j]
+        sure |= {again[j] for j in found_now}
+    kept = stay_in_part(marks, rough, places)
+    marks = [m if k in sure else s for k, (m, s) in enumerate(zip(marks, kept))]
+    firsts = list(firsts) + [""] * (len(places) - len(firsts))
+    starts = sorted(suspicious(marks, places))
+    if starts:
+        probes = [make(places[k].page, places[k].x0, places[k].y0, places[k].x1, places[k].y1,
+                       place_note(places[k].text, firsts[k])) for k in starts]
+        for k, m in zip(starts, relocate(pdf, probes, ask, make, model_id, set())):
+            places[k] = make(m.page, m.x0, m.y0, m.x1, m.y1, places[k].text)
+    read: set[int] = set()
+    asked = [k for k, a in enumerate(answers) if a.page >= 1 and a.anchor]   # the order relocate_answers asks in
+    answers = relocate_answers(pdf, answers, ask, make, read)
+    return marks, places, clear_of_next(answers, places, {asked[j] for j in read})
+
+
+def clear_of_next(answers: list, places: list, read: set[int] = frozenset()) -> list:
+    """An answer's box that runs into the start of a part after it on the page ends there: the part's sign is drawn beside
+    the box, and it sat under the next part's heading (calculus 7, 0882: the half of 135ג inside 135ו). One that is
+    all below that start, and was not found by what is written in it (read), goes to just above it (0295: 109 and 112ב)."""
+    label = {p.text: k for k, p in enumerate(places) if p is not None}
+    for k, a in enumerate(answers):
+        for p in places[label.get(a.text, len(places)) + 1:]:
+            if p is None or p.page != a.page or a.page < 1 or min(a.x1, p.x1) <= max(a.x0, p.x0):
+                continue   # another page, or another column
+            if a.y0 + 5 < p.y0 < a.y1:
+                a.y1 = p.y0
+            elif a.y0 >= p.y0 - 5 and k not in read:
+                a.y0, a.y1 = max(p.y0 - 30, 0), p.y0
+            else:
+                continue
+            break
+    return answers
 
 
 def stay_in_part(moved: list, marks: list, places: list) -> list:

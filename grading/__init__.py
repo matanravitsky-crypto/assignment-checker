@@ -5,7 +5,7 @@
 INTERFACE = {
     "grade": [
         # הבדיקה
-        "grade_assignment", "pending", "claude_ask", "default_model", "Ask", "DEFAULT_PARALLEL",
+        "grade_assignment", "pending", "claude_ask", "sheet_zoom", "default_model", "Ask", "DEFAULT_PARALLEL",
         # one work graded as grade_assignment grades it, with nothing written (rubric/samples.py: the draft's sample works)
         "grade_offline",
         # which material graded a work (rubric_fp in its notes) and which grades it now (rubric/stale.py, item 21)
