@@ -292,3 +292,61 @@ def test_after_the_flat_redraw_the_work_is_measured_against_the_flat_copy(tmp_pa
     assert seen[0] == "orig" and set(seen[1:]) == {"reference"}     # after the redraw: only the flat copy
     assert any("עותק שטוח" in r for r in g.release)
     assert "דיו" not in g.review                                     # measured against the flat copy: nothing lost
+
+
+def _pale_pdf(tmp_path, name: str = "work.pdf"):
+    """Squared paper right at the edge of what counts as ink, and one line of writing: hw7 0392, 0854, 0143 (31.12)."""
+    doc = pymupdf.open()
+    _page(doc, grid=0.6, writing=False).insert_text((60, 120), "det(A) = 3*5 - 2*4 = 7", fontsize=16)
+    doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(5, 5, 20, 20), "uri": "https://example.com"})   # any annotation: drawn flat
+    doc.save(tmp_path / name)
+    return tmp_path / name
+
+
+def _flat_with(monkeypatch, change):
+    """The flat page as `change` leaves it: the squares come out lighter, and whatever else the test takes away."""
+    from grading.factory import ink_guard
+
+    def flat(out, page, dpi):
+        new = out.new_page(width=page.rect.width, height=page.rect.height)
+        change(new)
+    monkeypatch.setattr(ink_guard, "_flat_page", flat)
+    return ink_guard
+
+
+def _paler(page, words: str = "det(A) = 3*5 - 2*4 = 7"):
+    for x in range(0, 595, 14):
+        page.draw_line((x, 0), (x, 842), color=(0.7,) * 3, width=1.2)
+    for y in range(0, 842, 14):
+        page.draw_line((0, y), (595, y), color=(0.7,) * 3, width=1.2)
+    page.insert_text((60, 120), words, fontsize=16)
+
+
+def test_squares_that_came_out_lighter_do_not_stop_a_work(tmp_path, monkeypatch):
+    f = _pale_pdf(tmp_path)
+    line = _flat_with(monkeypatch, _paler).normalize([f], tmp_path / "out.pdf")[0]
+    assert line["ink_kept"] < 0.9 * line["ink_seen"]      # by the count alone this work was stopped
+
+
+def test_a_word_gone_on_squared_paper_still_stops_the_work(tmp_path, monkeypatch):
+    guard = _flat_with(monkeypatch, lambda page: _paler(page, "det(A) = 3*5"))
+    with pytest.raises(guard.InkLost):
+        guard.normalize([_pale_pdf(tmp_path)], tmp_path / "out.pdf")
+
+
+def test_a_page_that_came_out_without_its_writing_still_stops_the_work(tmp_path, monkeypatch):
+    guard = _flat_with(monkeypatch, lambda page: _paler(page, ""))
+    with pytest.raises(guard.InkLost):
+        guard.normalize([_pale_pdf(tmp_path)], tmp_path / "out.pdf")
+
+
+def test_a_dark_page_that_came_out_white_still_stops_the_work(tmp_path, monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.draw_rect(page.rect, color=None, fill=(0.1, 0.1, 0.1))
+    page.insert_text((60, 120), "det(A) = 7", fontsize=16, color=(1, 1, 1))
+    page.add_text_annot((580, 830), "x")
+    doc.save(tmp_path / "dark.pdf")
+    guard = _flat_with(monkeypatch, lambda page: None)
+    with pytest.raises(guard.InkLost):
+        guard.normalize([tmp_path / "dark.pdf"], tmp_path / "out.pdf")
