@@ -9,7 +9,7 @@ export const S = {
   state: null, me: null, error: null, loading: true, reading: false, waiting: false,        // state: GET api/state; me: who this computer's person is
   health: null, healthErr: null,                            // core/health.js: GET api/health, once: does the system here pull and upload by a pasted script
 
-  // ----- what is open (this file; NM.settle / goToPeriod) -----
+  // ----- what is open (this file and place.js; NM.settle / goToPeriod) -----
   // picking: after a move to a period without what was open, nothing is chosen until the person picks; memory: the course
   // name and assignment number to come back to (#201)
   courseId: null, assignmentId: null, year: null, semester: null, picking: false, memory: null,
@@ -89,7 +89,7 @@ export const S = {
 };
 
 export const courses = () => (S.state ? NM.coursesOf(S.state) : []);
-// a course is chosen in the period shown (NM.settle keeps one chosen whenever there are courses and nobody is picking)
+// a course is chosen in the period shown, and only by the person (core/place.js)
 export const course = (id = S.courseId) => courses().find((c) => c.id === id) || null;
 const SEL_KEYS = ["courseId", "assignmentId", "year", "semester", "picking", "memory"];
 export const sel = () => Object.fromEntries(SEL_KEYS.map((k) => [k, S[k]]));
@@ -104,7 +104,5 @@ export const cur = () => asg(S.assignmentId) || (S.picking ? null : currentOf(S.
 export const shortTitle = (A) => String(A.title || "").split(" - ")[0];
 export const isOpen = (A) => !!A.due && new Date(A.due) > new Date();
 
-// the first load opens on the assignment of the last pull; later loads keep what is chosen (NM.settle)
-export function pickDefaults() { setSel(NM.settle(S.state || {}, sel())); }
 export const myName = () => (S.me && S.me.name) || "";
 export const asgOf = (course, folder) => (S.state ? S.state.assignments.find((a) => a.courseFolder === course && a.folder === folder) : null);

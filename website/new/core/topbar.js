@@ -60,6 +60,7 @@ export const hooks = {
     else setSel(NM.chooseAssignment(S.state, sel(), t.value));
     S.work = null;
     if (t.id !== "assignment-select") each("picked");
+    if (route() === "courses" && S.courseId && t.id === "course-select") location.hash = "#course";   // as its card does
     render();
     return true;
   },

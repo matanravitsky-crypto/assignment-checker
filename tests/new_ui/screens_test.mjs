@@ -81,6 +81,14 @@ test("the same picker rules as the current site (website/app.js on main)", () =>
     && at("course-select") < at("assignment-select"), "the pickers: year, semester, course, assignment");
   assert.ok(SCREENS.includes("NM.pickers(S.state || {}, sel())") && SCREENS.includes("NM.goToPeriod(S.state, sel(), "));
 });
+test("the menu: a course's pages only while a course is open, and none is open on 'הקורסים שלי'", () => {
+  const nav = code("renderNav"), menu = nav.slice(nav.indexOf('$("#nav").innerHTML'), nav.indexOf("const who"));
+  const always = menu.slice(0, menu.indexOf("${A ? `"));
+  assert.ok(always.includes('item("courses"') && always.includes('item("home"'));
+  for (const page of ["STAGES.map(", '"stats"', '"course-settings"', 'item("course"']) assert.ok(!always.includes(page) && menu.includes(page), page);
+  assert.ok(menu.includes('${course() ? `<p class="nav-group">הקורס</p>'));
+  assert.ok(code("pickDefaults").includes('if (route() === "courses") setSel(NM.noCourse(state, sel()))'));
+});
 test("the usage line, the chips and the activity panel are drawn by the screens", () => {
   for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(SCREENS.includes(frag), frag);
   assert.strictEqual(NM.ACT_THING["chip"], undefined);   // a chip only fills the form: not gated

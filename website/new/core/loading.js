@@ -2,9 +2,10 @@
 // poll that notices a change.
 import { NA } from "../api.js";
 import * as NM from "../model/index.js";
+import { pickDefaults } from "./place.js";
 import { each, first } from "./registry.js";
 import { render } from "./router.js";
-import { pickDefaults, S } from "./state.js";
+import { S } from "./state.js";
 import { store } from "./store.js";
 import { stay, toast } from "./toast.js";
 
