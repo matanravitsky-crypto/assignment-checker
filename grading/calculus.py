@@ -27,7 +27,7 @@ from . import rtl
 from .grade import (GREEN, MAX_BYTES, NOTE_EDGE, NOTE_SIZE, ORANGE, RED, TINY_SIDE, Context, Graded, Ink, Mark, PageImage,
                     _archive, _big, _draw_check, _draw_cross, _drawing, _flatten, _gap, _hits, _html, _line_ink, _link,
                     _number, _own_width, _page_ink, _pts, _rescale, _style, _vgap, _work_tool, _write, assigned, check_kind,
-                    deduct_tags, hand_scale, page_scale, refine_box)
+                    deduct_tags, hand_scale, page_scale, refine_box, small_content, small_zoom)
 from .summary import (BAD, BAD_SOFT, INK, INK2, INK3, LH, NEUTRAL, NEUTRAL_SOFT, NOTE, OK, OK_SOFT, RULE, SHEET2, WARN,
                       WARN_SOFT, H, M, W, _body, _icon, _lines, _notice, _Pen, _rgb, _stack, feedback_blocks, reason_only,
                       shown_labels)
@@ -722,6 +722,9 @@ def _lighter(pdf: bytes, shares: dict[int, float], room: int) -> bytes:
                 full = page.rect
                 own = pymupdf.Rect(0, 0, full.width * shares.get(i + 1, 1.0), full.height)
                 zoom = min(side / max(own.width, own.height), 200 / 72)
+                box = small_content(page, own)
+                if box is not None:  # a narrow photo on a wide page (grade.small_content)
+                    own, zoom = box, small_zoom(box, side)
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=own, alpha=False)
                 new = out.new_page(width=full.width, height=full.height)
                 new.insert_image(own, stream=pix.tobytes("jpeg", jpg_quality=quality), keep_proportion=False)
