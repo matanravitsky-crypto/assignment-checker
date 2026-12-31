@@ -45,8 +45,7 @@ rem Quick when nothing changed; installs what a new version added
 
 rem "start.bat background" (from autostart.vbs, at Windows sign-in): no browser, no window waiting for a key
 if /i "%~1"=="background" (
-  ".venv\Scripts\python" -m dashboard serve --no-open
-  exit /b
+  ".venv\Scripts\python" -m dashboard serve --no-open & exit /b
 )
-".venv\Scripts\python" -m dashboard serve
-pause
+rem On one line: the server takes updates while this runs, and cmd reads a .bat from the disk line by line
+".venv\Scripts\python" -m dashboard serve & pause & exit /b

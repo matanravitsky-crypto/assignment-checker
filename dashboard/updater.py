@@ -3,38 +3,42 @@
 
 start.bat מתעדכן (git pull --ff-only, claude update, pip install) רק כשהוא עולה, ו-autostart.vbs מעלה אותו רק כשהמערכת
 למטה. לכן מערכת שנשארה דלוקה רצה על קוד ישן ימים שלמים. התהליכון הזה שואל את GitHub כל UPDATE_CHECK_MINUTES דקות
-(.env, ברירת מחדל 60). כש-main זז קדימה, והכול כאן נכון, השרת עוצר את עצמו:
-- התיקייה על main, בלי שינויים בקבצים של הריפו (מי שמפתח כאן מתעדכן בעצמו), ו-main רק התקדם (git pull --ff-only יעבוד);
+(.env, ברירת מחדל 60). כש-main זז קדימה הוא עובר אליו, כשכל אלה נכונים:
+- התיקייה על main, בלי שינויים בקבצים של הריפו (מי שמפתח כאן מתעדכן בעצמו), ו-main רק התקדם;
 - שום דבר לא רץ: משיכה, בדיקה, העלאה, בדיקת העתקות, בדיקת כרום, התחברות או התקנה של Claude Code, ואין משיכת לילה
   שמתקרבת (scheduler.in_night_window). כפתור שנלחץ בדיוק עכשיו מחכה: העצירה מחזיקה את אותה נעילה של הכפתורים;
-- autostart.vbs של התיקייה הזו רץ, והשרת על 8765: רק כך מישהו מעלה אותו שוב. תוך דקה הוא מריץ את start.bat, שמושך,
-  מעדכן ומעלה את הגרסה החדשה (בערך 1-3 דקות בסך הכול).
-האתר רואה גרסה חדשה ב-/api/changes וטוען את עצמו מחדש. עדכון שלא הצליח (ה-pull נכשל והשרת עלה שוב על אותה גרסה)
-לא מנסה שוב לאותה גרסה, כדי שלא ייווצר מעגל של הפעלות. `AUTO_UPDATE=off` ב-.env מכבה את כל זה.
+- השרת רץ תחת keeper.py, על 8765: רק כך מישהו מעלה אותו שוב.
+
+כל מה שלוקח זמן נעשה לפני העצירה, כשהאתר עובד (prepare): claude update, וחזרה של הגרסה החדשה מתיקייה זמנית, שבודקת שהיא
+עולה וקוראת בה את התיקייה המשותפת מראש. גרסה שלא עולה לא נלקחת, והמערכת נשארת על הקודמת. אחר כך הקבצים מתקדמים
+(advance), השרת נעצר ו-keeper מעלה אותו מיד: כמה שניות, במקום כשתי דקות של "אין חיבור" בכל עדכון (מתן, 2026-12-31).
+האתר רואה גרסה חדשה ב-/api/changes וטוען את עצמו מחדש. `AUTO_UPDATE=off` ב-.env מכבה את כל זה.
 """
 from __future__ import annotations
 
 import json
 import os
-import plistlib
 import subprocess
 import sys
+import tempfile
 import threading
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from moodle import paths
+from grading import claude_cli
+from moodle import claude_code, paths
 
 REPO = Path(__file__).resolve().parents[1]
 BRANCH = "main"
-WATCHED_PORT = 8765  # autostart.vbs בודק רק את הפורט הזה
+WATCHED_PORT = 8765  # autostart.vbs בודק רק את הפורט הזה, ו-keeper.py מחזיק רק את השרת שעליו
 FIRST_CHECK_S = 10 * 60  # לא מיד אחרי עלייה: מערכת שהרגע התעדכנה נרגעת קודם
 BUSY_RETRY_S = 5 * 60  # משהו רץ: בודקים שוב בקרוב
 GIT_TIMEOUT_S = 60
-STATE_FILE = "Self update.json"  # בתיקיית העבודה המקומית: לאיזו גרסה כבר ניסינו לעבור
+REHEARSE_S = 10 * 60  # קריאה מלאה של התיקייה: דקה או שתיים (2026-12-31). מעבר לזה עוברים גם בלי שהיא נגמרה
+STATE_FILE = "Self update.json"  # בתיקיית העבודה המקומית: גרסה שלא עלתה בחזרה, ולא מנסים אותה שוב
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: שום חלון לא קופץ
-# ב-Mac ה-watchdog הוא LaunchAgent (install-autostart.sh): launchd מעלה שוב את start.sh בכל פעם שהשרת עוצר
-LAUNCH_AGENT = "com.bodek-hacham.server"
+QUIETLY = NO_WINDOW | (0x00004000 if os.name == "nt" else 0)  # BELOW_NORMAL: ההכנה לא מאטה את מי שעובד באתר עכשיו
 
 _version: str | None = None
 
@@ -92,37 +96,52 @@ def waiting_update(git=git, running: str | None = None) -> str | None:
     return target
 
 
-def launch_agent_running(run=subprocess.run) -> bool:
-    """Mac: האם ה-LaunchAgent של המערכת מריץ את התיקייה הזו, והוא טעון ב-launchd? רק כך מישהו מעלה אותה שוב."""
-    agent = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT}.plist"
+def claude_update_s() -> float:
     try:
-        folder = plistlib.loads(agent.read_bytes()).get("WorkingDirectory")
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        return False
-    if not folder or Path(folder).resolve() != REPO.resolve():
-        return False
-    try:
-        return run(["launchctl", "list", LAUNCH_AGENT], capture_output=True, timeout=GIT_TIMEOUT_S,
-                   stdin=subprocess.DEVNULL).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        return max(1, int(os.environ.get("CLAUDE_UPDATE_WAIT_S", "120")))
+    except ValueError:
+        return 120
 
 
-def watchdog_running(run=subprocess.run) -> bool:
-    """האם autostart.vbs של התיקייה הזו רץ (ב-Mac: ה-LaunchAgent שלה)? רק הוא מעלה מחדש מערכת שעצרה."""
-    if sys.platform == "darwin":
-        return launch_agent_running(run)
-    if os.name != "nt":
-        return False
-    script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
-              "Get-CimInstance Win32_Process -Filter \"Name='wscript.exe'\" | ForEach-Object { $_.CommandLine }")
+def update_claude(run=claude_cli.run_bounded) -> None:
+    """claude update, כמו ב-start.bat: גרסה ישנה לא מריצה את המודלים החדשים. נתקע לפעמים (2026-11-03), ולכן מוגבל בזמן."""
+    exe = claude_code.find_claude()
+    if not exe:
+        return
     try:
-        out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
-                  timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW).stdout
+        run([exe, "update"], capture_output=True, timeout=claude_update_s(), creationflags=QUIETLY)
     except (OSError, subprocess.SubprocessError):
-        return False
-    vbs = str(REPO / "autostart.vbs").lower()
-    return any(vbs in line.lower() for line in (out or b"").decode("utf-8", "replace").splitlines())
+        pass
+
+
+def rehearse(target: str, git=git, run=claude_cli.run_bounded) -> bool:
+    """מריץ את הגרסה target מתיקייה זמנית (`python -m dashboard rehearse`), בלי לגעת בקבצים שהשרת רץ מהם. False רק כשהיא
+    לא עולה. כשאי אפשר לדעת (צריך להתקין ספרייה חדשה, אין מקום בדיסק, הקריאה ארוכה) עוברים אליה כמו שעברו תמיד."""
+    if git("diff", "--quiet", "HEAD", target, "--", "requirements.txt") is None:
+        return True
+    try:
+        with tempfile.TemporaryDirectory(prefix="bodek-hacham-", ignore_cleanup_errors=True) as tmp:
+            packed, code = Path(tmp) / "code.zip", Path(tmp) / "code"
+            if git("archive", "--format=zip", "-o", str(packed), target, ".", ":(exclude)tests", ":(exclude)docs") is None:
+                return True
+            with zipfile.ZipFile(packed) as z:
+                z.extractall(code)
+            done = run([sys.executable, "-m", "dashboard", "rehearse"], capture_output=True, timeout=REHEARSE_S,
+                       cwd=code, creationflags=QUIETLY)
+            return done.returncode == 0
+    except (OSError, zipfile.BadZipFile, subprocess.SubprocessError):
+        return True
+
+
+def prepare(target: str) -> bool:
+    """כל מה שלוקח זמן, כשהשרת עוד עובד. False: הגרסה הזו לא עולה, ונשארים על מה שיש."""
+    update_claude()
+    return rehearse(target)
+
+
+def advance(target: str, git=git) -> bool:
+    """הקבצים עוברים ל-target, בדיוק ה-commit שנבדק. נכשל (קובץ נערך או נעול): השרת ממשיך לעבוד על הקודמת."""
+    return git("merge", "--ff-only", "-q", target) is not None
 
 
 def _state_path() -> Path:
@@ -145,21 +164,23 @@ def remember_try(target: str) -> None:
         pass  # בלי הזיכרון: לכל היותר ניסיון נוסף אחרי שעה
 
 
-def tick(busy, *, waiting=waiting_update, watchdog=watchdog_running, tried=tried) -> tuple[str | None, float]:
-    """בדיקה אחת. (commit לעבור אליו, או None כשנשארים; כמה שניות עד הבדיקה הבאה). `busy()`: מה רץ עכשיו."""
-    target = waiting()
+def tick(busy, kept: bool, *, waiting=waiting_update, tried=tried, prepare=prepare) -> tuple[str | None, float]:
+    """בדיקה אחת. (commit שמוכן לעבור אליו, או None כשנשארים; כמה שניות עד הבדיקה הבאה). `busy()`: מה רץ עכשיו."""
+    target = waiting() if kept else None
     if not target or tried(target):
         return None, check_s()
     if busy():
         return None, BUSY_RETRY_S
-    if not watchdog():
+    if not prepare(target):
+        remember_try(target)
+        _say(f"הגרסה החדשה ב-GitHub ({target[:7]}) לא עולה במחשב הזה. נשארים על {version()} עד שיש אחרת.")
         return None, check_s()
     return target, 0
 
 
-def start(port: int, stop_server, lock: threading.Lock, busy) -> threading.Thread | None:
-    """תהליכון ברקע של השרת. `stop_server` עוצר את השרת (httpd.shutdown). `lock` הוא הנעילה של הכפתורים: מחזיקים
-    אותה מהבדיקה האחרונה ועד העצירה, כדי שמשיכה לא תתחיל באמצע. `busy()` מחזיר מה רץ (ריק = כלום)."""
+def start(port: int, stop_server, lock: threading.Lock, busy, kept: bool = False) -> threading.Thread | None:
+    """תהליכון ברקע של השרת. `stop_server` עוצר את השרת כדי שיעלה שוב. `lock` הוא הנעילה של הכפתורים: מחזיקים אותה
+    מהבדיקה האחרונה ועד העצירה, כדי שמשיכה לא תתחיל באמצע. `busy()` מחזיר מה רץ (ריק = כלום). `kept`: keeper יעלה אותו."""
     if not enabled() or port != WATCHED_PORT:
         return None
     version()  # הגרסה שהשרת עלה איתה, לפני ש-git pull ידני ישנה את התיקייה
@@ -168,22 +189,29 @@ def start(port: int, stop_server, lock: threading.Lock, busy) -> threading.Threa
         wait, sleeper = min(FIRST_CHECK_S, check_s()), threading.Event()
         while not sleeper.wait(wait):
             wait = check_s()
-            if not lock.acquire(blocking=False):  # כפתור באמצע: מנסים שוב בקרוב
-                wait = BUSY_RETRY_S
-                continue
-            stopped = False
+            stopped = held = False
             try:
-                target, wait = tick(busy)
-                if target:
-                    remember_try(target)
-                    _say(f"יש גרסה חדשה ב-GitHub ({target[:7]}). השרת נעצר, ו-autostart.vbs יעלה אותו מעודכן תוך דקה.")
-                    stop_server()
-                    stopped = True
-                    return
+                if lock.locked():  # כפתור באמצע: מנסים שוב בקרוב
+                    wait = BUSY_RETRY_S
+                    continue
+                target, wait = tick(busy, kept)
+                if not target:
+                    continue
+                wait = BUSY_RETRY_S
+                held = lock.acquire(blocking=False)
+                if not held or busy():  # מישהו התחיל לעבוד בזמן ההכנה
+                    continue
+                if not advance(target):
+                    wait = check_s()
+                    continue
+                _say(f"יש גרסה חדשה ב-GitHub ({target[:7]}). השרת עולה מחדש איתה, תוך כמה שניות.")
+                stop_server()
+                stopped = True
+                return
             except Exception:  # noqa: BLE001 - עדכון שנכשל לא מפיל את השרת
                 wait = check_s()
             finally:
-                if not stopped:  # אחרי עצירה הנעילה נשארת תפוסה עד שהתהליך נגמר: שום כפתור לא מתחיל
+                if held and not stopped:  # אחרי עצירה הנעילה נשארת תפוסה עד שהתהליך נגמר: שום כפתור לא מתחיל
                     lock.release()
 
     t = threading.Thread(target=loop, name="self-update", daemon=True)

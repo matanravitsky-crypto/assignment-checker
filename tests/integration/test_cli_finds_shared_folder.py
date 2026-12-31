@@ -203,7 +203,7 @@ def test_the_self_update_waits_for_a_rubric_job(synced, monkeypatch):
     given = []
     for module in (web_server.scheduler, web_server.public_status, web_server.skills):
         monkeypatch.setattr(module, "start", lambda *a, **k: None)
-    monkeypatch.setattr(web_server.updater, "start", lambda port, stop, lock, busy: given.append(busy))
+    monkeypatch.setattr(web_server.updater, "start", lambda port, stop, lock, busy, kept: given.append(busy))
     monkeypatch.setattr(web_server.actions, "refresh_status_soon", lambda: None)
     monkeypatch.setattr(web_server.actions, "warm_state_soon", lambda root: None)
     monkeypatch.setattr(web_server.new_jobs, "start_sweep", lambda *a, **k: None)

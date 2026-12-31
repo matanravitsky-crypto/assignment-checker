@@ -2469,6 +2469,13 @@ def _view_to_disk(where: str, sig: str, view: dict) -> None:
     threading.Thread(target=write, name="view-cache", daemon=True).start()
 
 
+def wait_for_views(timeout: float = 60) -> None:
+    """מחכה שכל המטלות שנבנו ייכתבו לדיסק: תהליך שנגמר מיד אחרי הקריאה (web_server.rehearse) היה מאבד אותן."""
+    until = time.monotonic() + timeout
+    for t in [t for t in threading.enumerate() if t.name == "view-cache"]:
+        t.join(max(0.0, until - time.monotonic()))
+
+
 def forget_views() -> None:
     """שוכח את כל המטלות, גם את מה שנשמר בדיסק ("סנכרון", תיקון של שער השלמות): הטעינה הבאה בונה הכול מחדש."""
     with _state_lock:

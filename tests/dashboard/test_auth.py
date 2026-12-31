@@ -236,6 +236,32 @@ def test_sign_out_and_removing_someone():
     assert s.who(a2, now=NOW) is None and s.who(e, now=NOW) == EDITOR
 
 
+def test_an_update_keeps_everyone_signed_in(tmp_path):
+    """The server that stops to update hands its sessions to the one that comes up (Matan, 2026-12-31: every update
+    signed everyone out, a few times a day). Each still ends when it would have."""
+    f, old, new = tmp_path / "work" / auth.HANDOVER_FILE, auth.Sessions(), auth.Sessions()
+    key, until = old.open(ADMIN, now=NOW)
+    gone, _ = old.open(EDITOR, now=NOW)
+    old.close(gone)
+    old.hand_over(f, now=NOW + 60)
+    assert key not in f.read_text(encoding="utf-8")        # the file opens nothing by itself
+    new.take_over(f, now=NOW + 65)
+    assert not f.exists()
+    assert new.who(key, now=NOW + 70) == ADMIN and new.who(gone, now=NOW + 70) is None
+    assert new.who(key, now=until) is None
+
+
+@pytest.mark.parametrize("text", [None, "", "{", "[]", '{"at": "x", "open": {}}', '{"at": %d, "open": {"h": 5}}' % NOW,
+                                  '{"at": %d, "open": {"h": ["a@b", %d]}}' % (NOW - 3600, NOW + 60),
+                                  '{"at": %d, "open": {"h": ["a@b", %d]}}' % (NOW, NOW + 90 * 24 * 3600)])
+def test_an_old_or_damaged_handover_opens_nothing(tmp_path, text):
+    f, s = tmp_path / auth.HANDOVER_FILE, auth.Sessions()
+    if text is not None:
+        f.write_text(text, encoding="utf-8")
+    s.take_over(f, now=NOW)
+    assert s._open == {} and not f.exists()
+
+
 def test_the_number_of_sessions_is_bounded(monkeypatch):
     monkeypatch.setattr(auth, "MAX_SESSIONS", 3)
     s = auth.Sessions()
