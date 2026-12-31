@@ -26,8 +26,15 @@ BOTH = {"98טו.8": "98טו.7", "98כ.8": "98כ.7"}
 # "135ג בלי lim (135ו ב-K.5)": a section whose note of another row already says it has no place of its own
 _ELSEWHERE = re.compile(r"(?<!\w)(?:[KNPG]|\d+[א-ת]+|109|116|121)\.\d")
 # The single word above an arrow is easily misread: "תזכורת" (a reminder) was read as "שרשרת" (0049, 30.12), so alone it
-# counts only when the line says it was told apart from it
-_RULE = {"שרשרת": re.compile(r"כלל ה?שרשרת|שרשרת(?=.*לא תזכורת)|[)\w\]]['′’]"), "מכפלה": re.compile(r"מכפלה(?!:)|['′’].*\+.*['′’]")}
+# counts only when the line says it was told apart from it. In a phrase with "כלל" or beside the product rule it can't be
+# "תזכורת", and "הרכבה" is the lecture's own word ("כלל השרשרת: גזירה של הרכבה"): 23 of the first 205 works waited for a
+# person over these, with both rules written in them (31.12)
+_RULE = {"שרשרת": re.compile(r"כללי? (?:ה?(?:מכפלה|כפל)\s*)?[+,]?\s*ו?ה?שרשרת|(?:מכפלה|כפל)\s*[+,ו]\s*ו?ה?שרשרת|"
+                             r"שרשרת\s*[+,]?\s*ו?(?:כלל |נגזרת )?ה?(?:מכפלה|כפל)|(?<!\w)ו?[בהל]?הרכבה|(?<!\w)(?:ו?ה|ו|\+ ?)שרשרת|"
+                             r"שרשרת(?=.*לא תזכורת)|[)\w\]]['′’]"),
+         "מכפלה": re.compile(r"מכפלה(?!:)|(?:נגזרת|כללי?|גזירת) (?:של )?ה?כפל(?!\w)|(?<!\w)כפל (?:של )?(?:נגזרות|גזירות)|"
+                             r"['′’].*\+.*['′’]")}
+_NOT_SAID = re.compile(r"\s*(אין|חסר|לא)(?!\w)|.*(בלי שם|בלי לציין|(?:לא|ולא) (?:צוין|צוינה|נכתב|נכתבה|מופיע|מופיעה))")
 
 
 def _both_quoted(line: str) -> bool:
@@ -35,7 +42,7 @@ def _both_quoted(line: str) -> bool:
     of two products with a prime in each). The computation itself, 10(5+2x)⁹·2, is a use of a rule and not its name."""
     said = {name: re.split(r"[;|]", line.split(name + ":", 1)[1])[0] for name in _RULE if name + ":" in line}
     said = {k: re.sub(r"[A-Za-z]\s*['′’]\s*\(x\)\s*=", "", v) for k, v in said.items()}   # "f'(x)=" is what every line opens with
-    return len(said) == 2 and all(not re.match(r"\s*(אין|חסר|לא)(?!\w)", v) and _RULE[k].search(v) for k, v in said.items())
+    return len(said) == 2 and all(not _NOT_SAID.match(v) and _RULE[k].search(v) for k, v in said.items())
 
 RULES = """
 

@@ -938,21 +938,31 @@ def _range(answer: dict, points: float, full: float) -> tuple[float, float]:
     return max(0.0, min(one("points_low"), points)), min(float(full), max(one("points_high"), points))
 
 
+def _sign_name(points: float) -> str:
+    return "✓" if points >= 1 else "חצי ✓" if points > 0 else "✗"
+
+
 def doubt_review(review: str, kind: str, ranges: list[tuple[float, float]], places: list["Mark"],
                  ctx: Context, comments: list[str] | None = None) -> tuple[str, str]:
     """Manual review under `manual_review: "doubt"` (the pedagogical team, LA 3 and 4, §G.15): a work goes to a person
     when the doubt in its points, summed over all its parts, is more than `doubt_points`; the reason names every part
     in doubt, its page and its range, and then what the grader wrote. The code adds the ranges up itself, so a
     request with a small doubt is dropped and a big doubt nobody asked about is not lost. A borderline quality of the
-    submission ("format") is kept as asked. Nothing else goes to a person: an unreadable part is 0 with a note."""
+    submission ("format") is kept as asked. Nothing else goes to a person: an unreadable part is 0 with a note.
+    A sheet of its own (Calculus 1) has signs and no points (the team, 31.12): a part between ✓ and ✗ always goes to a
+    person, and half steps (✓ or half a ✓, half a ✓ or ✗) only when they add up to more than `doubt_points`."""
     span = sum(hi - lo for lo, hi in ranges)
-    if span > float(ctx.options["doubt_points"]) + 1e-9:
-        parts = [f"{part_name(q.label)} (" + (f"עמוד {place.page}, " if place.page else "") + f"{_pts(lo)} עד {_pts(hi)})"
+    whole = bool(ctx.sheet) and any(hi - lo >= q.points - 1e-9 for q, (lo, hi) in zip(ctx.questions, ranges))
+    if whole or span > float(ctx.options["doubt_points"]) + 1e-9:
+        between = (lambda lo, hi: f"{_sign_name(lo)} או {_sign_name(hi)}") if ctx.sheet else (lambda lo, hi: f"{_pts(lo)} עד {_pts(hi)}")
+        parts = [f"{part_name(q.label)} (" + (f"עמוד {place.page}, " if place.page else "") + f"{between(lo, hi)})"
                  for q, place, (lo, hi) in zip(ctx.questions, places, ranges) if hi > lo]
         said = f" {review}" if review and kind == "uncertain" else ""
         if not said and comments:  # Claude did not say what the doubt is (LA4 0209, 0359): each part's own comment
             why = [f"{part_name(q.label)}: {c}" for q, c, (lo, hi) in zip(ctx.questions, comments, ranges) if hi > lo and c]
             said = (" " + " ".join(why)) if why else " (הבודק לא כתב מה הספק.)"
+        if ctx.sheet:   # the student and the team see signs there, so the reason speaks of them
+            return f"ספק בסימון: {'; '.join(parts)}.{said}", "uncertain"
         return f"ספק בניקוד של {_pts(span)} נקודות בסך הכול: {'; '.join(parts)}.{said}", "uncertain"
     if kind == "format" and review:
         return review, "format"

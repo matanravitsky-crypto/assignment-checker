@@ -189,7 +189,14 @@ def test_a_general_row_is_closed_in_every_section_it_names():
     ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: f'(x)=10(5+2x)⁹·2; מכפלה: x'·y+x·y'", True),
     ("98טו.8|לא|שרשרת: e^u·(ln(sin x)·cos x)'; מכפלה: כלל המכפלה", False),
     ("98טו.8|לא|שרשרת: המילה מעל החץ; מכפלה: x'·y+x·y'", True), ("98טו.8|לא|שרשרת: המילה שרשרת מעל החץ; מכפלה: x'·y+x·y'", True),
-    ("98טו.8|לא|שרשרת: שרשרת, לא תזכורת; מכפלה: x'·y+x·y'", False), ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False)])
+    ("98טו.8|לא|שרשרת: שרשרת, לא תזכורת; מכפלה: x'·y+x·y'", False), ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: x'·y+x·y'", False), ("98טו.8|כן|רק מכפלה", False),
+    # as the students wrote both rules (31.12): the works that waited for a person with nothing missing in them
+    ("98טו.8|לא|שרשרת: הרכבה; מכפלה: מכפלה", False), ("98טו.8|לא|שרשרת: נגזרת של מכפלה והרכבה; מכפלה: נגזרת של מכפלה והרכבה", False),
+    ("98טו.8|לא|שרשרת: כלל המכפלה והשרשרת; מכפלה: כלל המכפלה", False), ("98טו.8|לא|שרשרת: כלל המכפלה + השרשרת; מכפלה: כלל המכפלה", False),
+    ("98טו.8|לא|שרשרת: הרכבה של גזירות; מכפלה: כפל של גזירות", False), ("98טו.8|לא|שרשרת: לפי שרשרת + נגזרת מכפלה; מכפלה: נגזרת מכפלה", False),
+    ("98טו.8|לא|שרשרת: \"והשרשרת\"; מכפלה: \"כלל המכפלה\"", False), ("98טו.8|לא|שרשרת: \"הרכבה\"; מכפלה: \"מכפלה\"", False),
+    ("98טו.8|לא|שרשרת: כלל המכפלה, אין שרשרת; מכפלה: כלל המכפלה", True), ("98טו.8|לא|שרשרת: הרכבה, אבל לא נכתב שם; מכפלה: כלל המכפלה", True),
+    ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: כפל בנגזרת הפנימית", True)])
 def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
     from types import SimpleNamespace
     ctx = SimpleNamespace(rubric_text="| 98טו.7 | אף כלל | חסר | נוסח | ת |\n| 98טו.8 | רק אחד | חסר | נוסח | ת |")
@@ -335,3 +342,18 @@ def test_what_is_read_over_is_quoted():
     assert open_rows(בדיקה_2="לא|112ב לפני המילה: f'(x) יורדת, f'(x) עולה") == (["בדיקה.2"], [])   # quoted, and not seen
     assert open_rows(בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], ["בדיקה.2 ב-112ב"])
     assert open_rows([("N.8", "112ב")], בדיקה_2="כן|112ב לפני המילה: f'(x) עולה; תקין: 116 S עולה") == ([], [])
+
+
+@pytest.mark.parametrize("spans, sent", [
+    ([(0.5, 1), (0, 0), (1, 1)], False), ([(0, 0.5), (0.5, 1), (1, 1)], False),   # one half step, two: the grader decides
+    ([(0, 0.5), (0.5, 1), (0.5, 1)], True), ([(0, 1), (0, 0), (1, 1)], True), ([(0, 0), (1, 1), (1, 1)], False)])
+def test_a_doubt_of_half_a_sign_goes_to_a_person_only_when_there_are_three(ctx, spans, sent):
+    """The team, 31.12: ✓ or ✗ always goes to a person; ✓ or half, half or ✗, only above 1 in the whole work."""
+    data = answer()
+    for q, (lo, hi) in zip(data["questions"], spans):
+        q.update(points=lo, points_low=lo, points_high=hi, unsure=hi > lo)
+    g = grade.parse_answer(json.dumps(data, ensure_ascii=False), ctx, 1)
+    assert (g.review_kind == "uncertain") is sent
+    assert "ניקוד" not in g.review and "נקודות" not in g.review
+    if spans[0] == (0, 1):
+        assert g.review.startswith("ספק בסימון: ") and "✗ או ✓" in g.review
