@@ -62,7 +62,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, schema, settings
 
-from . import calculus_rules, course_rules, damaged, guidance, inflate, mathtext, rescue
+from . import awake, calculus_rules, course_rules, damaged, guidance, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -3220,6 +3220,9 @@ class InkLost(GradingError):
     page without its ink; it goes to a person (review_queue: an error and no grade)."""
 
 
+NOT_HERE = "OneDrive לא הוריד את הקובץ למחשב הזה ({}). אין בעיה בהגשה עצמה: כש-OneDrive מחובר, בודקים אותה שוב."
+
+
 def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[str]]:
     """כל הקבצים של הגשה אחת, לפי הסדר, כ-PDF אחד. מחזיר גם את שמות הקבצים שאי אפשר לבדוק.
     guard (grading_options.ink_guard): קודם כל עמוד עובר את הגנת הדיו (grading/factory/ink_guard.normalize): עמוד עם
@@ -3842,6 +3845,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         holder = claims.read_all(assignment_dir).get(n)
         if holder and holder["who"] != who and not others:
             raise TakenByOther(holder["who"])
+        away = awake.missing(files[n], stop.wait)   # a file only in the cloud: OneDrive brings it, sometimes not at once
+        if stop.is_set():
+            raise Stopped()
+        if away:
+            raise GradingError(NOT_HERE.format(", ".join(away)))
         pdf, skipped = submission_pdf(files[n], guard=bool(ctx.options["ink_guard"]))
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
@@ -3904,7 +3912,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             write_notes(assignment_dir, n, {**read_notes(assignment_dir, n), "error": why, "failed_at": _now()})
         _ledger(assignment_dir, "grade_failed", who, number=n, error=why[:300])
 
-    with ThreadPoolExecutor(max_workers=max(1, min(parallel, 20))) as pool:
+    with awake.stay_awake(), ThreadPoolExecutor(max_workers=max(1, min(parallel, 20))) as pool:
         futures = {pool.submit(work, n): n for n in todo}
         for fut in as_completed(futures):
             n = futures[fut]
@@ -3984,6 +3992,8 @@ def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask |
     files = submission_files(assignment_dir).get(n)
     if not files:
         raise GradingError(f"אין קובץ כזה בתיקייה \"{paths.TO_GRADE}\".")
+    if away := awake.missing(files):
+        raise GradingError(NOT_HERE.format(", ".join(away)))
     names = student_names(assignment_dir).get(n)  # במחשב בלבד: לא נשלח ל-Claude, ונמחק מכל מה שחוזר
     copies = grades.identical(assignment_dir).get(n)
     pdf, skipped = submission_pdf(files, guard=bool(ctx.options["ink_guard"]))
