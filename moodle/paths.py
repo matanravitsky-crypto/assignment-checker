@@ -32,6 +32,7 @@ file names there break OneDrive sync, and it can be rebuilt from the ZIP.
 import json
 import os
 import re
+import socket
 from pathlib import Path
 
 TO_GRADE = "1 - Submissions to grade"
@@ -163,8 +164,11 @@ UPLOAD_BATCH = "Upload batch.json"                       # the current batch: ea
 GRADES_WORKSHEET = "Grades for Moodle worksheet.csv"     # Moodle's worksheet filled by "Prepare return"
 GRADES_RUN_FILE = "Grades for Moodle - this upload.csv"  # the worksheet one grades upload sends
 GRADES_UPLOAD_LOG = "Grades upload log.csv"              # which grades went up
-# In the data folder: one line per Claude Code grading run, tokens and cost only (grading/claude_cli.py, dashboard/usage.py)
+# In the data folder: one line per Claude Code grading run, tokens and cost only (grading/claude_cli.py, dashboard/usage.py).
+# Each computer writes its own (usage_log). USAGE_LOG is the one file they all wrote until 2026-12-31: OneDrive made a full
+# copy of it whenever two computers graded together, 1,314 copies (2 GB) in a month
 USAGE_LOG = "Grading usage.jsonl"
+USAGE_LOGS = "Grading usage*.jsonl"          # every one of them, for reading
 # The folders' default names (data_dir, work_dir), and the system folder's name inside the synced course folder
 DATA_FOLDER = "Exercise Checking System"
 WORK_FOLDER = "Moodle originals"
@@ -172,6 +176,7 @@ WORK_FOLDER = "Moodle originals"
 # Local only, never in OneDrive: works carry names. One folder per submission as it is now, removed after two weeks unused
 PAGE_CACHE = "Page cache"
 VIEW_CACHE = "View cache"  # the site's view of each assignment, kept so a restart doesn't build all of them again
+USAGE_CACHE = "Usage cache"  # what was read of the usage logs, so a restart reads only the ones that changed
 
 
 def data_dir() -> Path:
@@ -180,6 +185,11 @@ def data_dir() -> Path:
 
 def work_dir() -> Path:
     return Path(os.environ.get("ASSIGNMENT_WORK", Path.home() / WORK_FOLDER))
+
+
+def usage_log() -> Path:
+    """The usage log this computer writes: nobody else writes it, so the sync never has two versions of it."""
+    return data_dir() / f"{Path(USAGE_LOG).stem} by {re.sub(r'[^A-Za-z0-9_.-]+', '-', socket.gethostname()) or 'computer'}.jsonl"
 
 
 def downloads_dir() -> Path:

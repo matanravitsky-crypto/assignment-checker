@@ -24,7 +24,7 @@ starts only with `confirm: true`, a person's yes after they saw the price.
 - POST /api/new/rubric/samples {confirm: true, numbers? (at most samples.N)}: a job of kind "samples" (202 {job}; rubric.samples.run_samples on its own
   thread) that grades the works (default: samples.pick, first of all works the build did not read) exactly as grading would after the draft is
   delivered, and writes nothing to the assignment's folder (a real Claude Code run adds its usage line, tokens and cost only, to
-  the data folder's Grading usage.jsonl, as every Claude run does). Only after the person's yes (the cost per work is shown first,
+  the data folder's Grading usage log, as every Claude run does). Only after the person's yes (the cost per work is shown first,
   ruling 12).
   400 without a draft, for numbers that are not works of the assignment, when no work is left, or no `confirm: true`; 409 while a job
   runs here or another computer holds the assignment;
