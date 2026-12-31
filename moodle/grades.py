@@ -14,6 +14,7 @@ import io
 import json
 import re
 import math
+import os
 from pathlib import Path
 
 from . import atomic, claims, course_settings, paths, schema
@@ -211,6 +212,69 @@ def course_feedback_only(assignment_dir: Path) -> bool:
     return feedback_only(details(assignment_dir), course_settings.read(Path(assignment_dir).resolve().parent))
 
 
+# Assignments (Moodle id) of a "only comments" course whose rubric still gives Moodle a number for the hand-in itself:
+# 100 or 0 (Calculus 1, assignment 7: the rubric's part ג, R.1-R.5). The same ids as grading/calculus_rules.SHEETS
+HAND_IN = frozenset({"3504546"})
+
+
+def hand_in_grade(not_graded: bool, typed: bool, submitted) -> int:
+    """The rubric's recommendation for Moodle: 0 for a solution that is not in the student's handwriting and for a file
+    with no solution in it, 100 for everything else, also a work nobody could read. The one place that decides it: the
+    line on the work's first page (grading/calculus.recommendation) and the grade Moodle gets (to_moodle) both ask here,
+    so they cannot differ (Noa, 2026-12-31)."""
+    return 0 if (typed if not_graded else not any(submitted or [])) else 100
+
+
+def gives_hand_in(details: dict | None, settings: dict | None) -> bool:
+    """True when the assignment has no grade, only comments, and Moodle still gets its 100 or 0."""
+    return feedback_only(details, settings) and str((details or {}).get("id") or "") in HAND_IN
+
+
+def course_hand_in(assignment_dir: Path) -> bool:
+    """gives_hand_in of an assignment folder of the site, by its course's settings as saved now."""
+    return gives_hand_in(details(assignment_dir), course_settings.read(Path(assignment_dir).resolve().parent))
+
+
+_hand_in_seen: dict[str, tuple[tuple[int, int], int | None]] = {}   # a notes file -> its (mtime, size) and what it gave
+
+
+def _hand_in_of(note) -> int | None:
+    """hand_in_grade of a work from its Grading notes, which hold what its first page was drawn from. None without them."""
+    if not isinstance(note, dict) or not isinstance(note.get("submitted"), list) or not note["submitted"]:
+        return None
+    # a person who gave points to a work that was not graded: the page is drawn again as a graded one (grade_edit)
+    points = (note.get("reviewed") or {}).get("points") or []
+    return hand_in_grade(bool(note.get("not_graded")) and not any(points), note.get("typed") is True, note["submitted"])
+
+
+def hand_ins(assignment_dir: Path) -> dict[str, int]:
+    """number -> 100 or 0, for every work with notes. A file that did not change is not read again: an assignment has
+    about 1,000 of them, and every save of a review asks."""
+    out = {}
+    try:
+        entries = [e for e in os.scandir(Path(assignment_dir) / paths.NOTES) if re.fullmatch(r"\d+\.json", e.name)]
+    except OSError:
+        return out
+    for e in entries:
+        try:
+            st = e.stat()
+            sig, known = (st.st_mtime_ns, st.st_size), _hand_in_seen.get(e.path)
+            if known is None or known[0] != sig:
+                known = (sig, _hand_in_of(json.loads(Path(e.path).read_text(encoding="utf-8-sig"))))
+                _hand_in_seen[e.path] = known
+        except (OSError, ValueError):
+            continue
+        if known[1] is not None:
+            out[number_key(e.name[:-5])] = known[1]
+    return out
+
+
+def zeros_waiting(assignment_dir: Path, rows: dict[str, dict]) -> list[str]:
+    """The works whose recommendation is 0 and nobody approved: the rubric sends them to a person, so no 0 goes up alone."""
+    given = hand_ins(assignment_dir)
+    return sorted(n for n, r in rows.items() if (r.get("grade") or "").strip() and given.get(n) == 0 and not is_approved(r))
+
+
 def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     """`rows` (number -> row, as read() gives them) with each graded row's "grade" replaced by the one that goes to
     Moodle (for_moodle) when the assignment has a course_policy; unchanged without one. Every path to Moodle reads
@@ -221,12 +285,17 @@ def to_moodle(assignment_dir: Path, rows: dict[str, dict]) -> dict[str, dict]:
     reads it), "fixed" and "table" convert each grade (course_settings.moodle_grade), but only a grade Moodle would take
     as it is (schema.valid_grade: a number from 0 to the assignment's max_grade): any other row stays as it is, so the
     table still holds it back and reports it. "none" (feedback_only): every row's grade is blank, so no path sends
-    one. "grade", no settings or a broken file: as before. Reading the settings raises on an OS error rather than
+    one, except in an assignment of HAND_IN: there it is the 100 or 0 of the work's first page (hand_in_grade), and blank
+    for a 0 nobody approved. "grade", no settings or a broken file: as before. Reading the settings raises on an OS error rather than
     quietly sending the rubric's grade where the course says otherwise."""
     d = details(assignment_dir)
     settings = course_settings.read(Path(assignment_dir).resolve().parent)  # uploads never run from a skill package
     policy = course_policy(d, settings)
     if policy is None:
+        if gives_hand_in(d, settings):
+            given, wait = hand_ins(assignment_dir), set(zeros_waiting(assignment_dir, rows))
+            return {n: ({**r, "grade": "" if n in wait else str(given.get(n, ""))} if (r.get("grade") or "").strip() else r)
+                    for n, r in rows.items()}
         if feedback_only(d, settings):
             return {n: ({**r, "grade": ""} if (r.get("grade") or "").strip() else r) for n, r in rows.items()}
         if d.get("moodle_grade") or course_settings.mode(settings) not in ("fixed", "table"):

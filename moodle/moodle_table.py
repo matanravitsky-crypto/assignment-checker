@@ -41,6 +41,7 @@ COLUMNS = ["number", "participant_id", "moodle_identifier", "grade", "max_grade"
 IDENTIFIER = "Participant {}"   # what Moodle's English worksheet writes; the Hebrew one writes "משתתף {}"
 DEFAULT_MAX = 100
 BEFORE_SHARE = "נבדקו לפני שהקורס עבר לציון לפי מה שהוגש: צריך לבדוק שוב או לערוך"  # the reason of "before_share"
+ZERO_WAITS = "ההמלצה שלהם היא 0, וצריך שאדם יאשר אותה בבדיקה הידנית"  # the reason of "zero_waits" (grades.zeros_waiting)
 
 
 def path(assignment_dir: Path) -> Path:
@@ -61,7 +62,8 @@ def _pts(x: float) -> str:
 
 def compute(assignment_dir: Path) -> tuple[list[dict], dict[str, list[str]]]:
     """The rows of the table, and what was left out: {"no_participant" | "key_problem" | "invalid_grade" | "before_share":
-    numbers} ("before_share": graded before the course moved to "by what was handed in", no course_grade yet)."""
+    numbers} ("before_share": graded before the course moved to "by what was handed in", no course_grade yet; "zero_waits":
+    a recommendation of 0 nobody approved)."""
     a = Path(assignment_dir)
     top = max_grade(a)
     results = grades.read(a)
@@ -69,14 +71,19 @@ def compute(assignment_dir: Path) -> tuple[list[dict], dict[str, list[str]]]:
     has_key = (a / paths.KEY).is_file()
     mapping = anonymize.read_mapping(a) if has_key else {}
     bad_key = {n for found in (anonymize.key_problems(a) if has_key else {}).values() for n in found}
+    hand_in = grades.course_hand_in(a)  # ... except an assignment that gives Moodle the 100 or 0 of its first page
+    waits = set(grades.zeros_waiting(a, results)) if hand_in else set()
     rows: list[dict] = []
     left: dict[str, list[str]] = {"no_participant": [], "key_problem": [], "invalid_grade": [], "before_share": []}
     share = grades.course_share(a)  # the course says "by what was handed in": a row graded before has no course_grade
     none = grades.course_feedback_only(a)  # the course says "only comments, no grade": no row goes, and none is wrong
     for n in sorted(results):
         r = results[n]
-        if not (r.get("grade") or "").strip() or none:
+        if not (r.get("grade") or "").strip() or none and not hand_in:
             continue  # no grade yet (a failed grading), or a course that gives none: nothing to give
+        if n in waits:
+            left.setdefault("zero_waits", []).append(n)
+            continue
         g = schema.valid_grade(sent[n], top)
         if g is None:  # also a row graded before the policy, with no course_grade: never the rubric's grade instead
             left["before_share" if share and not (r.get("course_grade") or "").strip() else "invalid_grade"].append(n)

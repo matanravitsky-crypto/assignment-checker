@@ -268,7 +268,8 @@ def main() -> None:
         print(f"{paths.MOODLE_TABLE}: {rep['rows']} ציונים, כל אחד ליד מזהה המשתתף שלו במודל"
               + ("" if rep["written"] else " (לא השתנה)"))
         why = {"no_participant": "אין להם מזהה משתתף בטבלת המפתח", "key_problem": "טבלת המפתח לא חד-משמעית לגביהם",
-               "invalid_grade": "הציון לא חוקי", "before_share": moodle_table.BEFORE_SHARE}
+               "invalid_grade": "הציון לא חוקי", "before_share": moodle_table.BEFORE_SHARE,
+               "zero_waits": moodle_table.ZERO_WAITS}
         for kind, numbers in rep["left_out"].items():
             if not numbers:  # a kind with nobody (before_share, in a course with no settings) prints nothing, as before
                 continue

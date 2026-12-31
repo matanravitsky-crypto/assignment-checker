@@ -143,7 +143,7 @@ def steps(report: dict, assignment_id: str) -> list[str]:
     if report["skipped"]:
         lines.append(f"לא מולאו, כי הציון לא תקין: {', '.join(report['skipped'][:30])}")
     why = {"no_participant": "אין להם מזהה משתתף בטבלת המפתח", "key_problem": "טבלת המפתח לא חד-משמעית לגביהם",
-           "before_share": moodle_table.BEFORE_SHARE}
+           "before_share": moodle_table.BEFORE_SHARE, "zero_waits": moodle_table.ZERO_WAITS}
     for kind, numbers in (report.get("left_out") or {}).items():
         if numbers and kind in why:
             lines.append(f"לא מולאו ({why[kind]}): {', '.join(numbers[:30])}")

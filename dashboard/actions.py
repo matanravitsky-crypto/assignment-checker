@@ -2385,6 +2385,7 @@ def _assignment_view(root: Path, cid: str, ai: int, course_dir: Path, a: folder_
                    for q in ctx.questions],
         # "רק הערות, בלי ציון" (הגדרות הקורס): האתר לא מראה ציון, ממוצע או נקודות בשום מסך של המטלה
         "feedbackOnly": ctx.feedback_only,
+        "handInGrade": moodle_grades.course_hand_in(a.dir),  # ובכל זאת 100 או 0 למודל, כמו בעמוד הראשון של העבודה
         "noRubric": ctx.no_rubric, "maxGrade": ctx.max_grade, "coursePolicy": _course_policy(ctx), "solution": (a.dir / grading.SOLUTION).is_file(),
         "rubricFile": rubric_file_state(a.dir, root), "officialKey": official_key_state(a.dir, root),
         "notes": d.get("notes") or "", "rules": d.get("submission_rules") or [],
