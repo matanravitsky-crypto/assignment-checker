@@ -12,7 +12,9 @@ Two calls, both free (no API):
      CropBox = MediaBox);
    - any other page is copied as it is (a scan keeps its own resolution);
    - then every page is checked the way the rest of the pipeline will see it (content only, no annotations):
-     a page that kept less than `KEEP` of the ink the student sees is drawn flat; a page still short is an error.
+     a page that kept less than `KEEP` of the ink the student sees is drawn flat; a page still short is an error,
+     unless nothing is missing at any place on it (`writing_gone`): the pale squares of the paper, right at the edge
+     of what counts as ink, come out a little lighter in the picture, and on an almost empty page they are most of it.
    So a cause nobody has met yet (a hidden layer, a transparency group) is caught by the measure, not by a list.
 
 2. `final_check(original_folder, graded_pdf, graded_json)`: at the end of every run, for every work (it costs
@@ -30,13 +32,19 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pymupdf
 
 from . import safety
+from .notelayout import strip_grid
 from .. import strokes
 
 DPI = 200      # a flat page: A4 at 200 dpi is 1654 x 2339 px, above what the grader reads (1568 on the long side)
 KEEP = 0.9     # a page must keep 90% of the ink the student sees; drawing it flat gives 100-108% (anti-aliasing)
+PALER = 40     # a pixel is gone when nothing within one pixel of its place is as dark, give or take 40 of 255 grays
+GONE = 0.03    # more than 3% of a page's ink gone from its place: lost (squares made paler: up to 1.5%; a wiped line: 5% and up)
+SPOT = (12, 36)   # a small word at 72 dpi (height, width): also a little writing gone from one place is a loss,
+SPOT_GONE = 40    # however much ink the rest of the page has
 
 
 class InkLost(RuntimeError):
@@ -60,6 +68,38 @@ def _flat_page(out: pymupdf.Document, page: pymupdf.Page, dpi: int) -> None:
     pix = page.get_pixmap(dpi=dpi, annots=True, alpha=False)
     new = out.new_page(width=page.rect.width, height=page.rect.height)
     new.insert_image(new.rect, pixmap=pix)
+
+
+def _gray(page: pymupdf.Page, annots: bool) -> np.ndarray:
+    pix = page.get_pixmap(annots=annots, alpha=False, colorspace=pymupdf.csRGB)
+    return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width * 3].reshape(
+        pix.height, pix.width, 3).mean(axis=2)
+
+
+def writing_gone(page: pymupdf.Page, copy: pymupdf.Page) -> tuple[float, int]:
+    """What the student sees on `page` and is not at its place in `copy`: the share of the page's ink, and the most
+    pixels of it in one spot the size of a small word. Compared place by place, so ink that only came out a little
+    lighter is still there. Hw 7 (2026-12-31): 0392, 0854, 0143 and calculus 0184 were stopped for their squared paper."""
+    seen, kept = _gray(page, True), _gray(copy, False)
+    if abs(seen.shape[0] - kept.shape[0]) > 1 or abs(seen.shape[1] - kept.shape[1]) > 1:
+        return 1.0, int(seen.size)
+    h, w = min(seen.shape[0], kept.shape[0]), min(seen.shape[1], kept.shape[1])
+    seen, kept = seen[:h, :w], kept[:h, :w]
+    ink = strip_grid(seen < safety.DARK)
+    if ink.sum() < safety.WRITTEN:   # a dark page, or nothing but lines: nothing here to tell writing by
+        return 1.0, int(seen.size)
+    pad = np.pad(kept, 1, constant_values=255)
+    near = np.min([pad[1 + i:1 + i + h, 1 + j:1 + j + w] for i in (-1, 0, 1) for j in (-1, 0, 1)], axis=0)
+    gone = ink & (near > seen + PALER)
+    total = np.pad(gone.astype(np.int64).cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
+    dy, dx = min(SPOT[0], h), min(SPOT[1], w)
+    spots = total[dy:, dx:] - total[:-dy, dx:] - total[dy:, :-dx] + total[:-dy, :-dx]
+    return float(gone.sum() / ink.sum()), int(spots.max())
+
+
+def _still_there(page: pymupdf.Page, copy: pymupdf.Page) -> bool:
+    share, spot = writing_gone(page, copy)
+    return share <= GONE and spot <= SPOT_GONE
 
 
 def normalize(files: list[Path], out_pdf: Path, dpi: int = DPI) -> list[dict]:
@@ -88,7 +128,7 @@ def normalize(files: list[Path], out_pdf: Path, dpi: int = DPI) -> list[dict]:
                 line = {"file": f.name, "page": i + 1, "done": "flattened" if why else "kept", "why": why,
                         "ink_seen": seen, "ink_kept": kept}
                 report.append(line)
-                if seen >= safety.WRITTEN and kept < KEEP * seen:
+                if seen >= safety.WRITTEN and kept < KEEP * seen and not _still_there(page, out[-1]):
                     raise InkLost(f"{f.name} page {i + 1}: the student sees {seen} pixels of ink, only {kept} kept")
     Path(out_pdf).parent.mkdir(parents=True, exist_ok=True)
     out.save(out_pdf, garbage=3, deflate=True)
