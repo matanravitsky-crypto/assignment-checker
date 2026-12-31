@@ -47,11 +47,9 @@ READ_ALL = ("לפני שאתה עונה, קרא עם הכלי Read את כל ה�
 READ_CROPS = ("לפני שאתה עונה, קרא עם הכלי Read את כל הקבצים שברשימה, לפי הסדר: הם החיתוכים (crop-01 = חיתוך 1). "
               "אל תקרא שום קובץ אחר. בסוף החזר רק את התוצאה המובנית.")
 
-USAGE_LOG = paths.USAGE_LOG
-
 
 def log_usage(stdout: str, model: str, purpose: str = "grade") -> None:
-    """One line per run in the data folder: tokens and cost only (no names, no content). Never fails the grading."""
+    """One line per run in this computer's log (paths.usage_log): tokens and cost only (no names, no content). Never fails the grading."""
     try:
         data = json.loads(stdout)
         usage = data.get("usage") or {}
@@ -62,7 +60,7 @@ def log_usage(stdout: str, model: str, purpose: str = "grade") -> None:
                "turns": data.get("num_turns"), "cost_usd": data.get("total_cost_usd"),
                # זמן הריצה, כדי למדוד גם זמן ולא רק עלות לכל עבודה (docs/Token reduction plan.md, שלב ה)
                "seconds": round(data["duration_ms"] / 1000, 1) if isinstance(data.get("duration_ms"), (int, float)) else None}
-        with (paths.data_dir() / USAGE_LOG).open("a", encoding="utf-8") as f:
+        with paths.usage_log().open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
     except Exception:
         pass

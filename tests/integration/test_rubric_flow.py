@@ -226,5 +226,5 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
 
     # ---- throughout: the fake Claude was what answered; Claude Code never ran ----
     assert len(roles.calls) > calls_after_build and len(ask.requests) >= 2 * WORKS
-    assert not (data / paths.USAGE_LOG).exists()                                               # no real Claude call was logged
+    assert not list(data.glob(paths.USAGE_LOGS))                                               # no real Claude call was logged
     assert flow["render"].calls >= 4

@@ -16,7 +16,7 @@ question that `mark` wrote. Nothing is written to the shared folder: the grades 
 `summary` sets them against the system's grade of the same work (the merged `Grades by` rows and `Grading notes`;
 a TA-approved row is the gold): the difference in grade and per question, how often it is within the run-to-run noise
 (1-4 points, measured in meta-evaluator rounds), how many would go to manual review, and cost and time per work against
-the system's own (the median of `Grading usage.jsonl` for the same model). Numbers only, never a name.
+the system's own (the median of the `Grading usage` logs for the same model). Numbers only, never a name.
 
 Everything lives in ~/.skill-bench/<id>/<round>/ (student pages: never in the repo or OneDrive).
 """
@@ -78,7 +78,8 @@ def round_dir(assignment_id: str, name: str) -> Path:
 
 
 def _usage(folder: Path) -> list[dict]:
-    return _usage_file(folder / paths.USAGE_LOG)
+    """Every line of the folder's usage logs once: each computer writes its own, and the sync's copies repeat lines."""
+    return list({json.dumps(u, sort_keys=True): u for f in sorted(folder.glob(paths.USAGE_LOGS)) for u in _usage_file(f)}.values())
 
 
 def _usage_file(f: Path) -> list[dict]:
