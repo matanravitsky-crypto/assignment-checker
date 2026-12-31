@@ -4249,9 +4249,13 @@
         setTimeout(() => followGrade(gA, run), 0);
       }
       if (!state.picking && !D.assignments.some((a) => a.id === state.assignmentId)) {
-        // ברירת מחדל: המטלה שנמשכה לאחרונה (באיזה שנה וסמסטר שתהיה), אחרת המטלה הראשונה עם הגשות
-        const first = D.assignments.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]
-          || D.assignments.find((a) => a.subs.length) || D.assignments[0];
+        // ברירת מחדל: המטלה שנמשכה לאחרונה (באיזה שנה וסמסטר שתהיה), אחרת המטלה הראשונה עם הגשות.
+        // קורסי ניסיון (שם התיקייה) מדולגים, אלא אם אין קורס אחר. אותה רשימה: TRIAL_COURSES ב-website/new/model/courses.js
+        const TRIAL_COURSES = ["Shira and Matan"];
+        const real = D.assignments.filter((a) => !TRIAL_COURSES.includes(String(a.courseFolder || "").split("/").pop()));
+        const from = real.length ? real : D.assignments;
+        const first = from.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]
+          || from.find((a) => a.subs.length) || from[0];
         state.assignmentId = first?.id;
       }
       // אחרי מעבר לתקופה שאין בה את מה שנבחר ממשיכים לחכות לבחירה, ולא מחזירים ברירת מחדל מתחת לידיים

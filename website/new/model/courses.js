@@ -31,9 +31,16 @@ export const periodsOf = (state) => {
 export const yearsOf = (state) => [...new Set(periodsOf(state).map((p) => p.year))].sort();  // the oldest first
 export const coursesIn = (state, period) => (period ? coursesOf(state).filter((c) => c.year === period.year && c.semester === period.semester) : []);
 export const slotOf = (a) => { const m = /^Assignment (\d+)(?: - |$)/.exec((a && a.folder) || ""); return m ? Number(m[1]) : null; };
-// the assignment of the last pull, in whatever year and semester; else the first with works; else the first
+// courses for trying things out, by folder name: the site never opens on one by itself (they stay in the pickers).
+// The same list is in website/app.js (loadLocal)
+const TRIAL_COURSES = ["Shira and Matan"];
+// the assignment of the last pull, in whatever year and semester; else the first with works; else the first.
+// Trial courses are skipped, unless there is no other
 export function lastPulled(state) {
-  const all = (state && state.assignments) || [];
+  const every = (state && state.assignments) || [];
+  const trial = new Set(((state && state.courses) || []).filter((c) => TRIAL_COURSES.includes(courseName(c.folder))).map((c) => c.id));
+  const real = every.filter((a) => !trial.has(a.courseId));
+  const all = real.length ? real : every;
   return all.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]
     || all.find((a) => subsOf(a).length) || all[0] || null;
 }

@@ -72,7 +72,8 @@ test("the same picker rules as the current site (website/app.js on main)", () =>
   assert.ok(MAIN_APP.includes("const years = [...new Set(ps.map((p) => p.year))].sort();   // הישנה למעלה, החדשה למטה"));
   assert.ok(MAIN_APP.includes("const semesters = here ? Object.keys(SEM_TITLE) : [];"));
   assert.ok(MAIN_APP.includes('const SEM_TITLE = { A: "סמסטר א׳", B: "סמסטר ב׳", C: "סמסטר קיץ" };'));
-  assert.ok(MAIN_APP.includes("const first = D.assignments.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]"));
+  assert.ok(MAIN_APP.includes("const from = real.length ? real : D.assignments;"));  // trial courses skipped
+  assert.ok(MAIN_APP.includes("const first = from.filter((a) => a.pulledAt).sort((x, y) => String(y.pulledAt).localeCompare(String(x.pulledAt)))[0]"));
   assert.deepStrictEqual(NM.SEM_TITLE, { A: "סמסטר א׳", B: "סמסטר ב׳", C: "סמסטר קיץ" });
   const HTML = read("website", "new", "index.html");
   const at = (id) => HTML.indexOf(`id="${id}"`);

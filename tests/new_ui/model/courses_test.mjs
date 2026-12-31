@@ -64,6 +64,18 @@ test("the first load opens on the assignment of the last pull, in whatever semes
   assert.strictEqual(NM.lastPulled({ courses: [], assignments: [] }), null);
   assert.deepStrictEqual(NM.settle({ courses: [], assignments: [] }, NONE), { ...NONE });
 });
+test("the first load skips a trial course, also when it was pulled last", () => {
+  const trial = { id: "c3", name: "שירה ומתן", folder: "2026-2027/A/Shira and Matan", year: "2026-2027", semester: "A" };
+  const work = { id: "c3a1", courseId: "c3", folder: "Assignment 1", title: "עותק לניסיון", pulledAt: "2026-12-30T21:01", subs: [sub("0001", "pulled")] };
+  const both = { ...SEM, courses: [...SEM.courses, trial], assignments: [...SEM.assignments, work] };
+  assert.strictEqual(NM.settle(both, NONE).assignmentId, "c2a1");
+  // chosen by hand it stays, and with no other course it opens
+  assert.strictEqual(NM.settle(both, { ...NONE, courseId: "c3", assignmentId: "c3a1" }).assignmentId, "c3a1");
+  assert.strictEqual(NM.lastPulled({ courses: [trial], assignments: [work] }).id, "c3a1");
+  // the current site skips the same courses
+  const list = (s) => /TRIAL_COURSES = (\[[^\]]*\])/.exec(s)[1];
+  assert.strictEqual(list(read("website", "app.js")), list(read("website", "new", "model", "courses.js")));
+});
 test("settle keeps what is chosen, and while picking chooses nothing", () => {
   const chosen = { ...NONE, courseId: "c0", assignmentId: "c0a0" };
   assert.deepStrictEqual(NM.settle(SEM, chosen), chosen);
