@@ -232,7 +232,7 @@ def mark(work: Path, source: Path, answer_file: Path, output: Path, ask=zoom_ask
     asker = ask() if ask and not g.not_graded else None
     if asker is not None:
         before = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
-        grade.zoom_marks(submission, g, asker)
+        grade.zoom_marks(submission, g, asker, images if ctx.sheet else None)
         after = [(m.page, m.x0, m.y0, m.x1, m.y1) for m in g.marks + g.places]
         zoom = f"{sum(a != b for a, b in zip(before, after))} of {len(before)} boxes placed again"
     grade.course_grade(g, ctx)  # ציון הקורס לפי מה שהוגש, כשלמטלה יש מדיניות כזו (העתקה נבדקת במערכת, על כל ההגשות)

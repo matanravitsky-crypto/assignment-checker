@@ -3416,16 +3416,27 @@ def marks_to_page(marks: list[Mark], images: list[PageImage]) -> list[Mark]:
     return out
 
 
-def zoom_marks(pdf: bytes, g: Graded, ask: Ask) -> None:
+def sheet_zoom(ctx) -> Ask | None:
+    """The zoom pass's ask for an assignment with a sheet of its own (calculus.py); None for any other, or with LOCATE=off."""
+    from . import locate
+    return claude_ask(locate.SCHEMA, locate.EFFORT) if ctx.sheet and locate.enabled() else None
+
+
+def zoom_marks(pdf: bytes, g: Graded, ask: Ask, images: list[PageImage] | None = None) -> None:
     """The zoom pass (locate.py) over the marks and the parts' starts, and over the right lines (right_lines) in the same
-    request: each is looked for by what is written in it."""
+    request: each is looked for by what is written in it. images: given for an assignment with a sheet of its own
+    (calculus.py), which has its own order of the same steps (locate.relocate_sheet)."""
     from . import locate
     n = len(g.marks)
     asked = g.marks + [replace(m, text=f"נכון: {m.text}" if m.text else "") for m in g.right_lines]
-    moved, g.places = locate.relocate_all(pdf, asked, g.places, g.firsts, ask, Mark)
+    if images is not None:
+        sizes = {i.page: (i.width, i.height) for i in images}
+        moved, g.places, g.answers = locate.relocate_sheet(pdf, asked, g.places, g.firsts, g.answers, ask, Mark, sizes)
+    else:
+        moved, g.places = locate.relocate_all(pdf, asked, g.places, g.firsts, ask, Mark)
     g.marks = moved[:n]
     g.right_lines = [replace(old, x0=m.x0, y0=m.y0, x1=m.x1, y1=m.y1) for old, m in zip(g.right_lines, moved[n:])]
-    if g.answers:
+    if g.answers and images is None:
         g.answers = locate.relocate_answers(pdf, g.answers, ask, Mark)
 
 
@@ -3517,7 +3528,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     g.right_lines = marks_to_page(g.right_lines, images)
     g.answers = marks_to_page(g.answers, images)
     if locate_ask is not None and not g.not_graded:
-        zoom_marks(pdf, g, locate_ask)
+        zoom_marks(pdf, g, locate_ask, images if ctx.sheet else None)
     scrub_graded(g, names or [])
     course_grade(g, ctx, copies)
     if copies and ctx.options["manual_review"] == "doubt" and not g.review:
@@ -3751,7 +3762,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
                      model: str | None = None, parallel: int = DEFAULT_PARALLEL, instructions: str = "",
                      send_solution: bool | None = None, on_progress: Callable[[str, str], None] | None = None,
                      stop: threading.Event | None = None, who: str | None = None,
-                     others: bool = False, whole: bool = False) -> GradeReport:
+                     others: bool = False, whole: bool = False, locate_ask: Ask | None = None) -> GradeReport:
     """בודק הגשות של מטלה. numbers=None: כל מה שעוד לא נבדק.
     others: לבדוק גם הגשות שבודק אחר לקח (בדיקה חוזרת של תור הבדיקה הידנית, review_queue). הן נשארות רשומות עליו;
     הציון החדש נכתב בקובץ שלי, ובמיזוג הוא גובר כי הוא האחרון.
@@ -3763,7 +3774,6 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
     stop = stop or threading.Event()
     model = model or default_model()
     via = ""  # נרשם ב-Grading notes: איך רצה הבדיקה, כדי שיהיה אפשר לראות באתר מה בדק כל עבודה
-    locate_ask = None
     if ask is None:
         ask = claude_ask()
         via = "api" if os.environ.get("ANTHROPIC_API_KEY") else "code"

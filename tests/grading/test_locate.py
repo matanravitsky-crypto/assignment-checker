@@ -164,3 +164,72 @@ def test_a_dragged_start_goes_with_its_box_and_gets_no_close_up_of_its_own():
     finally:
         L.relocate = old
     assert new[0].y0 == 300 and abs(new[1].y0 - (380 + 203)) < 1
+
+
+# ---------- calculus: every mark quotes what is written at its place (31.12) ----------
+def _quoted(part, y0, y1, anchor, page=1):
+    m = grading.Mark(page, 100, y0, 400, y1, "חסר: כלל", part)
+    m.anchor = anchor
+    return m
+
+
+def _finds(at):
+    """A zoom that finds each quoted line at its true height, whichever crop it is looked for in."""
+    def patched(pdf, marks, wide=False, only=None):
+        return [locate.Crop(j + 1, k, marks[k].page, (0, 0, 1000, 1000), b"", (1000, 1000))
+                for j, k in enumerate(k for k in range(len(marks)) if only is None or k in only)]
+
+    def ask(req):
+        boxes = []
+        for t in [b["text"] for b in req["messages"][0]["content"] if b["type"] == "text"][1:]:
+            i = int(t.split()[1])
+            q = next((q for q in at if f"«{q}»" in t), None)
+            boxes.append({"i": i, "found": q is not None, "x0": 100, "x1": 400, "read": q or "",
+                          "y0": at[q] if q else 0, "y1": at[q] + 30 if q else 0})
+        return json.dumps({"boxes": boxes})
+    return patched, ask
+
+
+def test_pages_whose_boxes_came_in_pixels_are_told_by_the_lines_that_were_found(monkeypatch):
+    # 0560: 341 on an image of 1568 pixels, and the line is at 219. No number passed 1000, so nothing converted them
+    at = {"f'(x)=1/(1+x)": 219, "f'(x)=2sin(x)cos(x)": 94}
+    patched, ask = _finds(at)
+    monkeypatch.setattr(locate, "crops", patched)
+    marks = [_quoted("98ז", 137, 180, "f'(x)=2sin(x)cos(x)"), _quoted("98י", 341, 409, "f'(x)=1/(1+x)"), _quoted("98י", 380, 420, "")]
+    places = [grading.Mark(1, 100, 145, 400, 190, "98ז"), grading.Mark(1, 100, 280, 400, 325, "98י")]
+    out, starts, ends = locate.relocate_sheet(b"", marks, places, ["", ""], [grading.Mark(1, 100, 345, 400, 400, "98י")],
+                                              ask, grading.Mark, {1: (1109, 1568)})
+    assert [round(m.y0) for m in out[:2]] == [94, 219]
+    assert round(out[2].y0) == round(380 / 1.568)           # nothing to find it by: at least in the right units
+    assert [round(p.y0) for p in starts] == [round(145 / 1.568), round(280 / 1.568)] and round(ends[0].y0) == round(345 / 1.568)
+    assert [m.part for m in out] == ["98ז", "98י", "98י"]
+
+
+def test_a_page_in_thousandths_is_left_in_thousandths(monkeypatch):
+    patched, ask = _finds({"f'(x)=1/(1+x)": 345})
+    monkeypatch.setattr(locate, "crops", patched)
+    out, starts, _ = locate.relocate_sheet(b"", [_quoted("98י", 341, 370, "f'(x)=1/(1+x)")], [grading.Mark(1, 100, 300, 400, 330, "98י")],
+                                           [""], [], ask, grading.Mark, {1: (1109, 1568)})
+    assert round(out[0].y0) == 345 and starts[0].y0 == 300
+
+
+def test_a_box_found_by_its_quote_is_not_sent_back_by_a_wrong_start(monkeypatch):
+    # 0295 98י: the close-up found f'(√x), and the rough start of 98י, further down, sent the box back onto another line
+    patched, ask = _finds({"f'(x)=1/(1+x)": 266})
+    monkeypatch.setattr(locate, "crops", patched)
+    marks = [_quoted("98י", 300, 340, "f'(x)=1/(1+x)")]
+    places = [grading.Mark(1, 100, 130, 400, 160, "98ז"), grading.Mark(1, 100, 290, 400, 320, "98י")]
+    out, _, _ = locate.relocate_sheet(b"", marks, places, ["", ""], [], ask, grading.Mark, {1: (1000, 1000)})
+    assert round(out[0].y0) == 266
+
+
+def test_an_answer_ends_where_the_next_part_starts():
+    ends = [grading.Mark(25, 420, 280, 860, 410, "135ג"), grading.Mark(27, 174, 307, 936, 464, "135ו")]
+    starts = [grading.Mark(22, 100, 48, 500, 159, "135ג"), grading.Mark(25, 100, 300, 900, 400, "135ו")]
+    assert [(a.y0, a.y1) for a in locate.clear_of_next(ends, starts)] == [(280, 300), (307, 464)]
+    ends = [grading.Mark(4, 230, 390, 740, 500, "109"), grading.Mark(4, 470, 920, 900, 1000, "112ב")]
+    starts = [grading.Mark(3, 730, 30, 990, 70, "109"), grading.Mark(4, 60, 355, 940, 445, "112ב")]
+    assert [(a.y0, a.y1) for a in locate.clear_of_next(ends, starts, {0})] == [(390, 500), (920, 1000)]   # it was read there
+    assert [(a.y0, a.y1) for a in locate.clear_of_next(ends, starts)] == [(325, 355), (920, 1000)]
+    beside = [grading.Mark(4, 60, 355, 200, 445, "109"), grading.Mark(4, 600, 100, 900, 200, "112ב")]
+    assert locate.clear_of_next([grading.Mark(4, 60, 700, 200, 750, "109")], beside)[0].y0 == 700   # another column

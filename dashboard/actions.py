@@ -752,9 +752,15 @@ def start_grading(root: Path, course: str, assignment: str, numbers: list[str] |
     """מתחיל לבדוק ברקע. זורק NoRubric אם למטלה אין מחוון, NoApiKey אם אין מפתח, ו-RuntimeError אם כבר רצה בדיקה."""
     global _job
     a = find_assignment(root, course, assignment)
-    grading.require_rubric(grading.load_context(a.dir, send_solution=False))
+    ctx = grading.load_context(a.dir, send_solution=False)
+    grading.require_rubric(ctx)
     if ask is None:
         ask = grading.claude_ask()
+        # with an ask of its own grade_assignment runs no zoom pass (locate.py). An assignment with a sheet of its own
+        # (calculus) needs it: its notes are drawn around the very line they speak of (31.12). The others stay as they were
+        zoom = grading.sheet_zoom(ctx)
+        if zoom is not None:
+            opts["locate_ask"] = zoom
     todo = grading.pending(a.dir) if numbers is None else [grading.number_key(n) for n in numbers]
     with _job_lock:
         if _job.running:
