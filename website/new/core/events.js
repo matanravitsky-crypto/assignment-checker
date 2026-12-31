@@ -3,6 +3,7 @@
 import { ICON } from "./icons.js";
 import { dirtyDrafts, poll, touched } from "./loading.js";
 import { menu, menuOpen } from "./nav.js";
+import { comeBack } from "./place.js";
 import { actOf, each, first, openFirst, route } from "./registry.js";
 import { render, watchPresses } from "./router.js";
 import { toast } from "./toast.js";
@@ -33,6 +34,7 @@ function onHash() {
   }
   const was = lastHash.replace(/^#/, "");
   lastHash = location.hash;
+  comeBack();
   each("moved", route(), was);
   render();
 }

@@ -31,7 +31,7 @@ export const periodsOf = (state) => {
 export const yearsOf = (state) => [...new Set(periodsOf(state).map((p) => p.year))].sort();  // the oldest first
 export const coursesIn = (state, period) => (period ? coursesOf(state).filter((c) => c.year === period.year && c.semester === period.semester) : []);
 export const slotOf = (a) => { const m = /^Assignment (\d+)(?: - |$)/.exec((a && a.folder) || ""); return m ? Number(m[1]) : null; };
-// courses for trying things out, by folder name: the site never opens on one by itself (they stay in the pickers).
+// courses for trying things out, by folder name: they do not decide in which semester the page opens.
 // The same list is in website/app.js (loadLocal)
 const TRIAL_COURSES = ["Shira and Matan"];
 // the assignment of the last pull, in whatever year and semester; else the first with works; else the first.
@@ -53,8 +53,23 @@ export function viewPeriod(state, sel) {
   const withCourses = ps.filter((p) => coursesIn(state, p).length);
   return (withCourses.length ? withCourses : ps).slice().sort((a, b) => periodKey(b).localeCompare(periodKey(a)))[0] || null;
 }
-// the selection after a load: what is chosen and still there stays; nothing chosen (the first load) = the last pull;
-// while picking, only what is gone is dropped (no default under the person's hands)
+// no course is open: the year and semester shown stay, and the person picks
+export function noCourse(state, sel) {
+  const p = viewPeriod(state, sel) || {};
+  return { ...sel, year: p.year || null, semester: p.semester || null, courseId: null, assignmentId: null, picking: true, memory: null };
+}
+// what is open, by its folders (the ids move when a course is added), and the selection that opens it again
+export function placeOf(state, sel) {
+  const c = coursesOf(state || {}).find((x) => x.id === sel.courseId), a = c && c.assignments.find((x) => x.id === sel.assignmentId);
+  return c ? { course: c.folder, assignment: a ? a.folder : null } : null;
+}
+export function openPlace(state, sel, place) {
+  const c = coursesOf(state || {}).find((x) => x.folder === place.course), a = c && c.assignments.find((x) => x.folder === place.assignment);
+  if (a) return chooseAssignment(state, sel, a.id);
+  return c ? { ...chooseCourse(state, sel, c.id), assignmentId: null, picking: true } : sel;
+}
+// the selection after a load: what is chosen and still there stays, and only what is gone is dropped. Nothing chosen
+// (the first load) = no course is open, in the year and semester of the last pull
 export function settle(state, sel) {
   const cs = coursesOf(state || {}), all = (state && state.assignments) || [];
   const has = (id) => all.find((a) => a.id === id) || null;
@@ -64,12 +79,11 @@ export function settle(state, sel) {
     const a = has(sel.assignmentId);
     return { ...sel, courseId, assignmentId: a && a.courseId === courseId ? a.id : null };
   }
-  let a = has(sel.assignmentId);
-  if (!a && cs.some((c) => c.id === sel.courseId)) a = currentOf(cs.find((c) => c.id === sel.courseId).assignments);
-  if (!a && !cs.some((c) => c.id === sel.courseId)) a = lastPulled(state);
+  const c = cs.find((x) => x.id === sel.courseId), a = has(sel.assignmentId) || (c && currentOf(c.assignments));
   if (a) return { ...sel, courseId: a.courseId, assignmentId: a.id };
-  const courseId = cs.some((c) => c.id === sel.courseId) ? sel.courseId : cs[cs.length - 1].id;
-  return { ...sel, courseId, assignmentId: null, picking: true };  // a course with no assignment at all: pick one later
+  if (c) return { ...sel, assignmentId: null, picking: true };  // a course with no assignment at all: pick one later
+  const last = cs.find((x) => x.id === (lastPulled(state) || {}).courseId);
+  return noCourse(state, last && !sel.year ? { ...sel, year: last.year, semester: last.semester } : sel);
 }
 // a course from the picker or its card: the assignment it is "at" (currentOf), else wait for a pick
 export function chooseCourse(state, sel, courseId) {

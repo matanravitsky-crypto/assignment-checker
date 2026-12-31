@@ -5,9 +5,10 @@ import { lgBox, lgBtn } from "../core/help.js";
 import { $, esc, plural } from "../core/html.js";
 import { ICON } from "../core/icons.js";
 import { sawChanges } from "../core/loading.js";
+import { pickDefaults } from "../core/place.js";
 import { each } from "../core/registry.js";
 import { render } from "../core/router.js";
-import { pickDefaults, S } from "../core/state.js";
+import { S } from "../core/state.js";
 import { loadIntegrity } from "../parts/integrity.js";
 
 function renderSync() {

@@ -5,7 +5,7 @@ export {
   countsOf, pointsOnly, POINTS_ONLY, stageOf, finished, pulledOf, currentOf, needsPerson, flagged,
 } from "./assignments.js";
 export {
-  courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, settle,
+  courseName, coursesOf, SEMESTERS, SEM_TITLE, periodsOf, yearsOf, coursesIn, slotOf, lastPulled, viewPeriod, noCourse, placeOf, openPlace, settle,
   chooseCourse, chooseAssignment, goToPeriod, pickers, periodTitle, chooseLine,
 } from "./courses.js";
 export { FEMALE, greeting, ROLE_NAMES, roleName, firstName, hello } from "./people.js";

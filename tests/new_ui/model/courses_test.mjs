@@ -28,6 +28,7 @@ const SEM = {
   ],
 };
 const NONE = { courseId: null, assignmentId: null, year: null, semester: null, picking: false, memory: null };
+const LA = { ...NONE, year: "2026-2027", semester: "A", courseId: "c2", assignmentId: "c2a1" };   // a course and an assignment the person chose
 
 test("courseName: the last part of a course id, as paths.course_name", () => {
   assert.strictEqual(NM.courseName("2026-2027/A/Linear Algebra"), "Linear Algebra");
@@ -50,10 +51,10 @@ test("periods and years: every period of the folder, years oldest first; without
   assert.deepStrictEqual(NM.coursesIn(SEM, { year: "2026-2027", semester: "A" }).map((c) => c.id), ["c1", "c2"]);
   assert.deepStrictEqual(NM.coursesIn(SEM, { year: "2026-2027", semester: "B" }), []);
 });
-test("the first load opens on the assignment of the last pull, in whatever semester", () => {
+test("the first load opens no course, in the semester of the last pull", () => {
   assert.strictEqual(NM.lastPulled(SEM).id, "c2a1");
   const sel = NM.settle(SEM, NONE);
-  assert.deepStrictEqual([sel.courseId, sel.assignmentId, sel.picking], ["c2", "c2a1", false]);
+  assert.deepStrictEqual([sel.courseId, sel.assignmentId, sel.picking], [null, null, true]);
   assert.deepStrictEqual(NM.viewPeriod(SEM, sel), { year: "2026-2027", semester: "A" });
   // the earlier semester pulled last: it opens there
   const later = { ...SEM, assignments: SEM.assignments.map((a) => (a.id === "c0a0" ? { ...a, pulledAt: "2026-12-20T09:00" } : a)) };
@@ -64,12 +65,33 @@ test("the first load opens on the assignment of the last pull, in whatever semes
   assert.strictEqual(NM.lastPulled({ courses: [], assignments: [] }), null);
   assert.deepStrictEqual(NM.settle({ courses: [], assignments: [] }, NONE), { ...NONE });
 });
+test("no course is open after noCourse: the period stays, and another period does not bring the course back", () => {
+  const out = NM.noCourse(SEM, LA);
+  assert.deepStrictEqual(out, { ...NONE, year: "2026-2027", semester: "A", picking: true });
+  assert.deepStrictEqual(NM.settle(SEM, out), out);                                              // also after the next load
+  assert.strictEqual(NM.goToPeriod(SEM, out, "2025-2026", "B").courseId, null);
+  assert.strictEqual(NM.chooseLine(SEM, out)[0], "יש לבחור קורס");
+  assert.deepStrictEqual(NM.noCourse({}, NONE), { ...NONE, picking: true });
+});
+test("placeOf and openPlace: what was open opens again by its folders, also when the ids moved", () => {
+  const place = NM.placeOf(SEM, LA);
+  assert.deepStrictEqual(place, { course: "2026-2027/A/Linear Algebra", assignment: "Assignment 1 - Vectors" });
+  const moved = { ...SEM, courses: SEM.courses.map((c) => ({ ...c, id: `n${c.id}` })), assignments: SEM.assignments.map((a) => ({ ...a, id: `n${a.id}`, courseId: `n${a.courseId}` })) };
+  assert.deepStrictEqual(NM.openPlace(moved, NONE, place), { ...LA, courseId: "nc2", assignmentId: "nc2a1" });
+  // a course with no assignment chosen, and what is not here any more
+  const dm = NM.chooseCourse(SEM, NONE, "c1");
+  assert.deepStrictEqual(NM.openPlace(SEM, NONE, NM.placeOf(SEM, dm)), dm);
+  assert.strictEqual(NM.openPlace(SEM, NONE, { course: "2026-2027/A/Linear Algebra", assignment: "Assignment 9" }).assignmentId, null);
+  assert.strictEqual(NM.openPlace(SEM, NONE, { course: "2024-2025/A/x", assignment: null }), NONE);
+  assert.strictEqual(NM.placeOf(SEM, NONE), null);
+});
 test("the first load skips a trial course, also when it was pulled last", () => {
-  const trial = { id: "c3", name: "שירה ומתן", folder: "2026-2027/A/Shira and Matan", year: "2026-2027", semester: "A" };
+  const trial = { id: "c3", name: "שירה ומתן", folder: "2026-2027/C/Shira and Matan", year: "2026-2027", semester: "C" };
   const work = { id: "c3a1", courseId: "c3", folder: "Assignment 1", title: "עותק לניסיון", pulledAt: "2026-12-30T21:01", subs: [sub("0001", "pulled")] };
   const both = { ...SEM, courses: [...SEM.courses, trial], assignments: [...SEM.assignments, work] };
-  assert.strictEqual(NM.settle(both, NONE).assignmentId, "c2a1");
-  // chosen by hand it stays, and with no other course it opens
+  assert.strictEqual(NM.lastPulled(both).id, "c2a1");
+  assert.strictEqual(NM.settle(both, NONE).semester, "A");
+  // chosen by hand it stays, and with no other course it is the one
   assert.strictEqual(NM.settle(both, { ...NONE, courseId: "c3", assignmentId: "c3a1" }).assignmentId, "c3a1");
   assert.strictEqual(NM.lastPulled({ courses: [trial], assignments: [work] }).id, "c3a1");
   // the current site skips the same courses
@@ -79,10 +101,11 @@ test("the first load skips a trial course, also when it was pulled last", () => 
 test("settle keeps what is chosen, and while picking chooses nothing", () => {
   const chosen = { ...NONE, courseId: "c0", assignmentId: "c0a0" };
   assert.deepStrictEqual(NM.settle(SEM, chosen), chosen);
-  // gone (renamed on another computer): the course's current assignment, else the last pull
+  // gone (renamed on another computer): the course's current assignment; the course itself gone: none, in the same semester
   const gone = NM.settle(SEM, { ...NONE, courseId: "c2", assignmentId: "c9a9" });
   assert.deepStrictEqual([gone.courseId, gone.assignmentId], ["c2", "c2a1"]);
-  assert.strictEqual(NM.settle(SEM, { ...NONE, courseId: "c9", assignmentId: "c9a9" }).assignmentId, "c2a1");
+  assert.deepStrictEqual(NM.settle(SEM, { ...NONE, year: "2025-2026", semester: "B", courseId: "c9", assignmentId: "c9a9" }),
+    { ...NONE, year: "2025-2026", semester: "B", picking: true });
   const waiting = { ...NONE, year: "2026-2027", semester: "B", picking: true };
   assert.deepStrictEqual(NM.settle(SEM, waiting), waiting);
   assert.deepStrictEqual(NM.settle(SEM, { ...waiting, courseId: "c9" }), waiting);
@@ -125,14 +148,15 @@ test("goToPeriod: the same course and assignment number there, else \u05d9\u05e9
   assert.strictEqual(NM.slotOf({ folder: "Assignment 12x" }), null);
 });
 test("pickers: years oldest first, always A/B/C, and \u05d9\u05e9 \u05dc\u05d1\u05d7\u05d5\u05e8\u2026 for what is not in the period", () => {
-  const open = NM.pickers(SEM, NM.settle(SEM, NONE));
+  const open = NM.pickers(SEM, LA);
   assert.deepStrictEqual(labels(open.year), ["2025-2026", "*2026-2027"]);
   assert.deepStrictEqual(labels(open.semester), ["*סמסטר א׳", "סמסטר ב׳", "סמסטר קיץ"]);
   assert.deepStrictEqual(open.semester.options.map((o) => o.value), ["A", "B", "C"]);
   assert.deepStrictEqual(labels(open.course), ["מתמטיקה בדידה", "*אלגברה לינארית"]);
   assert.deepStrictEqual(labels(open.assignment), ["הגשה 0 - קבוצות", "*הגשה 1 - וקטורים", "הגשה 2 (עוד לא נמשכה)"]);
   assert.deepStrictEqual([open.year.disabled, open.semester.disabled, open.course.disabled, open.assignment.disabled], [false, false, false, false]);
-  const sel1 = NM.goToPeriod(SEM, NM.settle(SEM, NONE), "2025-2026", "B");
+  assert.deepStrictEqual(labels(NM.pickers(SEM, NM.settle(SEM, NONE)).course), ["*?יש לבחור קורס…", "מתמטיקה בדידה", "אלגברה לינארית"]);  // the first load
+  const sel1 = NM.goToPeriod(SEM, LA, "2025-2026", "B");
   const p1 = NM.pickers(SEM, sel1);
   assert.deepStrictEqual(labels(p1.course), ["*אלגברה לינארית"]);
   assert.deepStrictEqual(labels(p1.assignment), ["*?יש לבחור מטלה…", "הגשה 0 - קבוצות"]);

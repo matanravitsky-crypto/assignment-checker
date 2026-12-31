@@ -2,9 +2,10 @@
 import * as NM from "../model/index.js";
 import { $ } from "./html.js";
 import { menu, renderNav, renderPickers } from "./nav.js";
+import { pickDefaults } from "./place.js";
 import { each, first, route, viewOf } from "./registry.js";
 import { guard } from "./session.js";
-import { pickDefaults, S } from "./state.js";
+import { S } from "./state.js";
 
 let lastView = "";
 // a redraw that a timer asks for (a job's progress): never between the press and the release of a click, which the new

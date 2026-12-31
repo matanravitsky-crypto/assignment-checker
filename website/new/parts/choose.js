@@ -64,10 +64,16 @@ export function courseTable(c, list) {
 }
 
 export const hooks = {
-  click(t) {
-    // a course card: the selection moves, and the card's own link goes to the course's page
+  click(t, e) {
+    // a course card opens the course on its page (with ctrl it is the browser's link, to another tab)
     const card = t.closest("[data-course]");
-    if (card) { setSel(NM.chooseCourse(S.state, sel(), card.dataset.course)); S.work = null; }
+    if (card && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.preventDefault();
+      setSel(NM.chooseCourse(S.state, sel(), card.dataset.course));
+      S.work = null;
+      if (route() === "course") render(); else location.hash = "#course";
+      return true;
+    }
     // a row of a course's assignments goes to the assignment's board; on the board itself (chooseView) the address is already #home
     const row = t.closest("[data-asg]");
     if (!row) return false;
