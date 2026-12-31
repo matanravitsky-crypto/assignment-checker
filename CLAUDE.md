@@ -149,7 +149,8 @@ from the ZIP. Commands take the assignment's Moodle id; `paths.find_assignment` 
 
 **Years and semesters** (Ariel, 2026-12-21; the data folder moved to `2026-2027/A` that day, by hand, checked file by
 file against a backup). The site has two pickers, year and semester (years oldest first, the semester picker always
-lists A/B/C) and opens on the assignment of the LAST PULL; a course or assignment missing in the chosen period shows
+lists A/B/C) and opens on the assignment of the LAST PULL, skipping trial courses (`TRIAL_COURSES` in `website/app.js` and
+`website/new/model/courses.js`: "Shira and Matan"); a course or assignment missing in the chosen period shows
 "יש לבחור…". No settings file and no "active semester". There is **no compatibility with the old layout**: a data
 folder with `<course>/<assignment>` at its root shows nothing (`paths.assignment_dirs` looks only in
 `<year>/<semester>`), so a data folder that is a separate copy, not the synced one, is empty to it (see below). The
