@@ -451,16 +451,24 @@ def unread(g: "Graded", i: int) -> bool:
         "אינו קריא ברמה" in (g.comments[i] if i < len(g.comments) else "")
 
 
+def known_form(g: "Graded") -> bool:
+    """Not graded because of how it was handed in: one long page, or everything in tiny writing. The rubric decides it alone
+    (R.5: 100), so no person has to look (the graders, 31.12.2026)."""
+    why = g.not_graded or ""
+    return "דף אחד ארוך" in why or why in (_options.NOT_GRADED_ONE_PAGE, _options.NOT_GRADED_TOO_SMALL)
+
+
 def ask_person(g: "Graded", ctx: "Context") -> None:
     """The cases of this course that always go to a person, with what the grader asked itself: a recommendation of 0, a work
-    that was not read and still gets 100, and a section nobody could read (rubric 1.2, part ג)."""
+    whose scan or writing could not be read and still gets 100 (not known_form), and a section nobody could read (rubric 1.2,
+    part ג)."""
     why = []
     said = recommendation(g)
     if said.startswith("המלצה: 0"):
         why.append("ההמלצה לציון היא 0. כדאי שאדם יאשר אותה.")
-    elif g.not_graded:
+    elif g.not_graded and not known_form(g):
         why.append("העבודה לא נקראה ומקבלת המלצה 100. כדאי שאדם יבדוק אם אפשר לקרוא אותה.")
-    else:
+    elif not g.not_graded:
         bad = [q.label for i, q in enumerate(ctx.questions) if unread(g, i)]
         if bad:
             why.append(f"סעיף שלא ניתן לקרוא: {', '.join(bad)}.")

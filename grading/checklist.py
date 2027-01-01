@@ -45,6 +45,16 @@ def _both_quoted(line: str) -> bool:
     said = {k: re.sub(r"[A-Za-z]\s*['′’]\s*\(x\)\s*=", "", v) for k, v in said.items()}   # "f'(x)=" is what every line opens with
     return len(said) == 2 and all(not _NOT_SAID.match(v) and _RULE[k].search(v) for k, v in said.items())
 
+
+def _named(line: str) -> bool:
+    """Whether a "no" in BOTH that was asked twice still quotes words of the page for each rule, in a wording _RULE does not
+    know. 14 of the 15 works a person opened over this had both rules written (1.1.2027). "אין", the computation alone (no
+    words) or "תזכורת" still goes to a person."""
+    said = [re.split(r"[;|]", line.split(name + ":", 1)[1])[0] for name in _RULE if name + ":" in line]
+    return len(said) == 2 and all(not _NOT_SAID.match(v) and re.search(r"[א-ת]{3}", v)
+                                  and ("תזכורת" not in v or "לא תזכורת" in v) for v in said)
+
+
 RULES = """
 
 צ'קליסט הסיום (checklist), השדה הראשון בתשובה. ממלאים אותו לפני שכותבים את הסימונים, ואי אפשר לסיים בלעדיו:
@@ -223,7 +233,10 @@ def ask_person(g, raw: str, ctx, pdf: bytes = b"") -> None:
         gone = ", ".join(q.label for q, there in zip(ctx.questions, g.submitted) if not there)
         g.review = " ".join(filter(None, [g.review, f"סעיפים שלא נמצאו: {gone}. בעמודים {', '.join(map(str, pages))} יש כתב בלי שום סימון, וכדאי לבדוק אם הם שם."]))
         g.review_kind = g.review_kind or "missing"
-    found = tuple([k for k in part if not k.startswith("בדיקה.")] for part in gaps(raw, ctx))   # those only help to see
+    skipped, bare = gaps(raw, ctx)
+    line = {str(x).split("|")[0].strip(): str(x) for x in json.loads(raw).get("checklist") or []} if skipped else {}
+    skipped = [k for k in skipped if not (k in BOTH and _named(line.get(k, "")))]
+    found = tuple([k for k in part if not k.startswith("בדיקה.")] for part in (skipped, bare))   # those only help to see
     if any(found) and not g.not_graded:
         g.review = " ".join(filter(None, [g.review, REVIEW.format(gaps=_text(*found).replace("\n", " "))]))
         g.review_kind = g.review_kind or "other"

@@ -1,6 +1,7 @@
 """An assignment with instructions of its own (grading/calculus_rules.py, calculus.py: Calculus 1, assignment 7), and that no
 other assignment is touched by it."""
 import json
+import pathlib
 
 import pymupdf
 import pytest
@@ -128,6 +129,19 @@ def test_a_work_that_was_not_graded_has_no_signs(ctx):
     assert g.not_graded == calculus.PRINTED and g.answers == [] and calculus.recommendation(g).startswith("המלצה: 0")
     calculus.ask_person(g, ctx)
     assert g.review
+
+
+def test_only_a_work_nobody_could_read_goes_to_a_person_not_its_form(ctx):
+    """One long page, one page, tiny writing: the rubric decides alone (100, not graded). A poor scan: a person looks."""
+    from grading import options
+    for why, asks in ((options.NOT_GRADED_LONG_PAGE, False), (options.NOT_GRADED_ONE_PAGE, False), (options.NOT_GRADED_TOO_SMALL, False),
+                      (options.NOT_GRADED_QUALITY, True), (options.NOT_GRADED_ILLEGIBLE, True)):
+        g = grade.parse_answer(json.dumps(answer()), ctx, 1)
+        g.review, g.review_kind = "", ""
+        grade.set_not_graded(g, ctx, why)
+        calculus.ask_person(g, ctx)
+        assert bool(g.review) is asks, why
+        assert calculus.recommendation(g).startswith("המלצה: 100"), why
 
 
 def test_boxes_in_pixels_come_back_in_thousandths():
@@ -387,3 +401,17 @@ def test_a_written_page_with_no_mark_is_looked_at_when_a_section_was_not_found()
     assert checklist.unmarked_pages(g, pdf) == []
     g.marks, g.submitted = [], [True, True]
     assert checklist.unmarked_pages(g, pdf) == []
+
+
+def test_a_rule_named_in_other_words_is_taken_after_the_second_look():
+    """98טו.8 / 98כ.8: words of the page for both rules are enough; nothing, a computation or "a reminder" are not."""
+    for line, ok in (("98טו.8|לא|שרשרת: גזירה פנימית; מכפלה: כופלים נגזרות", True), ("98טו.8|לא|שרשרת: אין; מכפלה: כלל המכפלה", False),
+                     ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: כלל המכפלה", False), ("98כ.8|לא|שרשרת: תזכורת; מכפלה: כלל המכפלה", False),
+                     ("98כ.8|לא|", False)):
+        assert checklist._named(line) is ok, line
+
+
+def test_the_rules_tell_a_deleted_factor_from_a_product_that_was_not_written():
+    """Motke, 1.1.2027: each limit computed alone and only the product missing is a ✓ with a note; a deleted factor stays ✗."""
+    text = pathlib.Path(calculus_rules.__file__).read_text(encoding="utf-8")
+    assert "135ו.13" in text and "135ג.10" in text and "היא תמיד 0, גם כשהתוצאה נכונה" not in text
