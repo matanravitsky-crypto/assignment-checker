@@ -3296,6 +3296,7 @@ def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[
         except (RuntimeError, ValueError):  # קובץ פגום
             skipped.append(f.name)
     if out.page_count:
+        strokes.end_open_paths(out)  # before anything of ours is drawn after the page's own commands
         out = split_tall(out)
     data = out.tobytes(garbage=3, deflate=True) if out.page_count else b""
     out.close()
