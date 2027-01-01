@@ -3,6 +3,7 @@ OneDrive itself keeps that folder in sync on this computer (dashboard/onedrive_c
 from __future__ import annotations
 
 import csv
+import ctypes
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ import sys
 import pytest
 
 from dashboard import actions, folder_view, onedrive_check
-from dashboard.onedrive_check import needs_signin as real_needs_signin, status as real_status
+from dashboard.onedrive_check import needs_signin as real_needs_signin, start as real_start, status as real_status
 from moodle import paths
 
 from tests.dashboard.helpers import COURSE, HDR, HW, NAMES, call, hw, write_key
@@ -86,8 +87,11 @@ def test_refresh_says_how_to_reconnect_when_the_folder_cannot_be_read(root, serv
 # ---------- onedrive_check.status ----------
 
 class FakeCloud:
-    def __init__(self, synced=True, not_uploaded=()):
-        self._synced, self.not_uploaded = synced, set(not_uploaded)
+    def __init__(self, synced=True, not_uploaded=(), connected=True):
+        self._synced, self.not_uploaded, self._connected = synced, set(not_uploaded), connected
+
+    def connected(self, folder):
+        return self._connected
 
     def synced(self, folder):
         return self._synced
@@ -119,8 +123,44 @@ def test_status_starts_onedrive_when_it_is_not_running(root, monkeypatch):
 def test_status_of_a_local_copy_checks_nothing_else(root, monkeypatch):
     monkeypatch.setattr(onedrive_check, "_cloud_files", lambda: FakeCloud(synced=False))
     monkeypatch.setattr(onedrive_check, "running", lambda: pytest.fail("a local copy has nothing to do with OneDrive"))
-    assert real_status(root, dirs(root)) == {"synced": False, "running": None, "started": False, "signin": None,
-                                             "pending": None, "pendingFiles": []}
+    assert real_status(root, dirs(root)) == {"synced": False, "connected": None, "running": None, "started": False,
+                                             "signin": None, "pending": None, "pendingFiles": []}
+
+
+@pytest.mark.parametrize("link", [True, False, None])
+def test_a_running_onedrive_that_did_not_connect_the_folder_is_said(root, server, monkeypatch, link):
+    """2026-12-31: OneDrive.exe ran (the personal one too), the folder was disconnected, and the site said all is well."""
+    monkeypatch.setattr(onedrive_check, "_cloud_files", lambda: FakeCloud(connected=link))
+    assert real_status(root, dirs(root))["connected"] is link
+    assert call(server, "GET", "/api/changes")[1]["oneDriveConnected"] is link  # with no click on "sync"
+
+
+@pytest.mark.parametrize("provider, expected", [(0x0, False), (0x1, True), (0x8, True), (0x10, True), (0x20, True),
+                                                (0x40, False), (0xC0000001, False), (0xC0000002, False)])
+def test_connected_reads_the_provider_status_windows_keeps(provider, expected):
+    cloud = onedrive_check._CloudFiles.__new__(onedrive_check._CloudFiles)
+    cloud.buf, cloud.n = ctypes.create_string_buffer(64), ctypes.c_ulong()
+
+    class Dll:
+        hr = 0
+
+        def CfGetSyncRootInfoByPath(self, path, kind, buf, size, n):
+            assert kind == 2
+            buf[0:4] = provider.to_bytes(4, "little")
+            return self.hr
+    cloud.cf = Dll()
+    assert cloud.connected("x") is expected
+    Dll.hr = -2147024496  # not a OneDrive folder
+    assert cloud.connected("x") is None
+
+
+def test_onedrive_is_not_started_as_a_child_of_the_server(monkeypatch, tmp_path):
+    """Stopping the server with everything it started (taskkill /T) closed OneDrive in the middle of a sync."""
+    seen, exe = [], tmp_path / "OneDrive.exe"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(onedrive_check, "exe", lambda: exe)
+    monkeypatch.setattr(onedrive_check.subprocess, "Popen", lambda args, **kw: seen.append(args))
+    assert real_start() is True and seen == [["explorer.exe", str(exe)]]
 
 
 @pytest.mark.parametrize("out, code, expected", [

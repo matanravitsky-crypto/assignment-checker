@@ -4524,6 +4524,7 @@
     const out = [];
     if (od.synced === false) out.push({ warn: true, text: "התיקייה במחשב הזה היא עותק מקומי ולא תיקייה של OneDrive: מה שאחרים בצוות עושים לא מגיע אליה לבד." });
     if (od.signin) out.push({ warn: true, text: "OneDrive לא מצליח להתחבר לאוניברסיטה (צריך אימות דו-שלבי), ולכן לא מביא את מה שהשתנה בענן. מפעילים את הקיצור \"חיבור OneDrive BGU\" בשולחן העבודה, מתחברים ומאשרים בטלפון, ולוחצים שוב על סנכרון." });
+    if (od.connected === false && !od.signin && !od.started) out.push({ warn: true, text: "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה: מה שהצוות עושה לא מגיע לכאן, ומה שנעשה כאן לא עולה, אז המספרים במסך עלולים להיות ישנים. לא מתחילים בדיקה ולא מעלים למודל עד שהחיבור חוזר. אם פתוחה במסך הודעה של OneDrive, סוגרים אותה; אם זה לא עוזר, מפעילים מחדש את OneDrive." });
     if (od.started) out.push({ warn: true, text: "OneDrive לא רץ במחשב, אז הפעלתי אותו. עד שיביא את מה שהשתנה בענן יכולות לעבור כמה דקות: כדאי ללחוץ שוב על סנכרון בעוד דקה." });
     else if (od.running === false) out.push({ warn: true, text: "OneDrive לא רץ במחשב ולא הצלחתי להפעיל אותו. מפעילים אותו מתפריט התחל ולוחצים שוב על סנכרון." });
     if (od.pending) out.push({ warn: true, text: `${plural(od.pending, "קובץ אחד מהמחשב הזה עוד לא עלה", "קבצים מהמחשב הזה עוד לא עלו")} ל-OneDrive (למשל ${od.pendingFiles?.[0] || ""}). שאר הצוות יראה אותם כשיעלו, בדרך כלל תוך דקה.` });
@@ -4624,6 +4625,7 @@
       const lines = hadRoot ? syncChanges(before, stageCounts()) : [];
       const notes = oneDriveNotes(rep.onedrive);
       const title = !hadRoot ? "המערכת מחוברת לתיקיית OneDrive"
+        : rep.onedrive?.connected === false ? "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה"
         : lines.length ? `${plural(lines.length, "מטלה אחת התעדכנה", "מטלות התעדכנו")} מתיקיית OneDrive`
         : "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive";
       showSyncPop(title, lines, notes, notes.some((n) => n.warn));

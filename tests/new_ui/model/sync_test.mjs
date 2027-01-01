@@ -50,4 +50,19 @@ test("syncLines: the OneDrive line says what oneDriveNotes of website/app.js say
   assert.strictEqual(NM.syncWarn({ onedrive: { ...ODRUN, synced: true, pending: 0 } }), false);
 });
 
+test("not connected: the old numbers are never called up to date, and every page says so by itself", () => {
+  const rep = { onedrive: { ...ODRUN, synced: true, connected: false, pending: 0 } };
+  const [line] = NM.syncLines(prevState, prevState, rep);
+  assert.ok(line.includes("עלולים להיות ישנים") && !line.includes("רצה ומחוברת"));
+  assert.strictEqual(NM.syncWarn(rep), true);
+  assert.ok(NM.syncTitle(0, rep).includes("לא מחובר") && NM.syncTitle(3, rep).includes("לא מחובר"));
+  assert.strictEqual(NM.syncTitle(0, { onedrive: { connected: true } }), "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive");
+  assert.strictEqual(NM.syncTitle(1, {}), "מטלה אחת התעדכנה מתיקיית OneDrive");
+  assert.strictEqual(NM.offlineBox(false).warn, true);
+  assert.strictEqual(NM.offlineBox(true), null);
+  assert.strictEqual(NM.offlineBox(null), null);   // a Mac, or a system from before this: not known is not a warning
+  // a sign-in that is needed is the reason, and is said alone
+  assert.ok(!NM.syncLines(prevState, prevState, { onedrive: { ...rep.onedrive, signin: true } })[0].includes("מפעילים מחדש"));
+});
+
 await run();

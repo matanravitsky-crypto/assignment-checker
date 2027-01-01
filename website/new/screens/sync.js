@@ -2,7 +2,7 @@
 import * as NM from "../model/index.js";
 import { NA } from "../api.js";
 import { lgBox, lgBtn } from "../core/help.js";
-import { $, esc, plural } from "../core/html.js";
+import { $, esc } from "../core/html.js";
 import { ICON } from "../core/icons.js";
 import { sawChanges } from "../core/loading.js";
 import { pickDefaults } from "../core/place.js";
@@ -12,13 +12,13 @@ import { S } from "../core/state.js";
 import { loadIntegrity } from "../parts/integrity.js";
 
 function renderSync() {
-  const b = $("#sync-btn"), box = $("#sync-box"), x = S.sync.box;
+  const b = $("#sync-btn"), box = $("#sync-box"), x = S.sync.box || NM.offlineBox(S.oneDrive);
   b.disabled = S.sync.busy;
   b.classList.toggle("busy", S.sync.busy);
   $("span", b).textContent = S.sync.busy ? "מסנכרן…" : "סנכרון";
   box.hidden = !x;
   box.innerHTML = !x ? "" : `<div class="sync-box ${x.warn ? "warn" : ""}" role="status"><div class="sb-head">${x.warn ? ICON.warn : ICON.check}<b>${esc(x.title)}</b>${lgBtn("sync")}
-      <button type="button" class="btn ghost small" data-act="sync-close" aria-label="סגור">${ICON.close}</button></div>
+      ${S.sync.box ? `<button type="button" class="btn ghost small" data-act="sync-close" aria-label="סגור">${ICON.close}</button>` : ""}</div>
     ${lgBox("sync")}<ul>${x.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`;
 }
 
@@ -37,7 +37,8 @@ async function syncGo() {
     sawChanges(rep.sig);
     const lines = NM.syncLines(held, S.state, rep), changed = lines.length - 1;
     S.sync.box = { warn: NM.syncWarn(rep), lines,
-      title: changed > 0 ? `${plural(changed, "מטלה אחת התעדכנה", "מטלות התעדכנו")} מתיקיית OneDrive` : "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive" };
+      title: NM.syncTitle(changed, rep) };
+    if (rep.onedrive && rep.onedrive.connected !== undefined) S.oneDrive = rep.onedrive.connected;
     loadIntegrity();
   } catch (e) {
     const old = e.status === 404;
