@@ -89,3 +89,11 @@ def test_tasks_move_with_a_new_name(a):
     claims.rename_tasks(a, "matan", "מתן")
     assert claims.task_owners(a)["1:return"]["who"] == "מתן"
     assert not (a / paths.TASKS / "matan.json").exists()
+
+
+def test_one_person_under_two_names():
+    """Signed in as "אורי (אוניברסיטה)", with the task registered to "אורי": the same person, not somebody else."""
+    assert claims.same_person("אורי", "אורי (אוניברסיטה)") and claims.same_person("אורי (אוניברסיטה)", "אורי")
+    assert claims.same_person("מתן", "מתן")
+    assert not claims.same_person("אורי (א)", "אורי (ב)")
+    assert not claims.same_person("אורי", "אוריה") and not claims.same_person("", "(x)")

@@ -948,6 +948,12 @@ def set_task(root: Path, course: str, assignment: str, stage: str, take: bool) -
     return {"stage": stage, "owner": owner}
 
 
+def _mine_by_name(owner: dict | None) -> dict | None:
+    """משימה שרשומה על אותו אדם בשם אחר ("אורי" / "אורי (אוניברסיטה)") היא שלי: בלי זה הכפתור ננעל לבעליו
+    (חדו"א 1 הגשה 7, 2027-01-01)."""
+    return {**owner, "who": claims.me()} if owner and claims.same_person(owner["who"], claims.me()) else owner
+
+
 def _take_task_if_free(course_dir: Path, assignment: str, stage: str) -> None:
     """מי שמושך או מעלה בלי שמישהו לקח את המשימה נרשם עליה, כדי שהצוות יראה מי עושה אותה."""
     key = claims.task_key(assignment, stage)
@@ -2605,7 +2611,7 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
             settings = hashlib.sha1()  # הגדרות הקורס (website/new/): שמירה שלהן משנה את coursePolicy של כל המטלות מיד
             _scan(settings, course_dir / paths.COURSE_SETTINGS)
             for ai, a in enumerate(folder_view.assignments(course_dir)):  # רק מטלות שיש להן תיקייה: מספרן משתנה מקורס לקורס
-                owners = {st: tasks.get(claims.task_key(a.dir.name, st)) for st in claims.STAGES}
+                owners = {st: _mine_by_name(tasks.get(claims.task_key(a.dir.name, st))) for st in claims.STAGES}
                 grading_now = job[2] if job and job[:2] == (paths.course_id(course_dir), a.dir.name) else set()
                 where = str(a.dir)
                 seen.add(where)
