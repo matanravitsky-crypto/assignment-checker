@@ -247,9 +247,11 @@ class Handler(SimpleHTTPRequestHandler):
                                "checking": st is None and via is None, "version": updater.version(),
                                "access": bool(root and access.enabled(root)),
                                # האתר: "משוך" ו"העלה למודל" נותנים סקריפט להדבקה, Claude לא פותח את מודל
-                               "pullByScript": True, "uploadByScript": True, "moodleOrigin": MOODLE_ORIGIN,
+                               "pullByScript": True, "uploadByScript": True, "uploadWindow": True, "moodleOrigin": MOODLE_ORIGIN,
                                # הממשק החדש (website/new/): האתר מראה את הקישור אליו רק כשהשרת הזה כבר מכיר את /api/new/
                                "newSite": True})
+        if url.path == "/api/upload/preparing":
+            return self._json(permissions.job(self._person, actions.prepare_status()))
         if url.path == "/api/upload":
             return self._json(permissions.job(self._person, actions.send_status()))
         if url.path == "/api/grades":
@@ -511,7 +513,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             return self._json({"ok": driver.result(body)})
         if url.path == SCRIPT_PREFIX + "next":
-            return self._json(driver.next())
+            return self._json(driver.next(parse_qs(url.query).get("run", [""])[0]))
         if url.path == SCRIPT_PREFIX + "zip":
             path = driver.zip_path(parse_qs(url.query).get("name", [""])[0])
             if path is None or not path.is_file():
@@ -667,6 +669,34 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": f"{what} נכשלה: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
                 _lock.release()
+        if url.path == "/api/upload/prepare/start":
+            # הכנת ההעלאה ברקע: האתר מראה אחוזים וזמן (GET /api/upload/preparing), ורענון לא מאבד כלום
+            course, assignment = body.get("course"), body.get("assignment")
+            if not course or not assignment:
+                return self._json({"error": "חסרים קורס ומטלה"}, HTTPStatus.BAD_REQUEST)
+            now = actions.prepare_status()
+            if now["running"] and (now["course"], now["assignment"]) == (course, assignment):
+                return self._json(now, HTTPStatus.ACCEPTED)  # לחיצה שנייה: אותה הכנה
+            if not _lock.acquire(blocking=False):
+                return self._json({"error": "פעולה אחרת כבר רצה. כדאי לנסות שוב בעוד רגע."}, HTTPStatus.CONFLICT)
+            try:
+                return self._json(actions.start_prepare(root, course, assignment, release=_lock.release), HTTPStatus.ACCEPTED)
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+        if url.path == "/api/upload/paste":
+            # הסקריפט של ההעלאה שרצה ומחכה להדבקה, שוב: העמוד רוענן, או שהלשונית של מודל נסגרה
+            try:
+                port = self.server.server_address[1]
+                home = [*SITE_ORIGINS, f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+                return self._json(actions.script_again(root, body.get("course"), body.get("assignment"), home))
+            except FileNotFoundError as e:
+                return self._json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+        if url.path == "/api/upload/prepare/close":
+            return self._json(actions.forget_prepare())
         if url.path == "/api/upload/start":
             # אחרי "כן" של אדם על האצווה שהוכנה. ההעלאה רצה ברקע, והאתר שואל על המצב ב-GET /api/upload
             course, assignment, batch_id = body.get("course"), body.get("assignment"), body.get("batchId")

@@ -105,6 +105,7 @@ export const NA = {
   pull: (body) => post("api/pull", body),
   pullCancel: () => post("api/pull", { cancel: true }),
   uploadStatus: () => call("api/upload"),
+  raw: (path, opts) => call(path, opts),  // for the shared upload window (website/upload-window.js)
   uploadPrepare: (body) => post("api/upload/prepare", body),
   uploadStart: (body) => post("api/upload/start", body),  // only after a person's yes on the prepared batch
   // only the check against Moodle, no upload (reads only): 202 with the script to paste, as uploadStart with byScript

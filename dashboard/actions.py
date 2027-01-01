@@ -1175,6 +1175,7 @@ class SendJob:
     by_script: bool = False  # האדם מדביק סקריפט בעמוד של מודל (dashboard/script_upload.py); Claude לא פותח את מודל
     verify: dict | None = None  # הווידוא מול מודל אחרי ההעלאה (moodle/moodle_verify.py): ok, complete, וכמה מכל סוג
     script_state: str = ""  # paste: מחכים שידביק. running: הסקריפט רץ בלשונית שלו
+    eta_s: int | None = None  # כמה שניות נשארו לקבצים, לפי הקצב מההדבקה. None: עוד מוקדם לדעת
 
 
 _send = SendJob()
@@ -1189,6 +1190,7 @@ def send_status() -> dict:
     with _send_lock:
         if _send.by_script and _script is not None:
             _send.script_state = ("running" if _script.connected else "paste") if _send.running else ""
+            _send.eta_s = _script.eta(_send.done, _send.total) if _send.running and _send.phase == "files" else None
         return asdict(_send)
 
 
@@ -1196,6 +1198,17 @@ def script_driver(token: str) -> script_upload.ScriptDriver | None:
     """הנהג של ההעלאה בסקריפט, רק למי שמחזיק את האסימון של הריצה הזו (הסקריפט שהאדם הדביק). אחרת None."""
     driver = _script
     return driver if driver is not None and driver.allows(token) else None
+
+
+def script_again(root: Path, course: str, assignment: str, home) -> dict:
+    """הסקריפט של ההעלאה שרצה עכשיו על המטלה הזו, עם אותו אסימון. לא מתחיל כלום."""
+    a = find_assignment(root, course, assignment)
+    with _send_lock:
+        token = getattr(_script, "token", "")
+        if not (_send.running and _send.by_script and token and (_send.course, _send.assignment) == (course, assignment)):
+            raise RuntimeError("אין העלאה שמחכה לסקריפט.")
+    mid = str(paths.read_info(a.dir).get("id") or "")
+    return {"url": console_script.grading_url(mid), "script": console_script.build_upload(mid, home, token)}
 
 
 def stop_send() -> dict:
@@ -1206,7 +1219,8 @@ def stop_send() -> dict:
         return asdict(_send)
 
 
-def prepare_send(root: Path, course: str, assignment: str, by_script: bool = False) -> dict:
+def prepare_send(root: Path, course: str, assignment: str, by_script: bool = False,
+                 on_progress=lambda done: None) -> dict:
     a = find_assignment(root, course, assignment)
     who = _upload_lock_holder(a)
     with _send_lock:
@@ -1215,7 +1229,8 @@ def prepare_send(root: Path, course: str, assignment: str, by_script: bool = Fal
     if who:  # הכנה חדשה באמצע העלאה הייתה הופכת את האצווה שרצה לישנה
         raise UserError(f"{who} מעלה את המטלה הזו עכשיו. אפשר להכין העלאה חדשה כשהיא תסתיים.")
     try:
-        summary = moodle_send.prepare_batch(a.dir, **({"max_bytes": SCRIPT_MAX_ZIP_BYTES} if by_script else {}))
+        summary = moodle_send.prepare_batch(a.dir, on_progress=on_progress,
+                                            **({"max_bytes": SCRIPT_MAX_ZIP_BYTES} if by_script else {}))
     except FileNotFoundError as e:  # למשל אין טבלת מפתח
         raise UserError(f"חסר קובץ במטלה: {Path(e.filename).name if e.filename else e}") from e
     except ValueError as e:  # כולל BatchBlocked: ההודעה כבר בעברית
@@ -1229,6 +1244,83 @@ def prepare_send(root: Path, course: str, assignment: str, by_script: bool = Fal
                       f"{summary.files} קבצים של {summary.students} סטודנטים, ב-{len(summary.zips)} קובצי ZIP"
                       + (f", ואחריהם {rep['grades']} ציונים." if rep["grades"] else "."))
     return rep
+
+
+@dataclass
+class PrepareJob:
+    """ההכנה להעלאה, ברקע. היא של השרת ולא של העמוד: רענון, עמוד אחר או לחיצה שנייה רואים את אותה הכנה ואת התוצאה שלה."""
+    course: str = ""
+    assignment: str = ""
+    running: bool = False
+    percent: int = 0
+    eta_s: int | None = None   # כמה שניות נשארו, לפי הקצב עד עכשיו. None: עוד מוקדם לדעת
+    error: str = ""
+    batch: dict | None = None  # מה שמוכן ומחכה לאדם (התשובה של prepare_send)
+    started_at: str = ""
+
+
+_prepare = PrepareJob()
+_prepare_lock = threading.Lock()
+ETA_AFTER_S = 2  # לפני זה הקצב עוד לא אומר כלום
+
+
+def prepare_status() -> dict:
+    with _prepare_lock:
+        return asdict(_prepare)
+
+
+def start_prepare(root: Path, course: str, assignment: str, by_script: bool = True, release=lambda: None) -> dict:
+    """מתחיל להכין ברקע. הכנה של אותה מטלה שכבר רצה לא מתחילה שוב: מוחזר המצב שלה. `release` נקרא כשההכנה
+    נגמרת (השרת מחזיק עד אז את הנעילה של הפעולות), או מיד אם לא התחילה חדשה."""
+    global _prepare
+    try:
+        find_assignment(root, course, assignment)
+        with _prepare_lock:
+            if _prepare.running:
+                if (_prepare.course, _prepare.assignment) != (course, assignment):
+                    raise RuntimeError("הכנה של מטלה אחרת רצה עכשיו. אפשר להתחיל כשהיא תסתיים.")
+                release()
+                return asdict(_prepare)
+            _prepare = job = PrepareJob(course, assignment, running=True,
+                                        started_at=datetime.now().isoformat(timespec="seconds"))
+    except BaseException:
+        release()
+        raise
+    began = time.monotonic()
+
+    def progress(done: float) -> None:
+        spent = time.monotonic() - began
+        with _prepare_lock:
+            if done * 100 < job.percent:  # כמה קבצים נארזים יחד: האחוזים רק עולים
+                return
+            job.percent = int(done * 100)
+            job.eta_s = round(spent * (1 - done) / done) if done > 0.02 and spent >= ETA_AFTER_S else None
+
+    def run() -> None:
+        batch, error = None, ""
+        try:
+            batch = prepare_send(root, course, assignment, by_script=by_script, on_progress=progress)
+        except UserError as e:
+            error = str(e)
+        except Exception as e:  # השגיאה מוצגת בחלון במקום פס שנתקע
+            error = f"הכנת הקבצים נכשלה: {e}"
+        finally:
+            release()
+            with _prepare_lock:
+                job.batch, job.error, job.running = batch, error, False
+                job.percent, job.eta_s = (100 if batch else job.percent), None
+
+    threading.Thread(target=run, daemon=True, name="prepare-upload").start()
+    return prepare_status()
+
+
+def forget_prepare() -> dict:
+    """"סגירה" על הכנה שהסתיימה, או שההעלאה שלה התחילה: כבר אין מה להציג. הקבצים עצמם נשארים לפעם הבאה."""
+    global _prepare
+    with _prepare_lock:
+        if not _prepare.running:
+            _prepare = PrepareJob()
+        return asdict(_prepare)
 
 
 def grades_summary(root: Path, course: str, assignment: str) -> dict:
@@ -1505,6 +1597,8 @@ def start_send(root: Path, course: str, assignment: str, batch_id: str,
             _script = base_driver
             if isinstance(base_driver, script_upload.ScriptDriver):
                 base_driver.total, base_driver.index = len(batch["zips"]), already
+    if not dry_run:
+        forget_prepare()  # מה שהוכן אושר: מכאן מציגים את ההעלאה
     _take_task_if_free(a.dir.parent, assignment, "return")
     tracked = _Tracking(base_driver, job)
 
@@ -1728,6 +1822,8 @@ def running_jobs() -> list[str]:
         jobs += ["copying"] if _copy.running else []
     with _send_lock:
         jobs += (["upload"] if _send.running else []) + (["chrome check"] if _checking else [])
+    with _prepare_lock:
+        jobs += ["prepare upload"] if _prepare.running else []
     jobs += (["claude login"] if _login.running() else []) + (["claude install"] if _install.running() else [])
     return jobs
 
@@ -2530,7 +2626,7 @@ def state(root: Path, have: dict[str, str] | None = None) -> dict:
     periods = [{"year": p.parent.name, "semester": p.name, "semesterTitle": paths.SEMESTER_NAMES.get(p.name, p.name)}
                for p in paths.period_dirs(root)]  # גם סמסטר שעוד אין בו קורס: שנה חדשה נפתחת עם שלושת הסמסטרים
     return {"root": str(root), "courses": courses, "periods": periods, "assignments": out, "me": me(),
-            "moodle": False, "claude": quick_via() is not None, "claudeVia": quick_via(), "grading": grade_status(), "sending": send_status(), "copyCheck": copying_status(),
+            "moodle": False, "claude": quick_via() is not None, "claudeVia": quick_via(), "grading": grade_status(), "sending": send_status(), "preparing": prepare_status(), "copyCheck": copying_status(),
             "usage": grading_usage.summary(root)}
 
 

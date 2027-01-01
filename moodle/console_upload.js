@@ -49,6 +49,7 @@
   class Stop extends Error {
     constructor(status, message) { super(message || status); this.status = status; }
   }
+  const RUN = Math.random().toString(36).slice(2) + Date.now().toString(36);
   const waiting = new Map();
   let asks = 0;
   let peer = window.opener && !window.opener.closed ? window.opener : null;
@@ -64,7 +65,7 @@
   const home = (path, options) => new Promise((resolve, reject) => {
     if (!peer || peer.closed) return reject(new Error("no site tab"));
     const n = ++asks;
-    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, path === "/next" ? 8000 : 180000);
+    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, path.startsWith("/next") ? 20000 : 180000);
     waiting.set(n, (d) => {
       clearTimeout(timer);
       if (!d.ok) return reject(new Error("home " + d.status));
@@ -427,7 +428,7 @@
     for (;;) {
       let job;
       try {
-        job = await (await home("/next")).json();
+        job = await (await home("/next?run=" + RUN)).json();
       } catch (e) {
         if (++fails >= 8) {
           return end(asked ? "הקשר עם המערכת שבמחשב נותק. בודקים באתר מה עלה, ולוחצים שם \"המשך\"."
