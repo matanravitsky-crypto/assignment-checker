@@ -262,7 +262,7 @@
         let item = { error: true };
         for (let i = 0; i < 3 && item.error; i++) {
           try {
-            const r = await fetch(url, { credentials: "same-origin" });
+            const r = await fetch(url, { credentials: "same-origin", cache: "no-store" });  // from Moodle, never a damaged copy in the browser's cache (0209, 2027-01-01)
             if (r.ok && !/\/login\//.test(r.url) && !(r.headers.get("content-type") || "").includes("text/html")) {
               const buf = await r.arrayBuffer();
               item = { size: buf.byteLength, sha256: hex(await crypto.subtle.digest("SHA-256", buf)) };
