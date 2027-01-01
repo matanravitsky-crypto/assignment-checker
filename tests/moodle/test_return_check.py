@@ -148,6 +148,25 @@ def test_the_steps_give_the_moodle_pages_and_a_shortcut_next_to_the_zips(assignm
     assert "pluginaction=uploadgrades" in (assignment / paths.UPLOAD / paths.GRADES_SHORTCUT).read_text(encoding="ascii")
 
 
+def test_a_shortcut_that_cannot_be_written_never_stops_the_preparation(assignment, tmp_path, monkeypatch):
+    # 22.12: with the semester folders in the path, the shortcut's long name passed Windows' 260 characters on a
+    # computer, and the whole upload could not be prepared ("a file is missing"). It is a convenience only
+    from pathlib import Path
+    real = Path.write_text
+
+    def too_long(self, *a, **k):
+        if self.suffix == ".url":
+            raise FileNotFoundError(2, "No such file or directory", str(self))
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "write_text", too_long)
+    sheet = tmp_path / "ציונים-c-הגשה 1-555.csv"
+    worksheet(sheet, {"100": "", "200": "", "300": ""})
+    prepare_batch(assignment, max_bytes=10_000_000, worksheet=sheet)
+    folder = batch_folder(assignment, read_batch(assignment))
+    assert list(folder.glob("*.zip")) and not list(folder.glob("*.url"))
+    assert paths.MOODLE_UPLOAD_ZIP_PAGE.format(id="555") in (assignment / paths.UPLOAD / INSTRUCTIONS_FILE).read_text(encoding="utf-8-sig")
+
+
 def test_a_worksheet_without_a_feedback_column_gets_grades_only(assignment, tmp_path):
     """"Feedback comments" off in the assignment: Moodle's worksheet has no feedback column. The grades still go in."""
     sheet = tmp_path / "ציונים-c-הגשה 1-555.csv"

@@ -64,7 +64,8 @@
   const home = (path, options) => new Promise((resolve, reject) => {
     if (!peer || peer.closed) return reject(new Error("no site tab"));
     const n = ++asks;
-    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); }, path === "/next" ? 8000 : 180000);
+    const timer = setTimeout(() => { waiting.delete(n); reject(new Error("home timeout")); },
+      (options && options.wait) || (path === "/next" ? 8000 : 180000));
     waiting.set(n, (d) => {
       clearTimeout(timer);
       if (!d.ok) return reject(new Error("home " + d.status));
@@ -96,10 +97,14 @@
   };
   const submitOf = (f) => Array.from(f.querySelectorAll('input[type="submit"], button[type="submit"]'))
     .find((b) => b.name && !/cancel/i.test(b.name));
+  // Not the answer to the form: Moodle's message drawer and dialogs sit in every page with texts and numbers of
+  // their own (on the real run the console showed a line of the drawer as "what Moodle answered")
+  const aside = (e) => !!e.closest('table, [data-region="message-drawer"], [data-region="right-hand-drawer"], ' +
+    '.drawer, [role="dialog"], .modal, nav, footer');
   const said = (doc) => {
     const seen = [];
     for (const e of doc.querySelectorAll('.alert, [role="alert"], .notifications > *, .generalbox, .notifysuccess, .notifyproblem')) {
-      if (e.closest("table")) continue;
+      if (aside(e)) continue;
       const text = (e.textContent || "").replace(/\s+/g, " ").trim();
       if (text && text.length < 800 && !seen.includes(text)) seen.push(text);
     }
@@ -216,7 +221,7 @@
     if (main) {
       for (const e of main.querySelectorAll("li, p")) {
         const text = (e.textContent || "").replace(/\s+/g, " ").trim();
-        if (!e.closest("table") && text && text.length < 300 && !seen.includes(text)) seen.push(text);
+        if (!aside(e) && text && text.length < 300 && !seen.includes(text)) seen.push(text);
       }
     }
     return { status: "imported", numbers: numbersIn(seen), preview: listed, said: seen.slice(0, 3).join(" | ").replace(/\d{5,}/g, "") };
@@ -423,6 +428,21 @@
     await connect();
     window.addEventListener("beforeunload", leave);
     say("מתחבר למערכת שבמחשב הזה...");
+    // The site's tab may still be loading, and what is asked before it listens is lost. So first a question that
+    // changes nothing (a file with no name) until anything comes back, also "no such file": then the bridge is up
+    let up = false;
+    for (let i = 0; i < 40 && !up; i++) {
+      try {
+        await home("/zip?name=", { wait: 1000 });
+        up = true;
+      } catch (e) {
+        up = /^home \d/.test(String(e && e.message));
+        if (!up) await sleep(300);
+      }
+    }
+    const NOT_CONNECTED = "הלשונית הזו לא מחוברת לאתר. את מודל פותחים מהכפתור \"העתק את הסקריפט ופתח את מודל\" שבאתר, מדביקים בלשונית " +
+      "שנפתחה, ומשאירים את לשונית האתר פתוחה. אם ההעלאה באתר כבר לא מחכה: לוחצים שם שוב. שום דבר לא עלה.";
+    if (!up) return end(NOT_CONNECTED, "bad");
     let fails = 0, asked = false;
     for (;;) {
       let job;
@@ -431,8 +451,7 @@
       } catch (e) {
         if (++fails >= 8) {
           return end(asked ? "הקשר עם המערכת שבמחשב נותק. בודקים באתר מה עלה, ולוחצים שם \"המשך\"."
-            : "הלשונית הזו לא מחוברת לאתר. את מודל פותחים מהכפתור \"העתק את הסקריפט ופתח את מודל\" שבאתר, מדביקים בלשונית " +
-              "שנפתחה, ומשאירים את לשונית האתר פתוחה. אם ההעלאה באתר כבר לא מחכה: לוחצים שם שוב. שום דבר לא עלה.", "bad");
+            : NOT_CONNECTED, "bad");
         }
         await sleep(2000);
         continue;
