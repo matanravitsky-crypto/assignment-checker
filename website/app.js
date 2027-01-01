@@ -4503,7 +4503,8 @@
     if (LOCAL.polling || Object.keys(state.run).length || editing()) return;
     changesBusy = true;
     try {
-      const { sig, version } = await api("api/changes");
+      const { sig, version, oneDriveConnected } = await api("api/changes");
+      if (oneDriveConnected !== LOCAL.oneDrive) { LOCAL.oneDrive = oneDriveConnected; renderStatus(); }
       // המערכת התעדכנה לבד מ-GitHub (dashboard/updater.py) ועלתה מחדש: טוענים את הדף, כדי שגם האתר יהיה החדש.
       // רק כאן, כשלא רץ כלום ולא מקלידים (התנאים שלמעלה)
       if (version && LOCAL.version && version !== LOCAL.version && !dirtyDrafts()) {   // לא מעל שינויים שלא נשמרו
@@ -4548,6 +4549,7 @@
     const out = [];
     if (od.synced === false) out.push({ warn: true, text: "התיקייה במחשב הזה היא עותק מקומי ולא תיקייה של OneDrive: מה שאחרים בצוות עושים לא מגיע אליה לבד." });
     if (od.signin) out.push({ warn: true, text: "OneDrive לא מצליח להתחבר לאוניברסיטה (צריך אימות דו-שלבי), ולכן לא מביא את מה שהשתנה בענן. מפעילים את הקיצור \"חיבור OneDrive BGU\" בשולחן העבודה, מתחברים ומאשרים בטלפון, ולוחצים שוב על סנכרון." });
+    if (od.connected === false && !od.signin && !od.started) out.push({ warn: true, text: "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה: מה שהצוות עושה לא מגיע לכאן, ומה שנעשה כאן לא עולה, אז המספרים במסך עלולים להיות ישנים. לא מתחילים בדיקה ולא מעלים למודל עד שהחיבור חוזר. אם פתוחה במסך הודעה של OneDrive, סוגרים אותה; אם זה לא עוזר, מפעילים מחדש את OneDrive." });
     if (od.started) out.push({ warn: true, text: "OneDrive לא רץ במחשב, אז הפעלתי אותו. עד שיביא את מה שהשתנה בענן יכולות לעבור כמה דקות: כדאי ללחוץ שוב על סנכרון בעוד דקה." });
     else if (od.running === false) out.push({ warn: true, text: "OneDrive לא רץ במחשב ולא הצלחתי להפעיל אותו. מפעילים אותו מתפריט התחל ולוחצים שוב על סנכרון." });
     if (od.pending) out.push({ warn: true, text: `${plural(od.pending, "קובץ אחד מהמחשב הזה עוד לא עלה", "קבצים מהמחשב הזה עוד לא עלו")} ל-OneDrive (למשל ${od.pendingFiles?.[0] || ""}). שאר הצוות יראה אותם כשיעלו, בדרך כלל תוך דקה.` });
@@ -4648,6 +4650,7 @@
       const lines = hadRoot ? syncChanges(before, stageCounts()) : [];
       const notes = oneDriveNotes(rep.onedrive);
       const title = !hadRoot ? "המערכת מחוברת לתיקיית OneDrive"
+        : rep.onedrive?.connected === false ? "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה"
         : lines.length ? `${plural(lines.length, "מטלה אחת התעדכנה", "מטלות התעדכנו")} מתיקיית OneDrive`
         : "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive";
       showSyncPop(title, lines, notes, notes.some((n) => n.warn));
@@ -4698,10 +4701,11 @@
 
   function renderStatus() {
     const live = LOCAL.on && !!LOCAL.health?.root;
+    const cut = live && LOCAL.oneDrive === false;   // התיקייה במחשב, אבל OneDrive לא מחובר אליה (onedrive_check.connected)
     const badge = $("#mode-badge");
-    badge.textContent = live ? "מחובר ל-OneDrive" : LOCAL.on ? "OneDrive לא נמצא" : LOCAL.probing ? "מתחבר…" : "המערכת לא מחוברת";
-    badge.className = `demo-badge ${live ? "ok" : ""}`;
-    badge.title = live ? LOCAL.health.root : "הנתונים מגיעים מהמערכת שרצה במחשב (" + START_FILE + ")";
+    badge.textContent = cut ? "OneDrive מנותק" : live ? "מחובר ל-OneDrive" : LOCAL.on ? "OneDrive לא נמצא" : LOCAL.probing ? "מתחבר…" : "המערכת לא מחוברת";
+    badge.className = `demo-badge ${live && !cut ? "ok" : ""}`;
+    badge.title = cut ? "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה: המספרים במסך עלולים להיות ישנים" : live ? LOCAL.health.root : "הנתונים מגיעים מהמערכת שרצה במחשב (" + START_FILE + ")";
     const set = (id, ok, text) => {
       const el = $(id);
       el.classList.toggle("ok", ok);
@@ -4712,7 +4716,7 @@
     const ends = LOCAL.on && LOCAL.health?.claude ? LOCAL.health.claudeEnds : null;  // ההתחברות נגמרת בקרוב (30 יום אחרי שנעשתה)
     set("#conn-claude", !!LOCAL.health?.claude && !ends,
       ends ? `לחדש עד ${ends.slice(8, 10)}.${ends.slice(5, 7)}` : LOCAL.health?.claude ? "מחובר" : LOCAL.on ? "לחיצה מחברת" : "לא מחובר");
-    set("#conn-drive", live, live ? "מחובר" : "לא מחובר");
+    set("#conn-drive", live && !cut, live && !cut ? "מחובר" : "לא מחובר");
     renderSyncBtn();
     $("#proto-note").textContent = live
       ? (LOCAL.health?.claude ? "כל המספרים במסך נקראים מתיקיית OneDrive של הקורס." : "כל המספרים במסך נקראים מתיקיית OneDrive של הקורס. הבדיקה עם Claude עוד לא מחוברת (מחברים את Claude Code במחשב, או ANTHROPIC_API_KEY ב-.env).")
