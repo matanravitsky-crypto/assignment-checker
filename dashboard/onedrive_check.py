@@ -7,6 +7,9 @@
 - האוניברסיטה דורשת אימות דו-שלבי (AADSTS50076 ביומן AAD של Windows, 2026-11-02): OneDrive לא מצליח להתחבר,
   לא מראה חלון ולא מסנכרן כלום. כל עוד זה כך השגיאה חוזרת כל 2-11 דקות. רק אדם יכול להתחבר (הקיצור
   "חיבור OneDrive BGU" בשולחן העבודה).
+- OneDrive של האוניברסיטה רץ אבל לא חיבר את התיקייה (2026-12-31, אצל אורי: תיבת שגיאה שלו חיכתה על המסך). אין שגיאה
+  ביומן, OneDrive.exe רץ (גם הפרטי נקרא כך), ושום דבר לא עולה ולא יורד: האתר אמר "הכול מחובר" והראה מספרים של אתמול.
+  לכן שואלים את Windows מה מצב הספק של התיקייה הזאת עצמה (connected).
 - קבצים שנכתבו כאן ועוד לא עלו לענן (Cloud Files API: קובץ ש-OneDrive עוד לא לקח, או שהשתנה ועוד לא עלה).
   שאר הצוות יראה אותם רק אחרי שיעלו. קובץ חדש עולה בדרך כלל תוך כמה שניות.
 הכל ב-Windows בלבד. במקום אחר (CI) התשובה היא "לא ידוע" (None), ושום דבר לא נכשל בגלל זה.
@@ -30,6 +33,9 @@ _S_OK = 0
 _MORE_DATA = 0x800700EA          # FileIdentity לא נכנס בחוצץ. השדות שלפניו (InSyncState) כבר מולאו
 _NOT_A_CLOUD_FILE = 0x80070178   # OneDrive עוד לא לקח את הקובץ
 _NOT_A_SYNC_ROOT = 0x80070186
+_PROVIDER_INFO = 2               # CF_SYNC_ROOT_INFO_PROVIDER: ProviderStatus (DWORD), ואחריו השם והגרסה
+# CF_SYNC_PROVIDER_STATUS: מנותק, אין קשר לענן, נסגר, שגיאה. כל השאר (פנוי, מוריד, מעלה) = מחובר
+_NOT_CONNECTED = {0x0, 0x40, 0xC0000001, 0xC0000002}
 _IN_SYNC = 1                     # CF_IN_SYNC_STATE_IN_SYNC
 _FILE_READ_ATTRIBUTES = 0x80     # רק התכונות: לא מוריד מהענן קובץ שנמצא רק שם
 _OPEN_EXISTING = 3
@@ -66,12 +72,15 @@ def exe() -> Path | None:
 
 
 def start() -> bool:
-    """מפעיל את OneDrive ברקע, בלי חלון. True אם הופעל."""
+    """מפעיל את OneDrive. True אם הופעל.
+
+    דרך explorer, ולא כתהליך-בן של השרת: מי שעוצר את השרת עם כל מה שהוא הפעיל (taskkill /T, סגירת המסוף) סגר איתו
+    גם את OneDrive באמצע סנכרון (2026-12-31), ומאז התיקייה לא התחברה."""
     path = exe()
     if sys.platform != "win32" or not path:
         return False
     try:
-        subprocess.Popen([str(path), "/background"], creationflags=_DETACHED | _NO_WINDOW, close_fds=True,
+        subprocess.Popen(["explorer.exe", str(path)], creationflags=_DETACHED | _NO_WINDOW, close_fds=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         return False
@@ -117,6 +126,13 @@ class _CloudFiles:
         hr = self.cf.CfGetSyncRootInfoByPath(str(folder), 0, self.buf, len(self.buf), ctypes.byref(self.n)) & 0xFFFFFFFF
         return True if hr in (_S_OK, _MORE_DATA) else False if hr == _NOT_A_SYNC_ROOT else None
 
+    def connected(self, folder: Path) -> bool | None:
+        """האם OneDrive מחובר עכשיו לתיקייה הזאת. None: לא תיקייה של OneDrive, או ש-Windows לא ענה."""
+        hr = self.cf.CfGetSyncRootInfoByPath(str(folder), _PROVIDER_INFO, self.buf, len(self.buf), ctypes.byref(self.n))
+        if hr & 0xFFFFFFFF != _S_OK:
+            return None
+        return int.from_bytes(self.buf.raw[:4], "little") not in _NOT_CONNECTED
+
     def in_sync(self, file: Path) -> bool | None:
         h = self.k32.CreateFileW(str(file), _FILE_READ_ATTRIBUTES, 7, None, _OPEN_EXISTING, _FLAGS, None)
         if h in (None, self.w.HANDLE(-1).value):
@@ -151,21 +167,30 @@ def _files(folders: Iterable[Path]) -> Iterable[Path]:
         yield from entries
 
 
+def connected(root: Path) -> bool | None:
+    """האם OneDrive מחובר עכשיו לתיקייה. מהיר (בלי לקרוא קבצים): האתר שואל בכל סיבוב של api/changes."""
+    cloud = _cloud_files()
+    return cloud.connected(root) if cloud else None
+
+
 def status(root: Path, folders: Iterable[Path], start_if_stopped: bool = True) -> dict:
     """מצב OneDrive בשביל התיקייה root. folders: התיקיות שהאתר נבנה מהן (בודקים בהן מה עוד לא עלה).
 
     synced: התיקייה בתוך OneDrive (False = עותק מקומי). running: OneDrive.exe רץ (started: הופעל עכשיו).
+    connected: OneDrive מחובר עכשיו לתיקייה הזאת (False = שום דבר לא עולה ולא יורד, גם אם OneDrive.exe רץ).
     signin: צריך להתחבר מחדש (אימות דו-שלבי). pending: כמה קבצים מכאן עוד לא עלו לענן, pendingFiles: כמה מהם.
     None בכל אחד מהם = לא ידוע (לא Windows, או שהבדיקה עצמה לא הצליחה)."""
     cloud = _cloud_files()
     synced = cloud.synced(root) if cloud else None
-    out: dict = {"synced": synced, "running": None, "started": False, "signin": None, "pending": None, "pendingFiles": []}
+    out: dict = {"synced": synced, "connected": None, "running": None, "started": False, "signin": None, "pending": None,
+                 "pendingFiles": []}
     if synced is False:
         return out  # עותק מקומי: OneDrive לא קשור לתיקייה הזו
     out["running"] = running()
     if out["running"] is False and start_if_stopped:
         out["started"] = start()
     out["signin"] = needs_signin()
+    out["connected"] = cloud.connected(root) if cloud and synced else None
     if cloud and synced:
         pending = [f for f in _files(folders) if cloud.in_sync(f) is False]
         out["pending"] = len(pending)

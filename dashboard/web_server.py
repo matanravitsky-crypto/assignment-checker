@@ -31,7 +31,7 @@ from grading import grade as grading, grade_edit
 from moodle import access, claims, moodle_table, paths, settings as cfg
 from rubric import importing
 
-from . import actions, auth, folder_view, keeper, new_api, new_jobs, new_marked, permissions, public_status, scheduler, skills, sync, updater
+from . import actions, auth, folder_view, keeper, new_api, new_jobs, new_marked, onedrive_check, permissions, public_status, scheduler, skills, sync, updater
 
 WEBSITE = cfg.REPO_DIR / "website"
 HEADER = "X-Assignment-Checker"
@@ -287,9 +287,11 @@ class Handler(SimpleHTTPRequestHandler):
             return root and self._json(permissions.state(self._person, actions.state(root, have)))
         if url.path == "/api/changes":
             # חתימה של התיקייה. האתר שואל כל כמה שניות, וטוען מחדש רק כשהיא משתנה. version: המערכת התעדכנה
-            # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו
+            # (dashboard/updater.py), והאתר טוען את עצמו מחדש כדי לקבל גם את הקבצים החדשים שלו. oneDriveConnected: false =
+            # OneDrive לא מחובר לתיקייה, והאתר אומר שהמספרים ישנים בלי לחכות ללחיצה על "סנכרון"
             root = self._root()
-            return root and self._json({"sig": actions.changes(root), "version": updater.version()})
+            return root and self._json({"sig": actions.changes(root), "version": updater.version(),
+                                       "oneDriveConnected": onedrive_check.connected(root)})
         if url.path == "/api/integrity":
             # שער השלמות (datastore doctor): בעיות לכל מטלה, או ?course=&assignment=. מספרים בלבד, אף פעם לא שמות
             root = self._root()

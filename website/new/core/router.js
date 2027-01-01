@@ -65,7 +65,10 @@ export function render() {
     renderPickers();
     renderModal();
     each("frame");
-    $("#folder-badge").hidden = !(S.state && S.state.root);
+    const badge = $("#folder-badge"), cut = S.oneDrive === false;
+    badge.hidden = !(S.state && S.state.root);
+    badge.textContent = cut ? "OneDrive מנותק" : "מחובר ל-OneDrive";
+    badge.classList.toggle("ok", !cut);
   }
   if (was) backToField(was);
 }
