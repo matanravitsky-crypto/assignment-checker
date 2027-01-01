@@ -407,6 +407,7 @@
       if (!mine) text = I.toReturn.length ? `העלה ${I.toReturn.length} למודל` : I.gradesToSend ? `העלה ${I.gradesToSend} ציונים למודל` : I.done.ret ? "הכל הועלה" : "אין עבודות להעלאה";
       if (LOCAL.sending?.running || LOCAL.starting) disabled = true;  // העלאה אחת בכל פעם, גם אם היא של מטלה אחרת
       if (LOCAL.sending?.running && sendingHere()) { text = sendProgressText(); spinning = true; }
+      if (uploadWindow() && sendingHere()) disabled = false;  // לחיצה פותחת את החלון
       if (LOCAL.rd?.flow && LOCAL.rd.then === "send" && LOCAL.rd.assignmentId === A.id && !mine) { text = "בודק שהמחשב מוכן…"; spinning = true; disabled = true; }
     }
     if (LOCAL.on && stage === "pull" && LOCAL.rd?.flow && LOCAL.rd.then === "pull" && LOCAL.rd.assignmentId === A.id && !mine) {
@@ -871,6 +872,8 @@
   const sendingHere = () => sendHere() && !!LOCAL.sending.running;
   function sendProgressText() {
     const S = LOCAL.sending;
+    if (S.by_script && S.script_state === "paste") return "מחכה להדבקה במודל";
+    if (S.phase === "verify") return "בודק מול מודל…";
     if (S.phase === "grades") return "מעלה את הציונים למודל…";
     return `מעלה קובץ ${Math.min((S.done || 0) + 1, S.total || 1)} מתוך ${S.total}…`;
   }
@@ -879,8 +882,26 @@
   // and prepares again, so nothing is imported twice by one click (tests/moodle/test_send_run.py checks this list)
   const RESUMABLE = ["needs_login", "user", "error"];
 
+  // חלון ההעלאה (upload-window.js): נפתח מעל העמוד שבו לחצו. מערכת במחשב שעוד לא מכינה ברקע (עד שתתעדכן) מעלה כמו
+  // קודם, בלוח שבתחתית עמוד ההחזרה (sendPanelHTML)
+  const uploadWindow = () => !!(LOCAL.health?.uploadWindow && window.BodekUpload);
+  function openUploadWindow(A, only = "") {
+    window.BodekUpload.open({
+      api, copy: copyText, toast: (m) => toast(m, ICON.warn), course: A.courseFolder, assignment: A.folder, title: A.title,
+      courseTitle: D.courses.find((c) => c.id === A.courseId)?.name || "",
+      started(job) { LOCAL.sending = job; LOCAL.stopping = false; render(); followSend(); },
+    }, only);
+  }
+  // אחרי רענון: החלון שהיה פתוח בלשונית הזו חוזר, כל עוד ההכנה או ההעלאה שלו חיות
+  function reopenUpload(data) {
+    if (!uploadWindow() || window.BodekUpload.isOpen()) return;
+    const live = [data.preparing, data.sending].find((j) => j?.running || j?.batch);
+    const A = live && D.assignments.find((a) => a.courseFolder === live.course && a.folder === live.assignment);
+    if (A && window.BodekUpload.wasOpen(A.courseFolder, A.folder)) openUploadWindow(A);
+  }
+
   function sendPanelHTML() {
-    if (!LOCAL.on) return "";
+    if (!LOCAL.on || uploadWindow()) return "";
     const A = cur(), S = LOCAL.sending, b = LOCAL.batch;
     if (S?.running) {
       if (!sendHere()) return `<div class="banner">${ICON.spin}<div>העלאה למודל רצה עכשיו במטלה אחרת. אפשר להכין העלאה חדשה כשהיא תסתיים.</div></div>`;
@@ -1117,7 +1138,7 @@
       LOCAL.stopping = false;
     }
     await loadLocal();
-    if (S && !S.running) toast(S.message || (S.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), S.stopped ? ICON.warn : ICON.check);
+    if (S && !S.running && !window.BodekUpload?.isOpen()) toast(S.message || (S.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), S.stopped ? ICON.warn : ICON.check);
   }
 
   async function stopLocalSend() {
@@ -1151,9 +1172,11 @@
   // הלחיצה על "העלה N למודל". אם הכול כבר מוכן (גם לפי הזיכרון של 30 הדקות), ממשיכים ישר להכנה
   async function startSendFlow(then = "send") {
     const A = cur();
+    if (A && uploadWindow() && sendingHere()) { openUploadWindow(A); return; }  // כבר רצה: רואים אותה
     if (!A || state.run[A.id] || LOCAL.sending?.running || LOCAL.starting || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     LOCAL.batch = null;
     LOCAL.gradesAsk = null;
+    if (uploadWindow()) { openUploadWindow(A, then === "grades" ? "grades" : ""); return; }
     if (byScriptUpload()) { then === "grades" ? prepareLocalGrades() : prepareLocalSend(); return; }  // בסקריפט אין מה לבדוק ב-Claude ובכרום
     const rd = (LOCAL.rd = newReady(A, true, then));
     // הציונים: כפתור משלהם מראה "בודק שהמחשב מוכן…", וכפתור הקבצים לא מסתובב
@@ -4241,6 +4264,7 @@
       D.usage = data.usage || null;
       if (health?.checking) followHealth();
       if (!LOCAL.polling) LOCAL.sending = data.sending || null;
+      setTimeout(() => reopenUpload(data), 0);
       // בדיקה שרצה כשהדף נטען: מציגים את ההתקדמות ואת כפתור העצירה
       const g = data.grading;
       const gA = g?.running && D.assignments.find((a) => a.courseFolder === g.course && a.folder === g.assignment);

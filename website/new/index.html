@@ -13,6 +13,7 @@
        Absolute paths: Vercel serves this page at /new too (no slash, no redirect), where "app.js" would be the current
        site's /app.js. -->
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/upload-window.css">
   <link rel="stylesheet" href="/new/new.css">
 </head>
 <body>
@@ -99,6 +100,7 @@
   <!-- shared with the current site too: the math in a text (window.PlainMath) and the lecturers' report (window.ReportDialog) -->
   <script src="/plain-math.js"></script>
   <script src="/report.js"></script>
+  <script src="/upload-window.js"></script>
   <!-- everything else: main.js imports core/, parts/, screens/ and model/ (the map is in README.md). One file of them that
        did not arrive stops them all and leaves the page empty: it is loaded again, twice, and then the person is told -->
   <script>

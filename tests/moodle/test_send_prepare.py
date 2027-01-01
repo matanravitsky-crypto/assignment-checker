@@ -366,3 +366,35 @@ def test_prepare_without_a_worksheet_says_how_to_get_one(assignment):
     assert s.grades_filled is None
     steps = (assignment / paths.UPLOAD / INSTRUCTIONS_FILE).read_text(encoding="utf-8-sig")
     assert "הורדת גיליון ציונים" in steps and "python -m moodle grades 555" in steps
+
+
+# ---------- a batch that is ready is not packed again ----------
+def test_preparing_again_gives_back_the_ready_batch(assignment):
+    first = prepare_batch(assignment, max_bytes=10_000_000)
+    written = (zip_dir(assignment) / "Graded - part 01.zip").stat().st_mtime_ns
+    again = prepare_batch(assignment, max_bytes=10_000_000)
+    assert again == first
+    assert (zip_dir(assignment) / "Graded - part 01.zip").stat().st_mtime_ns == written
+
+
+@pytest.mark.parametrize("change", ["marked", "key", "zip", "unchecked"])
+def test_anything_that_changed_builds_a_new_batch(assignment, change):
+    first = prepare_batch(assignment, max_bytes=10_000_000)
+    if change == "marked":
+        (assignment / paths.MARKED / "0001.pdf").write_bytes(b"marked again")
+    if change == "key":
+        with open(assignment / paths.KEY, "a", encoding="utf-8", newline="") as f:
+            f.write(f"0004,0004.pdf,400,{FOLDER.format(name='x', participant='400')},work.pdf\r\n")
+    if change == "zip":
+        (zip_dir(assignment) / "Graded - part 01.zip").write_bytes(b"broken")
+    if change == "unchecked":  # its check never passed (a crash in the middle)
+        batch = read_batch(assignment)
+        batch.pop("verified")
+        write_batch(assignment, batch)
+    assert prepare_batch(assignment, max_bytes=10_000_000).id != first.id
+
+
+def test_the_progress_only_grows_and_ends_near_the_end(assignment):
+    seen = []
+    prepare_batch(assignment, max_bytes=10_000_000, on_progress=seen.append)
+    assert seen and all(0 < p <= 0.99 for p in seen) and max(seen) > 0.95

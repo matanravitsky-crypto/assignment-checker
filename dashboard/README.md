@@ -72,6 +72,8 @@ python -m dashboard serve
 | `POST /api/review` | בדיקה ידנית: `{course, assignment, number, points[], comments[], feedback, mistakes[][], marks[], submitted[]}` (`marks`: סימונים שאדם שינה, `{i, x0, y0, x1, y1}` באלפיות של העמוד, עם `text` להערה שנכתבה מחדש או `remove: true` לסימון שנמחק; התשובה אומרת `marks_moved`. `submitted`: מה הוגש לכל סעיף במחוון, במטלה שהציון שלה במודל נקבע לפי ההגשה; התשובה אומרת `course_grade`). שומר ב-Grades.csv כמאושר (מי ומתי) ומעדכן את עמוד הציון בעבודה המסומנת. 422 אם הניקוד לא לכל השאלות |
 | `POST /api/return` | הכנת החזרה: `moodle upload` |
 | `POST /api/upload/prepare` | הכנת העלאה למודל: `{course, assignment}`. בונה אצווה של העבודות המסומנות שחדשות או השתנו ומחזירה סיכום וגם `id`. 422 עם הסבר אם אי אפשר (או אם מישהו מעלה עכשיו) |
+| `POST /api/upload/prepare/start` | אותה הכנה ברקע, לחלון ההעלאה (`website/upload-window.js`). הכנה של אותה מטלה שכבר רצה לא מתחילה שוב |
+| `GET /api/upload/preparing` | מצב ההכנה: `running`, `percent`, `eta_s`, `error`, וכשהיא מוכנה `batch`, עם `zeros`: מי עומד לקבל 0 בלי שאדם אישר |
 | `POST /api/upload/start` | מתחיל להעלות ברקע את האצווה: `{course, assignment, batchId}`. 202 עם המצב. 409 אם כבר רצה העלאה או אם האצווה כבר לא העדכנית |
 | `GET /api/upload` | מצב ההעלאה שרצה: `running`, `done` מתוך `total`, `current`, `stopped`, `message` |
 | `POST /api/upload/stop` | מבקש לעצור אחרי ה-ZIP שמועלה עכשיו |

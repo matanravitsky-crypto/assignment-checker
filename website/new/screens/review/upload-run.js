@@ -4,7 +4,7 @@ import { NA } from "../../api.js";
 import { ICON } from "../../core/icons.js";
 import { loadFresh } from "../../core/loading.js";
 import { quietRender, render } from "../../core/router.js";
-import { asg, asgOf, cur, myName, S } from "../../core/state.js";
+import { asg, asgOf, course, cur, myName, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { YES_WAIT_MS } from "../../core/ui.js";
 import { sleep } from "../../core/wait.js";
@@ -18,7 +18,20 @@ const SEND_POLL_MS = 2000;
 // batch (ZIPs on this computer, nothing goes up), a confirm panel, and only after the person's yes there the server
 // gives the script to paste on Moodle's page. Only "all": a part of the works waits for a decision about Moodle
 export const upAsg = () => asg(S.up.aid);
+// the window itself is website/upload-window.js, the same one as in the current site. Below it stays this file's own
+// window, for a system on this computer that does not prepare in the background yet (api/health uploadWindow)
+function sharedWindow(A) {
+  if (!(S.health && S.health.uploadWindow) || !globalThis.BodekUpload) return false;
+  const c = course(A.courseId);
+  globalThis.BodekUpload.open({
+    api: NA.raw, copy: copyText, toast: (m) => toast(m, ICON.warn), course: A.courseFolder, assignment: A.folder,
+    title: A.title, courseTitle: (c && c.name) || "",
+    started(job) { S.up.aid = A.id; S.up.job = job; S.up.stopping = false; render(); followSend(); },
+  });
+  return true;
+}
 export function openUpload(A) {
+  if (sharedWindow(A)) return;
   const U = S.up;
   if (U.aid !== A.id) { U.batch = null; U.grades = null; U.scope = "all"; }
   U.open = true; U.aid = A.id; U.ended = null;
@@ -143,7 +156,7 @@ async function followSend() {
     if (A) U.ended = { aid: A.id, text, warn: !!job.stopped || (verifying && !(job.verify && job.verify.ok && job.verify.complete)) };
     if (!job.stopped) U.script = null;
     render();
-    toast(text, job.stopped ? ICON.warn : ICON.check);
+    if (!(globalThis.BodekUpload && globalThis.BodekUpload.isOpen())) toast(text, job.stopped ? ICON.warn : ICON.check);  // the window says it
   }
 }
 async function uploadStop() {

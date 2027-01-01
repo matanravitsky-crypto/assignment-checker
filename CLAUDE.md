@@ -560,6 +560,24 @@ minute a ZIP; don't re-solve):
 - **The count of Moodle's confirmation list is not the last word**: part 10 listed 31 of 32 and all 32 were in
   Moodle afterwards, while the 3 files that were missing afterwards went up in parts 13 and 16. Only the read-back
   check tells.
+**The upload window, and what the Calculus 1 Assignment 7 upload taught** (3504546, 1,054 works and grades,
+2027-01-01; don't re-solve). `website/upload-window.js` is the one window of both interfaces: one click prepares in
+the background (`POST /api/upload/prepare/start`, `GET /api/upload/preparing`: percent and seconds left), one button
+copies the script and opens Moodle, and then a bar with the time left. Its state is all on the server, so a refresh, a
+second click and another tab lose and start nothing (`uploadWindow` in `/api/health`).
+- **Only changed works are packed again** and a file is hashed only when its size or time changed: packing 1,054
+  works took over 3 minutes and looked stuck; 597 took 25 seconds.
+- **A lost answer does not stop an upload.** On a busy computer the answer that handed over ZIP 15 never reached the
+  script, and both sides waited for good. The script now has an id, and the same script gets the same ZIP again as
+  long as it never came for the file. Run no tests or other heavy work on a computer that is uploading.
+- **A file Moodle dropped goes up again in the same paste, also when another work does not match**
+  (`actions._missing_again`): 14 waited for a second paste because one other file looked different. Only a file that
+  sits with another student stops it. The later checks of the run skip the submissions (half the time).
+- **The check reads from Moodle, never from Chrome's cache** (`cache: "no-store"`). A damaged cached copy of 0209 was
+  reported as a corrupted file in Moodle, and Moodle's file was fine. Read fresh before saying a file is bad.
+- **Zeros nobody approved are named in the window before the yes** (`zeros` of `prepare_send`): 1013 was real work
+  and was about to get 0 with no person having looked.
+- **One person, two names.** A task taken as "אורי" locked out "אורי (אוניברסיטה)" (`claims.same_person`).
 The skill `.claude/skills/moodle-manual` runs it, the
 guide for people is `docs/Protocol - manual pull and return.md` (a copy in the data folder). The Claude-in-Chrome
 paths below (`send`, `send-grades`, the site's pull, the night pull) stay in the code and are not used.

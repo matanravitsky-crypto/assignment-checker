@@ -45,6 +45,7 @@ GET = {
     "/api/file": "sees:works",
     # מה רץ עכשיו במחשב הזה (משיכה, בדיקה, העלאה), ומי לקח מה: של מי שעובד
     "/api/upload": STAFF,
+    "/api/upload/preparing": STAFF,
     "/api/grades": STAFF,
     "/api/moodle": STAFF,
     "/api/ready": STAFF,
@@ -130,6 +131,9 @@ POST = {
     "/api/report/summary/suggest": "can:reports",
     "/api/return": "can:return",
     "/api/upload/prepare": "can:return",
+    "/api/upload/prepare/start": "can:return",
+    "/api/upload/prepare/close": "can:return",
+    "/api/upload/paste": "can:return",
     "/api/upload/start": "can:return",
     "/api/upload/stop": "can:return",
     "/api/grades/start": "can:return",
@@ -353,11 +357,11 @@ def state(person: dict | None, st: dict) -> dict:
             a = {**a, "subs": [{**s, **_HIDDEN_SUB} for s in a["subs"]], "log": [], "hidden": True}
         out.append(a)
     kept = {**st, "courses": courses, "assignments": out}
-    for k in ("grading", "sending", "copyCheck"):  # מה שרץ במחשב הזה על קורס שאינו שלו: בלי שם המטלה ובלי הפרטים
+    for k in ("grading", "sending", "preparing", "copyCheck"):  # מה שרץ במחשב הזה על קורס שאינו שלו: בלי שם המטלה ובלי הפרטים
         if k in kept:
             kept[k] = job(person, kept[k])
     if person.get("role") not in STAFF_ROLES:  # מה שרץ במחשב הזה, והשימוש ב-Claude: של מי שעובד, לא של צופה
-        for k in ("grading", "sending", "copyCheck", "usage"):
+        for k in ("grading", "sending", "preparing", "copyCheck", "usage"):
             kept.pop(k, None)
     return kept
 

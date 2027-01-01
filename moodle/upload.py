@@ -19,8 +19,11 @@ of which file goes to which student before it imports.
 """
 
 import csv
+import os
 import re
 import zipfile
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from moodle import anonymize, grades, moodle_table, paths
@@ -237,19 +240,33 @@ def is_zip_we_wrote(path: Path) -> bool:
     return path.is_file() and ZIP_NAME.fullmatch(path.name) is not None
 
 
-def write_zips(upload_dir: Path, parts: list[list[tuple[Path, str]]]) -> list[Path]:
-    """Write one "Graded - part NN.zip" per part, after deleting the earlier ones (never a conflict copy)."""
+WORKERS = min(8, os.cpu_count() or 2)  # ZIPs (and hashes) made at once: packing 1,054 works one by one took 2.5 minutes
+
+
+def write_zips(upload_dir: Path, parts: list[list[tuple[Path, str]]],
+               on_file: Callable[[int], None] = lambda size: None) -> list[Path]:
+    """Write one "Graded - part NN.zip" per part, after deleting the earlier ones (never a conflict copy).
+
+    Several ZIPs at once. Each file is compressed whole, outside Python's lock, so the threads really run together.
+    `on_file(bytes)`: after every file that was packed (from any thread)."""
     for old in upload_dir.glob(f"{ZIP_PREFIX} *.zip"):
         if is_zip_we_wrote(old):
             old.unlink()
-    zips = []
-    for index, files in enumerate(parts):
+
+    def write(job: tuple[int, list[tuple[Path, str]]]) -> Path:
+        index, files = job
         out = upload_dir / f"{ZIP_PREFIX} {index + 1:02d}.zip"
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
             for file, arcname in files:
-                archive.write(file, arcname)
-        zips.append(out)
-    return zips
+                info = zipfile.ZipInfo.from_file(file, arcname)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                data = file.read_bytes()
+                archive.writestr(info, data)
+                on_file(len(data))
+        return out
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return list(pool.map(write, enumerate(parts)))
 
 
 def build_feedback_zips(

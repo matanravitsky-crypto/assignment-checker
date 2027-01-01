@@ -29,8 +29,10 @@ Nothing in `prepare_batch` talks to Moodle or writes the log.
 """
 
 import csv
+import threading
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -132,13 +134,69 @@ def check_can_prepare(assignment_dir: Path) -> None:
         raise BatchBlocked(f"טבלת המפתח לא תקינה, ולכן לא מעלים כלום: {lines}. צריך לתקן את הטבלה לפני העלאה.")
 
 
+class _Progress:
+    """How far a preparation is, 0 to 1, by the bytes each step has gone through (several threads report at once)."""
+    STEPS = {"hash": 0.05, "zip": 0.70, "check": 0.25}  # each step's share of the time, measured on 1,054 works
+
+    def __init__(self, total: int, tell: Callable[[float], None]):
+        self.total, self.tell, self.lock = max(1, total), tell, threading.Lock()
+        self.before, self.share, self.done = 0.0, 0.0, 0
+
+    def step(self, name: str) -> Callable[[int], None]:
+        with self.lock:
+            self.before, self.share, self.done = self.before + self.share, self.STEPS[name], 0
+        return self.add
+
+    def add(self, size: int) -> None:
+        with self.lock:
+            self.done += size
+            at = self.before + self.share * min(1.0, self.done / self.total)
+        self.tell(min(at, 0.99))
+
+
+def _hashes(files: list[Path], on_file: Callable[[int], None] = lambda size: None) -> dict[Path, str]:
+    def one(path: Path) -> str:
+        digest = upload_log.file_hash(path)
+        on_file(path.stat().st_size)
+        return digest
+    with ThreadPoolExecutor(upload.WORKERS) as pool:
+        return dict(zip(files, pool.map(one, files)))
+
+
+def _same_batch(assignment_dir: Path, moodle_id: str, parts: list, hashes: dict[Path, str]) -> tuple[dict, dict] | None:
+    """The batch on the disk and its return check, when preparing now would build exactly it: the same works in the
+    same ZIPs, the same marked files (by content) for the same students, and every ZIP as it was when it passed the
+    check. Else None. So a second click (or a page that was reloaded) gets the ready ZIPs and does not pack again."""
+    try:
+        batch = upload_log.read_batch(assignment_dir)
+    except ValueError:  # an unreadable list: build a new one
+        return None
+    report = (batch or {}).get("verified")
+    folder = upload_log.batch_folder(assignment_dir, batch) if batch else None
+    if not report or folder is None or batch.get("assignment_id") != moodle_id:
+        return None
+    if batch.get("key_sha256") != upload_log.file_hash(assignment_dir / paths.KEY):
+        return None
+    if [[(f["file"], f["sha256"]) for f in z["files"]] for z in batch["zips"]] \
+            != [[(src.name, hashes[src]) for src, _ in part] for part in parts]:
+        return None
+    zips = [folder / z["name"] for z in batch["zips"]]
+    if not all(z.is_file() for z in zips):
+        return None
+    now = _hashes(zips)
+    return (batch, report) if all(now[p] == z["sha256"] for p, z in zip(zips, batch["zips"])) else None
+
+
 def prepare_batch(assignment_dir: Path, max_bytes: int = upload.CLAUDE_MAX_ZIP_BYTES,
-                  worksheet: Path | None = None, per_zip: int | None = None) -> BatchSummary:
+                  worksheet: Path | None = None, per_zip: int | None = None,
+                  on_progress: Callable[[float], None] = lambda done: None) -> BatchSummary:
     """`worksheet`: Moodle's grading worksheet a person downloaded (Actions > download the grading worksheet; needs
     "Offline grading worksheet" on). Then the grades are filled into it too, by participant id, never by row order,
     as "Grades for Moodle worksheet.csv", and a copy without anything that identifies a person is kept in the
     assignment folder (moodle_table.save_worksheet). The downloaded file itself (names, emails) is left where it is.
-    `per_zip`: at most that many students in a ZIP (upload.plan_parts), for lighter imports."""
+    `per_zip`: at most that many students in a ZIP (upload.plan_parts), for lighter imports.
+    `on_progress(0..1)`: how far it is, called from several threads.
+    A batch that is ready and still exactly right is given back as it is (_same_batch), not packed again."""
     check_can_prepare(assignment_dir)
 
     mapping = anonymize.read_mapping(assignment_dir)
@@ -158,30 +216,56 @@ def prepare_batch(assignment_dir: Path, max_bytes: int = upload.CLAUDE_MAX_ZIP_B
     upload_dir.mkdir(parents=True, exist_ok=True)
     parts, too_big = upload.plan_parts(marked_dir, mapping, max_bytes, going, per_zip=per_zip)
     # Hash before zipping: if a file changes in between, the log then holds the older hash and the number goes up again
-    hashes = {src: upload_log.file_hash(src) for part in parts for src, _ in part}
+    sources = [src for part in parts for src, _ in part]
+    progress = _Progress(sum(src.stat().st_size for src in sources), on_progress)
+    hashes = _hashes(sources, progress.step("hash"))
 
     info = paths.read_info(assignment_dir)
+    grades = upload.read_results(assignment_dir) if moodle_grades.files(assignment_dir) else {}
+
+    def summary(batch: dict, verified: dict, grades_filled: int | None = None, worksheet_students: int = 0) -> BatchSummary:
+        folder = upload_dir / batch["folder"]
+        in_batch = {f["number"] for z in batch["zips"] for f in z["files"]}
+        return BatchSummary(
+            id=batch["id"],
+            assignment_id=batch["assignment_id"],
+            title=info.get("title") or info.get("name", ""),
+            students=len(in_batch),
+            files=sum(len(z["files"]) for z in batch["zips"]),
+            zips=[{"name": z["name"], "count": len(z["files"]),
+                   "mb": round((folder / z["name"]).stat().st_size / 1_000_000, 1)} for z in batch["zips"]],
+            too_big=too_big,
+            resubmitted=resubmitted,
+            not_approved=sorted(n for n in in_batch if not is_approved(grades.get(n))),
+            grades_filled=grades_filled,
+            worksheet_students=worksheet_students,
+            verified=verified,
+        )
+
+    ready = _same_batch(assignment_dir, str(info["id"]), parts, hashes) if worksheet is None and parts else None
+    if ready:
+        return summary(*ready)
+    key_sha256 = upload_log.file_hash(assignment_dir / paths.KEY)
     created = datetime.now()
     batch_id = f"{created:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
     # The batch's ZIPs get a folder of their own, so "Prepare return" (which rewrites the ZIPs in the upload folder)
     # can't replace them between the person's yes and the upload
     zip_dir = upload_dir / upload_log.batch_dir_name(batch_id)
     zip_dir.mkdir()
-    zips = upload.write_zips(zip_dir, parts)
+    zips = upload.write_zips(zip_dir, parts, progress.step("zip"))
+    zip_hashes = _hashes(zips)
     batch = {
         "id": batch_id,
         "assignment_id": str(info["id"]),
         "created_at": created.isoformat(timespec="seconds"),
         "folder": zip_dir.name,
-        "zips": [{"name": z.name, "sha256": upload_log.file_hash(z),
+        "zips": [{"name": z.name, "sha256": zip_hashes[z],
                   "files": [{"number": src.stem[:4], "file": src.name, "sha256": hashes[src]} for src, _ in part]}
                  for z, part in zip(zips, parts)],
     }
     upload_log.write_batch(assignment_dir, batch)
     upload_log.remove_old_batch_folders(assignment_dir, keep=zip_dir.name)
 
-    grades = upload.read_results(assignment_dir) if moodle_grades.files(assignment_dir) else {}
-    in_batch = {f["number"] for z in batch["zips"] for f in z["files"]}
     grades_filled, worksheet_students = None, 0
     if worksheet is not None:
         worksheet_students = moodle_table.save_worksheet(assignment_dir, worksheet)["rows"]  # no names kept
@@ -191,7 +275,7 @@ def prepare_batch(assignment_dir: Path, max_bytes: int = upload.CLAUDE_MAX_ZIP_B
     # Then the check that does not trust any of the above: the ZIPs, the key, the marked files and the filled
     # worksheet are read again from the disk and compared (return_check.py). A failure leaves nothing "ready"
     try:
-        verified = return_check.check(assignment_dir, batch, max_bytes)
+        verified = return_check.check(assignment_dir, batch, max_bytes, progress.step("check"))
     except return_check.ReturnCheckFailed as bad:
         for z in zips:
             z.unlink(missing_ok=True)
@@ -200,6 +284,9 @@ def prepare_batch(assignment_dir: Path, max_bytes: int = upload.CLAUDE_MAX_ZIP_B
         raise BatchBlocked(f"האימות של ההחזרה נכשל, ולכן שום דבר לא מוכן להעלאה ({bad}). "
                            "צריך לבדוק את טבלת המפתח ואת העבודות המסומנות לפני הכנה נוספת.") from bad
     return_check.write(assignment_dir, verified)
+    # Only now, after it passed: with its check beside it, the next preparation may give this batch back as it is
+    batch = {**batch, "key_sha256": key_sha256, "verified": verified}
+    upload_log.write_batch(assignment_dir, batch)
 
     upload.write_instructions(upload_dir / upload.INSTRUCTIONS_FILE, {
         "assignment_id": batch["assignment_id"],
@@ -213,21 +300,7 @@ def prepare_batch(assignment_dir: Path, max_bytes: int = upload.CLAUDE_MAX_ZIP_B
         "verified": True,
     }, max_bytes)
 
-    return BatchSummary(
-        id=batch["id"],
-        assignment_id=batch["assignment_id"],
-        title=info.get("title") or info.get("name", ""),
-        students=len(in_batch),
-        files=sum(len(z["files"]) for z in batch["zips"]),
-        zips=[{"name": z.name, "count": len(part), "mb": round(z.stat().st_size / 1_000_000, 1)}
-              for z, part in zip(zips, parts)],
-        too_big=too_big,
-        resubmitted=resubmitted,
-        not_approved=sorted(n for n in in_batch if not is_approved(grades.get(n))),
-        grades_filled=grades_filled,
-        worksheet_students=worksheet_students,
-        verified=verified,
-    )
+    return summary(batch, verified, grades_filled, worksheet_students)
 
 
 # ---------- העלאה ----------
