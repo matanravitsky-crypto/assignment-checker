@@ -32,7 +32,7 @@
   const STEP = { preparing: 0, error: 0, ready: 1, grades: 1, paste: 1, running: 2, stopped: 2, done: 3, nothing: 3 };
   function runningOf(j) {
     const total = j.total || 1, done = Math.min(j.done || 0, total), dry = j.dry_run ? "בדיקה יבשה: " : "";
-    if (j.phase === "verify") return { title: "בודק מול מודל שהכול הגיע", sub: "קורא ממודל מה יש אצל כל סטודנט. לא משנה כלום.", pct: null };
+    if (j.phase === "verify") return { title: "בודק מול מודל שהכול הגיע", sub: left(j.eta_s) || "קורא ממודל מה יש אצל כל סטודנט. לא משנה כלום.", pct: j.percent ?? null };
     if (j.phase === "grades") return { title: `${dry}מעלה את הציונים`, sub: "הקבצים כבר במודל.", pct: null };
     return { title: `${dry}מעלה קובץ ${Math.min(done + 1, total)} מתוך ${total}`, sub: left(j.eta_s) || "מחשב כמה זמן נשאר…", pct: Math.round(100 * done / total) };
   }
@@ -45,6 +45,7 @@
     </ol>
     <p class="uw-hint">Chrome לא נותן להדביק? מקלידים <code dir="ltr">allow pasting</code>, לוחצים <kbd>Enter</kbd> ומדביקים שוב.</p>`;
   const notesOf = (b) => [
+    b.zeros && b.zeros.length ? `יקבלו 0 בלי שאדם אישר: ${list(b.zeros)}. כדאי לפתוח אותן לפני שמעלים.` : "",
     b.too_big && b.too_big.length ? `גדולות מדי ולא יעלו: ${list(b.too_big)}` : "",
     b.resubmitted && b.resubmitted.length ? `הוגשו מחדש אחרי הבדיקה ולא יעלו: ${list(b.resubmitted)}` : "",
     b.not_approved && b.not_approved.length ? `על ${many(b.not_approved.length, "עבודה אחת", "עבודות")} עוד אף אדם לא עבר. הן יעלו כמו שהמערכת בדקה.` : "",
@@ -74,6 +75,7 @@
     if (scr === "grades") {
       const n = s.grades ? s.grades.count : b.grades;
       return { scr, title: "מוכן להעלאה", body: `<div class="uw-what"><div><b class="num">${num(n)}</b><span>${n === 1 ? "ציון" : "ציונים"}</span></div></div>
+        ${notesOf(b).length ? `<ul class="uw-notes">${notesOf(b).map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
         <p class="uw-sub">${s.grades ? "עולים ציונים בלבד, של עבודות שהקבצים שלהן כבר במודל." : "כל העבודות הבדוקות כבר במודל. עולים רק הציונים."}</p>${GO(s)}`, foot: "" };
     }
     if (scr === "nothing") return { scr, title: "הכול כבר במודל", body: `<p class="uw-sub">אין קבצים או ציונים חדשים להעלאה.</p>${notesOf(b).length ? `<ul class="uw-notes">${notesOf(b).map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`, foot: btn("close", "סגירה", "primary") + btn("verify", "בדיקה מול מודל", "secondary", s.busy) };
@@ -90,7 +92,8 @@
     }
     if (scr === "done") {
       const v = j.verify, bad = v && !(v.ok && v.complete);
-      return { scr, warn: bad, title: j.phase === "verify" ? (bad ? "הבדיקה מול מודל מצאה הבדלים" : "הבדיקה מול מודל עברה") : j.dry_run ? "הבדיקה היבשה עברה" : bad ? "ההעלאה הסתיימה, ויש מה לבדוק" : "הכול במודל", body: `<p class="uw-mark ${bad ? "warn" : ""}">${bad ? "!" : "✓"}</p><p class="uw-sub">${esc(j.message || "ההעלאה הסתיימה.")}</p>`,
+      const only = j.phase === "verify" && !j.batch_id && !j.grades_status;  // כל העלאה נגמרת בבדיקה: "הבדיקה עברה" רק כשביקשו בדיקה לבד
+      return { scr, warn: bad, title: only ? (bad ? "הבדיקה מול מודל מצאה הבדלים" : "הבדיקה מול מודל עברה") : j.dry_run ? "הבדיקה היבשה עברה" : bad ? "ההעלאה הסתיימה, ויש מה לבדוק" : "הכול במודל", body: `<p class="uw-mark ${bad ? "warn" : ""}">${bad ? "!" : "✓"}</p><p class="uw-sub">${esc(j.message || "ההעלאה הסתיימה.")}</p>`,
         foot: j.dry_run ? btn("retry", "להעלאה עצמה", "primary") : btn("close", "סגירה", "primary") };
     }
     if (scr === "stopped") {
@@ -155,13 +158,16 @@
     let fails = 0;
     for (;;) {
       const scr = screenOf(s);
-      if (!["preparing", "paste", "running"].includes(scr) || s.busy && scr !== "preparing") return;
-      await wait(scr === "preparing" ? 500 : 1500);
+      const idle = ["ready", "grades"].includes(scr);  // מחכה ללחיצה, אבל אולי לוחצים בלשונית אחרת של האתר
+      if (!idle && !["preparing", "paste", "running"].includes(scr) || s.busy && scr !== "preparing") return;
+      await wait(scr === "preparing" ? 500 : idle ? 3000 : 1500);
       if (me !== run || !root) return;
       try {
         if (scr === "preparing") s.prep = await c.api("api/upload/preparing");
         else {
           const j = await c.api("api/upload");
+          if (idle && (s.busy || me !== run)) return;
+          if (idle && !(j.running && same(j, c))) { fails = 0; continue; }
           if (s.job && s.job.running && !j.running) s.ended = true;
           s.job = j;
         }
@@ -254,7 +260,7 @@
         if (g.uploading) s.error = `${g.uploading} מעלה את המטלה הזו עכשיו.`;
         else if (!g.count) s.prep = { batch: { zips: [], grades: 0 } };
         else s.grades = g;
-        draw(); return;
+        draw(); follow(); return;
       }
     } catch (e) { s.prep = null; s.error = e.message; draw(); return; }
     prepare();

@@ -1181,7 +1181,8 @@ class SendJob:
     by_script: bool = False  # האדם מדביק סקריפט בעמוד של מודל (dashboard/script_upload.py); Claude לא פותח את מודל
     verify: dict | None = None  # הווידוא מול מודל אחרי ההעלאה (moodle/moodle_verify.py): ok, complete, וכמה מכל סוג
     script_state: str = ""  # paste: מחכים שידביק. running: הסקריפט רץ בלשונית שלו
-    eta_s: int | None = None  # כמה שניות נשארו לקבצים, לפי הקצב מההדבקה. None: עוד מוקדם לדעת
+    eta_s: int | None = None  # כמה שניות נשארו לקבצים או לווידוא, לפי הקצב. None: עוד מוקדם לדעת
+    percent: int | None = None  # בווידוא: כמה אחוזים מהקבצים כבר נקראו ממודל
 
 
 _send = SendJob()
@@ -1196,7 +1197,11 @@ def send_status() -> dict:
     with _send_lock:
         if _send.by_script and _script is not None:
             _send.script_state = ("running" if _script.connected else "paste") if _send.running else ""
-            _send.eta_s = _script.eta(_send.done, _send.total) if _send.running and _send.phase == "files" else None
+            _send.eta_s = _send.percent = None
+            if _send.running and _send.phase == "files":
+                _send.eta_s = _script.eta(_send.done, _send.total)
+            elif _send.running and _send.phase == "verify":
+                _send.percent, _send.eta_s = _script.reading()
         return asdict(_send)
 
 
@@ -1245,6 +1250,7 @@ def prepare_send(root: Path, course: str, assignment: str, by_script: bool = Fal
     in_batch = {f["number"] for z in (upload_log.read_batch(a.dir) or {}).get("zips", []) for f in z.get("files", [])}
     returned = returned_numbers(a.dir, grading.marked_files(a.dir))
     rep["grades"] = _grades_to_send(a.dir, returned | in_batch)
+    rep["zeros"] = _unapproved_zeros(a.dir, returned | in_batch)
     rep["by_script"] = by_script
     rep["summary"] = (f'מטלה "{summary.title}" (מודל {summary.assignment_id}): '
                       f"{summary.files} קבצים של {summary.students} סטודנטים, ב-{len(summary.zips)} קובצי ZIP"
@@ -1431,7 +1437,10 @@ def _missing_again(a: folder_view.Assignment, base_driver, tracked, job: SendJob
         rep = moodle_verify.read(a.dir) or {}
         missing = set((rep.get("files") or {}).get("missing") or [])
         with _send_lock:
-            fine = bool(job.verify and job.verify.get("ok")) and job.stopped is None
+            v = job.verify or {}
+            # קובץ או ציון אחד שלא תואם לא משאיר את החסרים בחוץ (חדו"א 1 הגשה 7, 2027-01-01: 14 חיכו בגלל אחד).
+            # רק קובץ אצל סטודנט אחר עוצר: שם אולי המפתח לא נכון, ואסור להעלות עוד
+            fine = v.get("ok") is not None and not v.get("wrong_student") and job.stopped in (None, "mismatch")
         if not missing or not fine or _stop.is_set():
             return
         moodle_send.prepare_batch(a.dir, max_bytes=SCRIPT_MAX_ZIP_BYTES)
@@ -1443,6 +1452,7 @@ def _missing_again(a: folder_view.Assignment, base_driver, tracked, job: SendJob
                                 "לוחצים \"העלה למודל\" ומאשרים.")
             return
         with _send_lock:
+            job.stopped = None  # הווידוא שאחרי הסבב קובע מחדש
             job.phase, job.batch_id, job.total = "files", batch["id"], job.total + len(batch["zips"])
             job.message = f"{len(numbers)} קבצים שמודל לא שמר הועלו שוב."
         if isinstance(base_driver, script_upload.ScriptDriver):
@@ -1454,7 +1464,7 @@ def _missing_again(a: folder_view.Assignment, base_driver, tracked, job: SendJob
             return
         with _send_lock:
             job.done += len(again.done_zips)
-        _verify_after(a, base_driver, job)
+        _verify_after(a, base_driver, job, submissions=False)  # ההגשות כבר הושוו בריצה הזו: חצי מהזמן
 
 
 def _checked(job: SendJob) -> bool:
@@ -1462,7 +1472,7 @@ def _checked(job: SendJob) -> bool:
     return job.verify is None or bool(job.verify.get("ok") and job.verify.get("complete"))
 
 
-def _verify_after(a: folder_view.Assignment, driver, job: SendJob) -> None:
+def _verify_after(a: folder_view.Assignment, driver, job: SendJob, submissions: bool = True) -> None:
     """אחרי הקבצים והציונים, באותה ריצה ובלי שאדם בודק במודל: הסקריפט קורא ממודל עצמו מה יש אצל כל סטודנט
     (גיליון טרי, וטביעת האצבע של קובץ המשוב ושל ההגשה בכל שורה), ו-moodle_verify משווה למה שנשלח. קריאה בלבד."""
     if not isinstance(driver, script_upload.ScriptDriver):
@@ -1471,12 +1481,14 @@ def _verify_after(a: folder_view.Assignment, driver, job: SendJob) -> None:
         job.phase, job.current = "verify", "וידוא מול מודל"
     try:
         sheet = driver.download_worksheet({"id": _moodle_id(a)})
-        got = driver.verify() if sheet["status"] == "started" else sheet
+        got = driver.verify(submissions) if sheet["status"] == "started" else sheet
         if got["status"] != "verified":
             raise moodle_verify.CannotVerify(got.get("message") or "גיליון הציונים לא הגיע ממודל.")
         path = driver.inbox / driver.sheet_name
         try:
-            rep = moodle_verify.check(a.dir, path, got["rows"], view=got.get("view", ""))
+            rep = moodle_verify.check(a.dir, path, got["rows"], submissions=submissions, view=got.get("view", ""))
+            if not submissions:  # מה שהווידוא הקודם של הריצה הזו מצא נשאר בדוח
+                rep["submissions"] = (moodle_verify.read(a.dir) or {}).get("submissions")
         finally:
             path.unlink(missing_ok=True)  # יש בו שמות
         moodle_verify.write(a.dir, rep)
@@ -1545,6 +1557,16 @@ def _grades_to_send(assignment_dir: Path, returned: set[str]) -> int:
         return len(send_grades.pending(assignment_dir, returned=set(returned)))
     except (OSError, ValueError, KeyError):
         return 0
+
+
+def _unapproved_zeros(assignment_dir: Path, returned: set[str]) -> list[str]:
+    """המספרים שעומדים לקבל 0 במודל בלי שאדם אישר. האדם רואה אותם בחלון לפני שמשהו עולה: בחדו"א 1 הגשה 7 עבודה
+    אמיתית אחת קיבלה כך 0 (2027-01-01)."""
+    try:
+        rows = send_grades.pending(assignment_dir, returned=set(returned))
+        return sorted(n for n, r in rows.items() if float(r["grade"]) == 0 and not grading.is_approved(r))
+    except (OSError, ValueError, KeyError):
+        return []
 
 
 def _make_driver() -> moodle_send.MoodleDriver:

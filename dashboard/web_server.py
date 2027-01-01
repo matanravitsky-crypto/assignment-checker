@@ -513,7 +513,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             return self._json({"ok": driver.result(body)})
         if url.path == SCRIPT_PREFIX + "next":
-            return self._json(driver.next(parse_qs(url.query).get("run", [""])[0]))
+            asked = parse_qs(url.query)
+            if "of" in asked:  # הסקריפט באמצע הווידוא מספר כמה קרא, ולא מבקש משימה
+                try:
+                    driver.progress(int(asked["read"][0]), int(asked["of"][0]))
+                except (KeyError, ValueError):
+                    pass
+                return self._json({"state": "wait"})
+            return self._json(driver.next(asked.get("run", [""])[0]))
         if url.path == SCRIPT_PREFIX + "zip":
             path = driver.zip_path(parse_qs(url.query).get("name", [""])[0])
             if path is None or not path.is_file():

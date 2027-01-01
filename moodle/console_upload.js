@@ -273,6 +273,7 @@
         if (++done % 10 === 0 || done === todo.length) {
           document.title = "וידוא " + done + "/" + todo.length;
           say("מוודא מול מודל: " + done + " מתוך " + todo.length + " קבצים נקראו והושוו. לא לסגור את הלשונית.");
+          home("/next?read=" + done + "&of=" + todo.length).catch(() => {});  // the site's percent; nothing waits for it
         }
       }
     };

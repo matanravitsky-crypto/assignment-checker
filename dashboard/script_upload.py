@@ -78,6 +78,7 @@ class ScriptDriver:
         self._seen = 0.0  # when the script last asked
         self._pace: tuple[float, int, float] | None = None  # (its first question, ZIPs done then, when the last one ended)
         self._pace_done = 0
+        self._read_at: tuple[float, int, int] | None = None  # the check: (since when, files read, of how many)
         self._end: dict | None = None
         self.fields: list[str] = []  # the form's field names, as a dry run saw them (no values)
         self._inbox: Path | None = None
@@ -91,6 +92,7 @@ class ScriptDriver:
         with self._cond:
             self._want = want
             self._taken_at, self._taken_by, self._fetched, self._result = 0.0, "", False, None
+            self._read_at = None
             started = time.time()
             try:
                 while self._result is None:
@@ -220,6 +222,15 @@ class ScriptDriver:
             each = (last - began) / (done - at_first)
             return max(0, round(each * (total - done) - (now - last)))
 
+    def reading(self) -> tuple[int | None, int | None]:
+        """The check against Moodle: (percent read, seconds left), or (None, None) before the script said."""
+        with self._cond:
+            if self._read_at is None:
+                return None, None
+            began, done, of = self._read_at
+            spent = time.time() - began
+            return round(100 * done / of), (round(spent * (of - done) / done) if done and spent >= 5 else None)
+
     @property
     def connected(self) -> bool:
         return bool(self._seen)
@@ -251,6 +262,13 @@ class ScriptDriver:
                 return {"state": "verify", "name": "verify", "submissions": want["submissions"]}
             return {"state": want["kind"], "name": want["name"], "size": want["size"], "sha256": want["sha256"],
                     "expected": want["expected"], "dry_run": want["dry_run"], "index": self.index, "total": self.total}
+
+    def progress(self, done: int, of: int) -> None:
+        """The script, in the middle of the check: how many files it has read. Gives it nothing to do."""
+        with self._cond:
+            if self._want and self._want["kind"] == "verify" and self._taken_at and 0 <= done <= of and of:
+                self._seen = time.time()
+                self._read_at = (self._read_at[0] if self._read_at else self._seen, done, of)
 
     def zip_path(self, name: str) -> Path | None:
         """The file the script holds now (a ZIP, or the filled grades sheet), by its name; any other name gets nothing."""

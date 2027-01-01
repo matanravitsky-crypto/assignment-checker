@@ -66,3 +66,24 @@ def test_the_time_left_follows_the_pace_since_the_paste():
     assert driver.eta(2, 10) is None    # nothing went up yet
     driver._pace = (time.time() - 60, 2, 0)
     assert 170 <= driver.eta(4, 10) <= 181   # 2 ZIPs in a minute, 6 left
+
+
+def test_the_check_tells_how_far_it_is():
+    driver, out = ScriptDriver(1), []
+    t = threading.Thread(target=lambda: out.append(driver.verify()), daemon=True)
+    t.start()
+    while driver._want is None:
+        time.sleep(0.005)
+    assert driver.reading() == (None, None)
+    driver.progress(10, 100)                 # nobody took the check yet
+    assert driver.reading() == (None, None)
+    assert driver.next("a")["state"] == "verify"
+    driver.progress(50, 200)
+    driver._read_at = (time.time() - 60, 50, 200)
+    percent, left = driver.reading()
+    assert percent == 25 and 175 <= left <= 185
+    driver.progress(300, 200)                # nonsense changes nothing
+    assert driver.reading()[0] == 25
+    assert driver.result({"name": "verify", "status": "verified", "rows": []})
+    t.join(5)
+    assert out[0]["status"] == "verified"
