@@ -447,3 +447,42 @@ def test_with_a_permissions_list_the_script_is_still_let_in_by_its_token_alone(r
     st, data, _ = ask(server, f"zip?name={job['name'].replace(' ', '%20')}", token, headers={})
     assert st == 200 and data[:2] == b"PK"
     assert call(server, "POST", "/api/upload/stop", {}, who)[0] == 200
+
+
+def test_one_file_that_differs_does_not_leave_the_missing_ones_out(root, server):
+    """Calculus 7, 2027-01-01: one file looked different, so 14 that Moodle dropped waited for a second paste."""
+    two_grades(root)
+    _, token = start(server, root)
+    sheets = iter([lambda: SHEET] + [lambda: in_moodle(root)[0]] * 5)
+    checks = []
+
+    def moodle_now():
+        checks.append(1)
+
+        def change(rows):
+            rows["0001"]["feedback"] = [{"sha256": "f" * 64, "size": 1}]
+            if len(checks) == 1:
+                rows["0002"]["feedback"] = []
+        return in_moodle(root, change)[1]
+    jobs = browser(server, token, IMPORTED, sheet=lambda: next(sheets)(), verify=moodle_now)
+    done = idle()
+    assert [j["state"] for j in jobs].count("zip") == 2 and [j.get("submissions") for j in jobs if j["state"] == "verify"] == [True, False]
+    assert done["stopped"] == "mismatch" and jobs[-1]["ok"] is False  # the one that differs is still for a person
+    assert done["verify"]["files"]["missing"] == 0 and done["verify"]["files"]["different"] == 1
+    assert done["verify"]["submissions"]["same"] == 2  # from the run's first check
+
+
+def test_the_window_lists_zeros_no_person_approved(root):
+    two_grades(root)
+    mark(root, "0001", "0002")
+    path = next((root / COURSE / HW).glob("Grades by *.csv"), root / COURSE / HW / "Grades.csv")
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        r["grade"] = "0"
+        r["approved"] = "someone" if r["number"] == "0001" else ""
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys([*rows[0], "approved"])))
+        w.writeheader()
+        w.writerows(rows)
+    assert actions.prepare_send(root, COURSE, HW, by_script=True)["zeros"] == ["0002"]

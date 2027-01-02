@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from dashboard import actions, usage
+from grading import claude_cli
+from moodle import paths
 
 
 def row(**kw):
@@ -87,3 +90,59 @@ def test_building_a_rubric_is_not_counted_as_grading(tmp_path):
     assert (both["runs"], both["costUsd"], both["avgUsd"], both["rubric"]) == (1, 0.5, 0.5, {"runs": 2, "costUsd": 3.0})
     log.write_text(json.dumps(grade) + "\n", encoding="utf-8")
     assert "rubric" not in usage.summary(tmp_path)              # a folder with no rubric run: exactly what the site got until now
+
+
+def reads(monkeypatch):
+    """The names of the log files that are read from here on."""
+    seen, real = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (seen.append(self.name) if self.name.startswith("Grading usage") else None, real(self, *a, **k))[1])
+    return seen
+
+
+def test_a_log_that_did_not_change_is_not_read_again(tmp_path, monkeypatch):
+    """1,314 sync copies (2 GB) were read whole for every load of the site, 15 seconds each time (2026-12-31)."""
+    for i in range(3):
+        (tmp_path / f"Grading usage-PC-{i}.jsonl").write_text(row(at=f"2026-12-31T10:0{i}:00") + "\n", encoding="utf-8")
+    seen = reads(monkeypatch)
+    assert usage.summary(tmp_path)["runs"] == 3 and len(seen) == 3
+    assert usage.summary(tmp_path)["runs"] == 3 and usage.average(tmp_path, "grade") is None and len(seen) == 3
+    with (tmp_path / "Grading usage-PC-1.jsonl").open("a", encoding="utf-8") as f:
+        f.write(row(at="2026-12-31T11:00:00") + "\n")
+    assert usage.summary(tmp_path)["runs"] == 4 and seen[3:] == ["Grading usage-PC-1.jsonl"]
+    # also after a restart: what was read is kept on this computer, and only what changed since is read
+    monkeypatch.setattr(usage, "_read", {})
+    assert usage.summary(tmp_path)["runs"] == 4 and seen[4:] == ["Grading usage-PC-1.jsonl"]
+    assert not [f for f in tmp_path.iterdir() if f.is_file() and not f.name.startswith("Grading usage")]      # nothing new in the shared folder
+
+
+def test_a_log_that_is_gone_takes_its_runs_with_it(tmp_path):
+    a, b = tmp_path / "Grading usage-A.jsonl", tmp_path / "Grading usage-B.jsonl"
+    a.write_text(row() + "\n", encoding="utf-8")
+    b.write_text(row() + "\n" + row(at="2026-12-31T11:00:00") + "\n", encoding="utf-8")
+    assert usage.summary(tmp_path)["runs"] == 2
+    a.unlink()
+    assert usage.summary(tmp_path)["runs"] == 2      # its line is in the other one too
+    b.unlink()
+    assert usage.summary(tmp_path) is None
+
+
+def test_a_broken_kept_file_is_read_again(tmp_path, monkeypatch):
+    (tmp_path / "Grading usage.jsonl").write_text(row() + "\n", encoding="utf-8")
+    assert usage.summary(tmp_path)["runs"] == 1
+    for bad in ("", "[]", '{"files": 3, "lines": null}'):
+        usage._kept_file(tmp_path).write_text(bad, encoding="utf-8")
+        monkeypatch.setattr(usage, "_read", {})
+        assert usage.summary(tmp_path)["runs"] == 1
+
+
+def test_each_computer_writes_its_own_log(tmp_path, monkeypatch):
+    """One file for every computer was the only one of the shared folder that two wrote: OneDrive kept a copy each time."""
+    monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
+    run = json.dumps({"usage": {"input_tokens": 1}, "num_turns": 2, "total_cost_usd": 0.5, "duration_ms": 1000})
+    for pc in ("NoaLaptop", "המחשב של מתן/1"):
+        monkeypatch.setattr(paths.socket, "gethostname", lambda pc=pc: pc)
+        claude_cli.log_usage(run, "m")
+        claude_cli.log_usage(run.replace("0.5", "0.7"), "m")
+    names = sorted(f.name for f in tmp_path.glob("Grading usage*"))
+    assert len(names) == 2 and "Grading usage by NoaLaptop.jsonl" in names and all(n.isascii() for n in names)
+    assert {round(r["cost_usd"], 1) for r in usage.rows(tmp_path)} == {0.5, 0.7}

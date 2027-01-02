@@ -407,6 +407,7 @@
       if (!mine) text = I.toReturn.length ? `העלה ${I.toReturn.length} למודל` : I.gradesToSend ? `העלה ${I.gradesToSend} ציונים למודל` : I.done.ret ? "הכל הועלה" : "אין עבודות להעלאה";
       if (LOCAL.sending?.running || LOCAL.starting) disabled = true;  // העלאה אחת בכל פעם, גם אם היא של מטלה אחרת
       if (LOCAL.sending?.running && sendingHere()) { text = sendProgressText(); spinning = true; }
+      if (uploadWindow() && sendingHere()) disabled = false;  // לחיצה פותחת את החלון
       if (LOCAL.rd?.flow && LOCAL.rd.then === "send" && LOCAL.rd.assignmentId === A.id && !mine) { text = "בודק שהמחשב מוכן…"; spinning = true; disabled = true; }
     }
     if (LOCAL.on && stage === "pull" && LOCAL.rd?.flow && LOCAL.rd.then === "pull" && LOCAL.rd.assignmentId === A.id && !mine) {
@@ -871,6 +872,8 @@
   const sendingHere = () => sendHere() && !!LOCAL.sending.running;
   function sendProgressText() {
     const S = LOCAL.sending;
+    if (S.by_script && S.script_state === "paste") return "מחכה להדבקה במודל";
+    if (S.phase === "verify") return "בודק מול מודל…";
     if (S.phase === "grades") return "מעלה את הציונים למודל…";
     return `מעלה קובץ ${Math.min((S.done || 0) + 1, S.total || 1)} מתוך ${S.total}…`;
   }
@@ -879,8 +882,26 @@
   // and prepares again, so nothing is imported twice by one click (tests/moodle/test_send_run.py checks this list)
   const RESUMABLE = ["needs_login", "user", "error"];
 
+  // חלון ההעלאה (upload-window.js): נפתח מעל העמוד שבו לחצו. מערכת במחשב שעוד לא מכינה ברקע (עד שתתעדכן) מעלה כמו
+  // קודם, בלוח שבתחתית עמוד ההחזרה (sendPanelHTML)
+  const uploadWindow = () => !!(LOCAL.health?.uploadWindow && window.BodekUpload);
+  function openUploadWindow(A, only = "") {
+    window.BodekUpload.open({
+      api, copy: copyText, toast: (m) => toast(m, ICON.warn), course: A.courseFolder, assignment: A.folder, title: A.title,
+      courseTitle: D.courses.find((c) => c.id === A.courseId)?.name || "",
+      started(job) { LOCAL.sending = job; LOCAL.stopping = false; render(); followSend(); },
+    }, only);
+  }
+  // אחרי רענון: החלון שהיה פתוח בלשונית הזו חוזר, כל עוד ההכנה או ההעלאה שלו חיות
+  function reopenUpload(data) {
+    if (!uploadWindow() || window.BodekUpload.isOpen()) return;
+    const live = [data.preparing, data.sending].find((j) => j?.running || j?.batch);
+    const A = live && D.assignments.find((a) => a.courseFolder === live.course && a.folder === live.assignment);
+    if (A && window.BodekUpload.wasOpen(A.courseFolder, A.folder)) openUploadWindow(A);
+  }
+
   function sendPanelHTML() {
-    if (!LOCAL.on) return "";
+    if (!LOCAL.on || uploadWindow()) return "";
     const A = cur(), S = LOCAL.sending, b = LOCAL.batch;
     if (S?.running) {
       if (!sendHere()) return `<div class="banner">${ICON.spin}<div>העלאה למודל רצה עכשיו במטלה אחרת. אפשר להכין העלאה חדשה כשהיא תסתיים.</div></div>`;
@@ -1117,7 +1138,7 @@
       LOCAL.stopping = false;
     }
     await loadLocal();
-    if (S && !S.running) toast(S.message || (S.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), S.stopped ? ICON.warn : ICON.check);
+    if (S && !S.running && !window.BodekUpload?.isOpen()) toast(S.message || (S.stopped ? "ההעלאה נעצרה" : "ההעלאה הסתיימה"), S.stopped ? ICON.warn : ICON.check);
   }
 
   async function stopLocalSend() {
@@ -1151,9 +1172,11 @@
   // הלחיצה על "העלה N למודל". אם הכול כבר מוכן (גם לפי הזיכרון של 30 הדקות), ממשיכים ישר להכנה
   async function startSendFlow(then = "send") {
     const A = cur();
+    if (A && uploadWindow() && sendingHere()) { openUploadWindow(A); return; }  // כבר רצה: רואים אותה
     if (!A || state.run[A.id] || LOCAL.sending?.running || LOCAL.starting || (LOCAL.rd?.flow && LOCAL.rd.assignmentId === A.id)) return;
     LOCAL.batch = null;
     LOCAL.gradesAsk = null;
+    if (uploadWindow()) { openUploadWindow(A, then === "grades" ? "grades" : ""); return; }
     if (byScriptUpload()) { then === "grades" ? prepareLocalGrades() : prepareLocalSend(); return; }  // בסקריפט אין מה לבדוק ב-Claude ובכרום
     const rd = (LOCAL.rd = newReady(A, true, then));
     // הציונים: כפתור משלהם מראה "בודק שהמחשב מוכן…", וכפתור הקבצים לא מסתובב
@@ -4241,6 +4264,7 @@
       D.usage = data.usage || null;
       if (health?.checking) followHealth();
       if (!LOCAL.polling) LOCAL.sending = data.sending || null;
+      setTimeout(() => reopenUpload(data), 0);
       // בדיקה שרצה כשהדף נטען: מציגים את ההתקדמות ואת כפתור העצירה
       const g = data.grading;
       const gA = g?.running && D.assignments.find((a) => a.courseFolder === g.course && a.folder === g.assignment);
@@ -4479,7 +4503,8 @@
     if (LOCAL.polling || Object.keys(state.run).length || editing()) return;
     changesBusy = true;
     try {
-      const { sig, version } = await api("api/changes");
+      const { sig, version, oneDriveConnected } = await api("api/changes");
+      if (oneDriveConnected !== LOCAL.oneDrive) { LOCAL.oneDrive = oneDriveConnected; renderStatus(); }
       // המערכת התעדכנה לבד מ-GitHub (dashboard/updater.py) ועלתה מחדש: טוענים את הדף, כדי שגם האתר יהיה החדש.
       // רק כאן, כשלא רץ כלום ולא מקלידים (התנאים שלמעלה)
       if (version && LOCAL.version && version !== LOCAL.version && !dirtyDrafts()) {   // לא מעל שינויים שלא נשמרו
@@ -4524,6 +4549,7 @@
     const out = [];
     if (od.synced === false) out.push({ warn: true, text: "התיקייה במחשב הזה היא עותק מקומי ולא תיקייה של OneDrive: מה שאחרים בצוות עושים לא מגיע אליה לבד." });
     if (od.signin) out.push({ warn: true, text: "OneDrive לא מצליח להתחבר לאוניברסיטה (צריך אימות דו-שלבי), ולכן לא מביא את מה שהשתנה בענן. מפעילים את הקיצור \"חיבור OneDrive BGU\" בשולחן העבודה, מתחברים ומאשרים בטלפון, ולוחצים שוב על סנכרון." });
+    if (od.connected === false && !od.signin && !od.started) out.push({ warn: true, text: "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה: מה שהצוות עושה לא מגיע לכאן, ומה שנעשה כאן לא עולה, אז המספרים במסך עלולים להיות ישנים. לא מתחילים בדיקה ולא מעלים למודל עד שהחיבור חוזר. אם פתוחה במסך הודעה של OneDrive, סוגרים אותה; אם זה לא עוזר, מפעילים מחדש את OneDrive." });
     if (od.started) out.push({ warn: true, text: "OneDrive לא רץ במחשב, אז הפעלתי אותו. עד שיביא את מה שהשתנה בענן יכולות לעבור כמה דקות: כדאי ללחוץ שוב על סנכרון בעוד דקה." });
     else if (od.running === false) out.push({ warn: true, text: "OneDrive לא רץ במחשב ולא הצלחתי להפעיל אותו. מפעילים אותו מתפריט התחל ולוחצים שוב על סנכרון." });
     if (od.pending) out.push({ warn: true, text: `${plural(od.pending, "קובץ אחד מהמחשב הזה עוד לא עלה", "קבצים מהמחשב הזה עוד לא עלו")} ל-OneDrive (למשל ${od.pendingFiles?.[0] || ""}). שאר הצוות יראה אותם כשיעלו, בדרך כלל תוך דקה.` });
@@ -4624,6 +4650,7 @@
       const lines = hadRoot ? syncChanges(before, stageCounts()) : [];
       const notes = oneDriveNotes(rep.onedrive);
       const title = !hadRoot ? "המערכת מחוברת לתיקיית OneDrive"
+        : rep.onedrive?.connected === false ? "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה"
         : lines.length ? `${plural(lines.length, "מטלה אחת התעדכנה", "מטלות התעדכנו")} מתיקיית OneDrive`
         : "הכול מעודכן: המספרים במסך זהים לתיקיית OneDrive";
       showSyncPop(title, lines, notes, notes.some((n) => n.warn));
@@ -4674,10 +4701,11 @@
 
   function renderStatus() {
     const live = LOCAL.on && !!LOCAL.health?.root;
+    const cut = live && LOCAL.oneDrive === false;   // התיקייה במחשב, אבל OneDrive לא מחובר אליה (onedrive_check.connected)
     const badge = $("#mode-badge");
-    badge.textContent = live ? "מחובר ל-OneDrive" : LOCAL.on ? "OneDrive לא נמצא" : LOCAL.probing ? "מתחבר…" : "המערכת לא מחוברת";
-    badge.className = `demo-badge ${live ? "ok" : ""}`;
-    badge.title = live ? LOCAL.health.root : "הנתונים מגיעים מהמערכת שרצה במחשב (" + START_FILE + ")";
+    badge.textContent = cut ? "OneDrive מנותק" : live ? "מחובר ל-OneDrive" : LOCAL.on ? "OneDrive לא נמצא" : LOCAL.probing ? "מתחבר…" : "המערכת לא מחוברת";
+    badge.className = `demo-badge ${live && !cut ? "ok" : ""}`;
+    badge.title = cut ? "OneDrive לא מחובר לתיקייה המשותפת במחשב הזה: המספרים במסך עלולים להיות ישנים" : live ? LOCAL.health.root : "הנתונים מגיעים מהמערכת שרצה במחשב (" + START_FILE + ")";
     const set = (id, ok, text) => {
       const el = $(id);
       el.classList.toggle("ok", ok);
@@ -4688,7 +4716,7 @@
     const ends = LOCAL.on && LOCAL.health?.claude ? LOCAL.health.claudeEnds : null;  // ההתחברות נגמרת בקרוב (30 יום אחרי שנעשתה)
     set("#conn-claude", !!LOCAL.health?.claude && !ends,
       ends ? `לחדש עד ${ends.slice(8, 10)}.${ends.slice(5, 7)}` : LOCAL.health?.claude ? "מחובר" : LOCAL.on ? "לחיצה מחברת" : "לא מחובר");
-    set("#conn-drive", live, live ? "מחובר" : "לא מחובר");
+    set("#conn-drive", live && !cut, live && !cut ? "מחובר" : "לא מחובר");
     renderSyncBtn();
     $("#proto-note").textContent = live
       ? (LOCAL.health?.claude ? "כל המספרים במסך נקראים מתיקיית OneDrive של הקורס." : "כל המספרים במסך נקראים מתיקיית OneDrive של הקורס. הבדיקה עם Claude עוד לא מחוברת (מחברים את Claude Code במחשב, או ANTHROPIC_API_KEY ב-.env).")

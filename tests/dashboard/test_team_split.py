@@ -99,3 +99,11 @@ def test_state_says_which_model_graded_each_submission(root):
     subs = {s["id"]: s for s in hw(actions.state(root))["subs"]}
     assert subs["0001"]["gradedWith"] == {"model": "claude-opus-5-5", "via": "code", "effort": "high", "at": "2026-10-23T14:02:00"}
     assert subs["0002"]["gradedWith"] is None
+
+
+def test_a_task_under_my_other_name_is_mine(root, monkeypatch):
+    claims.set_task(root / COURSE, claims.task_key(HW, "return"), True, who="אורי")
+    for name, shown in (("אורי (אוניברסיטה)", "אורי (אוניברסיטה)"), ("מתן", "אורי")):
+        monkeypatch.setenv("GRADER_NAME", name)
+        a = next(a for a in actions.state(root)["assignments"] if a["folder"] == HW)
+        assert a["owners"]["return"]["who"] == shown

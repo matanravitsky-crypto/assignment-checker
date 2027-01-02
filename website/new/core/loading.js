@@ -131,6 +131,8 @@ async function pollRound() {
         return;
       }
     } else lastVersion = c.version || lastVersion;
+    const link = c.oneDriveConnected === undefined ? null : c.oneDriveConnected;  // an older system does not say
+    if (link !== S.oneDrive) { S.oneDrive = link; render(); }
     const changed = lastSig !== null && c.sig !== lastSig;
     lastSig = c.sig;
     if (changed || owed) await load();

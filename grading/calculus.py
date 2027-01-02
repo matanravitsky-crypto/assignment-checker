@@ -27,7 +27,7 @@ from . import rtl
 from .grade import (GREEN, MAX_BYTES, NOTE_EDGE, NOTE_SIZE, ORANGE, RED, TINY_SIDE, Context, Graded, Ink, Mark, PageImage,
                     _archive, _big, _draw_check, _draw_cross, _drawing, _flatten, _gap, _hits, _html, _line_ink, _link,
                     _number, _own_width, _page_ink, _pts, _rescale, _style, _vgap, _work_tool, _write, assigned, check_kind,
-                    deduct_tags, hand_scale, page_scale, refine_box)
+                    deduct_tags, hand_scale, page_scale, refine_box, small_content, small_zoom)
 from .summary import (BAD, BAD_SOFT, INK, INK2, INK3, LH, NEUTRAL, NEUTRAL_SOFT, NOTE, OK, OK_SOFT, RULE, SHEET2, WARN,
                       WARN_SOFT, H, M, W, _body, _icon, _lines, _notice, _Pen, _rgb, _stack, feedback_blocks, reason_only,
                       shown_labels)
@@ -451,16 +451,24 @@ def unread(g: "Graded", i: int) -> bool:
         "אינו קריא ברמה" in (g.comments[i] if i < len(g.comments) else "")
 
 
+def known_form(g: "Graded") -> bool:
+    """Not graded because of how it was handed in: one long page, or everything in tiny writing. The rubric decides it alone
+    (R.5: 100), so no person has to look (the graders, 31.12.2026)."""
+    why = g.not_graded or ""
+    return "דף אחד ארוך" in why or why in (_options.NOT_GRADED_ONE_PAGE, _options.NOT_GRADED_TOO_SMALL)
+
+
 def ask_person(g: "Graded", ctx: "Context") -> None:
     """The cases of this course that always go to a person, with what the grader asked itself: a recommendation of 0, a work
-    that was not read and still gets 100, and a section nobody could read (rubric 1.2, part ג)."""
+    whose scan or writing could not be read and still gets 100 (not known_form), and a section nobody could read (rubric 1.2,
+    part ג)."""
     why = []
     said = recommendation(g)
     if said.startswith("המלצה: 0"):
         why.append("ההמלצה לציון היא 0. כדאי שאדם יאשר אותה.")
-    elif g.not_graded:
+    elif g.not_graded and not known_form(g):
         why.append("העבודה לא נקראה ומקבלת המלצה 100. כדאי שאדם יבדוק אם אפשר לקרוא אותה.")
-    else:
+    elif not g.not_graded:
         bad = [q.label for i, q in enumerate(ctx.questions) if unread(g, i)]
         if bad:
             why.append(f"סעיף שלא ניתן לקרוא: {', '.join(bad)}.")
@@ -722,6 +730,9 @@ def _lighter(pdf: bytes, shares: dict[int, float], room: int) -> bytes:
                 full = page.rect
                 own = pymupdf.Rect(0, 0, full.width * shares.get(i + 1, 1.0), full.height)
                 zoom = min(side / max(own.width, own.height), 200 / 72)
+                box = small_content(page, own)
+                if box is not None:  # a narrow photo on a wide page (grade.small_content)
+                    own, zoom = box, small_zoom(box, side)
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=own, alpha=False)
                 new = out.new_page(width=full.width, height=full.height)
                 new.insert_image(own, stream=pix.tobytes("jpeg", jpg_quality=quality), keep_proportion=False)

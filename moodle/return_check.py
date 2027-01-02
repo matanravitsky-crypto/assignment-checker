@@ -21,6 +21,8 @@ import hashlib
 import json
 import os
 import zipfile
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -72,7 +74,26 @@ def _worksheet_grades(path: Path) -> dict[str, str] | None:
     return out
 
 
-def check(assignment_dir: Path, batch: dict, max_bytes: int) -> dict:
+def _digests(job: tuple[Path, Path, Callable[[int], None]]) -> list[tuple[str, str | None]]:
+    """For every file in one ZIP, in its order: (the sha256 of its bytes in the ZIP, the sha256 of the marked file of
+    that name on the disk or None when there is none). Read here, several ZIPs at once; compared in `check`."""
+    path, marked_dir, on_file = job
+    key = {folder: n for n, folder in _key(marked_dir.parent)[2].items()}
+    out = []
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            folder, _, name = info.filename.replace("\\", "/").rpartition("/")
+            marked = marked_dir / f"{key[folder]}{name[len(FEEDBACK):]}" if folder in key else None
+            out.append((hashlib.sha256(archive.read(info)).hexdigest(),
+                        upload_log.file_hash(marked) if marked is not None and marked.is_file() else None))
+            on_file(info.file_size)
+    return out
+
+
+def check(assignment_dir: Path, batch: dict, max_bytes: int,
+          on_file: Callable[[int], None] = lambda size: None) -> dict:
     """Verify the batch's ZIPs on the disk. Returns the report (numbers only); raises ReturnCheckFailed."""
     folder = upload_log.batch_folder(assignment_dir, batch)
     if folder is None or not folder.is_dir():
@@ -86,6 +107,9 @@ def check(assignment_dir: Path, batch: dict, max_bytes: int) -> dict:
     expected: set[tuple[str, str]] = set()
     zips_out, grades_matched, grades_blank = [], 0, 0
     numbers_checked: set[str] = set()
+    there = [z["name"] for z in batch.get("zips", []) if (folder / z["name"]).is_file()]
+    with ThreadPoolExecutor(upload.WORKERS) as pool:
+        digests = dict(zip(there, pool.map(_digests, [(folder / n, marked_dir, on_file) for n in there])))
     for z in batch.get("zips", []):
         path = folder / z["name"]
         listed = {(f["number"], f["file"]) for f in z.get("files", [])}
@@ -102,7 +126,7 @@ def check(assignment_dir: Path, batch: dict, max_bytes: int) -> dict:
             inside = sum(i.file_size for i in entries)
             if inside > max_bytes:
                 raise ReturnCheckFailed(f"{z['name']}: {inside / 1_000_000:.1f} MB of files is over the limit of {max_bytes / 1_000_000:.0f} MB")
-            for info in entries:
+            for info, (in_zip, on_disk) in zip(entries, digests[z["name"]], strict=True):
                 folder_name, _, file_name = info.filename.replace("\\", "/").rpartition("/")
                 if not folder_name or "/" in folder_name:
                     raise ReturnCheckFailed(f"{z['name']}: a file is not in a student's folder")
@@ -122,7 +146,7 @@ def check(assignment_dir: Path, batch: dict, max_bytes: int) -> dict:
                 marked = marked_dir / marked_name
                 if not marked.is_file():
                     raise ReturnCheckFailed(f"number {number}: no marked file {marked_name}")
-                if hashlib.sha256(archive.read(info)).hexdigest() != upload_log.file_hash(marked):
+                if on_disk is None or in_zip != on_disk:
                     raise ReturnCheckFailed(f"number {number}: the file in the ZIP is not the marked file {marked_name}")
                 if (number, marked_name) in seen:
                     raise ReturnCheckFailed(f"number {number}: {marked_name} is in the ZIPs twice")

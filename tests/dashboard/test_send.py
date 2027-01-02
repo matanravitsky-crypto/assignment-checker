@@ -100,6 +100,7 @@ def test_prepare_is_refused_while_an_upload_runs(root):
 def test_start_with_stale_batch_is_refused(root, server):
     mark(root, "0001")
     old = call(server, "POST", "/api/upload/prepare", BODY, HDR)[1]["id"]
+    mark(root, "0002")  # the same works would give back the same batch
     call(server, "POST", "/api/upload/prepare", BODY, HDR)
     st, rep = call(server, "POST", "/api/upload/start", {**BODY, "batchId": old}, HDR)
     assert st == 409 and "השתנו" in rep["error"]
@@ -109,6 +110,7 @@ def test_start_with_stale_batch_is_refused(root, server):
 def test_start_with_a_stale_batch_raises_value_error(root):
     mark(root, "0001")
     old = actions.prepare_send(root, COURSE, HW)["id"]
+    mark(root, "0002")  # the same works would give back the same batch
     actions.prepare_send(root, COURSE, HW)
     with pytest.raises(ValueError, match="stale"):
         actions.start_send(root, COURSE, HW, old, driver=FakeDriver(), wait=True)

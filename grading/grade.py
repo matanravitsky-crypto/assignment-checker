@@ -62,7 +62,7 @@ import pymupdf
 
 from moodle import claims, claude_code, grades, paths, schema, settings
 
-from . import calculus_rules, course_rules, damaged, guidance, inflate, mathtext, rescue
+from . import awake, calculus_rules, course_rules, damaged, guidance, inflate, mathtext, rescue
 from . import options as _options
 from . import strokes
 from .render import CROP_DEFAULT, PageImage, render_pdf
@@ -2909,6 +2909,33 @@ def _place_checks(doc: pymupdf.Document, g: Graded, ctx: Context, lines: dict[in
     return taken
 
 
+SMALL_ON_PAGE = 0.6   # what is on the page is shorter than this share of the page's long side: a narrow photo on a wide page
+SMALL_ZOOM = 300 / 72  # such a photo has few points for many pixels: up to this instead of 150 dpi
+
+
+def small_content(page: pymupdf.Page, within: pymupdf.Rect | None = None) -> pymupdf.Rect | None:
+    """The part of the page that is not blank, when it is small on it (SMALL_ON_PAGE); None on an ordinary page.
+    LA7 0699 (2026-12-31): a photo 90 points wide in the middle of a 3472-point page. The page was made 1700 pixels
+    wide, empty paper included, and the photo came out 44 pixels wide: the student could not read their own work."""
+    import numpy as np
+    whole = within or page.rect
+    pix = page.get_pixmap(clip=whole, colorspace=pymupdf.csRGB, alpha=False)
+    seen = (np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width * 3]
+            .reshape(pix.height, pix.width, 3).min(axis=2) < 250)
+    rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
+    if not len(rows):
+        return None
+    box = pymupdf.Rect(pix.x + int(cols[0]) - 2, pix.y + int(rows[0]) - 2,
+                       pix.x + int(cols[-1]) + 3, pix.y + int(rows[-1]) + 3) & whole
+    return box if max(box.width, box.height) < SMALL_ON_PAGE * max(whole.width, whole.height) else None
+
+
+def small_zoom(box: pymupdf.Rect, side: int) -> float:
+    """SMALL_ON_PAGE of the pixels a full page gets: never less sharp than before (the box is under that share of the
+    page), and not so heavy that the work's other pages have to be made smaller to fit the file's limit."""
+    return min(SMALL_ON_PAGE * side / max(box.width, box.height), SMALL_ZOOM)
+
+
 def _flatten(doc: pymupdf.Document, side: int, quality: int) -> bytes:
     """עמוד הסיכום נשאר כמו שהוא, וכל עמוד של העבודה (עם הסימונים) הופך לתמונת JPEG אחת. זה בטוח יותר
     מ-rewrite_images, ששיבש תמונות בעמודים עם כמה תמונות (פס שחור במקום נוסח השאלה)."""
@@ -2917,9 +2944,15 @@ def _flatten(doc: pymupdf.Document, side: int, quality: int) -> bytes:
         out.insert_pdf(doc, from_page=0, to_page=0)
         for page in list(doc)[1:]:
             zoom = min(side / max(page.rect.width, page.rect.height), 150 / 72)  # עד 150 dpi, ועד side פיקסלים לצד הארוך
-            jpg = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpeg", jpg_quality=quality)
+            box = small_content(page)
+            if box is not None:  # the pixels go to what is on the page, at its place, and not to blank paper
+                zoom = small_zoom(box, side)
+            jpg = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=box, alpha=False).tobytes("jpeg", jpg_quality=quality)
             new = out.new_page(width=page.rect.width, height=page.rect.height)
-            new.insert_image(new.rect, stream=jpg)
+            if box is None:
+                new.insert_image(new.rect, stream=jpg)
+            else:
+                new.insert_image(box, stream=jpg, keep_proportion=False)
         out.subset_fonts()
         return out.tobytes(garbage=4, deflate=True)
     finally:
@@ -3218,6 +3251,9 @@ def _keep_what_is_written(out: pymupdf.Document, doc: pymupdf.Document, first: i
 class InkLost(GradingError):
     """A page of the submission whose ink could not be kept (grading_options.ink_guard): the work is not graded from a
     page without its ink; it goes to a person (review_queue: an error and no grade)."""
+
+
+NOT_HERE = "OneDrive לא הוריד את הקובץ למחשב הזה ({}). אין בעיה בהגשה עצמה: כש-OneDrive מחובר, בודקים אותה שוב."
 
 
 def submission_pdf(files: list[Path], guard: bool = False) -> tuple[bytes, list[str]]:
@@ -3549,7 +3585,7 @@ def grade_one(pdf: bytes, ctx: Context, ask: Ask, model: str = DEFAULT_MODEL, na
     marked = draw_marked(pdf, g, ctx, len(images))  # g.marks = מה שצויר באמת על העבודה
     if ctx.sheet:
         calculus.ask_person(g, ctx)
-        checklist.ask_person(g, raw, ctx)
+        checklist.ask_person(g, raw, ctx, pdf)
     flag_unexplained(g, ctx)        # אחרי הציור: גם סימון שלא נמצא לו מקום על העבודה משאיר נקודות בלי הסבר
     return g, marked
 
@@ -3842,6 +3878,11 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
         holder = claims.read_all(assignment_dir).get(n)
         if holder and holder["who"] != who and not others:
             raise TakenByOther(holder["who"])
+        away = awake.missing(files[n], stop.wait)   # a file only in the cloud: OneDrive brings it, sometimes not at once
+        if stop.is_set():
+            raise Stopped()
+        if away:
+            raise GradingError(NOT_HERE.format(", ".join(away)))
         pdf, skipped = submission_pdf(files[n], guard=bool(ctx.options["ink_guard"]))
         if not pdf:
             raise GradingError(f"אין בהגשה קובץ שאפשר לבדוק ({', '.join(skipped)}).")
@@ -3904,7 +3945,7 @@ def grade_assignment(assignment_dir: Path, numbers: list[str] | None = None, *, 
             write_notes(assignment_dir, n, {**read_notes(assignment_dir, n), "error": why, "failed_at": _now()})
         _ledger(assignment_dir, "grade_failed", who, number=n, error=why[:300])
 
-    with ThreadPoolExecutor(max_workers=max(1, min(parallel, 20))) as pool:
+    with awake.stay_awake(), ThreadPoolExecutor(max_workers=max(1, min(parallel, 20))) as pool:
         futures = {pool.submit(work, n): n for n in todo}
         for fut in as_completed(futures):
             n = futures[fut]
@@ -3984,6 +4025,8 @@ def grade_offline(assignment_dir: Path, number: str, ctx: Context, *, ask: Ask |
     files = submission_files(assignment_dir).get(n)
     if not files:
         raise GradingError(f"אין קובץ כזה בתיקייה \"{paths.TO_GRADE}\".")
+    if away := awake.missing(files):
+        raise GradingError(NOT_HERE.format(", ".join(away)))
     names = student_names(assignment_dir).get(n)  # במחשב בלבד: לא נשלח ל-Claude, ונמחק מכל מה שחוזר
     copies = grades.identical(assignment_dir).get(n)
     pdf, skipped = submission_pdf(files, guard=bool(ctx.options["ink_guard"]))

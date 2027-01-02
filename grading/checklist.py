@@ -30,9 +30,10 @@ _ELSEWHERE = re.compile(r"(?<!\w)(?:[KNPG]|\d+[א-ת]+|109|116|121)\.\d")
 # "תזכורת", and "הרכבה" is the lecture's own word ("כלל השרשרת: גזירה של הרכבה"): 23 of the first 205 works waited for a
 # person over these, with both rules written in them (31.12)
 _RULE = {"שרשרת": re.compile(r"כללי? (?:ה?(?:מכפלה|כפל)\s*)?[+,]?\s*ו?ה?שרשרת|(?:מכפלה|כפל)\s*[+,ו]\s*ו?ה?שרשרת|"
-                             r"שרשרת\s*[+,]?\s*ו?(?:כלל |נגזרת )?ה?(?:מכפלה|כפל)|(?<!\w)ו?[בהל]?הרכבה|(?<!\w)(?:ו?ה|ו|\+ ?)שרשרת|"
+                             r"שרשרת\s*[+,]?\s*ו?(?:כלל |נגזרת )?ה?(?:מכפלה|כפל)|(?<!\w)ו?[בהל]?הרכבה|(?<!\w)מורכבת(?!\w)|(?:נגזרת|חוקי?) (?:נגזרת )?ה?שרשרת|(?<!\w)(?:ו?ה|ו|\+ ?)שרשרת|"
                              r"שרשרת(?=.*לא תזכורת)|[)\w\]]['′’]"),
-         "מכפלה": re.compile(r"מכפלה(?!:)|(?:נגזרת|כללי?|גזירת) (?:של )?ה?כפל(?!\w)|(?<!\w)כפל (?:של )?(?:נגזרות|גזירות)|"
+         "מכפלה": re.compile(r"מכפלה(?!:)|(?<!\w)[בהל]?מכפלת(?!\w)|(?:נגזרת|כללי?|חוקי?|גזירת) (?:של )?ה?כפל(?!\w)|"
+                             r"(?<!\w)ו?כפל (?:של )?(?:נגזרות|נגזרת|גזירות|פונ)|"
                              r"['′’].*\+.*['′’]")}
 _NOT_SAID = re.compile(r"\s*(אין|חסר|לא)(?!\w)|.*(בלי שם|בלי לציין|(?:לא|ולא) (?:צוין|צוינה|נכתב|נכתבה|מופיע|מופיעה))")
 
@@ -43,6 +44,16 @@ def _both_quoted(line: str) -> bool:
     said = {name: re.split(r"[;|]", line.split(name + ":", 1)[1])[0] for name in _RULE if name + ":" in line}
     said = {k: re.sub(r"[A-Za-z]\s*['′’]\s*\(x\)\s*=", "", v) for k, v in said.items()}   # "f'(x)=" is what every line opens with
     return len(said) == 2 and all(not _NOT_SAID.match(v) and _RULE[k].search(v) for k, v in said.items())
+
+
+def _named(line: str) -> bool:
+    """Whether a "no" in BOTH that was asked twice still quotes words of the page for each rule, in a wording _RULE does not
+    know. 14 of the 15 works a person opened over this had both rules written (1.1.2027). "אין", the computation alone (no
+    words) or "תזכורת" still goes to a person."""
+    said = [re.split(r"[;|]", line.split(name + ":", 1)[1])[0] for name in _RULE if name + ":" in line]
+    return len(said) == 2 and all(not _NOT_SAID.match(v) and re.search(r"[א-ת]{3}", v)
+                                  and ("תזכורת" not in v or "לא תזכורת" in v) for v in said)
+
 
 RULES = """
 
@@ -126,6 +137,8 @@ def gaps(raw: str, ctx) -> tuple[list[str], list[str]]:
     notes = [a for a in data.get("annotations") or [] if isinstance(a, dict)]
     at = {(r, a.get("part")) for a in notes for r in _ids(a)}
     noted = {r for r, _ in at} | {ONE_NOTE[r] for a in notes for r in _ids(a) if r in ONE_NOTE and "תנאי לופיטל" in str(a.get("text"))}
+    if any(isinstance(q, dict) and q.get("submitted") is False for q in data.get("questions") or []):
+        noted.add("K.1")   # a section that was not handed in: the rubric puts its note on the summary page, not on the work
     bare = [k for k, (_, kind) in known.items() if said.get(k) and kind != FINE and k not in noted]
     line = {str(x).split("|")[0].strip(): str(x) for x in data.get("checklist") or []}
     unquoted = [k for k, none in BOTH.items() if k in known and said.get(k) is False and not said.get(none) and not _both_quoted(line[k])]
@@ -195,9 +208,35 @@ def closed_answer(raw: str, ctx, images: list, ask, model: str) -> str:
     return again if sum(map(len, gaps(again, ctx))) < sum(map(len, found)) else raw
 
 
-def ask_person(g, raw: str, ctx) -> None:
-    """A checklist that is still open after the second request: a person looks at those rows."""
-    found = tuple([k for k in part if not k.startswith("בדיקה.")] for part in gaps(raw, ctx))   # those only help to see
+def unmarked_pages(g, pdf: bytes) -> list[int]:
+    """With a section that was not found: the written pages that no answer starts on and no mark sits on. The section may be
+    there. An empty page or a list of the exercises has almost no ink (13 of 49 such works had a bare page, 3 a written one)."""
+    if not g.submitted or all(g.submitted) or not any(g.submitted):
+        return []
+    import pymupdf
+    used = {m.page for group in (g.places, g.marks, g.right_lines, g.answers) for m in group or [] if m.page}
+    out = []
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for i, page in enumerate(doc, 1):
+            if i not in used:
+                dots = page.get_pixmap(dpi=40, colorspace=pymupdf.csGRAY).samples
+                if sum(x < 110 for x in dots) > 0.003 * len(dots):
+                    out.append(i)
+    return out
+
+
+def ask_person(g, raw: str, ctx, pdf: bytes = b"") -> None:
+    """A checklist that is still open after the second request: a person looks at those rows. And a section that was not
+    found while a written page has no mark."""
+    pages = unmarked_pages(g, pdf) if pdf and not g.not_graded else []
+    if pages:
+        gone = ", ".join(q.label for q, there in zip(ctx.questions, g.submitted) if not there)
+        g.review = " ".join(filter(None, [g.review, f"סעיפים שלא נמצאו: {gone}. בעמודים {', '.join(map(str, pages))} יש כתב בלי שום סימון, וכדאי לבדוק אם הם שם."]))
+        g.review_kind = g.review_kind or "missing"
+    skipped, bare = gaps(raw, ctx)
+    line = {str(x).split("|")[0].strip(): str(x) for x in json.loads(raw).get("checklist") or []} if skipped else {}
+    skipped = [k for k in skipped if not (k in BOTH and _named(line.get(k, "")))]
+    found = tuple([k for k in part if not k.startswith("בדיקה.")] for part in (skipped, bare))   # those only help to see
     if any(found) and not g.not_graded:
         g.review = " ".join(filter(None, [g.review, REVIEW.format(gaps=_text(*found).replace("\n", " "))]))
         g.review_kind = g.review_kind or "other"

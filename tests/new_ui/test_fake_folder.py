@@ -464,7 +464,7 @@ def test_the_made_up_usage_lines_have_the_shape_claude_cli_writes(built, tmp_pat
     from grading import claude_cli
     monkeypatch.setenv("ASSIGNMENT_DATA", str(tmp_path))
     claude_cli.log_usage(json.dumps({"usage": {"input_tokens": 1}, "num_turns": 2, "total_cost_usd": 0.5, "duration_ms": 1000}), "m")
-    real = json.loads((tmp_path / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
+    real = json.loads(paths.usage_log().read_text(encoding="utf-8").splitlines()[0])
     made = json.loads((built / paths.USAGE_LOG).read_text(encoding="utf-8").splitlines()[0])
     assert set(made) == set(real)
 

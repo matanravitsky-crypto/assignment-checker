@@ -153,6 +153,13 @@ def task_owners(course_dir: Path) -> dict[str, dict]:
     return {key: {"who": who, "at": at} for key, (at, who, taken) in latest.items() if taken}
 
 
+def same_person(a: str, b: str) -> bool:
+    """One person under two names: "אורי" (this computer's GRADER_NAME) and "אורי (אוניברסיטה)" (the list of accounts).
+    Two names that differ in the brackets, "אורי (א)" and "אורי (ב)", are two people."""
+    short = lambda name: re.sub(r"\s*\([^()]*\)\s*$", "", name).strip()  # noqa: E731
+    return a == b or bool(a and b) and (short(a) == b.strip() or short(b) == a.strip())
+
+
 def set_task(course_dir: Path, key: str, taken: bool, who: str | None = None) -> dict | None:
     """Take (taken=True) or release a task as me. Returns its owner afterwards."""
     who = who or me()

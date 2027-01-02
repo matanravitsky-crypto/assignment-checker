@@ -1,6 +1,7 @@
 """An assignment with instructions of its own (grading/calculus_rules.py, calculus.py: Calculus 1, assignment 7), and that no
 other assignment is touched by it."""
 import json
+import pathlib
 
 import pymupdf
 import pytest
@@ -130,6 +131,19 @@ def test_a_work_that_was_not_graded_has_no_signs(ctx):
     assert g.review
 
 
+def test_only_a_work_nobody_could_read_goes_to_a_person_not_its_form(ctx):
+    """One long page, one page, tiny writing: the rubric decides alone (100, not graded). A poor scan: a person looks."""
+    from grading import options
+    for why, asks in ((options.NOT_GRADED_LONG_PAGE, False), (options.NOT_GRADED_ONE_PAGE, False), (options.NOT_GRADED_TOO_SMALL, False),
+                      (options.NOT_GRADED_QUALITY, True), (options.NOT_GRADED_ILLEGIBLE, True)):
+        g = grade.parse_answer(json.dumps(answer()), ctx, 1)
+        g.review, g.review_kind = "", ""
+        grade.set_not_graded(g, ctx, why)
+        calculus.ask_person(g, ctx)
+        assert bool(g.review) is asks, why
+        assert calculus.recommendation(g).startswith("המלצה: 100"), why
+
+
 def test_boxes_in_pixels_come_back_in_thousandths():
     from grading.render import PageImage
     raw = {"questions": [], "annotations": [{"page": 1, "x0": 600, "y0": 1500, "x1": 1200, "y1": 1560}]}
@@ -195,6 +209,9 @@ def test_a_general_row_is_closed_in_every_section_it_names():
     ("98טו.8|לא|שרשרת: כלל המכפלה והשרשרת; מכפלה: כלל המכפלה", False), ("98טו.8|לא|שרשרת: כלל המכפלה + השרשרת; מכפלה: כלל המכפלה", False),
     ("98טו.8|לא|שרשרת: הרכבה של גזירות; מכפלה: כפל של גזירות", False), ("98טו.8|לא|שרשרת: לפי שרשרת + נגזרת מכפלה; מכפלה: נגזרת מכפלה", False),
     ("98טו.8|לא|שרשרת: \"והשרשרת\"; מכפלה: \"כלל המכפלה\"", False), ("98טו.8|לא|שרשרת: \"הרכבה\"; מכפלה: \"מכפלה\"", False),
+    ("98טו.8|לא|שרשרת: והרכבה; מכפלה: נגזרת מכפלת פונקציות", False), ("98טו.8|לא|שרשרת: פונקציה מורכבת; מכפלה: גזירת מכפלה", False),
+    ("98טו.8|לא|שרשרת: הרכבה; מכפלה: וכפל פונ'", False), ("98טו.8|לא|שרשרת: ושרשרת; מכפלה: חוקי כפל של נגזרת", False),
+    ("98טו.8|לא|שרשרת: ובחוקי נגזרת שרשרת; מכפלה: בנגזרת כפל", False), ("98טו.8|לא|שרשרת: אין; מכפלה: אין", True),
     ("98טו.8|לא|שרשרת: כלל המכפלה, אין שרשרת; מכפלה: כלל המכפלה", True), ("98טו.8|לא|שרשרת: הרכבה, אבל לא נכתב שם; מכפלה: כלל המכפלה", True),
     ("98טו.8|לא|שרשרת: כלל השרשרת; מכפלה: כפל בנגזרת הפנימית", True)])
 def test_two_rules_are_named_only_when_both_are_quoted(line, open_):
@@ -357,3 +374,44 @@ def test_a_doubt_of_half_a_sign_goes_to_a_person_only_when_there_are_three(ctx, 
     assert "ניקוד" not in g.review and "נקודות" not in g.review
     if spans[0] == (0, 1):
         assert g.review.startswith("ספק בסימון: ") and "✗ או ✓" in g.review
+
+
+def test_a_section_that_was_not_handed_in_has_its_note_on_the_summary_page():
+    """31.12: K.1 is written on the first page, so there is no mark for it and nothing for a person to look for."""
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(rubric_text="| K.1 | אין שום עבודה על הסעיף | חסר | נוסח | ת |\n| K.2 | לא קריא | חסר | נוסח | ת |")
+    data = {"questions": [{"label": "98ז"}, {"label": "116", "submitted": False}], "annotations": [],
+            "checklist": ["K.1|כן|116 לא הוגש", "K.2|לא|"]}
+    assert checklist.gaps(json.dumps(data), ctx) == ([], [])
+    data["questions"][1]["submitted"] = True   # the list says a section is missing and the answer says it is there
+    assert checklist.gaps(json.dumps(data), ctx) == ([], ["K.1"])
+
+
+def test_a_written_page_with_no_mark_is_looked_at_when_a_section_was_not_found():
+    from types import SimpleNamespace as S
+    with pymupdf.open() as doc:
+        for text in ("written", "", "written"):
+            page = doc.new_page()
+            for y in range(80, 700, 30):
+                page.insert_text((60, y), text * 6, fontsize=18)
+        pdf = doc.tobytes()
+    g = S(submitted=[True, False], places=[S(page=1), S(page=0)], marks=[], right_lines=[], answers=[])
+    assert checklist.unmarked_pages(g, pdf) == [3]   # the empty page is not a reason
+    g.marks = [S(page=3)]
+    assert checklist.unmarked_pages(g, pdf) == []
+    g.marks, g.submitted = [], [True, True]
+    assert checklist.unmarked_pages(g, pdf) == []
+
+
+def test_a_rule_named_in_other_words_is_taken_after_the_second_look():
+    """98טו.8 / 98כ.8: words of the page for both rules are enough; nothing, a computation or "a reminder" are not."""
+    for line, ok in (("98טו.8|לא|שרשרת: גזירה פנימית; מכפלה: כופלים נגזרות", True), ("98טו.8|לא|שרשרת: אין; מכפלה: כלל המכפלה", False),
+                     ("98טו.8|לא|שרשרת: 10(5+2x)⁹·2; מכפלה: כלל המכפלה", False), ("98כ.8|לא|שרשרת: תזכורת; מכפלה: כלל המכפלה", False),
+                     ("98כ.8|לא|", False)):
+        assert checklist._named(line) is ok, line
+
+
+def test_the_rules_tell_a_deleted_factor_from_a_product_that_was_not_written():
+    """Motke, 1.1.2027: each limit computed alone and only the product missing is a ✓ with a note; a deleted factor stays ✗."""
+    text = pathlib.Path(calculus_rules.__file__).read_text(encoding="utf-8")
+    assert "135ו.13" in text and "135ג.10" in text and "היא תמיד 0, גם כשהתוצאה נכונה" not in text

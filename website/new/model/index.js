@@ -42,7 +42,7 @@ export {
 export { statsOf, statsTiles, histBars, topMistakes, gradesOf, mean, median } from "./statistics.js";
 export { noGrade, LEVELS, levelOf, levelPoints, noteLevel, NOTE_LEVELS, okSections } from "./levels.js";
 export { activity } from "./activity.js";
-export { syncLines, syncWarn } from "./sync.js";
+export { offlineBox, syncLines, syncTitle, syncWarn } from "./sync.js";
 export { integrityOf, INTEGRITY_LEVEL } from "./integrity.js";
 export { COPY_KIND, copyingView } from "./copying.js";
 export {

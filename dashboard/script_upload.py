@@ -41,7 +41,8 @@ CANCELLED = "ההעלאה בוטלה לפני שהקובץ נשלח. הקובץ 
 NOBODY = ("הסקריפט לא הודבק תוך 10 דקות, אז הפסקתי לחכות. שום דבר לא עלה. לוחצים \"המשך\", "
           "ומדביקים את הסקריפט ב-console של עמוד ההגשות (F12 ← Console ← Ctrl+V ← Enter).")
 TAB_GONE = "הלשונית של מודל נסגרה או שהסקריפט נעצר לפני שלקח את הקובץ הבא. הקובץ הזה לא עלה. לוחצים \"המשך\" ומדביקים שוב."
-NOT_SENT = {"cancelled": CANCELLED, "nobody": NOBODY, "gone": TAB_GONE}
+NOT_SENT = {"cancelled": CANCELLED, "nobody": NOBODY, "gone": TAB_GONE,
+            "lost": "הסקריפט במודל לא לקח את הקובץ. שום דבר ממנו לא עלה. לוחצים \"המשך\" ומדביקים שוב."}
 NO_ANSWER = "הסקריפט לקח את הקובץ ולא דיווח מה מודל ענה. ייתכן שמודל ייבא אותו."
 NO_MESSAGE = "לא נמצאה הודעת תוצאה ממודל אחרי הייבוא."
 UNKNOWN = "הטופס נשלח למודל, אבל התשובה לא נקראה. ייתכן שמודל ייבא."
@@ -71,8 +72,13 @@ class ScriptDriver:
         self._cond = threading.Condition()
         self._want: dict | None = None  # the ZIP waiting for the script, or with it
         self._taken_at = 0.0
+        self._taken_by = ""     # which pasted script has it (its own random id)
+        self._fetched = False   # did it come for the file: until then nothing of it can be in Moodle
         self._result: dict | None = None
         self._seen = 0.0  # when the script last asked
+        self._pace: tuple[float, int, float] | None = None  # (its first question, ZIPs done then, when the last one ended)
+        self._pace_done = 0
+        self._read_at: tuple[float, int, int] | None = None  # the check: (since when, files read, of how many)
         self._end: dict | None = None
         self.fields: list[str] = []  # the form's field names, as a dry run saw them (no values)
         self._inbox: Path | None = None
@@ -85,7 +91,8 @@ class ScriptDriver:
         "no_answer" (it took the job and went silent), "cancelled", "nobody" (never pasted), "gone" (the tab closed)."""
         with self._cond:
             self._want = want
-            self._taken_at, self._result = 0.0, None
+            self._taken_at, self._taken_by, self._fetched, self._result = 0.0, "", False, None
+            self._read_at = None
             started = time.time()
             try:
                 while self._result is None:
@@ -94,6 +101,8 @@ class ScriptDriver:
                     if self._taken_at:
                         if now - self._taken_at > want.get("wait", ZIP_WAIT_S):
                             return "no_answer", None
+                        if "path" in want and not self._fetched and now - self._taken_at > GONE_S:
+                            return "lost", None
                         continue
                     if self.should_stop():
                         return "cancelled", None
@@ -199,6 +208,29 @@ class ScriptDriver:
         if inbox is not None:
             shutil.rmtree(inbox, ignore_errors=True)
 
+    def eta(self, done: int, total: int) -> int | None:
+        """Seconds left for the ZIPs, by the pace since the script was pasted. None until the first one went up."""
+        with self._cond:
+            if self._pace is None:
+                return None
+            began, at_first, last = self._pace
+            now = time.time()
+            if done != self._pace_done:
+                self._pace, self._pace_done, last = (began, at_first, now), done, now
+            if done <= at_first:
+                return None
+            each = (last - began) / (done - at_first)
+            return max(0, round(each * (total - done) - (now - last)))
+
+    def reading(self) -> tuple[int | None, int | None]:
+        """The check against Moodle: (percent read, seconds left), or (None, None) before the script said."""
+        with self._cond:
+            if self._read_at is None:
+                return None, None
+            began, done, of = self._read_at
+            spent = time.time() - began
+            return round(100 * done / of), (round(spent * (of - done) / done) if done and spent >= 5 else None)
+
     @property
     def connected(self) -> bool:
         return bool(self._seen)
@@ -207,15 +239,22 @@ class ScriptDriver:
     def allows(self, token: str) -> bool:
         return isinstance(token, str) and hmac.compare_digest(token.encode(), self.token.encode())
 
-    def next(self) -> dict:
+    def next(self, run: str = "") -> dict:
+        """What the script should do now. A script asks only when it has nothing in hand, so the same script (`run`,
+        its own id) asking again for a file it never came for did not get our answer: it gets the same thing again
+        (Calculus 7, 2027-01-01: one lost answer on a busy computer, and the upload waited for nothing). Another
+        script (pasted twice) never gets what the first one has: that would import a ZIP twice."""
         with self._cond:
             self._seen = time.time()
+            if self._pace is None:
+                self._pace, self._pace_done = (self._seen, max(0, self.index - 1), self._seen), max(0, self.index - 1)
             if self._end is not None:
                 return {"state": "done", **self._end}
             want = self._want
-            if want is None or self._taken_at:
+            lost = bool(self._taken_at and run and run == self._taken_by and not self._fetched and self._result is None)
+            if want is None or (self._taken_at and not lost):
                 return {"state": "wait"}
-            self._taken_at = time.time()
+            self._taken_at, self._taken_by = time.time(), run
             self._cond.notify_all()
             if want["kind"] == "worksheet":
                 return {"state": "worksheet"}
@@ -224,11 +263,21 @@ class ScriptDriver:
             return {"state": want["kind"], "name": want["name"], "size": want["size"], "sha256": want["sha256"],
                     "expected": want["expected"], "dry_run": want["dry_run"], "index": self.index, "total": self.total}
 
+    def progress(self, done: int, of: int) -> None:
+        """The script, in the middle of the check: how many files it has read. Gives it nothing to do."""
+        with self._cond:
+            if self._want and self._want["kind"] == "verify" and self._taken_at and 0 <= done <= of and of:
+                self._seen = time.time()
+                self._read_at = (self._read_at[0] if self._read_at else self._seen, done, of)
+
     def zip_path(self, name: str) -> Path | None:
         """The file the script holds now (a ZIP, or the filled grades sheet), by its name; any other name gets nothing."""
         with self._cond:
             want = self._want
-            return want.get("path") if want and self._taken_at and name == want["name"] else None
+            if not want or not self._taken_at or name != want["name"] or not want.get("path"):
+                return None
+            self._fetched = True
+            return want["path"]
 
     def worksheet(self, data: bytes) -> bool:
         """Moodle's grading worksheet, as the script fetched it. Kept only when the run is waiting for exactly that."""
