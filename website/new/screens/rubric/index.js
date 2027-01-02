@@ -48,7 +48,7 @@ function rubricView() {
   const only = NM.pointsOnly(A);
   const kind = A.noRubric || only || (!rubric.length && !k) ? "todo" : "done";
   const status = A.noRubric ? "אין מכוון" : only ? `יש ניקוד (${total}), עוד אין מכוון` : rubric.length ? `${ICON.check}${NM.noGrade(A) ? `${rubric.length} סעיפים, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}` : k ? `${ICON.check}הניקוד ממכוון המרצה` : "אין מכוון";
-  return `${heroHTML(2, "מכוון והנחיות לבדיקה", kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
+  return `${heroHTML("מכוון והנחיות לבדיקה", kind, `<span class="stage-status ${kind}">${status}</span>`, "rubric")}
     ${rbReadyHTML(A)}${rbHTML(A)}
     <div class="split wide-first">
       <div class="stack">${S.rb.data && NM.rubricPhase(S.rb.data) !== "start" ? guidePanel(A) : ""}${rubricPanel(A)}${refPanel(A)}${keyPanel(A)}</div>

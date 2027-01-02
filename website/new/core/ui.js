@@ -24,10 +24,9 @@ export const levelHTML = (p, max) => { const l = NM.levelOf(p, max); return l ? 
 export const usageHTML = () => { const t = NM.usageLine(S.state && S.state.usage); return t ? `<p class="usage-line">${ICON.chart}<span>${esc(t)}</span></p>` : ""; };
 
 // the head of a stage's page (heroHTML)
-export function heroHTML(no, title, kind, side, lg) {
+export function heroHTML(title, kind, side, lg) {
   return `<section class="stage-hero" data-state="${kind}">
-      <span class="stage-mark lg ${kind === "done" ? "done" : ""}">${kind === "done" ? ICON.check : no}</span>
-      <div class="sh-text"><p class="sh-kicker">שלב ${no} מתוך 4 &nbsp;${lgBtn(lg)}</p><h1>${title}</h1></div>
+      <div class="sh-text"><h1>${title}</h1>${lgBtn(lg)}</div>
       <div class="sh-side">${side}</div>
     </section>${lgBox(lg, true)}`;
 }

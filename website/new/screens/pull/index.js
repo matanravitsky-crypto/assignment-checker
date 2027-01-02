@@ -98,7 +98,7 @@ function pullView() {
     ${A.pulledAt && can ? `<div class="row-end"><button class="btn secondary small" data-act="pull-full">משוך הכול מחדש</button></div>` : ""}</div>`, { lg: "pull" });
   const log = pulls.length ? panel("המשיכות האחרונות", `<ul class="report-lines pull-log">${pulls.slice(0, 10).map((l) => `<li><b>${esc(when(l.at))}</b> · ${l.n == null ? esc(l.text) : l.n ? `${plural(l.n, "עבודה חדשה אחת", "עבודות חדשות")}` : "בלי עבודות חדשות"}${l.actor ? ` · ${esc(l.actor)}` : ""}</li>`).join("")}</ul>`,
     { meta: pulls.length > 10 ? `10 מתוך ${pulls.length}` : "" }) : "";
-  return `${heroHTML(1, "משיכת הגשות", kind, side, "pull")}
+  return `${heroHTML("משיכת הגשות", kind, side, "pull")}
     <div class="stage-stack">${denyBanner(no)}${warnings}${healthBlock(A, "pull")}${blockBanner(block)}
     ${other ? `<div class="banner">${ICON.spin}<div>במחשב הזה רצה עכשיו משיכה של ${esc(otherA ? otherA.title : "מטלה אחרת")}. אפשר למשוך כאן כשהיא תסתיים.</div></div>` : ""}
     ${idField}${counted}${pullScriptHTML(A)}${run ? pullRunHTML(A, run) : ""}${pullReportHTML(A)}

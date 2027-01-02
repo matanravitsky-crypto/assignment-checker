@@ -17,6 +17,7 @@ export const S = {
   // ----- the frame around the pages -----
   logicAll: false, logicOpen: {},                           // core/topbar.js: the "מה קורה כאן" boxes that are open
   oneDrive: null,                                           // core/loading.js: api/changes oneDriveConnected (false: not syncing)
+  step: null,                                               // core/steps.js: the step of "בדיקת עבודות" that was open last, {aid, at}
   sync: { busy: false, box: null },                         // screens/sync.js: box = what POST api/refresh said, {lines, warn} (dismissible)
   naming: false, nameDraft: "", nameBusy: false, nameError: "", nameErrorNet: false,   // screens/gate.js: "איך קוראים לך?"
 

@@ -83,7 +83,7 @@ function gradeView() {
         <div class="send-bar" role="progressbar" aria-label="התקדמות הבדיקה" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><i style="width:${p.pct}%"></i></div>
         <p class="hint">${left ? "" : "בדרך כלל 1–4 דקות לעבודה. "}אפשר לעבור לעמוד אחר.</p>
       </div></section>` : "";
-  return `${heroHTML(3, stageTitle(A, "grade"), kind, side, "grade")}
+  return `${heroHTML(stageTitle(A, "grade"), kind, side, "grade")}
     <div class="stage-stack">${usageHTML()}${readyPanelHTML(A)}${stalePanelHTML(A)}${notes}${progress}${pickPanelHTML(A, I, !job, why)}
     ${toReview ? `<div class="row-end">${toReview}</div>` : ""}
     <div class="split wide-first">${teamHTML(A, I)}${basisHTML(A)}</div>

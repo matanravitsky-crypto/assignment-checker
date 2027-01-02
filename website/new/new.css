@@ -526,6 +526,33 @@ tr.slot-empty td b { font-weight: 500; }
 .rv-table tr[data-open]:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 /* ---------- המשיכה, הבדיקה וההחזרה: מה שהעמודים האמיתיים צריכים ---------- */
 .stage-stack { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+/* "בדיקת עבודות" (core/steps.js): ארבעת השלבים בראש כל אחד מהעמודים שלהם. כל התא הוא הקישור */
+.flow { margin-bottom: 18px; }
+.flow-title { margin: 0 0 10px; font: 700 32px/1.15 var(--font-display); letter-spacing: -.015em; }
+.flow ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--lift); overflow: hidden; }
+.flow li + li { border-inline-start: 1px solid var(--rule); }
+.flow-step { display: flex; align-items: center; gap: 12px; height: 100%; min-height: 64px; padding: 10px 16px; color: var(--ink); text-decoration: none; }
+.flow-step:hover { background: var(--sheet-2); }
+.flow-step:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; }
+.flow-mark { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--rule-strong); color: var(--ink-2); font-weight: 600; font-size: 14px; }
+.flow-mark svg { width: 17px; height: 17px; stroke-width: 2.6; }
+.flow-step.done .flow-mark { background: var(--ok); border-color: var(--ok); color: var(--sheet); }
+.flow-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.flow-text b { font-weight: 600; }
+.flow-text small { color: var(--ink-2); font-size: 13px; }
+.flow-step[aria-current] { background: var(--blue-soft); box-shadow: inset 0 -3px 0 var(--blue); }
+.flow-step[aria-current] b { color: var(--blue); }
+.stage-hero { grid-template-columns: minmax(0, 1fr) auto; padding-block: 18px; }
+.sh-text { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.sh-text h1, .flow + .rv-top h1, .flow + .page-head h1 { margin: 0; font-size: 24px; }
+.flow + .rv-top p, .flow + .page-head p { display: none; }   /* the assignment: the picker at the top says it */
+@media (max-width: 760px) {
+  .flow-title { font-size: 26px; margin-bottom: 8px; }
+  .flow-step { flex-direction: column; gap: 4px; justify-content: flex-start; padding: 10px 4px; text-align: center; }
+  .flow-text b { font-size: 12.5px; }
+  .flow-text small { display: none; }
+  .stage-hero { grid-template-columns: minmax(0, 1fr); padding: 16px 18px; }
+}
 .stage-stack > .banner { margin-bottom: 0; }
 .sh-side .caret { margin-inline-start: 8px; font-size: 11px; opacity: .8; }
 .sh-side .stage-status svg { flex: none; }
