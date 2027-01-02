@@ -46,7 +46,7 @@ test("lockLine: who, since when and how long ago", () => {
   assert.ok(NM.lockLine({ who: "נועה", since: "2026-12-23T07:00:00" }, now).includes("3 שעות"));
 });
 test("rubricSteps: four steps with their labels, and which one is now", () => {
-  const labels = ["חומרים ובנייה", "שאלות (רשות)", "5 עבודות לדוגמה (רשות)", "אישור"];
+  const labels = ["חומרים ובנייה", "שאלות (רשות)", "5 עבודות בכל סבב", "אישור"];
   const states = (phase) => NM.rubricSteps(phase).map((s) => s.state);
   assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.label), labels);
   assert.deepStrictEqual(NM.rubricSteps("start").map((s) => s.key), ["build", "dilemmas", "samples", "approve"]);
@@ -69,19 +69,18 @@ test("rubricSteps with the state: a step that was passed over has no check mark,
   assert.ok(NM.rubricSteps("samples", { ...r, job: { running: true, kind: "samples" } }).every((x) => !x.go));    // nothing is opened over a run
   assert.ok(NM.rubricSteps("approved", { samples: { count: 0 } }).every((x) => x.state === "done" && !x.go));
 });
-test("startItems: what the start screen lists, and where each missing one is fixed", () => {
-  const ok = { sheet: ["Exercise sheet 1 - Sets.pdf"], solution: "Official solution.pdf", key: false, points: true, pointsBy: { a: 10 }, pointsConfirmed: { by: "x" }, submissions: 40 };
-  let s = NM.startItems(ok);
-  assert.deepStrictEqual(s.items.map((i) => i.key), ["sheet", "solution", "points", "confirmed", "submissions"]);
-  assert.deepStrictEqual([s.ready, s.missing], [true, []]);
-  assert.ok(s.items.every((i) => i.ok));
-  s = NM.startItems({ sheet: [], solution: null, key: false, points: false, pointsBy: {}, pointsConfirmed: null, submissions: 0 });
-  assert.strictEqual(s.ready, false);
-  assert.deepStrictEqual(s.missing, ["דף התרגיל", "הפתרון הרשמי", "ניקוד לכל סעיף", "אישור הניקוד", "עבודות שנמשכו"]);
-  assert.deepStrictEqual(s.items.map((i) => i.link), ["#details", "#details", "#details", "#details", "#pull"]);
-  s = NM.startItems({ ...ok, points: false, pointsConfirmed: true });         // confirmed by the key or a delivered rubric
-  assert.deepStrictEqual(s.missing, ["ניקוד לכל סעיף"]);
-  assert.strictEqual(NM.startItems(null).ready, false);
+test("startItems: what there is and what is worth adding; nothing is required", () => {
+  const all = { sheet: ["Exercise sheet 1 - Sets.pdf"], solution: null, points: true, pointsConfirmed: null, submissions: 40 };
+  let s = NM.startItems(all);
+  assert.deepStrictEqual(s.items.map((i) => i.key), ["sheet", "points", "submissions"]);      // no official solution, and no yes to the points
+  assert.ok(s.items.every((i) => i.ok) && s.advice === "" && !s.nothing);
+  s = NM.startItems({ ...all, sheet: [], points: false });
+  assert.deepStrictEqual(s.items.map((i) => i.ok), [false, false, true]);
+  assert.ok(s.advice.includes("כדאי להוסיף") && s.advice.includes("אפשר גם בלי") && !s.nothing);
+  assert.deepStrictEqual(s.items.map((i) => i.link), ["#details", "#details", "#pull"]);
+  assert.strictEqual(NM.startItems({ points: true }).nothing, true);                           // no sheet and no works: nothing to build from
+  assert.strictEqual(NM.startItems({ solution: "Official solution.pdf" }).nothing, false);     // one that is there is read, and not listed
+  assert.strictEqual(NM.startItems(null).nothing, true);
 });
 test("pointsAsk names the count of works, and a draft that is an orphan decides nothing", () => {
   const text = NM.pointsAsk({ count: 3, now: { "קבוצות 11": 50 }, new: { "קבוצות 11": 45 } });

@@ -125,25 +125,25 @@ test("a tick answers on its whole row: every checkbox and radio stands inside a 
     assert.ok(before.lastIndexOf("<label") > before.lastIndexOf("</label>"), SCREENS.slice(m.index - 80, m.index + 120));
   }
 });
-test("the rubric page carries the wording panel: folded, with 'מה קורה כאן', the three buttons, and a restore that sends text ''", () => {
-  assert.ok(SCREENS.includes('lgBtn("reference")') && SCREENS.includes('lgBox("reference")'));
-  ["ref-edit", "ref-save", "ref-restore"].forEach((a) => assert.ok(SCREENS.includes(`data-act="${a}"`) && act(a), a));
-  assert.ok(SCREENS.includes("נוסח השאלות והפתרונות") && SCREENS.includes("חזרה לנוסח המרצה"));
-  const panelCode = code("refPanel");
-  assert.ok(panelCode.includes('class="panel ref-panel"') && panelCode.includes('${S.ref.open ? " open" : ""}'));   // a <details>, open only when the person opened it
-  assert.ok(act("ref-restore").includes('refSave(cur(), btn.dataset.label, btn.dataset.field, "", true)'));   // the restore: an empty text
-  assert.ok(/  input\(t\) \{[^}]*S\.ref\.edit\[/.test(SCREENS) && SCREENS.includes("S.ref.edit[t.dataset.refDraft] = t.value"));   // typing in the textarea is kept (the "change" listener fires only when it is left)
-  assert.ok(SCREENS.includes("NA.saveReference(A, label, field, text)"));   // and refSave posts the text it is given as it is
-  assert.ok(SCREENS.includes("NA.reference("));
+test("the rubric page: nothing is required and nothing is asked before a build", () => {
+  const start = code("rbStartHTML");
+  assert.ok(start.includes("NM.startItems(r.materials)") && start.includes("m.advice") && start.includes("${ICON.plus}"), start);
+  assert.ok(!/<input|<select|ICON\.warn/.test(start), "no number of works, no warning about what is not there");
+  assert.ok(start.includes("rbImportZoneHTML(false)"), "the place to drop a rubric's file stays");
+  const block = SCREENS.match(/const rbBlock = .*/)[0];
+  assert.ok(block.includes(".nothing") && !/missing|ready\b/.test(block), block);
+  assert.ok(!NM.startItems({}).items.some((i) => i.label.includes("פתרון")), "the official solution is not asked for");
+  for (const gone of ["כמה עבודות לתת לוועדה", "עבודות במקביל", "עוד אין מכוון למטלה", "עוד אין מכוון הערות", "מכוון המרצה</label>", "data-claude", "data-key-file"]) assert.ok(!SCREENS.includes(gone), gone);
 });
-test("the wording panel's summary click: open is toggled from the state (not the DOM), the load starts, then the page is drawn, so a closed-then-reopened panel is never blank", () => {
-  const h = SCREENS.split('t.closest("details[data-ref-open] > summary")')[1].split("\n  },\n")[0];
-  const order = ["e.preventDefault()", "S.ref.open = !S.ref.open", "refLoad(A)", "render();\n    return true;"].map((x) => h.indexOf(x));
-  assert.ok(order.every((i) => i >= 0), "the handler lost a step: " + order);
-  assert.deepStrictEqual(order, order.slice().sort((a, b) => a - b));   // preventDefault, toggle, load, render
-  // refPanel draws its body from S.ref.open and from the loading state, which is what the redraw shows on the first open
-  const panelCode = code("refPanel");
-  assert.ok(panelCode.includes("if (!R.open) body = \"\"") && panelCode.includes("טוען את הנוסח…") && panelCode.includes("refLoad(A)"));
+test("under the steps there is only what there is: no rubric = no panel, and the lecturer's key is a line only when one is there", () => {
+  assert.ok(code("rubricPanel").includes('if (!rubric.length && !file) return "";'));
+  assert.ok(code("keyLine").includes('if (!k) return "";') && code("keyLine").includes('data-act="key-remove"'));
+  const out = code("keyRemove");
+  assert.ok(out.indexOf("confirm(NM.KEY_REMOVE_CONFIRM)") > -1 && out.indexOf("confirm(") < out.indexOf("NA.officialKey("), out);
+});
+test("the grading page holds the general instructions, and says nothing about a model to choose", () => {
+  const basis = code("basisHTML");
+  assert.ok(basis.includes("instrHTML()") && !basis.includes("<dt>Claude</dt>") && act("instr-reset"));
 });
 // source-level pin (a UI test is not practical in Node): no stale acknowledgement may survive a change of the questions or points
 test("#details: every path that drops the prompt goes through detDrop, which also clears sumTick and ack; the sheet list shows the file", () => {
@@ -186,7 +186,7 @@ test("the rubric screen: the approved phase builds (with the first-publish note 
 });
 test("the tex panel shows in the start and approve phases, with its two buttons, a yes dialog before the install and a poll while a job runs", () => {
   assert.ok(SCREENS.includes('const TEX_PHASES = ["start", "approve"]'));
-  assert.ok(SCREENS.includes('TEX_PHASES.includes(phase) ? rbTexHTML(r)'));
+  assert.ok(SCREENS.includes('TEX_PHASES.includes(phase) ? rbTexHTML(r, phase === "start")'));
   ["tex-check", "tex-install"].forEach((a) => assert.ok(SCREENS.includes(`data-act="${a}"`) && act(a), a));
   assert.ok(SCREENS.includes('kind === "install" && !confirm(NM.TEX_INSTALL_ASK)'));      // the install asks first
   assert.ok(code("stillRuns").includes("NM.texBusy(r.tex)") && code("rbRead").includes("stillRuns(S.rb.data, phase)"));                                // and the page reads again while a job runs
@@ -202,27 +202,27 @@ test("the approve screen wires the table, the gates, the points dialog and the d
 });
 test("the questions' screen wires the cards, the blocks of ten, the answers, my own question and the two foot buttons", () => {
   for (const f of ["NA.dilemmas(", "NA.decideDilemma(", "NA.addDilemma(", "NA.removeDilemma(", "NA.rubricQuestions(", "NM.dilemmaBlock(", "NM.dilemmaAnswers(", "NM.hasDefault(", "NM.dilemmaCounts(", "NM.scopeLabel(", "NM.sourceLabel("]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "אם לא עונים", "להציע לכל הקורס", "שמירת התשובות", "שאלה משלי", "דלג לאישור", "המשך ל-5 עבודות לדוגמה"]) assert.ok(SCREENS.includes(t), t);
+  for (const t of ["NM.dilemmaSeen(d)", "תשובה אחרת", "אם לא עונים", "להציע לכל הקורס", "שמירת התשובות", "שאלה משלי", "דלג לאישור", "המשך ל-5 העבודות"]) assert.ok(SCREENS.includes(t), t);
   assert.ok(SCREENS.includes('NA.setStep(A, btn.dataset.step)') || SCREENS.includes("NA.setStep(A, step)"));
   assert.ok(API.includes("api/new/rubric/dilemmas") && API.includes('action: "decide"') && API.includes('action: "add"') && API.includes('action: "remove"'));
 });
 test("answers picked and not saved are saved before the page moves on, and before more questions are asked", () => {
-  assert.ok(/await dlKeep\(A\);[^\n]*\n\s*const got = await NA\.setStep/.test(code("goStep")), code("goStep"));
+  assert.ok(/await dlKeep\(A\);[^\n]*\n\s*await smKeep\(A\);[^\n]*\n\s*const got = await NA\.setStep/.test(code("goStep")), code("goStep"));
   assert.ok(code("dlMore").indexOf("dlKeep(A)") < code("dlMore").indexOf("NA.rubricQuestions(A)"));
   assert.ok(code("rbUnsaved").includes("NM.dilemmaAnswers("));
 });
-test("resume is gated like start: the materials and Claude Code of this computer (rbRunBlock)", () => {
+test("resume is gated like start: Claude Code of this computer (rbRunBlock), and no material", () => {
   const resume = act("rb-resume");
-  assert.ok(resume.includes("rbRunBlock(S.rb.data)"), resume);
+  assert.ok(resume.includes("rbRunBlock()"), resume);
   const html = code("rbInterruptedHTML");
-  assert.ok(html.includes("rbRunBlock(r)") && html.includes('data-act="rb-resume" ${block || !y ? "disabled"'), html);
-  const start = code("rbBlock");
-  assert.ok(start.includes("rbRunBlock(r)"));                            // the one check, shared by start and resume
+  assert.ok(html.includes("rbRunBlock()") && html.includes('data-act="rb-resume" ${block ? "disabled"'), html);
+  assert.ok(/const rbBlock = [^\n]*rbRunBlock\(\)/.test(SCREENS));            // the one check, shared by start and resume
 });
-test("the build screens wire the start, the cost, the yes dialog, the follow, the stop and the resume", () => {
-  for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildCost", "NM.buildAsk(", "NM.jobLine(", "NM.buildChips(", "NM.interruptedWhy(", "RUBRIC_POLL_MS"]) assert.ok(SCREENS.includes(f), f);
-  for (const t of ["בניית מכוון מעבודות", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(SCREENS.includes(t), t);
-  assert.ok(!SCREENS.includes("כפתור ההתחלה יבוא בהמשך"));
+test("the build screens wire the start, the yes dialog with the cost, the follow, the stop and the resume", () => {
+  for (const f of ["NA.rubricBuild(", "NA.rubricStop(", "NM.buildAsk(", "NM.buildY(", "NM.jobLine(", "NM.interruptedWhy(", "NM.oldBuildRefusal(", "RUBRIC_POLL_MS"]) assert.ok(SCREENS.includes(f), f);
+  for (const t of ["בניית מכוון", "להמשיך מאיפה שנעצר", "עצירה", "data-act=\"rb-build\"", "data-act=\"rb-resume\"", "data-act=\"rb-stop\""]) assert.ok(SCREENS.includes(t), t);
+  const go = SCREENS.match(/const rbBuild = [\s\S]*?\n};/)[0];
+  assert.ok(go.indexOf("confirm(") > -1 && go.indexOf("confirm(") < go.indexOf("NA.rubricBuild("), go);           // the yes first
   assert.strictEqual(NM.denied({ role: "editor", can: ["grade"] }, "build").includes("אין לך הרשאה לבנות מכוון"), true);
   assert.strictEqual(NM.denied({ role: "editor", can: ["rubric"] }, "build"), "");
   assert.ok(API.includes("api/new/rubric/build") && API.includes("confirm: true") && API.includes("api/new/rubric/stop"));
@@ -274,10 +274,15 @@ test("sampleRunState: an interrupted run (not finished, no error, not stopped, n
   assert.strictEqual(S({ at: "t", finished: true, touched: true }, { kind: "samples", running: false, error: "touched" }), "touched");
   assert.ok(/NM\.sampleRunState\(/.test(SCREENS) && SCREENS.includes("הריצה נקטעה"), "the screen says an interrupted run was cut");
 });
-test("the screens: the samples phase shows the works, opens one read only, and a remark from it is of source sample", () => {
-  assert.ok(/samples: \{ title: "5 עבודות לדוגמה", lg: "rubricSamples", body: \(r\) => rbSamplesHTML\(r\) \}/.test(SCREENS));
-  assert.ok(/NM\.remarkBody\(A, [^)]*, "sample"\)/.test(SCREENS), "a remark from a sample work is sent with source sample");
-  assert.ok(/NA\.rubricSamples\(A, /.test(SCREENS) && /confirm\(NM\.samplesAsk\(/.test(SCREENS), "the run starts only after the yes");
+test("the rounds of five works: a work opens with a remark under every question, and the next round takes the remarks with it", () => {
+  assert.ok(SCREENS.includes('samples: { title: "הוועדה עוברת על 5 עבודות", lg: "rubricSamples", body: (r) => rbSamplesHTML(r) }'));
+  assert.ok(/NM\.remarkBody\(A, [^)]*, "sample"\)/.test(SCREENS), "a remark from a work is sent with source sample");
+  const run = SCREENS.match(/const smRun = [\s\S]*?\n};/)[0];
+  assert.ok(run.indexOf("confirm(NM.samplesAsk(") > -1 && run.indexOf("confirm(") < run.indexOf("NA.rubricNext("), "the run starts only after the yes");
+  assert.ok(run.includes("await smKeep(A)") && run.includes("await rmKeep(A)"), "what is typed and was not added goes too");
+  assert.ok(run.includes("if (ids.length) await NA.rubricNext(A, ids);") && run.includes("else await NA.rubricSamples(A, next);"));
+  const page = code("rbSamplesHTML");
+  for (const f of ["NM.roundLabel(", "changesHTML(r)", "rmListHTML(r)", "rmAddHTML(", "התוצאה טובה, לאישור"]) assert.ok(page.includes(f), f);
   assert.ok(!/samples\/pdf|samples\/file/.test(SCREENS), "the marked PDF of a sample is never asked for");
 });
 test("the screens: the stale panel is in the grade view and in the approved phase, and nothing regrades before the yes", () => {
@@ -292,8 +297,6 @@ test("a rubric button the page enables again after a key stays off for a person 
   for (const [a, typed] of [["imp-save", "impTyped"], ["rb-approve", "impTyped"], ["sm-remark", "smTyped"], ["rm-add", "rmTyped"]]) {
     assert.ok(new RegExp(`NM\\.actDenied\\((person\\(\\)|me), "${a}"\\)`).test(code(typed)), a);
   }
-  const paint = code("rbYPaint");
-  assert.ok(paint.includes('NM.actDenied(person(), "rb-build")'), paint);
 });
 test("staleKeep: the last answer of the same assignment stays on screen while the next one is read", () => {
   const prev = { aid: "c2a0", sig: "s1", data: { older: ["0003"] } };

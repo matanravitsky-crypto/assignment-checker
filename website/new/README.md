@@ -27,8 +27,8 @@ main.js        רושם את כל המסכים ומתחיל. הקובץ היחי
 | לוח הבקרה של הגשה | `#home` | `screens/home/`, `parts/integrity.js` | `assignments`, `activity`, `copying`, `integrity` | `/api/copying`, `/api/open`, `/api/integrity` |
 | פרטי המטלה, הדף והפתרון | `#details` | `screens/details.js` | `details` | `/api/new/details` (`new_details.py`), `/api/new/material` (`new_material.py`) |
 | **1** משיכה | `#pull` | `screens/pull/`, `parts/by-script.js` | `pull` | `/api/pull`, `/api/new/moodle-count`, `/api/tasks` |
-| **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב; "במילים שלך" ב-`guidance`) | `rubric/` (אותם שמות), `official-key`, `wording` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key`, `/api/reference` |
-| **3** בדיקה | `#grade` | `screens/grade/` (`pick`: מה לבדוק), `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `grade-pick`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
+| **2** מחוון | `#rubric` | `screens/rubric/` (קובץ לכל שלב; "במילים שלך" ב-`guidance`; מה שהבדיקה קוראת ב-`files`) | `rubric/` (אותם שמות), `official-key` | `/api/new/rubric*`, `/api/new/tex*` (`new_rubric*.py` ← החלק `rubric/`), `/api/official-key` (רק הוצאה) |
+| **3** בדיקה | `#grade` | `screens/grade/` (`pick`: מה לבדוק, `instructions`: ההנחיות הכלליות), `parts/runs.js`, `parts/ready.js`, `parts/regrade.js` | `grading`, `grade-pick`, `runs`, `ready`, `rubric/stale` | `/api/grade`, `/api/claims`, `/api/ready`, `/api/new/regrade` |
 | **4** סקירה והעלאה | `#review` | `screens/review/` (עבודה: `work`, `student`, `sections`, `notes`, `note`, `move`, `feedback`, `first`, `draft`, `save`; העלאה: `upload-*`) | `review`, `note-draft`, `marked`, `sections`, `first-grade`, `levels`, `questions`, `upload` | `/api/review`, `/api/new/reviewed`, `/api/new/reviewed-sections`, `/api/new/rubric/note-why` (`new_teach.py`), `/api/pages`, `/api/new/marked`, `/api/upload*`, `/api/grades*` |
 | הגדרות הקורס, "במילים שלי" | `#course-settings`, `#course-free` | `screens/course-settings/`, `parts/course-policy.js` | `course-settings`, `moodle-grade`, `understand`, `rubric/learned` | `/api/new/course-settings*` (`new_api.py`, `new_understand.py`), `/api/new/rubric/learned` |
 | סטטיסטיקה והדוח לסגל | `#stats` | `screens/stats.js`, `parts/report.js` | `statistics` | `/api/stats`, `/api/report` |
@@ -99,7 +99,7 @@ python -m tests.new_ui.serve --port 8766
 זה בונה תיקיית נתונים מומצאת (`2026-2027/A/` עם אלגברה לינארית ובדידה, ו-`2025-2026/B/` עם מטלה אחת והגדרות משלה) ופותח שרת שלא מגיע למודל, לכרום או ל-Claude. אחר כך פותחים
 `http://localhost:8766/new/`. לעולם לא לבדוק על פורט 8765: שם רצה המערכת האמיתית.
 עם `--moodle 8767` עולה גם **מודל מומצא** (`tests/new_ui/fake_moodle.py`) בכתובת אחרת, ואז אפשר לעבור על "העלאה למודל" עד הסוף: בדיקה יבשה, העלאה, ציונים ו"בדיקה מול מודל". לוחצים "העתק את הסקריפט ופתח את מודל", מדביקים ב-Console של העמוד שנפתח, ומה שמודל המומצא קיבל רואים ב-`http://127.0.0.1:8767/made-up/imports`. צריך דפדפן שפותח לשונית חדשה (Chrome או Playwright): הדפדפן שבתוך האפליקציה פותח את מודל במקום האתר, והסקריפט נשאר בלי הלשונית שהוא שואל דרכה. משיכה לא עובדת גם אז.
-המסכים החדשים של המחוון בתיקייה המומצאת: **הגשה 0** (מחוון מאושר: הערות פתוחות עם "לכנס את הוועדה", סקיל "מאחור" עם "לבנות שוב", כיול שאומר "עוד 24 עבודות", 19 עבודות שנבדקו במחוון קודם בלוח הבדיקה, והצעה לכלל בהגדרות הקורס); **הגשה 1** (טיוטה שנבנתה, בשלב דילמות עם שלוש פתוחות, שתי הכרעות והצעה לכל הקורס, ועבודות לדוגמה; אחרי זריקת הטיוטה היא ב-`start`); **הגשה 3** (מחוון שאושר לפני הבדיקה: הכיול פתוח). `--claude in` מאפשר לבנות מחוון (תפקידים מדומים, כמה שניות), לכנס ועדה ולכייל; בלי זה הכפתורים מסבירים ש-Claude Code לא מוכן. שלב `interrupted` רואים כש-`State.json` של טיוטה אומר `building` בלי עבודה רצה, ו-`elsewhere` כשיש `Rubric run in progress.txt` טרי של מישהו אחר.
+המסכים החדשים של המחוון בתיקייה המומצאת: **הגשה 0** (מחוון מאושר: הערות פתוחות עם "לכנס את הוועדה", סקיל "מאחור" עם "לבנות שוב", כיול שאומר "עוד 24 עבודות", 19 עבודות שנבדקו במחוון קודם בלוח הבדיקה, והצעה לכלל בהגדרות הקורס); **הגשה 1** (טיוטה שנבנתה, בשלב דילמות עם שלוש פתוחות, שתי הכרעות והצעה לכל הקורס, וסבב של 5 עבודות; אחרי זריקת הטיוטה היא ב-`start`); **הגשה 3** (מחוון שאושר לפני הבדיקה: הכיול פתוח). `--claude in` מאפשר לבנות מחוון (תפקידים מדומים, כמה שניות), לכנס ועדה ולכייל; בלי זה הכפתורים מסבירים ש-Claude Code לא מוכן. שלב `interrupted` רואים כש-`State.json` של טיוטה אומר `building` בלי עבודה רצה, ו-`elsewhere` כשיש `Rubric run in progress.txt` טרי של מישהו אחר.
 עם `--access admin|manager|editor|viewer` (ו-`--can grade,review`, `--course`) השרת עובד עם רשימת הרשאות מומצאת
 (`@example.com`) ונכנסים בלי Google דרך הכתובת `/test-sign-in` שהוא מדפיס.
 עם `--claude none|out|in` (ברירת מחדל `none`) ה-Claude Code של המחשב המומצא לא מותקן, מותקן אבל לא מחובר, או מחובר: בלוח "המחשב הזה מוכן לבדיקה" ב-`#grade` ההתקנה וההתחברות מדומות (לא מריצות כלום) ומתעדכנות אחרי שתי שאלות של הלוח.
@@ -115,8 +115,8 @@ python -m tests.new_ui.serve --port 8766
 
 בניית מחוון (חלק 6 בתכנון) נבנתה כאן בתוכנית B: האתר מריץ את הוועדה של הסקיל `rubric-builder` (באותם תפקידים ובאותו נוסח, נקרא מקבצי הסקיל), והסקיל בשיחה ממשיך לעבוד. הטיוטה והמסירה: `rubric/README.md`. אישור המחוון מפרסם גם את סקיל הבדיקה של המטלה.
 
-- **מה לא משתנה:** נקודות הקצה של השרת משותפות לשני האתרים, וההנחיות לבדיקה והמודל נשמרים באותו מקום בדפדפן
-  (`ac:instr.grade`, `ac:claude`), אז שני האתרים קוראים אותם. הקוד מגיע לשרת של כל חבר בצוות בעדכון העצמי השעתי
+- **מה לא משתנה:** נקודות הקצה של השרת משותפות לשני האתרים, וההנחיות לבדיקה נשמרות באותו מקום בדפדפן
+  (`ac:instr.grade`), אז שני האתרים קוראים אותן. המודל קבוע כאן: Claude Opus 5.5, 5 עבודות במקביל. הקוד מגיע לשרת של כל חבר בצוות בעדכון העצמי השעתי
   מ-`main` (`dashboard/updater.py`).
 
 ### מה נעשה במעבר

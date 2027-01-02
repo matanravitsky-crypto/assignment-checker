@@ -43,7 +43,7 @@ test("actDenied: the buttons of each thing, and only them", () => {
   const m = ME.gradeReview;
   assert.strictEqual(NM.actDenied(m, "cs-save"), NM.denied(m, "settings"));
   assert.strictEqual(NM.actDenied(m, "cs-force"), NM.denied(m, "settings"));
-  assert.strictEqual(NM.actDenied(m, "key-save"), NM.denied(m, "key"));
+  assert.strictEqual(NM.actDenied(m, "key-remove"), NM.denied(m, "key"));
   assert.strictEqual(NM.actDenied(m, "pull-pick"), NM.denied(m, "pull"));
   assert.strictEqual(NM.actDenied(m, "send-confirm"), NM.denied(m, "upload"));
   for (const a of ["grade-picked", "claim-next", "note-save", "wk-done", "cs-undo", "cs-retry", "wk-back", "retry", "rename"]) {
@@ -142,13 +142,11 @@ test("reports: report-open is gated by can:reports, with the reason, and is lite
   const at = (f) => html.indexOf(`<script src="${f}"></script>`);
   assert.ok(at("/plain-math.js") > 0 && at("/report.js") > at("/plain-math.js") && html.indexOf('<script type="module" src="/new/main.js"') > at("/report.js"));
 });
-test("the buttons of the wording are the key's: a person without can:rubric gets them disabled with the reason", () => {
-  ["ref-edit", "ref-save", "ref-restore"].forEach((a) => {
-    assert.strictEqual(NM.ACT_THING[a], "key", a);
-    assert.strictEqual(NM.actDenied({ role: "grader", can: ["grade", "review"] }, a), `${NM.MAY.key[1]} ${"אפשר לבקש אותה מהאדמין או ממנהל הקורס."}`, a);
-    assert.strictEqual(NM.actDenied({ role: "manager", can: ["rubric"] }, a), "", a);
-    assert.strictEqual(NM.actDenied(null, a), "", a);
-  });
+test("taking out the lecturer's key: a person without can:rubric gets it disabled with the reason", () => {
+  assert.strictEqual(NM.ACT_THING["key-remove"], "key");
+  assert.strictEqual(NM.actDenied({ role: "grader", can: ["grade", "review"] }, "key-remove"), `${NM.MAY.key[1]} ${"אפשר לבקש אותה מהאדמין או ממנהל הקורס."}`);
+  assert.strictEqual(NM.actDenied({ role: "manager", can: ["rubric"] }, "key-remove"), "");
+  assert.strictEqual(NM.actDenied(null, "key-remove"), "");
 });
 test("course editing is the admin's: the three acts are disabled with the reason for a viewer and an editor, open for the admin; written in the screens", () => {
   for (const a of ["courses-edit", "course-edit-open", "course-edit-go"]) {
@@ -206,7 +204,7 @@ test("actDenied: every action button of the rubric screen is gated by what its r
     assert.strictEqual(NM.actDenied(grader, a), "", a);
     assert.ok(NM.actDenied(builder, a).includes("אין לך הרשאה לשנות ציונים"), a);
   }
-  for (const a of ["sm-open", "sm-back", "dl-cancel", "dl-mine-on", "dl-mine-off", "rb-y"]) assert.strictEqual(NM.ACT_THING[a], undefined, a);   // moving around the screen
+  for (const a of ["sm-open", "sm-back", "dl-cancel", "dl-mine-on", "dl-mine-off"]) assert.strictEqual(NM.ACT_THING[a], undefined, a);   // moving around the screen
 });
 
 await run();

@@ -17,7 +17,7 @@ export function dilemmaBlock(items, shown, size, more) {
 }
 const SCOPE_LABELS = { section: "בסעיף", assignment: "בכל המטלה", course: "הצעה לכל הקורס" };
 export const scopeLabel = (scope) => SCOPE_LABELS[scope] || "";
-const SOURCE_LABELS = { chair: "", "new-grader": "", lint: "בדיקת המכוון", import: "ייבוא", calibration: "כיול", sample: "עבודה לדוגמה", manual: "שלכם" };
+const SOURCE_LABELS = { chair: "", "new-grader": "", lint: "בדיקת המכוון", import: "ייבוא", calibration: "כיול", sample: "מעבודה שנבדקה", manual: "שלכם" };
 export const sourceLabel = (source) => SOURCE_LABELS[source] || "";
 // the first ready answer is what holds when nobody answers (rubric/dilemmas.py settle), in the questions Claude asks
 export const hasDefault = (item) => !!item && ["chair", "new-grader"].includes(item.source) && !!(item.options || []).length;

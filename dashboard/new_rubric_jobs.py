@@ -5,12 +5,18 @@ starts (400 the request, 409 a job here or another computer's run: `nothing_runs
 dashboard/new_jobs.py on its own thread and answers 202 {job}. The screen follows it in GET /api/new/rubric (`job`). What costs money
 starts only with `confirm: true`, a person's yes after they saw the price.
 
-- POST /api/new/rubric/build {y, confirm: true}: a build from y works on this computer, as a job of kind "build" (202 {job}; the
-  job calls rubric.build.run on its own thread). 400 when y is not a whole number from 5 to the works pulled or confirm is not
-  true (before anything starts); 409 with the Hebrew list of what is missing (`missing`), with who and since while another
-  computer's run holds the assignment, and while a job runs here. A draft stopped at step "building" resumes with the same y
+- POST /api/new/rubric/build {y?, confirm: true}: a build on this computer, as a job of kind "build" (202 {job}; the
+  job calls rubric.build.run on its own thread), from build.WORKS works (all of them when there are fewer; nobody is asked how many: `y` is
+  only for a caller that says so). No material is required. When the draft is ready the same job goes on, as kind "samples", to the first 5
+  works of the committee (rubric.samples). 400 when y is not a number of works that are there or confirm is not true (before anything
+  starts); 409 when there is nothing at all to build from, with who and since while another
+  computer's run holds the assignment, and while a job runs here. A draft stopped at step "building" resumes with its own y
   (the same route; build.run refuses another y). POST .../stop: asks the running job to stop, {"stopped": true | false}; what was
   done is kept and the draft waits at "building";
+- POST /api/new/rubric/next {ids?, confirm: true} (`can:rubric`): the next round of 5 works, as a job of kind "samples" (202 {job}): first a committee
+  round on the open remarks `ids` (rubric/rounds.py), whose changes all go into the draft (`take_all`; grading reads nothing of it before
+  the approval), then the next 5 works by the changed draft (rubric/samples.py `pick`). Without ids, only the works. 400 without a draft, on a
+  build that stopped, for ids that are not open remarks, for an imported rubric with ids, or no `confirm: true`; 409 as the others;
 - POST /api/new/rubric/round {ids, confirm: true} (`can:rubric`): a committee round on those open remarks, as a job of kind "round"
   (202 {job}; rubric/rounds.py `run_round` on its own thread: it opens a draft when the rubric is approved and none is open).
   Only after the person's yes (the cost is shown first, ruling 12). 400 for ids that are not open remarks, 409 while a job runs here
@@ -70,8 +76,9 @@ from .new_requests import ACCEPTED, CONFLICT, OK, err, grading_here, me
 from .new_rubric_state import TEX_CHECK_KEY, TEX_INSTALL_KEY
 
 CALIBRATE_NOT_APPROVED = "כיול רק למכוון מאושר: מאשרים את המכוון לפני כיול (הכיול מתחיל ממה שאושר)"
+NEXT_NEEDS_YES = ("סבב של עוד עבודות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ "
+                  f"({samples.COST})")
 BUILD_NEEDS_YES = "בנייה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי שלוחץ"
-MIN_Y = 5                   # below it the committee has nothing to compare (the skill's "Y works", Y >= 5)
 ROUND_NEEDS_YES = "סבב הערות מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 IMPORT_NEEDS_YES = "ייבוא מתחיל רק אחרי כן: צריך לשלוח {\"confirm\": true}, והוא עולה ממנוי ה-Claude של מי שלוחץ"
 SAMPLES_NEEDS_YES = ("בדיקה של עבודות לדוגמה מתחילה רק אחרי כן: צריך לשלוח {\"confirm\": true}, והיא עולה ממנוי ה-Claude של מי "
@@ -108,23 +115,73 @@ def role(prompt: str, inputs: list, schema: dict, **kwargs) -> dict:
 
 
 def start_build(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
-    """POST build {y, confirm: true}: everything that can be refused is refused here, before a job starts (400 the request, 409
-    the materials, another computer's run, a job here); the job then runs `build.run` (a new build, or the resume of a stopped one)."""
+    """POST build {y?, confirm: true}: everything that can be refused is refused here, before a job starts (400 the request, 409
+    nothing to build from, another computer's run, a job here); the job then runs `build.run` (a new build, or the resume of a
+    stopped one) and goes on to the committee's first works."""
     m = build.materials(a_dir)
-    y, works = body.get("y"), m["ready"].get("submissions") or 0
-    if isinstance(y, bool) or not isinstance(y, int) or not MIN_Y <= y <= works:
-        return err(f"y הוא מספר העבודות לבנייה: מספר שלם מ-{MIN_Y} עד {works} (העבודות שנמשכו)")
+    works = m["ready"].get("submissions") or 0
+    y = build.works_for(a_dir, works) if body.get("y") is None else body["y"]
+    if isinstance(y, bool) or not isinstance(y, int) or not min(1, works) <= y <= works:
+        return err(f"y הוא מספר העבודות לבנייה: מספר שלם מ-1 עד {works} (העבודות שנמשכו)")
     if body.get("confirm") is not True:
         return err(BUILD_NEEDS_YES)
     lacking = build.missing(m)
     if lacking:
-        return err("\n".join(lacking), CONFLICT, missing=lacking)
+        return err("\n".join(lacking), CONFLICT)
     nothing_runs(a_dir)
     by = me()
 
     def run(job):
-        return build.run(a_dir, y, job, by=by, role=role)
+        got = build.run(a_dir, y, job, by=by, role=role)
+        return {**got, **_next_works(a_dir, job, by)} if works and not job.stop.is_set() else got
     return started("build", a_dir, run)
+
+
+def _next_works(a_dir: Path, job, by: str) -> dict:
+    """The committee's next works, as the rest of a job that changed the draft. The job says from here on that it is a run of works: the
+    screen shows its progress there, and an error of it is told there (the draft is saved already)."""
+    job.kind = "samples"
+    return samples.run_samples(a_dir, job, by=by)
+
+
+def start_next(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
+    """POST next {ids?, confirm: true}: "לשלוח את ההערות ולעבור על עוד 5". Everything that can be refused is refused here."""
+    ids = body.get("ids") or []
+    if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
+        return err("ids הם רשימה של מזהי הערות פתוחות")
+    if body.get("confirm") is not True:
+        return err(NEXT_NEEDS_YES)
+    state = draft.read_state(a_dir)
+    if state is None:
+        return err(samples.NO_DRAFT)
+    if state.get("step") == "building":
+        return err(samples.BUILDING)
+    why = _not_open(a_dir, ids)
+    if why:
+        return err(why)
+    if ids and draft.read_rubric(a_dir) is None:
+        return err(importing.NO_ROUND)
+    if not samples.pick(a_dir):
+        return err(samples.NONE_LEFT)
+    nothing_runs(a_dir)
+    by = me()
+
+    def run(job):
+        got = {}
+        if ids:
+            n = rounds.run_round(a_dir, ids, job, by=by, role=role)["n"]
+            job.step("apply", 0, 0, "מעדכנים את המכוון לפי ההערות")
+            rounds.take_all(a_dir, n, by)
+            got = {"round": n}
+        return got if job.stop.is_set() else {**got, **_next_works(a_dir, job, by)}
+    return started("samples", a_dir, run)
+
+
+def _not_open(a_dir: Path, ids: list[str]) -> str:
+    """Why `ids` cannot go to the committee: the ones that are not open remarks; "" when all are."""
+    have = {r.get("id") for r in remarks.open_remarks(a_dir)} if ids else set()
+    gone = [i for i in ids if i not in have]
+    return f"ההערות האלה לא פתוחות (אולי כבר טופלו): {', '.join(gone)}" if gone else ""
 
 
 def stop(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
@@ -139,10 +196,9 @@ def start_round(a_dir: Path, body: dict) -> tuple[dict, HTTPStatus]:
         return err("ids הם רשימה של מזהי הערות פתוחות")
     if body.get("confirm") is not True:
         return err(ROUND_NEEDS_YES)
-    have = {r.get("id") for r in remarks.open_remarks(a_dir)}
-    gone = [i for i in ids if i not in have]
-    if gone:
-        return err(f"ההערות האלה לא פתוחות (אולי כבר טופלו): {', '.join(gone)}")
+    why = _not_open(a_dir, ids)
+    if why:
+        return err(why)
     if draft.read_state(a_dir) is None and importing.delivered_import(a_dir):
         return err(importing.REIMPORT)
     if (draft.read_state(a_dir) or {}).get("kind") == importing.KIND and draft.read_rubric(a_dir) is None:

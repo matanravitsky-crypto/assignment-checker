@@ -1,10 +1,8 @@
-// The step "מכוון חדש": how many works to build from, the build while it runs, and one that was cut in the middle.
+// The step "מכוון חדש": what is worth adding before a build, the build while it runs, and one that was cut in the middle.
 import * as NM from "../../model/index.js";
 import { NA } from "../../api.js";
-import { $, esc } from "../../core/html.js";
+import { esc } from "../../core/html.js";
 import { ICON } from "../../core/icons.js";
-import { render } from "../../core/router.js";
-import { person } from "../../core/session.js";
 import { S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
 import { readyStep } from "../../parts/ready.js";
@@ -13,59 +11,40 @@ import { rbDo } from "./engine.js";
 import { guideHTML, guideKeep } from "./guidance.js";
 import { rbImportZoneHTML } from "./import.js";
 
-// POST api/new/rubric/build and stop (rubric/build.py).
-// the number of works typed (or the default for this many works pulled), as typed; NM.buildY says whether it is accepted
-const rbYText = (n) => (S.rb.y != null ? S.rb.y : String(NM.buildDefaultY(n)));
-// why a build cannot run here now, in one line: the materials and Claude Code of this computer (start and resume both need them)
-function rbRunBlock(r) {
-  const m = NM.startItems(r.materials);
-  if (!m.ready) return `עוד חסר: ${m.missing.join(", ")}`;
-  if (readyStep().step !== "ok") return "Claude Code לא מוכן במחשב הזה (למעלה)";
-  return S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "";
-}
+// POST api/new/rubric/build and stop (rubric/build.py). Nothing is required and nothing is asked: the list says what is worth adding,
+// the committee builds from 5 works, and the same run goes on to its first round of works (samples.js).
+// why a build cannot run here now, in one line (start and resume both need it): only Claude Code of this computer
+const rbRunBlock = () => (readyStep().step !== "ok" ? "Claude Code לא מוכן במחשב הזה (למעלה)" : S.rb.busy ? "רגע, הפעולה הקודמת עוד רצה" : "");
 // why the start button is off, in one line: "" when a build may start
-function rbBlock(r) {
-  const n = Number((r.materials || {}).submissions) || 0;
-  if (n < 5 && NM.startItems(r.materials).ready) return "צריך לפחות 5 עבודות שנמשכו";
-  return rbRunBlock(r) || (NM.buildY(rbYText(n), n) == null ? `מספר העבודות הוא מספר שלם מ-5 עד ${n}` : "");
-}
-// after a key in the number field: the cost line and the button follow, with no new drawing (the field keeps its focus)
-function rbYPaint() {
-  const r = S.rb.data;
-  if (!r) return;
-  const n = Number((r.materials || {}).submissions) || 0, y = NM.buildY(rbYText(n), n), why = rbBlock(r);
-  const cost = $("#rb-cost"), go = $('[data-act="rb-build"]');
-  if (cost) cost.textContent = y == null ? "" : NM.buildCostLine(y);
-  const left = $("#rb-left"); if (left) left.textContent = y == null ? "" : NM.buildLeftLine(y, n);
-  const no = NM.actDenied(person(), "rb-build");                 // a person who may not build: off, whatever the number
-  if (go) { go.disabled = !!why || !!no; go.title = no || why; }
-  document.querySelectorAll("[data-rb-chip]").forEach((c) => c.setAttribute("aria-pressed", String(String(c.dataset.rbChip) === String(rbYText(n)).trim())));
-}
+const rbBlock = (r) => (NM.startItems(r.materials).nothing ? "אין עוד ממה לבנות: מושכים עבודות או מוסיפים דף תרגיל" : rbRunBlock());
 const rbBuildError = (r) => {
   const j = r.job && r.job.kind === "build" && !r.job.running && r.job.error ? r.job : null;
   return j ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(j.limit ? "המכסה של Claude נגמרה. " : "")}${esc(j.error)}</div></div>` : "";
 };
 export function rbStartHTML(r, A) {
-  const m = NM.startItems(r.materials), n = Number((r.materials || {}).submissions) || 0;
-  const rows = m.items.map((i) => `<li class="${i.ok ? "ok" : "missing"}"><span class="rb-n">${i.ok ? ICON.check : ICON.warn}</span>
-      <span>${esc(i.label)}</span>${i.ok ? "" : `<a class="link" href="${i.link}">להשלים</a>`}</li>`).join("");
-  const text = rbYText(n), y = NM.buildY(text, n), why = rbBlock(r);
-  const chips = NM.buildChips(n).map((c) => `<button class="chip" type="button" data-act="rb-y" data-rb-chip="${esc(c.y)}" data-y="${esc(c.y)}" aria-pressed="${String(c.y) === text.trim()}">${esc(c.label)}</button>`).join("");
-  const form = n >= 5 ? `<div class="field rb-y"><label for="rb-y">כמה עבודות לתת לוועדה</label>
-      <div class="row-start" style="gap:8px"><input id="rb-y" type="number" min="5" max="${esc(n)}" value="${esc(text)}" inputmode="numeric" style="width:90px"><span class="muted">מתוך ${esc(n)} שנמשכו</span>${chips}</div></div>` : "";
-  return `${rbBuildError(r)}<ul class="rb-list">${rows}</ul>
+  const m = NM.startItems(r.materials), why = rbBlock(r);
+  const rows = m.items.map((i) => (i.ok ? `<li class="ok"><span class="rb-n">${ICON.check}</span><span>${esc(i.label)}</span></li>`
+    : `<li><a class="rb-more" href="${i.link}"><span class="rb-n">${ICON.plus}</span><span>${esc(i.label)}</span><span class="link">להוסיף</span></a></li>`)).join("");
+  return `${rbBuildError(r)}<ul class="rb-list">${rows}</ul>${m.advice ? `<p class="hint">${esc(m.advice)}</p>` : ""}
     ${guideHTML(A)}
-    ${form}
-    ${form ? `<p class="rb-cost lead-line" style="margin:8px 0 4px"><b>עלות:</b> <span id="rb-cost">${y == null ? "" : esc(NM.buildCostLine(y))}</span></p>
-    <p class="hint" id="rb-left">${y == null ? "" : esc(NM.buildLeftLine(y, n))}</p>` : ""}
-    <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון מעבודות</button>
-      ${why && m.ready ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
+    <div class="rb-acts"><button class="btn primary" data-act="rb-build" ${why ? "disabled" : ""} title="${esc(why)}">בניית מכוון</button>
+      ${why ? `<span class="hint" id="rb-why">${esc(why)}</span>` : ""}</div>
     ${rbImportZoneHTML(false)}`;
 }
 // the yes before a build: the cost first (whoever clicks pays), then the question
 const rbBuild = (y, again) => {
-  if (y == null || !confirm(again ? NM.resumeAsk(y) : NM.buildAsk(y))) return;
-  rbDo("build", async (A) => { await guideKeep(A); await NA.rubricBuild(A, y); S.rb.stopAsked = false; toast("הבנייה התחילה. אפשר לצאת מהעמוד."); });
+  if (!confirm(again ? NM.resumeAsk(y) : NM.buildAsk(y))) return;
+  rbDo("build", async (A) => {
+    await guideKeep(A);
+    try { await NA.rubricBuild(A, y); } catch (e) {
+      const old = NM.oldBuildRefusal(e, y);
+      if (!old) throw e;
+      toast(old, ICON.warn);
+      return;
+    }
+    S.rb.stopAsked = false;
+    toast("הבנייה התחילה. אפשר לצאת מהעמוד.");
+  });
 };
 const rbStop = () => rbDo("stop", async (A) => {
   const got = await NA.rubricStop(A);
@@ -81,24 +60,17 @@ export function rbBuildingHTML(r) {
     <p class="hint">אפשר לצאת מהעמוד.</p>`;
 }
 export function rbInterruptedHTML(r) {
-  const d = r.draft || {}, why = NM.interruptedWhy(r), y = Number(d.y) || 0, block = rbRunBlock(r);
-  return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}${y ? `, שנבנית מ-${esc(y)} עבודות` : ""}.</small></div></div>
-    <div class="rb-acts"><button class="btn primary" data-act="rb-resume" ${block || !y ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
+  const d = r.draft || {}, why = NM.interruptedWhy(r), block = rbRunBlock();
+  return `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(why)}<br><small>מה שהסתיים נשמר בטיוטה${d.by ? ` של ${esc(d.by)}` : ""}.</small></div></div>
+    <div class="rb-acts"><button class="btn primary" data-act="rb-resume" ${block ? "disabled" : ""} title="${esc(block)}">להמשיך מאיפה שנעצר</button>${rbDiscardBtn()}</div>
     ${block ? `<p class="hint">${esc(block)}</p>` : ""}`;
 }
 export const rbElsewhereHTML = (r) => `<div class="banner" role="status">${ICON.warn}<div>${esc(NM.lockLine(r.lock, Date.now()))}</div></div>`;
 
 export const hooks = {
-  input(t) {
-    if (t.id !== "rb-y") return false;
-    S.rb.y = t.value;
-    rbYPaint();
-    return true;
-  },
   acts: {
-    "rb-y"(btn) { S.rb.y = String(btn.dataset.y); render(); },
-    "rb-build"() { const n = Number(((S.rb.data || {}).materials || {}).submissions) || 0; rbBuild(NM.buildY(rbYText(n), n)); },
-    "rb-resume"() { if (S.rb.data && !rbRunBlock(S.rb.data)) rbBuild(Number((S.rb.data.draft || {}).y) || null, true); },
+    "rb-build"() { rbBuild(NM.buildY(((S.rb.data || {}).materials || {}).submissions)); },
+    "rb-resume"() { if (S.rb.data && !rbRunBlock()) rbBuild(Number((S.rb.data.draft || {}).y) || 0, true); },
     "rb-stop": () => { rbStop(); },
   },
 };

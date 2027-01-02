@@ -13,7 +13,7 @@ import { rmFlush, rmQueue } from "../../parts/remark-queue.js";
 
 // One panel by phase: NM.rubricPhase.
 const RUBRIC_POLL_MS = 3000;
-export const rbForget = () => { S.dl.aid = null; S.sm.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.y = null; S.rb.imp = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
+export const rbForget = () => { S.dl.aid = null; S.sm.aid = null; S.rb.aid = null; S.rb.data = null; S.rb.error = ""; S.rb.tb = null; S.rb.busy = ""; S.rb.imp = null; S.rb.stopAsked = false; clearTimeout(S.rb.timer); };  // read again each time the page opens
 export async function rbLoad(A) {
   clearTimeout(S.rb.timer);
   if (S.rm.aid !== A.id) S.rm = { aid: A.id, text: "", q: "", letter: "", off: {}, ticks: {} };

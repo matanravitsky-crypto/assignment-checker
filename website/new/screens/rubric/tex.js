@@ -11,11 +11,13 @@ import { rbRead } from "./engine.js";
 // MiKTeX on this computer, in the phases that need a PDF: its one line (NM.texLine), "בדיקה" (a real build of a tiny rubric) and
 // "התקנה" (after a yes that names the size, the time and what gets installed; the server refuses without it)
 export const TEX_PHASES = ["start", "approve"];
-export function rbTexHTML(r) {
+// `quiet`: before a build it is said only when something is wrong or running
+export function rbTexHTML(r, quiet) {
   const t = r.tex;
   if (!t) return "";
   const busy = NM.texBusy(t) || S.rb.texBusy;
   const line = NM.texLine(t), bad = !busy && (!t.found || (t.checked && !t.ok) || (t.install && t.install.error) || (t.check && t.check.error));
+  if (quiet && !bad && !busy) return "";
   return `<div class="rb-tex" role="group" aria-label="MiKTeX">
     <p class="rb-tex-line ${bad ? "warn-text" : "hint"}" ${busy ? `aria-live="polite"` : ""}>${busy ? ICON.spin : t.ok ? ICON.check : ICON.warn}${esc(line)}</p>
     <div class="rb-tex-acts">

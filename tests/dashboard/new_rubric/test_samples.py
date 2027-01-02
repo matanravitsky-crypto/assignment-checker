@@ -80,3 +80,52 @@ def test_samples_need_a_draft_and_wait_for_a_job(server, a_dir, render, grader):
         assert st == 409 and got["error"]
     finally:
         hold.set()
+
+
+# ---------- the next round: the remarks to the committee, then 5 more works ----------
+@pytest.fixture
+def committee(monkeypatch):
+    """The committee's answer to the remarks, without Claude: one new row in the first question."""
+    from dashboard import new_rubric_jobs
+    asked = []
+
+    def role(prompt, inputs, schema, **kw):
+        asked.append("".join(p.read_text(encoding="utf-8") for p in inputs if p.suffix in (".md", ".json", ".txt")))
+        return {"voices": "", "questions": [], "patches": [{"q": LABELS5[0], "letter": "א", "action": "add", "desc": "שורה מההערה", "type": "חישוב",
+                                                             "regular": "1", "strict": "2"}]}
+    monkeypatch.setattr(new_rubric_jobs, "role", role)
+    return asked
+
+
+def _rows(a_dir):
+    return [e["desc"] for e in draft.read_rubric(a_dir)["questions"][0]["sections"][0]["errors"]]
+
+
+def test_the_next_round_changes_the_rubric_by_the_remarks_and_then_goes_over_works(server, a_dir, hw_draft, grader, committee, patch_script):
+    from tests.dashboard.new_rubric.helpers import remark_it
+    rid = remark_it(server, text="ירד יותר מדי", number="0001", source="sample")[1]["remark"]["id"]
+    st, got = act(server, "next", ids=[rid], confirm=True)
+    assert st == 202 and got["job"]["kind"] == "samples"
+    job = finished(server, "samples")
+    assert job["error"] == ""
+    assert job["result"]["round"] == 1 and job["result"]["numbers"] == ["0001", "0002", "0003"]
+    assert _rows(a_dir)[-1] == "שורה מההערה" and len(committee) == 1 and "ירד יותר מדי" in committee[0]
+    assert all("שורה מההערה" in grader.system(i) for i in range(3))                          # the works were read by the changed draft
+    got = state(server)[1]
+    assert got["remarks"]["open"] == [] and got["rounds"][0]["accepted"] == [0] and got["samples"]["over"] == 3
+    assert act(server, "next", confirm=True)[0] == 202                                       # no remarks: only works
+    assert "round" not in finished(server, "samples")["result"] and len(committee) == 1
+
+
+def test_the_next_round_is_refused_before_anything_runs(server, a_dir, render, grader, committee):
+    assert act(server, "next", confirm=True)[0] == 400                                       # no draft
+    set_points(a_dir)
+    sha = draft.save_rubric(a_dir, rubric_of())
+    render(rubric_of(), draft.draft_dir(a_dir))
+    draft.write_state(a_dir, kind="built", step="samples", by="מתן", opened_at="2026-12-23T09:00:00", rendered_from=sha)
+    for body in ({}, {"confirm": "yes"}, {"confirm": True, "ids": "r1"}, {"confirm": True, "ids": [1]}, {"confirm": True, "ids": ["nope"]}):
+        st, got = act(server, "next", **body)
+        assert st == 400 and got["error"], body
+    draft.write_state(a_dir, step="building")
+    assert act(server, "next", confirm=True)[0] == 400
+    assert new_jobs.get(new_jobs.key_of(a_dir)) is None and grader.requests == [] and committee == []

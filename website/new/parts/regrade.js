@@ -9,7 +9,7 @@ import { render } from "../core/router.js";
 import { mayNot } from "../core/session.js";
 import { cur, S } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { followGrade, gradeRunOf, otherGradeRun, runsOf, savedGrade } from "./runs.js";
+import { followGrade, gradeRunOf, otherGradeRun, runsOf, savedInstr } from "./runs.js";
 
 // "לבדוק שוב עם Claude" (one work) and "בדוק שוב את כל התור" (the manual queue): POST api/new/regrade, then the same follow
 // as "בדוק". The new grade and notes replace the old ones; the server refuses an approved work and one another grader holds
@@ -23,7 +23,7 @@ async function regradeGo(ids) {
   if (block) { toast(block, ICON.warn); return; }
   G.busy = true; G.aid = A.id; S.rq = null; render();
   try {
-    G.job = await NA.regrade(NM.regradeBody(A, ids, savedGrade()));
+    G.job = await NA.regrade(NM.regradeBody(A, ids, savedInstr()));
     (A.subs || []).filter((x) => ids.includes(x.id)).forEach((x) => { x.status = "grading"; });
     followGrade();
   } catch (e) {
@@ -61,7 +61,7 @@ export function regradeQueueHTML(A) {
 // (its sig). Reading never starts a grading: "לבדוק שוב" asks first (the works, the cost) and only its yes goes to regradeGo
 function loadStale(A) {
   if (mayNot("grade") || S.newApi === false) return;
-  const aid = A.id, sig = A.sig, model = NM.gradeBody(A, [], savedGrade()).model;
+  const aid = A.id, sig = A.sig, model = NM.gradeBody(A, [], savedInstr()).model;
   const run = !!gradeRunOf(A) || otherGradeRun(A) || S.grade.busy;
   if (!NM.staleNeeds(S.stale, { aid, sig, model, run })) return;
   const keep = NM.staleKeep(S.stale, aid), unknown = S.stale && S.stale.aid === aid ? S.stale.unknown : false;

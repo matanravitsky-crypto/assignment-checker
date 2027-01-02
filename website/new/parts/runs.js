@@ -12,7 +12,8 @@ import { sleep } from "../core/wait.js";
 
 const GRADE_POLL_MS = 2000;
 
-export const savedGrade = () => ({ claude: store.get("claude", null), instr: store.get("instr.grade", null) });
+// the grading instructions saved in this browser (the grading page's fold); null: the default ones
+export const savedInstr = () => store.get("instr.grade", null);
 
 // One run of an assignment at a time (website/app.js stageButton: state.run[A.id]): what runs now for it on this
 // computer. A stage whose button waits says why (NM.runBlock)

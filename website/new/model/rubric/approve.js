@@ -30,6 +30,6 @@ export function approveGates(r) {
   if (open > 0) gates.push({ text: open === 1 ? "שאלה אחת עוד פתוחה: אפשר לאשר גם ככה" : `${open} שאלות עוד פתוחות: אפשר לאשר גם ככה`, blocking: false });
   const remarks = ((r.remarks || {}).open || []).length;
   if (remarks) gates.push({ text: `${remarks === 1 ? "הערה אחת" : `${remarks} הערות`} על המכוון עוד לא נכנסו אליו: אפשר לאשר גם ככה, והן יישארו פתוחות`, blocking: false });
-  if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "לא נבדקו עבודות לדוגמה לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
+  if (!(r.samples && Number(r.samples.count) > 0)) gates.push({ text: "הוועדה עוד לא עברה על עבודות לפי הטיוטה: אפשר לאשר גם בלי", blocking: false });
   return gates;
 }

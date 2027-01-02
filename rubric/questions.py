@@ -146,7 +146,7 @@ def more(a_dir: Path, job: claude_jobs.Job, *, by: str, role: Callable[..., dict
             shutil.rmtree(scratch, ignore_errors=True)
         draft.keep(lock)
         asked = clean((answer if isinstance(answer, dict) else {}).get("questions"), names)[:BLOCK]
-        labels = list(edit.question_points(a_dir))
+        labels = list(edit.table_points(a_dir, table))
         added = dilemmas.add(a_dir, [item(table or {}, labels, "chair", x) for x in asked]) if asked else []
         if added:
             draft.write_state(a_dir, step="dilemmas")

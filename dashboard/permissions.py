@@ -82,6 +82,7 @@ GET = {
     "/api/new/rubric/note-why": "can:review",   # למה הערה של המערכת לא טובה (POST): הצעה לכלל של הקורס, שמנהל הקורס מאשר
     "/api/new/rubric/guidance": "can:rubric",   # ההנחיות של הצוות למטלה (POST): נכנסות למכוון, לבדיקה ולסקיל שלה
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/next": "can:rubric",       # ההערות לוועדה ועוד 5 עבודות לפי הטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/questions": "can:rubric",  # עוד 10 שאלות על הטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)
@@ -167,6 +168,7 @@ POST = {
     "/api/new/rubric/note-why": "can:review",   # למה הערה של המערכת לא טובה (POST): הצעה לכלל של הקורס, שמנהל הקורס מאשר
     "/api/new/rubric/guidance": "can:rubric",   # ההנחיות של הצוות למטלה (POST): נכנסות למכוון, לבדיקה ולסקיל שלה
     "/api/new/rubric/round": "can:rubric",      # סבב הערות (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
+    "/api/new/rubric/next": "can:rubric",       # ההערות לוועדה ועוד 5 עבודות לפי הטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/calibrate": "can:rubric",  # כיול מעבודות שנבדקו (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/questions": "can:rubric",  # עוד 10 שאלות על הטיוטה (POST): ריצה של Claude במחשב הזה, מהמנוי של מי שלוחץ
     "/api/new/rubric/patches": "can:rubric",    # החלת התיקונים שסומנו בטיוטה (POST)

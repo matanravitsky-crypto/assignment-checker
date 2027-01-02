@@ -16,6 +16,8 @@
 `accept` מחילה את התיקונים שסומנו דרך `patches.apply_to_draft` (אותה בנייה מחדש של ה-PDF, שורה ביומן, ו"נתקבל" בקובץ הסבב
 באותה כתיבה קצרה; "כבר נקלט" נבדק שוב בתוך אותה כתיבה, כך שתיקון לא נקלט פעמיים).
 
+`take_all` (הסבבים של 5 העבודות, `dashboard/new_rubric_jobs.start_next`) מחילה את כולם בלי סימון.
+
 `discard` זורקת את הטיוטה ומחזירה לפתוחות את ההערות שהסבבים שלה טיפלו בהן (`remarks.reopen`, בקובץ של מי שזורק).
 """
 from __future__ import annotations
@@ -436,6 +438,26 @@ def accept(a_dir: Path, n: int, indices: list[int], by: str) -> dict:
         now["accepted"] = sorted({*now.get("accepted", []), *picked})
         atomic.write_json_atomic(path, now)
     lines = patching.apply_to_draft(a_dir, [got["patches"][i] for i in picked], by=by, line=line, then=mark, check=fresh)
+    return {"lines": lines, "round": _read_round(path)}
+
+
+def take_all(a_dir: Path, n: int, by: str) -> dict:
+    """כל התיקונים של סבב `n` לטיוטה, בלי סימון אחד אחד: האדם רואה אותם בסבב הבא של 5 העבודות, ושום דבר לא מגיע לבדיקה לפני
+    האישור שלו (Matan, 2027-01-02). כשהם לא מתאימים לטבלה ביחד, אחד אחד; מה שלא נקלט נשאר פתוח בסבב והמסך מראה אותו.
+    מחזירה כמו `accept`."""
+    path = _dir(Path(a_dir)) / f"round-{n}.json"
+    left = [i for i in range(len(_read_round(path)["patches"])) if i not in _read_round(path).get("accepted", [])]
+    lines: list[str] = []
+    try:
+        return accept(a_dir, n, left, by) if left else {"lines": lines, "round": _read_round(path)}
+    except patching.PatchFailed:
+        if len(left) == 1:
+            return {"lines": lines, "round": _read_round(path)}
+    for i in left:
+        try:
+            lines += accept(a_dir, n, [i], by)["lines"]
+        except patching.PatchFailed:
+            continue
     return {"lines": lines, "round": _read_round(path)}
 
 

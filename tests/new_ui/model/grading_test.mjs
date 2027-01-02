@@ -62,9 +62,9 @@ test("gradeCount and gradeChips (website/app.js gradePickHTML)", () => {
   assert.deepStrictEqual(NM.gradeChips(100), [25, 50, 100]);
   assert.deepStrictEqual(NM.gradeChips(0), []);
 });
-test("gradeBody: the body the current site sends, from its saved choices on this computer, and wholeAnswer", () => {
+test("gradeBody: always Claude Opus 5.5 and 5 works in parallel, the instructions saved on this computer, and wholeAnswer", () => {
   const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
-  const b = NM.gradeBody(A, ["0003"], {});
+  const b = NM.gradeBody(A, ["0003"], null);
   assert.deepStrictEqual(Object.keys(b), ["course", "assignment", "ids", "model", "parallel", "sendSolution", "instructions", "wholeAnswer"]);
   assert.strictEqual(b.wholeAnswer, true);
   assert.strictEqual(b.model, "claude-opus-5-5");
@@ -72,8 +72,8 @@ test("gradeBody: the body the current site sends, from its saved choices on this
   assert.strictEqual(b.sendSolution, true);
   assert.strictEqual(b.instructions, NM.GRADE_INSTR);
   assert.ok(NM.GRADE_INSTR.startsWith("לבדוק כל שאלה בנפרד, לפי המכוון ולפי הפתרון הרשמי.\n"));
-  const mine = NM.gradeBody(A, ["0003"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "רק זה" });
-  assert.deepStrictEqual([mine.model, mine.parallel, mine.sendSolution, mine.instructions], ["claude-sonnet-5-5", 2, false, "רק זה"]);
+  const mine = NM.gradeBody(A, ["0003"], "רק זה");
+  assert.deepStrictEqual([mine.model, mine.parallel, mine.sendSolution, mine.instructions], ["claude-opus-5-5", 5, true, "רק זה"]);
 });
 test("regradable: a failed or graded work that is not approved and not being graded", () => {
   assert.strictEqual(NM.regradable({ status: "graded", score: 70, approved: false }, "מתן"), true);
@@ -93,8 +93,8 @@ test("regradable: a work another grader holds only when it waits for a person (n
 test("regradeBody is the grade body: the same model, parallel, solution and instructions", () => {
   const A = { courseFolder: "Linear Algebra", folder: "Assignment 1 - Vectors" };
   assert.deepStrictEqual(NM.regradeBody(A, ["0002"], null), NM.gradeBody(A, ["0002"], null));
-  assert.deepStrictEqual(NM.regradeBody(A, ["0002"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "x" }),
-    NM.gradeBody(A, ["0002"], { claude: { model: "claude-sonnet-5-5", parallel: 2, sendSolution: false }, instr: "x" }));
+  assert.deepStrictEqual(NM.regradeBody(A, ["0002"], "x"),
+    NM.gradeBody(A, ["0002"], "x"));
 });
 test("gradeProgress and gradeEnd (website/app.js followGrade)", () => {
   assert.deepStrictEqual(NM.gradeProgress({ running: true, done: { "0001": "graded", "0002": "failed" }, total: 8 }),
