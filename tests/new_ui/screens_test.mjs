@@ -85,9 +85,17 @@ test("the menu: a course's pages only while a course is open, and none is open o
   const nav = code("renderNav"), menu = nav.slice(nav.indexOf('$("#nav").innerHTML'), nav.indexOf("const who"));
   const always = menu.slice(0, menu.indexOf("${", menu.indexOf('item("courses"')));
   assert.ok(always.includes('item("courses"') && menu.includes('${course() ? item("home"'));
-  for (const page of ['item("home"', "STAGES.map(", '"stats"', '"course-settings"', 'item("course"']) assert.ok(!always.includes(page) && menu.includes(page), page);
+  for (const page of ['item("home"', "item(stepHref(A)", '"stats"', '"course-settings"', 'item("course"']) assert.ok(!always.includes(page) && menu.includes(page), page);
   assert.ok(menu.includes('${course() ? `<p class="nav-group">הקורס</p>'));
   assert.ok(code("pickDefaults").includes('if (route() === "courses") setSel(NM.noCourse(state, sel()))'));
+});
+test("'בדיקת עבודות': one item in the menu, and its four steps over each of their pages", () => {
+  const nav = code("renderNav"), bar = code("stepsHTML");
+  assert.ok(nav.includes("בדיקת עבודות") && !/משיכת הגשות|יצירת מכוון|סקירה והעלאה/.test(nav));
+  assert.ok(SCREENS.includes("main.innerHTML = stepsHTML() + viewOf(route())();"));
+  assert.ok(bar.includes('<a href="#${k}" class="flow-step') && bar.includes('aria-current="step"'));   // the whole cell is the link
+  assert.ok(!/שלב \$\{no\} מתוך 4/.test(SCREENS));                          // the bar says it, not the page under it again
+  for (const k of NM.STEPS) assert.ok(new RegExp(`views: \\{ ${k}: `).test(SCREENS), k);
 });
 test("the usage line, the chips and the activity panel are drawn by the screens", () => {
   for (const frag of ["NM.usageLine(", "NM.readyComments(", "NM.activity(", `lg: "activity"`, `data-act="chip"`, `data-act="activity-all"`]) assert.ok(SCREENS.includes(frag), frag);

@@ -6,6 +6,7 @@ import { pickDefaults } from "./place.js";
 import { each, first, route, viewOf } from "./registry.js";
 import { guard } from "./session.js";
 import { S } from "./state.js";
+import { stepsHTML } from "./steps.js";
 
 let lastView = "";
 // a redraw that a timer asks for (a job's progress): never between the press and the release of a click, which the new
@@ -56,7 +57,7 @@ export function render() {
     each("beforeDraw");
     const main = $("#main");
     const view = `${route()}|${S.assignmentId}|${S.work ? S.work.id : ""}`, y = window.scrollY;
-    main.innerHTML = viewOf(route())();
+    main.innerHTML = stepsHTML() + viewOf(route())();
     guard(main);
     each("drawn");
     window.scrollTo({ top: view === lastView ? y : 0, behavior: "instant" });

@@ -6,18 +6,16 @@ import { ICON } from "./icons.js";
 import { route } from "./registry.js";
 import { person } from "./session.js";
 import { course, cur, S, sel, shortTitle } from "./state.js";
-import { STAGES, stageTitle } from "./ui.js";
+import { stepHref } from "./steps.js";
 
 export function renderNav() {
-  const A = cur(), r = route(), st = A ? NM.stageOf(A) : {}, n = A ? NM.countsOf(A) : { review: 0 };
+  const A = cur(), r = route(), waits = A ? NM.countsOf(A).review : 0;
   const item = (href, icon, text, extra = "") => `<a href="#${href}" ${r === href ? 'aria-current="page"' : ""} ${extra}>${icon}${text}</a>`;
   // the pages of a course are here only while one is open (core/place.js)
   $("#nav").innerHTML = `${item("courses", ICON.grid, "הקורסים שלי")}
     ${course() ? item("home", ICON.dash, "לוח בקרה") : ""}
-    ${A ? `<p class="nav-group">מסלול הבדיקה · ${esc(shortTitle(A))}</p>
-    ${STAGES.map(([k, , href], i) => `<a href="#${href}" class="nav-stage ${st[k] === "done" ? "done" : ""}" ${r === href ? 'aria-current="page"' : ""}>
-      <span class="nav-step">${st[k] === "done" ? ICON.check : `<span>${i + 1}</span>`}</span>${stageTitle(A, k).replace(" למודל", "")}
-      ${k === "review" && n.review ? `<span class="nav-badge warn" title="מחכות לאדם">${n.review}</span>` : ""}</a>`).join("")}
+    ${A ? `<p class="nav-group">${esc(shortTitle(A))}</p>
+    ${item(stepHref(A), ICON.grade, `בדיקת עבודות${waits ? `<span class="nav-badge warn" title="מחכות לאדם">${waits}</span>` : ""}`)}
     ${NM.sees(person(), "stats", A.courseFolder) ? item("stats", ICON.chart, "סטטיסטיקה") : ""}` : ""}
     ${course() ? `<p class="nav-group">הקורס</p>
     ${item("course", ICON.book, "ההגשות של הקורס")}
