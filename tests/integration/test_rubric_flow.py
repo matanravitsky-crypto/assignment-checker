@@ -119,7 +119,7 @@ def test_a_rubric_from_build_to_calibration_with_a_fake_claude(flow):
     assert out["report"] and {"solutions", "merge", "new-grader"} <= set(roles.roles())
     assert any(r.startswith("grader-") for r in roles.roles()) and "solver" in roles.roles()
     state = draft.read_state(a)
-    assert state["kind"] == "built" and state["step"] == "dilemmas"
+    assert state["kind"] == "built" and state["step"] == "samples"           # the committee's first works come next
     table = draft.read_rubric(a)
     assert [q["n"] for q in table["questions"]] == QUESTIONS
     assert (draft.draft_dir(a) / "Rubric.md").is_file() and (draft.draft_dir(a) / "Rubric.pdf").is_file()

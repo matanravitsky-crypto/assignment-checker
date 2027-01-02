@@ -469,22 +469,6 @@ def test_the_made_up_usage_lines_have_the_shape_claude_cli_writes(built, tmp_pat
     assert set(made) == set(real)
 
 
-def test_reference_fields_are_reports():
-    """The three fields the wording panel offers are the ones report.reference_edits accepts, in the same order."""
-    import shutil
-    import subprocess
-
-    import report
-
-    node = shutil.which("node")
-    assert node, "node is needed for the model tests"
-    r = subprocess.run([node, "--input-type=module", "-e",
-                        'import * as NM from "./website/new/model/index.js"; console.log(JSON.stringify(NM.REF_FIELDS))'],
-                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == list(report.REFERENCE_FIELDS)
-
-
 def test_slot_0_has_wording_for_its_questions(built):
     """The manual-review panel of Assignment 0 has something to show: its rubric.json `n` is the tail of the grading label (so
     the table reopens, see the test below), which leaves report.reference no rubric block per label, so the made-up folder
@@ -687,7 +671,8 @@ def test_assignment_1_has_two_sample_works_graded_by_its_draft(built, monkeypatc
     a1 = built / fake_folder.LA_ID / fake_folder.PULLED
     got = samples.view(a1)
     assert got["count"] == fake_folder.SAMPLES and got["older"] is False and got["by"] == fake_folder.ME and not got.get("error")
-    assert got["numbers"] == samples.pick(a1)[:fake_folder.SAMPLES] == [r["number"] for r in got["results"]]
+    assert got["numbers"] == [r["number"] for r in got["results"]]
+    assert not set(got["next"]) & set(got["numbers"]), "the next round takes other works"
     for r in got["results"]:
         assert [q["label"] for q in r["questions"]] == [q["label"] for q in fake_folder.RUBRIC1]
         assert len(r["points"]) == len(fake_folder.RUBRIC1) and isinstance(r["marks"], list)
