@@ -15,11 +15,12 @@ INTERFACE = {
     "grades": "*", "claims": "*", "lock": "*", "claude_code": "*", "access": "*",
     "reviewed": "*", "course_settings": "*",
     # the pull
-    "console_script": ["build", "build_upload", "since_ms", "grading_url"],
+    "console_script": ["build", "build_count", "build_upload", "since_ms", "grading_url"],
     "ingest": ["ingest", "keep_downloads", "find_download", "find_downloads", "wait_for_download", "name_from_zip", "parts_progress", "pulls", "pulled_by", "INCOMPLETE", "LIST",
                "NO_FOLDERS"],
     "anonymize": ["check_key", "key_conflicts", "submission_conflicts", "KeyBroken", "KEY_EMPTY"],
     "pull_check": ["read", "PullCheckFailed"],
+    "moodle_count": ["view", "taken", "counted"],
     "return_check": ["check", "read", "ReturnCheckFailed"],
     "moodle_verify": ["check", "write", "read", "summary", "mark_missing", "CannotVerify"],
     # the return

@@ -165,15 +165,18 @@ The script:
 """
 
 
-def parts_script(mid: str, since_ms: int = 0, limit: int = 0) -> tuple[str, str]:
+def parts_script(mid: str, since_ms: int = 0, limit: int = 0, have: dict | None = None) -> tuple[str, str]:
     """The parts script for this assignment, and its SHA-256: (text, hex). `since_ms`: only the students whose
     submission changed since then (milliseconds since 1970; 0 = everyone). `limit`: at most that many students
-    (0 = no cap).
+    (0 = no cap). `have`: who earlier pulls brought, {when (ms): [Moodle's user ids]} (moodle_count.taken); they are
+    asked for again only if they submitted since.
 
     Comment lines are left out (less for Claude to copy), line ends are LF. It goes into String.raw`...` in the
     page, so it may hold no backtick and no "${"."""
     lines = PARTS_SCRIPT.read_text(encoding="utf-8").replace("\r\n", "\n").replace("__ASSIGNMENT_ID__", mid) \
-        .replace("__SINCE__", str(max(0, int(since_ms)))).replace("__LIMIT__", str(max(0, int(limit)))).split("\n")
+        .replace("__SINCE__", str(max(0, int(since_ms)))).replace("__LIMIT__", str(max(0, int(limit)))) \
+        .replace("__HAVE__", json.dumps({str(int(ms)): [int(i) for i in ids] for ms, ids in (have or {}).items()},
+                                        separators=(",", ":"))).split("\n")
     text = "\n".join(line for line in lines if not line.lstrip().startswith("//")).strip()
     if "`" in text or "${" in text:
         raise ValueError("download_parts.js may not hold a backtick or ${: it goes into String.raw")

@@ -1,14 +1,44 @@
-// The pull page: the Moodle link, the body of POST api/pull, and the progress of a pull.
+// The pull page: the Moodle link, how many Moodle has and how many to pull, the body of POST api/pull, and its progress.
+import { countsOf } from "./assignments.js";
+import { MOODLE_ORIGIN } from "./upload.js";
 
 // "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=3438636&action=grading" or "3438636" → "3438636"
 export const parseMoodleId = (text) => ((text || "").match(/[?&]id=(\d+)/) || (text || "").trim().match(/^(\d+)$/) || [])[1] || null;
 // the assignment that already has this Moodle number, in any semester (the server refuses it too, but only after Moodle was opened)
 export const moodleIdTaken = (assignments, a, id) => (assignments || []).find((o) => o && o.id !== (a || {}).id && String(o.moodleId || "") === String(id || "?")) || null;
 // POST api/pull: {script} asks for the script and the page, {byScript} waits for the parts in Downloads and takes them
-export const pullBody = (a, { moodleId, full, limit, script, byScript } = {}) => ({
+export const pullBody = (a, { moodleId, full, limit, script, byScript, rest } = {}) => ({
   course: a.courseFolder, assignment: a.folder, ...(script && { script: true }), ...(moodleId && { moodleId }),
-  ...(full && { full: true }), ...(!full && limit > 0 && { limit }), ...(byScript && { byScript: true }),
+  ...(full && { full: true }), ...(!full && limit > 0 && { limit }), ...(byScript && { byScript: true }), ...(rest && !full && { rest: true }),
 });
+// how many Moodle has, next to how many are here. a.moodle: {submitted, waiting, at}, or null when nobody counted yet
+// (moodle/moodle_count.py); `found`: a count of a moment ago. null: a system from before the count
+export function moodleCount(a, found) {
+  if (!a || (!found && a.moodle === undefined)) return null;
+  const here = countsOf(a).pulled, m = found || a.moodle;
+  if (!m) return { known: false, here };
+  const waiting = m.waiting == null ? Math.max(0, m.submitted - here) : m.waiting;
+  return { known: true, here, submitted: m.submitted, waiting, at: m.at, pct: m.submitted ? Math.min(100, Math.round((100 * here) / m.submitted)) : 100 };
+}
+// the pulled works in a table: "668 מתוך 985" while Moodle has more, else the number alone
+export function pulledText(a) {
+  const m = moodleCount(a), here = countsOf(a).pulled;
+  return m && m.known && m.submitted > here ? `${here} מתוך ${m.submitted}` : String(here);
+}
+// how many to pull at once: the choices below what waits (left: 0 = not known), the number that was typed, and the button
+export const pullChips = (left) => [10, 25, 50, 100].filter((c) => !left || c < left);
+export const pullLimit = (n, left) => (n > 0 && !(left && n >= left) ? n : 0);   // 0: all of them
+export const pullGoText = (n, left) => (n ? `משוך ${n}${left ? ` מתוך ${left}` : ""}` : left ? `משוך את כל ה-${left}` : "משוך הכול");
+// a message of the counting script (moodle/console_count.js): what it counted, {taking} when it heard how many to pull, or
+// null when it is not from Moodle's page with this count's token
+export const moodleOriginOf = (health) => (health && health.moodleOrigin) || MOODLE_ORIGIN;
+export function countSaid(d, origin, moodleOrigin, token) {
+  if (!d || !token || origin !== (moodleOrigin || MOODLE_ORIGIN)) return null;
+  if (d.bodekTaking === token) return { taking: true };
+  const nums = [d.users, d.submitted, d.waiting];
+  if (d.bodekCount !== token || !nums.every((n) => Number.isInteger(n) && n >= 0)) return null;
+  return { users: d.users, submitted: d.submitted, waiting: d.waiting };
+}
 // between two direction marks (LRI…PDI), so "600 MB" and "40%" don't flip inside a Hebrew sentence
 const iso = (t) => `\u2066${t}\u2069`;
 const size = (b) => iso(b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
@@ -41,9 +71,10 @@ export function pullPhase(p) {
   }
 }
 // with the time left (eta_s: the server's guess from the phase's pace so far); after the download, about a minute here
+const FROM_TAB = { step: 0, pct: null, short: "מתחיל להוריד…", text: "הלשונית של מודל מתחילה להוריד", hint: "אם Chrome שואל שם אם לאפשר הורדה של כמה קבצים: מאשרים. לא סוגרים אותה." };
 export const etaText = (sec) => (sec == null ? "" : sec < 50 ? "נשארה פחות מדקה" : `נשארו בערך ${Math.round(sec / 60)} דקות`);
-export function pullProgress(p) {
-  const v = pullPhase(p), eta = etaText(p && p.eta_s);
+export function pullProgress(p, tab) {
+  const v = tab && p && p.phase === "paste" ? FROM_TAB : pullPhase(p), eta = etaText(p && p.eta_s);
   if (!eta) return v;
   return { ...v, text: `${v.text} · ${eta}${v.step === 0 ? " להורדה, ואחריה עוד כדקה במחשב" : ""}` };
 }

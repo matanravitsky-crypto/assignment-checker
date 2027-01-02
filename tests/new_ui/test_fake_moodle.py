@@ -112,24 +112,55 @@ from pathlib import Path
 from tests.new_ui import serve
 serve.isolate(Path(sys.argv[1]), "Tester")
 from dashboard import actions, web_server
-from moodle import console_script
-serve.patch(Path(sys.argv[1]), "none", moodle=True)
-serve.to_made_up_moodle("http://127.0.0.1:8767")
-out = {"url": console_script.grading_url("99000001"), "origin": web_server.MOODLE_ORIGIN,
-       "script": "99000001" in console_script.build_upload("99000001", ["http://localhost:8766"], "t" * 32)}
-for name, call in (("pull", lambda: actions.pull_script()), ("chrome", lambda: actions.require_moodle())):
+from moodle import console_script, ingest, paths
+with_moodle = sys.argv[2] == "moodle"
+serve.patch(Path(sys.argv[1]), "none", moodle=with_moodle)
+if with_moodle:
+    serve.to_made_up_moodle("http://127.0.0.1:8767")
+out = {"url": console_script.grading_url("99000001"), "origin": web_server.MOODLE_ORIGIN, "downloads": str(paths.downloads_dir())}
+here = (["http://localhost:8766"], "t" * 32)
+for name, call in (("upload", lambda: console_script.build_upload("99000001", *here)), ("pull", lambda: console_script.build("99000001")),
+                   ("count", lambda: console_script.build_count("99000001", *here)), ("chrome", lambda: actions.require_moodle()),
+                   ("7zip", lambda: ingest.run_7z(["i", "-bso0"])), ("python", lambda: actions.subprocess.run([sys.executable, "-c", ""]))):
     try:
         call(); out[name] = "ran"
-    except actions.UserError as e:
+    except (actions.UserError, RuntimeError) as e:
         out[name] = str(e)
 print(json.dumps(out, ensure_ascii=False))
 """
 
 
-def test_with_a_made_up_moodle_only_the_upload_script_runs_and_only_there(tmp_path):
-    r = subprocess.run([sys.executable, "-c", _WITH_MOODLE, str(tmp_path)], cwd=ROOT, capture_output=True, text=True,
+@pytest.mark.parametrize("kind", ["moodle", "none"])
+def test_the_scripts_are_built_only_for_a_made_up_moodle_and_chrome_never_opens(tmp_path, kind):
+    r = subprocess.run([sys.executable, "-c", _WITH_MOODLE, str(tmp_path), kind], cwd=ROOT, capture_output=True, text=True,
                        encoding="utf-8", timeout=120, check=False, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])
-    assert out["url"].startswith("http://127.0.0.1:8767/moodle/") and out["origin"] == "http://127.0.0.1:8767" and out["script"]
-    assert "שרת בדיקה" in out["pull"] and "שרת בדיקה" in out["chrome"]
+    if kind == "moodle":
+        assert out["url"].startswith("http://127.0.0.1:8767/moodle/") and out["origin"] == "http://127.0.0.1:8767"
+        assert out["upload"] == out["pull"] == out["count"] == out["7zip"] == "ran"
+        assert Path(out["downloads"]).parent == tmp_path                             # not the Downloads of whoever tries it
+    else:
+        assert all("שרת בדיקה" in out[k] for k in ("upload", "pull", "count", "7zip"))
+    assert "שרת בדיקה" in out["chrome"] and "שרת בדיקה" in out["python"]
+
+
+def test_the_table_says_who_submitted_and_a_download_goes_to_the_given_folder(tmp_path):
+    a = tmp_path / "2026-2027/A/Linear Algebra/Assignment 0"
+    (a / paths.TO_GRADE).mkdir(parents=True)
+    (a / paths.INFO).write_text(json.dumps({"id": MID}), encoding="utf-8")
+    (a / paths.KEY).write_text("number,anon_file,participant_id\n0001,0001.pdf,1001\n", encoding="utf-8-sig")
+    (a / paths.TO_GRADE / "0001.pdf").write_bytes(b"work")
+    (tmp_path / "downloads").mkdir()
+    httpd, origin = fake_moodle.start(tmp_path, 0, more=2, downloads=tmp_path / "downloads")
+    try:
+        page, _ = get(origin, "action=grading&page=0")
+        assert "עדכון אחרון (הגשה)" in page and page.count("name='selectedusers'") == 6 and page.count("<td class='cell c4'>-</td>") == 3
+        ask = urllib.parse.urlencode({"id": MID, "operation": "downloadselected", "selectedusers": "310000,310002", "sesskey": fake_moodle.SESSKEY}).encode()
+        with urllib.request.urlopen(urllib.request.Request(origin + fake_moodle.VIEW, method="POST", headers={"Origin": origin}, data=ask), timeout=10) as r:
+            assert zipfile.ZipFile(io.BytesIO(r.read())).namelist() == ["Student M0_310000_assignsubmission_file/hw.pdf"]   # 310002 did not submit
+        post(origin, {}, "/made-up/download?name=..%2Fx.zip", data=b"abc")
+        assert (tmp_path / "downloads" / "x.zip").read_bytes() == b"abc" and not (tmp_path / "x.zip").exists()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

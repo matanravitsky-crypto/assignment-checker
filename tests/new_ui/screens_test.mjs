@@ -83,9 +83,9 @@ test("the same picker rules as the current site (website/app.js on main)", () =>
 });
 test("the menu: a course's pages only while a course is open, and none is open on 'הקורסים שלי'", () => {
   const nav = code("renderNav"), menu = nav.slice(nav.indexOf('$("#nav").innerHTML'), nav.indexOf("const who"));
-  const always = menu.slice(0, menu.indexOf("${A ? `"));
-  assert.ok(always.includes('item("courses"') && always.includes('item("home"'));
-  for (const page of ["STAGES.map(", '"stats"', '"course-settings"', 'item("course"']) assert.ok(!always.includes(page) && menu.includes(page), page);
+  const always = menu.slice(0, menu.indexOf("${", menu.indexOf('item("courses"')));
+  assert.ok(always.includes('item("courses"') && menu.includes('${course() ? item("home"'));
+  for (const page of ['item("home"', "STAGES.map(", '"stats"', '"course-settings"', 'item("course"']) assert.ok(!always.includes(page) && menu.includes(page), page);
   assert.ok(menu.includes('${course() ? `<p class="nav-group">הקורס</p>'));
   assert.ok(code("pickDefaults").includes('if (route() === "courses") setSel(NM.noCourse(state, sel()))'));
 });

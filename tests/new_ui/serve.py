@@ -35,8 +35,9 @@ without it, /new/ shows the sign-in screen.
 --comments-only makes the course Linear Algebra of 2026-2027 one of "רק הערות, בלי ציון" (its course settings, mode "none"), to
 see every screen with no grade.
 --moodle PORT (e.g. 8767) also serves a made-up Moodle (tests/new_ui/fake_moodle.py) at another address, and only then the
-upload script is built, for that address: "העלאה למודל" runs to its end, with the script pasted into the console of the
-page the button opened. Only the upload: a pull is still refused.
+scripts are built, for that address: "העלאה למודל", "לבדוק במודל כמה יש" and "משוך הגשות" run to their end, with the
+script pasted into the console of the page the button opened. 60 more students submitted there than were pulled; what
+the page downloads goes to the temp dir.
 Removes the temp dir when it ends with Ctrl+C or an error (a killed process leaves it in %TEMP%).
 For trying screens by hand only: product code never imports it.
 """
@@ -53,6 +54,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PORT, REAL_PORT = 8766, 8765
+MORE_IN_MOODLE = 60      # --moodle: how many made-up students submitted and were not pulled yet
 ROLE_DELAY_S = 2.0       # each made-up role of a build takes this long, so the build screen can be looked at (and stopped)
 NAME = "מתן"
 # --access: made-up people only (example.com is reserved for examples), one per role
@@ -226,16 +228,24 @@ def patch(tmp: Path, claude: str = "none", moodle: bool = False) -> None:
     actions._make_driver = not_connected
     actions._make_checker = not_connected
     actions.require_moodle = not_connected
-    actions.subprocess.Popen = refuse
+    real_popen = actions.subprocess.Popen
+
+    def only_7zip(args, *a, **k):  # a pull opens the parts the made-up Moodle gave; nothing else starts
+        if isinstance(args, (list, tuple)) and Path(str(args[0])).stem.lower() in ("7z", "7zz"):
+            return real_popen(args, *a, **k)
+        return refuse()
+
+    actions.subprocess.Popen = only_7zip if moodle else refuse
     # the scripts a person pastes into Moodle's console: their routes skip require_moodle, so each is refused here
-    claude_driver.parts_script = not_connected
-    console_script.build = not_connected
-    actions.pull_script = not_connected
+    if not moodle:
+        claude_driver.parts_script = not_connected
+        console_script.build = not_connected
+        console_script.build_count = not_connected
+        actions.pull_script = not_connected
+        actions._list_from_script = not_connected
 
     def no_verify(*a, **k):  # the route catches only LookupError and RuntimeError (a UserError would not be answered)
         raise RuntimeError("שרת בדיקה: אין כאן מודל, ולכן אין מה לבדוק מולו.")
-
-    actions._list_from_script = not_connected
 
     class NoScriptDriver(script_upload.ScriptDriver):  # a subclass, so isinstance checks in actions still work
         def __init__(self, *a, **k):
@@ -355,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--course", default="Linear Algebra",
                     help="--access: the course NAME of a manager, editor or viewer (every semester of it)")
     ap.add_argument("--can", default=None, help="--access editor: only these actions, e.g. grade,review")
-    ap.add_argument("--moodle", type=int, default=None, metavar="PORT", help="also serve a made-up Moodle here, so the upload script can run")
+    ap.add_argument("--moodle", type=int, default=None, metavar="PORT", help="also serve a made-up Moodle here, so the pull and upload scripts can run")
     ap.add_argument("--comments-only", action="store_true", help='Linear Algebra of 2026-2027 gives only comments, no grade (its settings, mode "none")')
     args = ap.parse_args(argv)
     if REAL_PORT in (args.port, args.moodle):
@@ -400,7 +410,7 @@ def _serve(tmp: Path, port: int, name: str | None, who: tuple | None = None, cla
         print(f"הרשאות: {email} ({who[0]}). כניסה בלי Google: http://localhost:{port}{SIGN_IN_PATH}", flush=True)
     if moodle is not None:
         from tests.new_ui import fake_moodle
-        _, origin = fake_moodle.start(root, moodle)
+        _, origin = fake_moodle.start(root, moodle, MORE_IN_MOODLE, tmp / "downloads")
         to_made_up_moodle(origin)
         print(f"מודל מדומה: {origin} (מה שיובא אליו: {origin}/made-up/imports)", flush=True)
     httpd = web_server.SiteServer(("127.0.0.1", port), handler)

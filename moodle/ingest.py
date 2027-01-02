@@ -18,7 +18,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from moodle import anonymize, guide, lock, paths, pull_check, settings
+from moodle import anonymize, guide, lock, moodle_count, paths, pull_check, settings
 from . import atomic
 
 SEVEN_ZIP_PATHS = [r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe",
@@ -404,6 +404,7 @@ def ingest(assignment_id: str, zip_path: Path | list[Path] | None = None,
     pull_check.write(target, result)
     pull_check.write_report(target, pull_check.read(target) or result)
     log_pull(target, rows, before, len(zips), partial=partial_of(first, kept_dir / "parts.json" if in_parts else None))
+    moodle_count.pulled(target, listing)
     guide.write_guides(paths.data_dir())
     drop_download(kept_dir or zips[0])
     return rows
@@ -444,10 +445,11 @@ def _read_list(path: Path) -> dict:
 
 
 def nothing_changed(list_path: Path) -> bool:
-    """A list from download_parts.js that asked only for what changed since the last pull, and nothing had."""
+    """A list from download_parts.js that asked only for what changed since the last pull (or for who was not brought yet,
+    "rest"), and there was nothing."""
     try:
         listed = json.loads(list_path.read_text(encoding="utf-8"))
-        return int(listed.get("since") or 0) > 0 and listed.get("files") == [] and not listed.get("failed")
+        return (int(listed.get("since") or 0) > 0 or listed.get("rest") is True) and listed.get("files") == [] and not listed.get("failed")
     except (OSError, ValueError, TypeError, AttributeError):
         return False
 
@@ -457,6 +459,7 @@ def _log_unchanged(assignment_id: str, list_path: Path, course: str | None, name
     (the next one asks only for what changes after it)."""
     target = assignment_folder(assignment_id, list_path, course, name)
     anonymize.check_key(target)
+    listing = _read_list(list_path)
     backup = paths.backup_dir(target)
     backup.mkdir(parents=True, exist_ok=True)
     drop_download(Path(shutil.move(list_path, backup / f"{paths.DOWNLOAD_PREFIX} {_free_stamp(backup)} (no changes).json")))
@@ -467,6 +470,7 @@ def _log_unchanged(assignment_id: str, list_path: Path, course: str | None, name
                               "students_after": len({r["participant_id"] for r in rows}), "new_students": 0,
                               "files_in_folder": len(files)})
     log_pull(target, rows, {int(r["number"]) for r in rows}, 0)
+    moodle_count.pulled(target, listing)
     return rows
 
 

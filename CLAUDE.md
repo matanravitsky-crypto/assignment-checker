@@ -130,6 +130,8 @@ Exercise Checking System/                  the data folder (the synced one, foun
           Pull log.csv                pulled_at,by,students,new,files,parts: one row per pull (numbers only), so every
                                       computer sees when it was pulled
           Pull check.json             the last pull's check: nothing lost, missed, doubled or changed (moodle/pull_check.py)
+          Moodle count.json           how many submitted in Moodle and how many of them were not pulled yet, as the pull script
+                                      read them there, and whom it already asked for (moodle/moodle_count.py)
           (older pulls left "Moodle download <date>.zip" here; new ones keep it on the puller's computer only)
 
 Moodle originals/                          on the downloader's computer only (ASSIGNMENT_WORK)
@@ -388,6 +390,11 @@ There is **no Moodle API**. Claude in Chrome works in the user's own logged-in C
   when the pull ends well (kept with `KEEP_DOWNLOADS=on`), and the pull is
   logged in the assignment's `Pull log.csv`. Run for real on 3438636 on 2026-10-23: 566 students in 15 parts, every
   earlier number kept. The download shares the "one Chrome job at a time" guard with the connection check and the upload.
+- **How many Moodle has** (`moodle/moodle_count.py`, `console_count.js`; the new interface's pull page, 2026-12-31). The numbers
+  come only from the script a person pastes: it reads the whole grading table, tells the site's tab (postMessage, one paste) how
+  many submitted and how many wait, and downloads after the person chose there how many. Every script pull also leaves them in its
+  list. A pull with `rest` (`POST /api/pull`, or that script) skips whom an earlier pull asked for and who did not submit
+  since (`__HAVE__`), so 25 and then 25 more are 50 works; the current site's pull does not send `rest` and is as it was.
 - **A pull after a pull asks only for what changed.** `actions._since` takes the last row of `Pull log.csv` minus an hour and
   passes it to the script (`__SINCE__`, ms): it asks Moodle only for students whose "עדכון אחרון (הגשה)" in the grading table
   is at or after it (a date it can't read counts as changed; no date = no submission). Everyone else keeps their files

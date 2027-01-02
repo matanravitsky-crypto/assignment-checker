@@ -8,6 +8,7 @@
 | `new_folders.py` | כפתור "הוספה" באתר: פותח שנה (עם A, B, C), קורס ותיקיות `Assignment N`. מטלות רק נוספות, שום דבר לא נמחק |
 | `ingest.py` | שלב 1: לוקח מ-Downloads כל ZIP של המטלה שאדם הוריד ביד (`find_downloads`: גם העותקים `(1)`, `(2)` שכרום נותן לעמוד אחרי עמוד של טבלת ההגשות; או את רשימת החלקים של ההורדה הישנה של האתר), בודק כל ZIP עם 7-Zip לפני שנוגעים במשהו (ZIP חתוך מקבל "(incomplete)" בשם ולא נלקח שוב), מחלץ את כולם לתיקייה אחת וממספר פעם אחת, ובסוף כותב `Pull report.txt` בעברית (כמה הגיעו מול `--expected`, כמה "הוגש" מודל הראה). `wait_for_download` מחכה להורדה, `gather_parts` לוקח הורדה בחלקים רק אם כל החלק שברשימה נמצא בגודל המדויק |
 | `download_parts.js` | הסקריפט ש-Claude מריץ בדף ההגשות במודל: מוריד בחלקים של כ-40 סטודנטים (מודל חותך ZIP גדול של "הורדת כל ההגשות"), סופר סטודנטים בכל חלק, מבקש שוב בחצאים חלק שלא הגיע שלם, ושומר כל חלק ל-Downloads ובסוף רשימה. הכול או כלום: סטודנט שלא הגיע 3 פעמים עוצר הכול. בלי גרש הפוך ובלי `${` (נכנס ל-String.raw ונבדק ב-SHA-256) |
+| `moodle_count.py`, `console_count.js` | כמה הגישו במודל וכמה מהן עוד לא נמשכו (`Moodle count.json`). הסקריפט שאדם מדביק סופר בטבלת ההגשות, אומר לאתר, ומחכה שיבחרו בו כמה למשוך: הדבקה אחת לספירה ולמשיכה. מי שכבר נמשך לא יורד שוב, אלא אם הגיש שוב |
 | `anonymize.py` | המספור (`0001.pdf`…) וטבלת המפתח. כל סטודנט שומר על המספר שלו בכל הורדה |
 | `upload.py` | שלב 3: אורז את קובצי ה-ZIP של המשוב, ממלא את גיליון הציונים של מודל לפי מזהה משתתף, וכותב את הוראות ההעלאה. `write_sheet`: הפורמט היחיד שבו נכתב גיליון (מה שמודל של בן-גוריון קרא ב-13/12/2026) |
 | `grades_sheet.py` | הציונים ביד, לבד (`python -m moodle grades`): הגיליון שהורד ממולא מ-`Grades for Moodle.csv` לפי מזהה משתתף, נכתב ליד הגיליון ב-Downloads (יש בו שמות), נבדק שוב מהדיסק, ומדפיס את השלבים ואת מספר השינויים שמודל צריך להציג. `--done` מוחק את שני הגיליונות |
@@ -35,7 +36,7 @@
 | | |
 |---|---|
 | **נכנס** | משיכה: מזהה המטלה, ה-ZIP או החלקים של מודל ב-Downloads (`paths.downloads_dir()`), מה שהטבלה במודל אומרת. החזרה: `2 - Graded with comments/`, הציונים הממוזגים (`grades.read`), טבלת המפתח |
-| **יוצא** | משיכה: `1 - Submissions to grade/`, `Key - number to student.csv`, `Pull log.csv`, `Pull check.json`. החזרה: `3 - Ready to upload to Moodle/` (ZIP-ים, `Upload steps.txt`, `Upload log.csv`, `Upload batch.json`), `Grades for Moodle.csv`, וההעלאה עצמה למודל |
+| **יוצא** | משיכה: `1 - Submissions to grade/`, `Key - number to student.csv`, `Pull log.csv`, `Pull check.json`, `Moodle count.json`. החזרה: `3 - Ready to upload to Moodle/` (ZIP-ים, `Upload steps.txt`, `Upload log.csv`, `Upload batch.json`), `Grades for Moodle.csv`, וההעלאה עצמה למודל |
 | **פקודות** | `python -m moodle ingest\|status\|upload\|send\|send-grades\|record\|table\|guide <id>` |
 | **מפייתון** | רק מה שב-`INTERFACE` ב-`moodle/__init__.py`. הליבה פתוחה כולה; מהשאר רק השמות שברשימה |
 | **תלוי ב** | שום חלק של המערכת. בחוץ: 7-Zip, Claude Code, כרום עם Claude in Chrome, מודל |

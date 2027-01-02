@@ -644,7 +644,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self._json(actions.pull_script(
                     root, body["course"], body["assignment"], str(body["moodleId"]) if body.get("moodleId") else None,
-                    body.get("full") is True, body["limit"] if type(body.get("limit")) is int and body["limit"] > 0 else 0))
+                    body.get("full") is True, body["limit"] if type(body.get("limit")) is int and body["limit"] > 0 else 0,
+                    rest=body.get("rest") is True))
             except actions.UserError as e:
                 return self._json({"error": str(e)}, HTTPStatus.UNPROCESSABLE_ENTITY)
             except FileNotFoundError as e:

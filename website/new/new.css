@@ -884,3 +884,9 @@ label.check { display: flex; padding: 9px 0; cursor: pointer; }
 .pipeline .stage-foot .btn::after { content: ""; position: absolute; inset: 0; }        /* the whole stage opens its page */
 .pipeline .stage:hover .btn.secondary { border-color: var(--blue); color: var(--blue); }
 summary { padding-block: 9px; }
+
+/* ---- stage 1: how many were pulled out of how many Moodle has (screens/pull/count.js) ---- */
+.pull-count { display: grid; gap: 12px; }
+.pull-count-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.pull-count-foot p { margin: 0; color: var(--ink-2); }
+.pull-count-foot b { color: var(--ink); }

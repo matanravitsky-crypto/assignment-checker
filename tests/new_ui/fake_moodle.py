@@ -7,6 +7,9 @@ picker and confirmation list, and the offline grading worksheet, built as BGU's 
 (CLAUDE.md, "What the first real run showed"). It keeps what was uploaded in memory, so the script's check afterwards reads
 back what Moodle holds. Students are the made-up ones of the made-up folder (tests/new_ui/fake_folder.py), as numbers.
 
+A pull runs too: the table shows when each student submitted, `more` made-up students submitted and were not pulled yet
+(and three did not submit), and a download goes to the test server's own Downloads folder, not to the person's (SAVE).
+
 Only for tests and for trying screens by hand: product code never imports it.
 """
 from __future__ import annotations
@@ -20,6 +23,7 @@ import threading
 import zipfile
 from email.parser import BytesParser
 from email.policy import HTTP
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -35,13 +39,31 @@ FIELD = {"uploadzip": "feedbackzip", "uploadgrades": "gradesfile"}
 PLUGIN = {"uploadzip": "file", "uploadgrades": "offline"}
 STRINGS = {"gradeupdate": "Set grade for {$a->student} to {$a->grade}",
            "feedbackupdate": "Set field \"{$a->field}\" for \"{$a->student}\" to \"{$a->text}\""}
+MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"]
+# what the page downloads goes to the test server's Downloads: the browser of whoever tries it keeps nothing
+SAVE = """<script>window.M = { cfg: { sesskey: "%s" } };
+const kept = new Map();
+URL.createObjectURL = (b) => { const u = "blob:made-up/" + kept.size; kept.set(u, b); return u; };
+URL.revokeObjectURL = () => {};
+const click = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function () {
+  if (!this.download || !kept.has(this.href)) return click.call(this);
+  fetch("/made-up/download?name=" + encodeURIComponent(this.download), { method: "POST", body: kept.get(this.href) });
+};</script>""" % SESSKEY
+
+
+def words(d: datetime) -> str:
+    """A time as BGU's Hebrew Moodle shows it."""
+    return f"יום שישי, {d.day} {MONTHS[d.month - 1]} {d.year}, {d.hour % 12 or 12}:{d.minute:02} {'PM' if d.hour >= 12 else 'AM'}"
+
+
 SHEET = ["Identifier", "Full name", "Email address", "Status", "Grade", "Maximum grade", "Last modified (grade)", "Feedback comments"]
 
 
 class Assignment:
     """One assignment as Moodle holds it: a row per student of the key, with the submission the folder has."""
 
-    def __init__(self, a_dir: Path):
+    def __init__(self, a_dir: Path, more: int = 0):
         self.students: dict[str, dict] = {}
         self.drafts: dict[str, bytes] = {}     # draft item id -> the file that waits in it
         self.imports: list[dict] = []          # what was confirmed, one line each: for the person who looks
@@ -49,8 +71,23 @@ class Assignment:
             for r in csv.DictReader(fh):
                 s = self.students.setdefault(r["participant_id"], {
                     "name": f"Student {r['number']}", "email": f"student{r['number']}@example.com",
-                    "grade": "", "comment": "", "feedback": {}, "submission": {}})
+                    "grade": "", "comment": "", "feedback": {}, "submission": {}, "when": datetime(2026, 10, 1, 14, 1)})
                 s["submission"][r["anon_file"]] = (a_dir / paths.TO_GRADE / r["anon_file"]).read_bytes()
+        work = next(iter(self.students.values()), {"submission": {"x": b"%PDF"}})["submission"]
+        for i in range(more + 3 if more else 0):   # not pulled yet; the last three did not submit
+            pid = str(310000 + i)
+            self.students[pid] = {"name": f"Student M{i}", "email": f"m{i}@example.com", "grade": "", "comment": "", "feedback": {},
+                                  "submission": {"hw.pdf": next(iter(work.values())) + b"%% %d" % i} if i < more else {},
+                                  "when": datetime.now() - timedelta(days=1) if i < more else None}
+
+    def zip_of(self, pids: list[str]) -> bytes:
+        """"Download selected": a folder per student who submitted."""
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for pid in pids:
+                for name, data in self.students[pid]["submission"].items():
+                    z.writestr(f"{self.students[pid]['name']}_{pid}_assignsubmission_file/{name}", data)
+        return out.getvalue()
 
     def zip_files(self) -> list[tuple[str, str, bytes]]:
         """The draft ZIP as Moodle reads it: (participant id, file name, bytes), only for students it knows."""
@@ -82,15 +119,17 @@ class Assignment:
         return out
 
 
-def handler(assignments: dict[str, Assignment], origin: str):
+def handler(assignments: dict[str, Assignment], origin: str, downloads: Path | None = None):
     class Moodle(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def _send(self, body, kind="text/html; charset=utf-8", status=200):
+        def _send(self, body, kind="text/html; charset=utf-8", status=200, name=""):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", kind)
+            if name:
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
             self.send_header("Content-Security-Policy", CSP)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
@@ -133,8 +172,10 @@ def handler(assignments: dict[str, Assignment], origin: str):
             page, size = int(q.get("page", 0)), 10     # the real table is in pages too
             some = list(a.students.items())[page * size:(page + 1) * size]
             link = lambda pid, plugin, area, n: f"<a href='{ROOT}/pluginfile.php/{q['id']}/{plugin}/{area}/{pid}/{quote(n)}'>{html.escape(n)}</a>"
-            self._page("<table>" + "".join(
+            self._page(SAVE + "<table><thead><tr>" + "".join(
+                f"<th class='header c{i}'>{t}</th>" for i, t in enumerate(["", "שם", "דואר", "ציון", "עדכון אחרון (הגשה)", "הגשה", "משוב"])) + "</tr></thead>" + "".join(
                 f"<tr><td><input type='checkbox' name='selectedusers' value='{pid}'></td><td>{s['name']}</td><td>{s['email']}</td><td>{s['grade'] or '-'}</td>"
+                f"<td class='cell c4'>{words(s['when']) if s['when'] else '-'}</td>"
                 f"<td>{''.join(link(pid, 'assignsubmission_file', 'submission_files', n) for n in s['submission'])}</td>"
                 f"<td>{''.join(link(pid, 'assignfeedback_file', 'feedback_files', n) for n in s['feedback'])}</td></tr>" for pid, s in some) + "</table>")
 
@@ -143,6 +184,10 @@ def handler(assignments: dict[str, Assignment], origin: str):
             url = urlparse(self.path)
             if self.headers.get("Origin") != origin:   # a form of another page: Moodle's sesskey would refuse it
                 return self._send("wrong origin", status=403)
+            if url.path == "/made-up/download" and downloads:
+                name = Path(parse_qs(url.query)["name"][0]).name
+                (downloads / name).write_bytes(body)
+                return self._send("saved")
             if url.path == ROOT + "/repository/repository_ajax.php":
                 form = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + body)
                 part = {p.get_param("name", header="content-disposition"): p for p in form.iter_parts()}
@@ -159,6 +204,9 @@ def handler(assignments: dict[str, Assignment], origin: str):
             a = assignments.get(f.get("id", ""))
             if url.path != VIEW or a is None or f.get("sesskey") != SESSKEY or "cancel" in f:
                 return self._send("not here", status=404)
+            if f.get("operation") == "downloadselected":
+                pids = [p for p in f["selectedusers"].split(",") if p in a.students and a.students[p]["submission"]]
+                return self._send(a.zip_of(pids), "application/zip", name=f"90417-HW-{f['id']}.zip") if pids else self._page("nothing")
             sure = "<input type='hidden' name='confirm' value='1'><input type='hidden' name='importid' value='9'>"
             if f["pluginaction"] == "uploadzip":
                 files = a.zip_files()
@@ -185,15 +233,16 @@ def handler(assignments: dict[str, Assignment], origin: str):
     return Moodle
 
 
-def start(root: Path, port: int) -> tuple[ThreadingHTTPServer, str]:
-    """Serve every assignment of the made-up folder `root` that has a Moodle id. Returns (the server, its origin)."""
+def start(root: Path, port: int, more: int = 0, downloads: Path | None = None) -> tuple[ThreadingHTTPServer, str]:
+    """Serve every assignment of the made-up folder `root` that has a Moodle id, with `more` students that were not pulled.
+    `downloads`: where a pull's parts are saved. Returns (the server, its origin)."""
     found = {}
     for info in root.rglob(paths.INFO):
         mid = str(json.loads(info.read_text(encoding="utf-8")).get("id") or "")
         if mid and (info.parent / paths.KEY).exists():
-            found[mid] = Assignment(info.parent)
+            found[mid] = Assignment(info.parent, more)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     origin = f"http://127.0.0.1:{httpd.server_address[1]}"
-    httpd.RequestHandlerClass = handler(found, origin)
+    httpd.RequestHandlerClass = handler(found, origin, downloads)
     threading.Thread(target=httpd.serve_forever, name="made-up-moodle", daemon=True).start()
     return httpd, origin

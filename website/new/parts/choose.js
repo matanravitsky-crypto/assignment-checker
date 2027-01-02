@@ -53,7 +53,7 @@ export function courseTable(c, list) {
         const n = NM.countsOf(A);
         return `<tr class="clickable ${A.empty ? "slot-empty" : ""}" data-asg="${A.id}">
         <td><b>${esc(A.title)}</b>${A.empty ? ` <span class="tag">עוד לא נמשכה</span>` : isOpen(A) ? ` <span class="tag ok">פתוחה</span>` : ""}${NM.integrityOf(S.integrity, A).problems.length ? `<span class="warn-mark" title="${esc(NM.integrityOf(S.integrity, A).text)}: פרטים בלוח של ההגשה" aria-label="${esc(NM.integrityOf(S.integrity, A).text)}">⚠</span>` : ""}</td>
-        <td class="num">${num(A, n.pulled)}</td><td>${num(A, peopleHTML(NM.pulledBy(A, myName())))}</td><td>${rbTag(A)}</td>
+        <td class="num">${num(A, NM.pulledText(A))}</td><td>${num(A, peopleHTML(NM.pulledBy(A, myName())))}</td><td>${rbTag(A)}</td>
         <td class="num">${num(A, n.graded)}</td><td>${num(A, peopleHTML(NM.takenBy(A, myName()), "אף אחד עוד לא לקח"))}</td>
         <td class="num">${num(A, n.review ? `<span class="warn-text">${n.review}</span>` : 0)}</td>
         <td class="num">${num(A, n.approved)}</td>

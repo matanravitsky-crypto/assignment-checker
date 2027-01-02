@@ -103,6 +103,7 @@ export const NA = {
   // GET api/pull says meanwhile how far it is. {cancel} ends the wait for the paste
   pullStatus: () => call("api/pull"),
   pull: (body) => post("api/pull", body),
+  moodleCount: (body) => post("api/new/moodle-count", body),   // {script, origin}: the script that counts in Moodle; {count}: what it found
   pullCancel: () => post("api/pull", { cancel: true }),
   uploadStatus: () => call("api/upload"),
   raw: (path, opts) => call(path, opts),  // for the shared upload window (website/upload-window.js)
