@@ -10,7 +10,7 @@ test("approveGates: not rendered blocks; open dilemmas and no sample works only 
   const warn = NM.approveGates({ draft: { rendered: true }, dilemmas: { open: 2 }, samples: { count: 0 } });
   assert.deepStrictEqual(warn.map((g) => g.blocking), [false, false]);
   assert.ok(warn[0].text.includes("2") && warn[0].text.includes("שאלות"));
-  assert.ok(warn[1].text.includes("עבודות לדוגמה"));
+  assert.ok(warn[1].text.includes("הוועדה עוד לא עברה על עבודות"));
   assert.strictEqual(NM.approveGates({ draft: { rendered: true } }).length, 1);              // the state of the later tasks is not there yet: only the samples line
   assert.strictEqual(NM.approveGates({ draft: { rendered: true }, table: { problems: ["x"] } }).filter((g) => g.blocking).length, 1);
   assert.strictEqual(NM.approveGates(null).length >= 1, true);

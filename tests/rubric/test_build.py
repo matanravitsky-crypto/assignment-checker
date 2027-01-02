@@ -13,7 +13,7 @@ import pytest
 from grading import claude_jobs, grade, sample
 from grading.claude_jobs import Job, RoleFailed
 from moodle import atomic, paths
-from rubric import build, dilemmas, draft, edit, pdf, schemas, skill, team_words, work
+from rubric import build, deliver, dilemmas, draft, edit, pdf, schemas, skill, team_words, work
 from rubric import materials as rule
 from tests.rubric.conftest import LABELS
 
@@ -193,26 +193,101 @@ def test_the_schemas_take_what_the_format_and_the_validator_know():
 
 
 # ---------- materials ----------
-def test_an_empty_solutions_md_is_no_solution(assignment, fake_roles):
-    (assignment / PEDAGOGY / "Official solution.pdf").unlink()
-    (assignment / PEDAGOGY / "Solutions.md").write_text(" \n\n", encoding="utf-8")
-    _details(assignment, points_confirmed={"by": "מתן", "at": "2026-12-20T10:00:00"})
-    assert rule.materials(assignment)["solution"] is None                # the start screen says so too
-    assert build.missing(build.materials(assignment)) == ["בלי פתרון רשמי אין בנייה"]
-    with pytest.raises(build.BuildFailed, match="בלי פתרון רשמי אין בנייה"):
-        build.run(assignment, 5, Job("build", "k"), by="מתן", role=fake_roles)
-    assert fake_roles.calls == [] and draft.read_state(assignment) is None   # no "building" draft to continue
+def _without(a: Path, *what: str) -> Path:
+    """The assignment without some of its materials: "solution", "sheet", "questions" (none in the details, so no points either)."""
+    if "solution" in what:
+        (a / PEDAGOGY / "Official solution.pdf").unlink()
+    if "sheet" in what:
+        (a / PEDAGOGY / "Exercise sheet 1.pdf").unlink()
+    if "questions" in what:
+        d = json.loads((a / paths.INFO).read_text(encoding="utf-8"))
+        for key in ("questions", "rubric", "points_confirmed"):
+            d.pop(key, None)
+        (a / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    return a
 
 
-def test_no_official_solution_no_build(assignment, fake_roles):
-    (assignment / PEDAGOGY / "Official solution.pdf").unlink()
-    _details(assignment, points_confirmed={"by": "מתן", "at": "2026-12-20T10:00:00"})
-    m = build.materials(assignment)
-    assert m["solution"] is None and m["solutions_md"] is None
-    assert build.missing(m) == ["בלי פתרון רשמי אין בנייה"]
-    with pytest.raises(build.BuildFailed, match="בלי פתרון רשמי אין בנייה"):
-        build.run(assignment, 5, Job("build", "k"), by="מתן", role=fake_roles)
-    assert fake_roles.calls == [] and draft.read_state(assignment) is None
+@pytest.mark.parametrize("solutions", [None, " \n\n"])           # an empty Solutions.md is no solution
+def test_without_an_official_solution_role_0_solves_alone(ready, fake_roles, fake_render, solutions):
+    a = _without(ready(6), "solution")
+    if solutions is not None:
+        (a / PEDAGOGY / "Solutions.md").write_text(solutions, encoding="utf-8")
+    assert rule.materials(a)["solution"] is None and build.missing(build.materials(a)) == []
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    first = fake_roles.calls[0]
+    assert first.role == "solutions" and first.input_names == ["sheet"] and build.SOLVE_ALONE in first.prompt
+    assert build.NO_SHEET not in first.prompt and draft.read_state(a)["step"] == "samples"
+
+
+def test_without_a_sheet_the_questions_come_from_the_works(ready, fake_roles, fake_render):
+    a = _without(ready(6), "solution", "sheet")
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    first = fake_roles.calls[0]
+    assert first.role == "solutions" and build.NO_SHEET in first.prompt and build.SOLVE_ALONE not in first.prompt
+    assert set(first.input_names) == {p for n in _manifest()["sample"] for p in _manifest()["pages"][n]}
+    assert all("sheet" not in c.input_names for c in fake_roles.calls) and "merge" in fake_roles.roles()
+
+
+def test_an_assignment_with_no_questions_and_no_points_takes_them_from_the_table(ready, fake_roles, fake_render):
+    a = _without(ready(6), "solution", "sheet", "questions")
+    assert deliver.assignment_labels(a) == []
+    out = build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    by = {c.role: c for c in fake_roles.calls}
+    assert all("No points are written for this assignment" in by[r].prompt for r in ("solutions", "grader-1", "solver", "ta", "merge"))
+    assert "100 in the whole assignment" in by["merge"].prompt and "the points, fixed" not in by["merge"].prompt
+    assert "take all of them from Solutions.md" in by["merge"].prompt and "Solutions.md" in by["merge"].input_names
+    r = draft.read_rubric(a)
+    assert r["max_grade"] == 100 and build.PROPOSED in out["report"] and len(out["report"]) <= 10
+    labels = [f"{label}א" for label in LABELS]
+    assert edit.table_points(a, r) == {x: 0 for x in labels} and edit.check_table(a, r)[0] == []
+    assert [i["section"]["letter"] for i in dilemmas.read(a)] == ["א"] * 3                     # its questions still find their place
+    assert [(x["label"], x["points"]) for x in deliver.new_rows(a, r, None)] == [(x, 50) for x in labels]
+
+
+def test_an_approval_writes_the_tables_questions_into_details_that_had_none(ready, fake_roles, fake_render):
+    a = _without(ready(6), "solution", "questions")
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    edit.approve(a, by="מתן", confirm_points=True)
+    assert deliver.assignment_labels(a) == [f"{label}א" for label in LABELS]
+    assert edit.question_points(a) == {f"{label}א": 50 for label in LABELS}
+
+
+def test_points_that_are_known_stay_and_only_the_others_are_proposed(ready, fake_roles, fake_render):
+    a = ready(6)
+    d = json.loads((a / paths.INFO).read_text(encoding="utf-8"))
+    for q in d["rubric"]["questions"]:
+        if q["label"] == LABELS[1]:
+            q.pop("points")
+    (a / paths.INFO).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
+    prompt = next(c for c in fake_roles.calls if c.role == "merge").prompt
+    assert f"never change them: {LABELS[0]}: 50\n" in prompt and f"No points are written for {LABELS[1]}," in prompt
+
+
+def test_fewer_than_five_works_or_none(ready, fake_roles, fake_render):
+    a = ready(3)
+    assert build.works_for(a, 3) == 3 and build.works_for(a, 40) == build.WORKS == 5
+    build.run(a, 3, Job("build", "k"), by="מתן", role=fake_roles)
+    assert draft.read_state(a)["y"] == 3 and len(_manifest()["sample"]) == 3
+    draft.discard(a)
+    fake_roles.calls.clear()
+    for p in (a / paths.TO_GRADE).glob("*.pdf"):
+        p.unlink()
+    out = build.run(a, 0, Job("build", "k"), by="מתן", role=fake_roles)
+    roles = fake_roles.roles()
+    assert sorted(roles) == ["grader-?", "lecturer", "merge", "solutions", "solver", "student", "ta"]      # no new grader: no work to give it
+    assert "no submission was read" in next(c for c in fake_roles.calls if c.role == "merge").prompt
+    assert draft.read_state(a)["step"] == "approve" and "בלי עבודות" in out["report"][0]
+    assert "- נבנה בלי עבודות (מתן)" in (draft.draft_dir(a) / paths.RUBRIC_LOG).read_text(encoding="utf-8")
+
+
+def test_nothing_at_all_to_build_from(ready, fake_roles):
+    a = _without(ready(1), "solution", "sheet")
+    (a / paths.TO_GRADE / "0001.pdf").unlink()
+    assert build.missing(build.materials(a)) == [build.NOTHING]
+    with pytest.raises(build.BuildFailed, match="אין ממה לבנות"):
+        build.run(a, 0, Job("build", "k"), by="מתן", role=fake_roles)
+    assert fake_roles.calls == [] and draft.read_state(a) is None      # no "building" draft to continue
 
 
 def test_materials_are_the_one_rule_with_the_paths(assignment):
@@ -221,7 +296,7 @@ def test_materials_are_the_one_rule_with_the_paths(assignment):
     assert m["sheet"] == [assignment / PEDAGOGY / "Exercise sheet 1.pdf"]
     assert m["solution"] == assignment / PEDAGOGY / "Official solution.pdf"
     assert m["council"] is None and m["methods"] is None and m["findings"] is None
-    assert build.missing(m) == ["בלי אישור הניקוד אין בנייה"]            # the fixture's points are not confirmed
+    assert not m["ready"]["pointsConfirmed"] and build.missing(m) == []   # the fixture's points are not confirmed: advice, never a refusal
     (assignment / PEDAGOGY / "Rubric.md").write_text("# מחוון של מועצה\n", encoding="utf-8")
     (assignment / PEDAGOGY / "Solutions.md").write_text("# פתרונות\n", encoding="utf-8")
     m = build.materials(assignment)
@@ -242,7 +317,7 @@ def test_a_build_with_a_fake_claude(ready, fake_roles, fake_render):
     assert _top_hash(a / PEDAGOGY) == before                           # grading still reads the old material
     assert not (draft.notes_dir(a) / paths.RUBRIC_LOCK).exists()       # the run's lock is gone
     state = draft.read_state(a)
-    assert state["step"] == "dilemmas" and dilemmas.read(a)
+    assert state["step"] == "samples" and dilemmas.read(a)
     assert state["kind"] == "built" and state["y"] == 5 and state["by"] == "מתן" and state["at"]
     assert state["rendered_from"] == draft.rubric_sha(a) and edit.rendered(a)
     assert out == {"report": state["report"]} and 3 <= len(state["report"]) <= 10
@@ -332,7 +407,7 @@ def test_a_build_resumes_after_the_quota_ran_out(ready, fake_roles, fake_render,
     assert set(first) | set(second) == {"solutions", "solver", "student", "lecturer", "ta", "grader-1", "grader-2",
                                         "merge", "new-grader"}
     assert len(sampled) == 1                                            # the sample is reused, not drawn again
-    assert draft.read_state(a)["step"] == "dilemmas" and draft.read_state(a)["y"] == 12
+    assert draft.read_state(a)["step"] == "samples" and draft.read_state(a)["y"] == 12
 
 
 def test_a_fix_on_a_section_with_a_guess_is_not_asked_again(ready, fake_roles, fake_render):
@@ -360,7 +435,7 @@ def test_what_the_chair_leaves_open_reaches_the_person(ready, fake_roles, fake_r
     a = ready(8)
     out = build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
     one, two, three = dilemmas.read(a)
-    assert {i["source"] for i in (one, two, three)} == {"chair"} and draft.read_state(a)["step"] == "dilemmas" and out["report"]
+    assert {i["source"] for i in (one, two, three)} == {"chair"} and draft.read_state(a)["step"] == "samples" and out["report"]
     assert one["section"] == {"q": LABELS[0], "letter": "א"} and len(one["options"]) == 2 and one["seen"] == 0 and "work" not in one
     assert any("הוועדה השאירה 3 שאלות פתוחות" in l for l in out["report"])
     assert (two["q"], two["section"], two["options"]) == ("", None, []) and three["text"] == "שאלה בלי תשובות מוכנות"
@@ -419,7 +494,7 @@ def test_a_swept_sample_drawn_again_the_same_keeps_the_reports(ready, fake_roles
     build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
     assert len(sampled) == 2 and _manifest()["sample"] == first        # the same works came out again
     assert "grader-1" not in fake_roles.roles() and "solutions" not in fake_roles.roles()
-    assert draft.read_state(a)["step"] == "dilemmas"
+    assert draft.read_state(a)["step"] == "samples"
 
 
 def test_a_resume_that_draws_other_works_reads_them_again(ready, fake_roles, fake_render, sampled, monkeypatch):
@@ -598,7 +673,7 @@ def test_stop_between_roles(ready, fake_roles, fake_render, monkeypatch):
     fake_roles.hook = None
     build.run(a, 5, Job("build", "k"), by="מתן", role=fake_roles)
     assert "grader-1" not in fake_roles.roles() and "solutions" not in fake_roles.roles()
-    assert draft.read_state(a)["step"] == "dilemmas"
+    assert draft.read_state(a)["step"] == "samples"
 
 
 def test_a_stop_before_the_start_runs_no_role(ready, fake_roles, fake_render):

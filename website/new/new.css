@@ -149,7 +149,7 @@
 .add-form label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 .add-form .row { display: flex; gap: 8px; justify-content: flex-end; }
 
-/* חמש העבודות לדוגמה */
+/* חמש העבודות של הסבב */
 .samples { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .sample { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-lg); text-align: start; }
 .sample:hover { border-color: var(--blue); }
@@ -626,6 +626,7 @@ tr.slot-empty td b { font-weight: 500; }
 .plain-set { border: 0; padding: 0; margin: 0; min-width: 0; }
 .plain-set[disabled] { opacity: .75; }
 .banner.perm-note { margin-bottom: 12px; }
+.stage-hero + .banner { margin-top: 20px; }
 .panel:has(> #cs-free-rules:empty) { display: none; }
 .panel-body .banner.perm-note, .cs-bar .banner.perm-note { margin: 10px 0 0; }
 
@@ -717,16 +718,6 @@ tr.slot-empty td b { font-weight: 500; }
 .st-table .track { min-width: 90px; }
 .mk-row { cursor: default; }
 
-/* the team's wording of the questions and solutions (B6): a folded panel on the rubric page */
-.ref-panel > summary { cursor: pointer; font-weight: 700; padding: 14px 18px; display: flex; gap: 10px; align-items: baseline; }
-.ref-panel > summary .meta { font-weight: 400; color: var(--ink-3); font-size: 13px; }
-.ref-q { border-top: 1px solid var(--line, #e5e7eb); padding: 12px 0; }
-.ref-q h4 { margin: 0 0 8px; font-size: 15px; }
-.ref-f { margin: 0 0 12px; }
-.ref-fh { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
-.ref-text { white-space: pre-wrap; background: var(--surface-2, #f6f7f9); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
-.ref-f.editing textarea { font: inherit; }
-
 /* ---- "עריכת קורסים" (Task 6b): edit mode of the course cards, and the grid of years × semesters ---- */
 .ccard-box { position: relative; display: flex; flex-direction: column; }
 .ccard-box > .ccard { flex: 1; }
@@ -776,14 +767,12 @@ label.edit-start { display: inline-flex; align-items: center; gap: 6px; padding:
 .rb-n svg { width: 15px; height: 15px; }
 .rb-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .rb-list li { display: flex; align-items: center; gap: 8px; }
-.rb-list li.missing { color: var(--amber, #b45309); }
+.rb-more { display: flex; align-items: center; gap: 8px; padding: 4px 10px; margin-inline-start: -10px; border-radius: var(--r-sm); color: var(--ink-2); text-decoration: none; }
+.rb-more:hover { background: var(--sheet-2); }
+.rb-more .link { color: var(--blue); }
 .rb-list li.ok { color: var(--green, #15803d); }
 
 /* start, follow, stop and resume a build (Plan B, Task 9) */
-.rb-y { margin: 10px 0 4px; }
-.rb-y label { display: block; font-weight: 600; margin-bottom: 6px; }
-.rb-y input { padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--sheet); text-align: center; }
-.rb-y .chip[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
 .rb-cost b { font-weight: 700; }
 .rb-panel progress { display: block; width: 100%; height: 8px; margin: 8px 0; accent-color: var(--blue); }
 

@@ -40,14 +40,13 @@ export const S = {
 
   // ----- stage 2: the rubric (screens/rubric/) -----
   // engine.js: the state of the assignment's rubric (GET api/new/rubric), read again every few seconds while a job runs.
-  // tb: the table being edited (table.js); imp: the file or text being imported (import.js); y: how many works to build from
-  rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", y: null, stopAsked: false },
+  // tb: the table being edited (table.js); imp: the file or text being imported (import.js)
+  rb: { imp: null, aid: null, data: null, error: "", loading: false, timer: null, texBusy: false, tb: null, busy: "", stopAsked: false },
   guide: {},                                                // guidance.js: assignment id -> what was typed about it and not saved yet {text?, level?, theirs?}
   dl: { aid: null, data: null, error: "", loading: false, cards: {}, block: [], editing: [], mine: null, job: null, left: false },   // dilemmas.js: the answer picked or typed in each card, the questions shown now (ids), the answered ones open again, the form of a question of mine, the last job whose questions were read, whether the step was left since
   sm: { aid: null, data: null, error: "", loading: false, open: null, text: {}, run: false },       // samples.js: the work open read only, the remark typed under each question, a run seen running
   rm: { aid: null, text: "", q: "", letter: "", off: {}, ticks: {} },                               // remarks.js: the box being typed, the open remarks unticked for the round (by id), the patches ticked per round
-  ref: { open: false, aid: null, data: null, error: "", edit: {}, busy: "" },                       // wording.js: GET api/reference; the draft of each field being edited, by "label|field"
-  key: {}, keyBusy: null,                                   // files.js: per assignment, the official key not saved yet (NM.keyDraft, and file: the File chosen)
+  keyBusy: false,                                           // files.js: the lecturer's key is being taken out
   rbReport: {},                                             // index.js: assignment id -> did the person open or fold the build's summary (else the page decides)
   folds: {},                                                // index.js: any other folded part, by its data-fold: did the person open it
 

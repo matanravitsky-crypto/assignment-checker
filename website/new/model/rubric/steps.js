@@ -26,7 +26,7 @@ export function rubricPhase(r) {
 const fileText = (f) => (f ? JSON.stringify([f.pdf, f.pdfAt, f.md, f.approved, f.rounds]) : "");
 export const deliveredFile = (have, now) => (now && fileText(now) !== fileText(have) ? fileText(now) : "");
 
-const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "שאלות (רשות)"], ["samples", "5 עבודות לדוגמה (רשות)"], ["approve", "אישור"]];
+const RUBRIC_STEPS = [["build", "חומרים ובנייה"], ["dilemmas", "שאלות (רשות)"], ["samples", "5 עבודות בכל סבב"], ["approve", "אישור"]];
 // which of the four steps is done, now or waits in each phase
 const STEP_NOW = { start: 0, importing: 0, building: 0, interrupted: 0, elsewhere: 0, dilemmas: 1, samples: 2, approve: 3, publishing: 3, delivered: 3, approved: 4 };
 // with the state of the screen (`r`): an optional step that was passed over says so ("passed") and has no check mark, and the
@@ -45,19 +45,17 @@ export function rubricSteps(phase, r) {
     return st;
   });
 }
-// what the start screen lists (rubric.materials): each item, whether it is there and where a missing one is fixed. The points
-// are "confirmed" when the details say so, or the key / a delivered rubric holds them (the server says true)
+// what the start screen lists (rubric.materials): what there is, and what is worth adding. Nothing is required (Matan, 2027-01-02): `advice`
+// says what is worth adding, and only when there is nothing at all to build from `nothing` is true
 export function startItems(m) {
   m = m || {};
   const items = [
     { key: "sheet", label: "דף התרגיל", ok: !!(m.sheet && m.sheet.length), link: "#details" },
-    { key: "solution", label: "הפתרון הרשמי", ok: !!m.solution, link: "#details" },
     { key: "points", label: "ניקוד לכל סעיף", ok: !!m.points, link: "#details" },
-    { key: "confirmed", label: "אישור הניקוד", ok: !!m.pointsConfirmed, link: "#details" },
     { key: "submissions", label: "עבודות שנמשכו", ok: Number(m.submissions) > 0, link: "#pull" },
   ];
-  const missing = items.filter((i) => !i.ok).map((i) => i.label);
-  return { items, missing, ready: !missing.length };
+  const nothing = !m.solution && !items.some((i) => i.ok && i.key !== "points");
+  return { items, nothing, advice: nothing || items.every((i) => i.ok) ? "" : "כדאי להוסיף, זה יעזור למכוון. אפשר גם בלי." };
 }
 // how long another computer's run lock has been held, in minutes (null when the time cannot be read)
 export function lockAgeMinutes(lock, now) {

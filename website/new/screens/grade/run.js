@@ -7,7 +7,7 @@ import { loadFresh } from "../../core/loading.js";
 import { render } from "../../core/router.js";
 import { cur, myName, S } from "../../core/state.js";
 import { toast } from "../../core/toast.js";
-import { followGrade, gradeRunOf, otherGradeRun, runsOf, savedGrade } from "../../parts/runs.js";
+import { followGrade, gradeRunOf, otherGradeRun, runsOf, savedInstr } from "../../parts/runs.js";
 
 // s.claim as the server read it from the folder now, without waiting for the next load (website/app.js applyClaims)
 const applyClaims = (A, view) => { (A.subs || []).forEach((s) => { s.claim = (view.claims && view.claims[s.id]) || null; }); };
@@ -43,7 +43,7 @@ export async function gradeGo(chosen) {
   if (!ids.length) { render(); return; }
   G.busy = true; G.aid = A.id; G.error = null; render();
   try {
-    G.job = await NA.grade(NM.gradeBody(A, ids, savedGrade()));
+    G.job = await NA.grade(NM.gradeBody(A, ids, savedInstr()));
     if (G.map) G.map.picked = [];
     // the server took the run: only now its works show as being graded here
     (A.subs || []).filter((s) => ids.includes(s.id) && s.status === "pulled").forEach((s) => { s.status = "grading"; });

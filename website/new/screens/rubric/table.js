@@ -37,7 +37,7 @@ function rbUnsaved() {
   const items = (S.dl.data && S.dl.data.items) || [], mine = S.dl.mine;
   if (NM.dilemmaAnswers(items, S.dl.cards).length || (mine && (mine.q.trim() || mine.text.trim()))) return "בשלב השאלות יש תשובות שעוד לא נשמרו: קודם שומרים אותן.";
   const left = Object.keys(S.sm.text || {}).find((k) => String(S.sm.text[k] || "").trim());
-  return left ? `בעבודה לדוגמה ${left.split("|")[0]} יש הערה שעוד לא נוספה: קודם מוסיפים או מוחקים אותה.` : "";
+  return left ? `בעבודה ${left.split("|")[0]} יש הערה שעוד לא נוספה: קודם מוסיפים או מוחקים אותה.` : "";
 }
 function tbRevert() {
   const T = S.rb.tb;
@@ -116,7 +116,7 @@ export function rbApproveFoot(r, T) {
     ${rbJobError(r)}
     ${NM.publishNote(r.skill) ? `<p class="hint" style="margin:6px 0">${esc(NM.publishNote(r.skill))}</p>` : ""}
     <div class="rb-foot"><button class="btn ghost small" data-act="rb-discard" ${S.rb.busy ? "disabled" : ""}>זריקת הטיוטה</button>
-      <button class="btn ghost" data-act="rb-step" data-step="samples" ${S.rb.busy ? "disabled" : ""}>← ל-5 עבודות לדוגמה</button>
+      <button class="btn ghost" data-act="rb-step" data-step="samples" ${S.rb.busy ? "disabled" : ""}>← ל-5 העבודות</button>
       <button class="btn primary" data-act="rb-approve" ${blocked ? "disabled" : ""}>אישור המכוון ובניית סקיל הבדיקה</button></div>`;
 }
 const tbSave = () => rbDo("save", async (A) => {

@@ -90,7 +90,7 @@ export const NA = {
   // a file of the shared folder by its path from the data root (a rubric PDF, a file of the official key), as the
   // current site links it (website/app.js rubricFilePanel, officialKeyPanel), with the session key in the address
   fileUrl: (p) => withKey(`${baseUrl()}api/file?path=${enc(p)}`),
-  // the lecturer's official key: {course, assignment, remove} or {..., fileName, data (base64), text, points}
+  // the lecturer's official key (the new pages only take one out): body = NM.keyOut
   officialKey: (body) => post("api/official-key", body),
   gradeLog: (o) => call(`api/grade-log?${gradeLogQuery(o)}`),
   claims: (o) => call(withQ("api/claims", o)),
@@ -164,7 +164,7 @@ export const NA = {
   // build the assignment's grading skill again from the delivered rubric (202 {job}, followed through `rubric`; its `skill` says when it is behind)
   publish: (A) => post("api/new/rubric/publish", { course: A.courseFolder, assignment: A.folder }),
   approve: (A, confirmPoints) => post("api/new/rubric/approve", { course: A.courseFolder, assignment: A.folder, ...(confirmPoints != null ? { confirmPoints } : {}) }),
-  // a build from y works on this computer (202 {job}; the job is followed through `rubric`). Only after the person's yes: the call
+  // a build from y works on this computer (202 {job}, followed through `rubric`; it goes on to the first round of 5 works). Only after the person's yes: the call
   // always carries confirm: true, so a caller cannot skip it by accident. Resume = the same call with the draft's own y. stop: {stopped}
   rubricBuild: (A, y) => post("api/new/rubric/build", { course: A.courseFolder, assignment: A.folder, y, confirm: true }),
   // an existing rubric brought in (rubric/importing.py): the file (base64) after the person's yes (202 {job}, followed through `rubric`; the
@@ -199,6 +199,8 @@ export const NA = {
   // (by work number only); the run (202 {job}, followed through `rubric`) only after the person's yes, with `numbers` only when given
   samples: (A) => call(withQ("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder })),
   rubricSamples: (A, numbers) => post("api/new/rubric/samples", { course: A.courseFolder, assignment: A.folder, confirm: true, ...(numbers && numbers.length ? { numbers } : {}) }),
+  // the next round of 5 works: a committee round on the open remarks `ids`, all its changes into the draft, then the works (202 {job})
+  rubricNext: (A, ids) => post("api/new/rubric/next", { course: A.courseFolder, assignment: A.folder, ids, confirm: true }),
   // a calibration round of the approved rubric from the works graded by it (rubric/calibration.py; 202 {job}, followed through `rubric`; its
   // patches and questions come to the dilemma screen); only after the person's yes: the call always carries confirm: true
   rubricCalibrate: (A) => post("api/new/rubric/calibrate", { course: A.courseFolder, assignment: A.folder, confirm: true }),
@@ -207,8 +209,6 @@ export const NA = {
   tex: () => call("api/new/tex"),
   texCheck: () => post("api/new/tex/check", {}),
   texInstall: () => post("api/new/tex/install", { yes: true }),
-  reference: (A) => call(withQ("api/reference", { course: A.courseFolder, assignment: A.folder })),
-  saveReference: (A, label, field, text) => post("api/reference", { course: A.courseFolder, assignment: A.folder, label, field, text }),
   // the assignment's details (questions, rules, max grade, points) and its exercise sheet and official solution (dashboard/new_details.py,
   // new_material.py). The saves answer with the new view; a refusal is a 400 / 409 with its text, and a 409 may carry {needsAck} or {needsSumAck, sum, maxGrade}
   details: (A) => call(withQ("api/new/details", { course: A.courseFolder, assignment: A.folder })),

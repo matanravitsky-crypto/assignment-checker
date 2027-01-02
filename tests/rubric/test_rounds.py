@@ -187,6 +187,29 @@ def test_only_ticked_patches_are_applied(assignment, built_draft, fake_roles, fa
     assert json.loads((draft.draft_dir(assignment) / "Rounds" / "round-1.json").read_text(encoding="utf-8"))["accepted"] == [0, 1]
 
 
+def test_every_change_of_a_round_goes_in_without_a_tick(assignment, built_draft, fake_roles, fake_render):
+    rid = remarks.add(assignment, "מתן", "להוסיף שורה", number="0001", source="sample")["id"]
+    rounds.run_round(assignment, [rid], JOB(), by="מתן", role=fake_roles)
+    before = [len(_errors(assignment, i)) for i in (0, 1)]
+    got = rounds.take_all(assignment, 1, "מתן")
+    assert [len(_errors(assignment, i)) for i in (0, 1)] == [n + 1 for n in before] and len(got["lines"]) == 2
+    assert got["round"]["accepted"] == [0, 1] and rounds.read_all(assignment)[0]["accepted"] == [0, 1]
+    assert rounds.take_all(assignment, 1, "מתן")["lines"] == []                              # nothing left: nothing twice
+    assert [len(_errors(assignment, i)) for i in (0, 1)] == [n + 1 for n in before]
+
+
+def test_a_change_that_does_not_fit_stays_open_and_the_others_go_in(assignment, built_draft, fake_roles, fake_render, rubric_json):
+    rid = remarks.add(assignment, "מתן", "לשנות ניסוח", number="0001", source="sample")["id"]
+    row = rubric_json["questions"][0]["sections"][0]["errors"][0]["desc"]
+    same = {"q": rubric_json["questions"][0]["n"], "letter": "א", "action": "reword", "old_desc": row}
+    other = {"q": rubric_json["questions"][1]["n"], "letter": "א", "action": "note", "note": "הערה חדשה"}
+    fake_roles.round = {"voices": "", "questions": [], "patches": [{**same, "desc": "נוסח ראשון"}, {**same, "desc": "נוסח שני"}, other]}
+    rounds.run_round(assignment, [rid], JOB(), by="מתן", role=fake_roles)
+    got = rounds.take_all(assignment, 1, "מתן")
+    assert got["round"]["accepted"] == [0, 2] and len(got["lines"]) == 2                     # the second rewording finds no such row now
+    assert _errors(assignment)[0]["desc"] == "נוסח ראשון"
+
+
 @pytest.mark.parametrize("pick", [[], [5], [-1], ["0"], [True], "0"])
 def test_a_wrong_pick_changes_nothing(assignment, built_draft, fake_roles, tree_hash, pick):
     r = remarks.add(assignment, "דנה", "תיקון", q="קבוצות 11", letter="א")

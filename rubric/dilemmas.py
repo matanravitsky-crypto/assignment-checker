@@ -169,7 +169,7 @@ def _heading(a_dir: Path, item: dict) -> str:
     q = (item.get("section") or {}).get("q") or item.get("q") or ""
     r = draft.read_rubric(a_dir)
     try:
-        labels = list(edit.question_points(a_dir))
+        labels = list(edit.table_points(a_dir, r))
     except ValueError:
         return q
     for entry in (r or {}).get("questions") or []:

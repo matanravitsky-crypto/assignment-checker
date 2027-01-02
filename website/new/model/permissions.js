@@ -53,7 +53,7 @@ for (const [thing, acts] of Object.entries({
   grade: ["grade-go", "grade-tile", "grade-picked", "grade-stop", "regrade-one", "regrade-queue", "regrade-queue-yes", "regrade-queue-no", "claim-next", "release-mine", "copying-go", "open-folder-assignment", "open-folder-inbox", "open-folder-upload", "ready-install", "ready-install-yes", "ready-login", "ready-login-again"],
   upload: ["upload-open", "send-prepare", "send-confirm", "send-dry", "send-resume", "send-stop", "send-script-go", "send-script-copy", "verify-go",
     "grades-flow", "grades-confirm"],
-  key: ["key-save", "key-remove", "ref-edit", "ref-save", "ref-restore"],
+  key: ["key-remove"],
   settings: ["cs-save", "cs-force", "free-understand", "free-apply"],
   material: ["details-save", "details-add-q", "details-del-q", "details-ack-yes", "details-ack-no", "details-reset",
     "material-sheet", "material-solution"],

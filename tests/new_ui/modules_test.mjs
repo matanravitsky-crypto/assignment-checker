@@ -125,8 +125,8 @@ test("every step of the rubric has a panel and a text", async () => {
 test("what is typed and not saved is never lost: whoever has something to lose says so, before a reload and before leaving", async () => {
   const has = (hook) => Object.keys(FILES).filter((f) => new RegExp(`^ {2,4}${hook}(?::|\\()`, "m").test(FILES[f])).sort();
   assert.deepStrictEqual(has("unsaved"), ["screens/course-settings/index.js", "screens/details.js", "screens/gate.js", "screens/grade/run.js",
-    "screens/pull/run.js", "screens/review/draft.js", "screens/review/first.js", "screens/review/upload-run.js", "screens/rubric/files.js", "screens/rubric/guidance.js",
-    "screens/rubric/remarks.js", "screens/rubric/table.js", "screens/rubric/wording.js"]);
+    "screens/pull/run.js", "screens/review/draft.js", "screens/review/first.js", "screens/review/upload-run.js", "screens/rubric/guidance.js",
+    "screens/rubric/remarks.js", "screens/rubric/table.js", ]);
   assert.deepStrictEqual(has("holds"), ["screens/course-settings/index.js", "screens/review/draft.js", "screens/rubric/table.js"]);
   const { S } = await load("core/state.js");
   const says = async (f, key, value) => {

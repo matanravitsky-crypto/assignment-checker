@@ -10,7 +10,7 @@ import pytest
 
 from dashboard import new_jobs
 from moodle import paths
-from rubric import draft
+from rubric import build, draft, samples
 from tests.dashboard.new_rubric.helpers import _pdf, act, finished, notes, set_points, state
 
 
@@ -38,38 +38,73 @@ def buildable(root, a_dir):
     return a_dir
 
 
+@pytest.fixture(autouse=True)
+def works(monkeypatch):
+    """The committee's works after a build, without grading anything: what `samples.run_samples` was asked for (the run itself is
+    tests/rubric/test_samples.py). `works.hold` keeps it waiting."""
+    class Works(list):
+        hold = None
+    asked = Works()
+
+    def run_samples(a_dir, job, *, by, **kw):
+        asked.append({"draft": (draft.read_state(a_dir) or {}).get("step"), "kind": job.kind, "by": by, "next": samples.pick(a_dir)})
+        return {"numbers": asked[-1]["next"]}
+    monkeypatch.setattr(samples, "run_samples", run_samples)
+    return asked
+
+
 def build_it(server, **body):
     return act(server, "build", **{"y": 5, "confirm": True, **body})
 
 
-@pytest.mark.parametrize("body,code", [({"y": 4, "confirm": True}, 400), ({"y": 99, "confirm": True}, 400), ({"y": 5}, 400),
+@pytest.mark.parametrize("body,code", [({"y": 0, "confirm": True}, 400), ({"y": 99, "confirm": True}, 400), ({"y": 5}, 400),
                                        ({"y": 5, "confirm": "yes"}, 400), ({"y": "5", "confirm": True}, 400),
-                                       ({"y": True, "confirm": True}, 400), ({"confirm": True}, 400)])
+                                       ({"y": True, "confirm": True}, 400), ({}, 400)])
 def test_build_request_is_checked(server, buildable, fake_claude, body, code):
     st, got = act(server, "build", **body)
     assert st == code and got["error"]
     assert new_jobs.get(new_jobs.key_of(buildable)) is None and draft.read_state(buildable) is None and fake_claude.calls == []
 
 
-def test_a_build_without_its_materials_is_a_409_with_what_is_missing(server, buildable, fake_claude):
+def test_a_build_asks_for_no_material_and_for_no_number_of_works(server, buildable, fake_claude, works):
     (buildable / "Official solution.pdf").unlink()
-    st, got = build_it(server)
-    assert st == 409 and "בלי פתרון רשמי אין בנייה" in got["error"] and got["missing"] == ["בלי פתרון רשמי אין בנייה"]
+    (buildable / "פדגוגי" / "Exercise sheet 1 - Sets.pdf").unlink()
+    st, got = act(server, "build", confirm=True)                                    # no y: nobody is asked how many
+    assert st == 202 and finished(server, "samples")["error"] == ""
+    assert state(server)[1]["draft"]["y"] == build.WORKS and len(works) == 1
+
+
+def test_with_nothing_at_all_to_build_from_it_is_a_409(server, buildable, fake_claude):
+    (buildable / "Official solution.pdf").unlink()
+    (buildable / "פדגוגי" / "Exercise sheet 1 - Sets.pdf").unlink()
+    for p in (buildable / paths.TO_GRADE).glob("*.pdf"):
+        p.unlink()
+    st, got = act(server, "build", confirm=True)
+    assert st == 409 and got["error"] == build.NOTHING
     assert new_jobs.get(new_jobs.key_of(buildable)) is None and fake_claude.calls == [] and draft.read_state(buildable) is None
 
 
-def test_a_build_runs_to_dilemmas_with_a_fake_claude(server, buildable, fake_claude):
+def test_a_build_goes_on_to_the_committees_first_works(server, buildable, fake_claude, works):
     st, got = build_it(server)
     assert st == 202 and got["job"]["kind"] == "build" and got["job"]["running"] is True
-    job = finished(server, "build")
-    assert job["error"] == "" and job["limit"] is False and job["result"]["report"]
+    job = finished(server, "samples")                                               # the same job, now as a run of works
+    assert job["error"] == "" and job["limit"] is False and job["result"]["report"] and len(job["result"]["numbers"]) == 5
+    assert works == [{"draft": "samples", "kind": "samples", "by": "מתן", "next": job["result"]["numbers"]}]
     got = state(server)[1]
-    assert got["draft"]["step"] == "dilemmas" and got["draft"]["kind"] == "built" and got["draft"]["y"] == 5
+    assert got["draft"]["step"] == "samples" and got["draft"]["kind"] == "built" and got["draft"]["y"] == 5
     assert got["draft"]["by"] == "מתן" and got["dilemmas"]["open"] >= 1 and got["lock"] is None
     assert (draft.draft_dir(buildable) / paths.RUBRIC_JSON).is_file()
     assert ["findings", "methods", "questions", "rubric"] in fake_claude.calls and ["guesses", "fixes"] in [sorted(c, reverse=True) for c in fake_claude.calls]
     assert threading.get_ident() not in fake_claude.threads and fake_claude.threads    # the roles ran on the job's own thread
     assert (draft.draft_dir(buildable) / paths.RUBRIC_JSON).read_text(encoding="utf-8").count("דף קבוצות 11") >= 1
+
+
+def test_works_that_fail_after_a_build_leave_the_draft(server, buildable, fake_claude, monkeypatch):
+    def run_samples(*a, **k):
+        raise samples.grade.GradingError("נגמרה המכסה")
+    monkeypatch.setattr(samples, "run_samples", run_samples)
+    build_it(server)
+    assert "המכסה" in finished(server, "samples")["error"] and state(server)[1]["draft"]["step"] == "samples"
 
 
 def test_a_second_build_while_one_runs_is_refused(server, buildable, fake_claude):
@@ -80,7 +115,7 @@ def test_a_second_build_while_one_runs_is_refused(server, buildable, fake_claude
     running = state(server)[1]["job"]
     assert running["kind"] == "build" and running["running"] is True
     fake_claude.hold.set()
-    assert finished(server, "build")["error"] == ""
+    assert finished(server, "samples")["error"] == ""
 
 
 def test_a_build_while_another_computer_holds_the_run_is_a_409_with_who_and_since(server, buildable, fake_claude):
@@ -104,7 +139,7 @@ def test_a_stopped_build_is_interrupted_and_resumes_from_where_it_stopped(server
     asked = len(fake_claude.calls)
     st, _ = build_it(server, y=got["draft"]["y"])                                   # "להמשיך מאיפה שנעצר": the draft's own Y
     assert st == 202
-    assert finished(server, "build")["error"] == "" and state(server)[1]["draft"]["step"] == "dilemmas"
+    assert finished(server, "samples")["error"] == "" and state(server)[1]["draft"]["step"] == "samples"
     assert len(fake_claude.calls) > asked
     assert act(server, "stop") == (200, {"stopped": False})                         # nothing runs now
 
@@ -128,7 +163,7 @@ def test_the_quota_running_out_is_the_jobs_limit_and_the_draft_waits_to_resume(s
     assert job["limit"] is True and "המכסה" in job["error"]
     assert state(server)[1]["draft"]["step"] == "building" and state(server)[1]["lock"] is None
     fake_claude.fail = None
-    assert build_it(server)[0] == 202 and finished(server, "build")["error"] == ""
+    assert act(server, "build", confirm=True)[0] == 202 and finished(server, "samples")["error"] == ""
 
 
 def test_the_self_update_waits_for_a_rubric_job(monkeypatch):

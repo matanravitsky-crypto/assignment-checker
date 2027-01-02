@@ -2,7 +2,7 @@
 
 export const REMARK_MAX = 1000;                               // characters of a remark (remarks.MAX_TEXT)
 export const ROUND_COST = "≈ 10–30K טוקנים";                   // rubric.rounds.ROUND_COST, as measured; shown before the click (ruling 12: whoever clicks pays)
-const REMARK_SOURCES = { review: "מהבדיקה", sample: "מעבודה לדוגמה", rubric: "מהמסך" };
+const REMARK_SOURCES = { review: "מהבדיקה", sample: "מעבודה שהוועדה בדקה", rubric: "מהמסך" };
 export const remarkSource = (s) => REMARK_SOURCES[s] || "";
 // what a typed remark may be: a line saying why not, or "" when it can be sent
 export function remarkCheck(text) {

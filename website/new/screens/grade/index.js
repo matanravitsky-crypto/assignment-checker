@@ -10,8 +10,9 @@ import { chooseView } from "../../parts/choose.js";
 import { feedbackOnlyOf, settingsOf } from "../../parts/course-policy.js";
 import { readyPanelHTML } from "../../parts/ready.js";
 import { stalePanelHTML } from "../../parts/regrade.js";
-import { gradeRunOf, otherGradeRun, runsOf, savedGrade } from "../../parts/runs.js";
+import { gradeRunOf, otherGradeRun, runsOf } from "../../parts/runs.js";
 import { hooks as pick, pickPanelHTML } from "./pick.js";
+import { hooks as instructions, instrHTML } from "./instructions.js";
 import { hooks as run } from "./run.js";
 
 function teamHTML(A, I) {
@@ -32,23 +33,20 @@ function teamHTML(A, I) {
 
 function basisHTML(A) {
   const rubric = A.rubric || [], total = rubric.reduce((p, q) => p + (Number(q.points) || 0), 0), rf = A.rubricFile || {};
-  const key = A.officialKey, cs = settingsOf(A), saved = savedGrade(), body = NM.gradeBody(A, [], saved);
+  const key = A.officialKey, cs = settingsOf(A);
   const bare = NM.noGrade(A);
-  const lines = String(body.instructions || "").split("\n").filter((l) => l.trim()).length;
   const rubricText = A.noRubric ? "אין"
     : NM.pointsOnly(A) ? `${rubric.length} שאלות, ${total} נקודות`
     : rubric.length ? `${bare ? `${plural(rubric.length, "סעיף אחד", "סעיפים")}, רק הערות` : `${rubric.length} שאלות, ${total} נקודות`}${rf.approved ? " · אושר" : ""}` : "הניקוד ממכוון המרצה";
   const keyText = key ? [key.files && key.files.length ? plural(key.files.length, "קובץ אחד", "קבצים") : "", key.text ? "טקסט" : "",
-    key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המכוון" : "לא הועלה";
+    key.by ? `${esc(key.by)}${key.at ? `, ${esc(when(key.at))}` : ""}` : ""].filter(Boolean).join(" · ") + " · גובר על המכוון" : "";
   const csText = cs === null ? `${ICON.spin}טוען…` : cs.error ? `לא נטענו: ${esc(cs.error)}`
     : esc(NM.settingsLine(cs.data) + (feedbackOnlyOf(A) ? " · רק הערות, בלי ציון" : ""));
   return panel("לפי מה הבדיקה הולכת", `<div class="panel-body"><dl class="kv basis">
       <div><dt>המכוון</dt><dd>${rubricText}</dd></div>
-      <div><dt>מכוון המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">${key ? "לשנות" : "להעלות"}</a></dd></div>
+      ${key ? `<div><dt>מכוון המרצה</dt><dd>${keyText} · <a class="link" href="#rubric">לשנות</a></dd></div>` : ""}
       <div><dt>הגדרות הקורס</dt><dd><span class="cs-line">${csText}</span> · <a class="link" href="#course-settings">הגדרות הקורס</a></dd></div>
-      <div><dt>ההנחיות לבדיקה</dt><dd>${saved.instr != null ? `${plural(lines, "שורה אחת", "שורות")}, מהדפדפן הזה` : "ברירת המחדל"} · <a class="link" href="#rubric">לשנות</a></dd></div>
-      <div><dt>Claude</dt><dd><span dir="ltr">${esc(body.model)}</span> · ${esc(body.parallel)} במקביל${body.sendSolution === false ? "" : " · עם הפתרון הרשמי"}</dd></div>
-    </dl></div>`, { lg: "gradeBasis" });
+    </dl>${instrHTML()}</div>`, { lg: "gradeBasis" });
 }
 
 function gradeView() {
@@ -99,4 +97,4 @@ export const hooks = [{
     store.set("teamCount", S.grade.teamCount);
     return true;
   },
-}, pick, run];
+}, pick, run, instructions];

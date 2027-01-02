@@ -54,6 +54,7 @@ POST = {
     "/api/new/rubric/build": jobs.start_build,
     "/api/new/rubric/stop": jobs.stop,
     "/api/new/rubric/round": jobs.start_round,
+    "/api/new/rubric/next": jobs.start_next,
     "/api/new/rubric/import": jobs.start_import,
     "/api/new/rubric/questions": jobs.start_questions,
     "/api/new/rubric/samples": jobs.start_samples,

@@ -83,9 +83,8 @@ export function gradeIds(a, me, n, rand = Math.random) {
 export const gradeCount = (want, canTake) => Math.max(1, Math.min(Number(want) || 1, canTake));
 export const gradeChips = (max) => [...new Set([25, 50, 100, max].filter((c) => c >= 1 && c <= max))];
 
-// The body of POST api/grade, the one the current site sends (website/app.js runLocalGrade): the model, the parallel
-// runs, the official solution and the grading instructions as saved on this computer by the current site
-// (localStorage "ac:claude", "ac:instr.grade": the same origin), with its defaults when nothing was saved
+// The body of POST api/grade: always the same model and 5 works in parallel (Matan, 2027-01-02: nobody is asked), and the grading
+// instructions as saved on this computer (localStorage "ac:instr.grade", the current site's key too), or the default ones
 export const GRADE_INSTR = [
   "לבדוק כל שאלה בנפרד, לפי המכוון ולפי הפתרון הרשמי.",
   "פתרון נכון בדרך אחרת מקבל ניקוד מלא.",
@@ -94,11 +93,9 @@ export const GRADE_INSTR = [
   "אם כתב היד לא קריא או שהביטחון בציון נמוך, לסמן את העבודה לבדיקה ידנית.",
   "משוב בעברית, ענייני ומעודד. לפתוח במה שנעשה טוב.",
 ].join("\n");
-export const GRADE_CLAUDE = { model: "claude-opus-5-5", parallel: 5, sendSolution: true };
-export function gradeBody(a, ids, saved) {
-  const c = (saved && saved.claude) || GRADE_CLAUDE, instr = saved && saved.instr != null ? saved.instr : GRADE_INSTR;
-  return { course: a.courseFolder, assignment: a.folder, ids,
-    model: c.model, parallel: c.parallel, sendSolution: c.sendSolution, instructions: instr,
+const GRADE_CLAUDE = { model: "claude-opus-5-5", parallel: 5, sendSolution: true };
+export function gradeBody(a, ids, instr) {
+  return { course: a.courseFolder, assignment: a.folder, ids, ...GRADE_CLAUDE, instructions: instr != null ? instr : GRADE_INSTR,
     wholeAnswer: true };   // an answer that came back half written is asked for once more; the current site does not ask for it
 }
 

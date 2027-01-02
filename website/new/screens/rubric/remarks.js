@@ -32,13 +32,25 @@ function rmRoundHTML(rd, busy) {
       <div class="rb-acts"><button class="btn primary small" data-act="rm-apply" data-n="${esc(rd.n)}" ${busy || !chosen ? "disabled" : ""}>${S.rb.busy === "patches" ? `${ICON.spin}מחילים ובונים את ה-PDF…` : `החלת התיקונים שסומנו${chosen ? ` (${chosen})` : ""}`}</button></div>` : `<p class="hint">הוועדה לא הציעה תיקונים לטבלה.</p>`}
     ${asks ? `<h5 style="margin:10px 0 4px">שאלות אליכם (לא תיקונים: הניקוד של סעיף משתנה רק בטבלה שלמעלה)</h5><ul class="rm-asks">${asks}</ul>` : ""}</div>`;
 }
+// a new remark on the rubric that is not about one work
+export function rmAddHTML(busy) {
+  const why = NM.remarkCheck(S.rm.text);
+  return `<div class="rm-add">
+      <label class="tb-note">הערה חדשה על המכוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במכוון, ולמה">${esc(S.rm.text)}</textarea></label>
+      <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
+        <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
+        <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>`;
+}
+const rmWhere = (x) => `<span dir="auto">${noteHTML(x.text)}<small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></span>`;
+const rmDelHTML = (x, busy) => `<button class="icon-act" data-act="rm-del" data-id="${esc(x.id)}" ${busy ? "disabled" : ""} title="הסרת ההערה" aria-label="הסרת ההערה">${ICON.close}</button>`;
+// the open remarks as they are, all of them going to the next round (samples.js); "" when there are none
+export const rmListHTML = (r) => (rmOpen(r).length ? `<ul class="rm-list">${rmOpen(r).map((x) => `<li class="rm-item">${rmWhere(x)}${rmDelHTML(x, !!S.rb.busy)}</li>`).join("")}</ul>` : "");
 export function rbRemarksHTML(r) {
   const R = r.remarks || {}, open = rmOpen(r), job = rmRoundJob(r), running = !!(job && job.running), busy = !!S.rb.busy || running;
-  const picked = rmPicked(r), why = NM.remarkCheck(S.rm.text), none = NM.noRound(r);
+  const picked = rmPicked(r), none = NM.noRound(r);
   const jobError = job && !job.running && job.error ? `<div class="banner warn" role="alert">${ICON.warn}<div style="white-space:pre-line">${esc(job.limit ? "המכסה של Claude נגמרה. " : "")}${esc(job.error)}</div></div>` : "";
   const list = open.map((x) => `<li class="rm-item"><label><input type="checkbox" data-rm-pick="${esc(x.id)}" ${S.rm.off[x.id] ? "" : "checked"} ${busy ? "disabled" : ""}>
-      <span dir="auto">${noteHTML(x.text)}<small class="muted">${esc([NM.remarkWhere(x), NM.remarkSource(x.source), x.by].filter(Boolean).join(" · "))}</small></span></label>
-      <button class="icon-act" data-act="rm-del" data-id="${esc(x.id)}" ${busy ? "disabled" : ""} title="הסרת ההערה" aria-label="הסרת ההערה">${ICON.close}</button></li>`).join("");
+      ${rmWhere(x)}</label>${rmDelHTML(x, busy)}</li>`).join("");
   const rounds = (r.rounds || []).slice().reverse().filter((rd, i) => i < 3 || NM.patchesLeft(rd).length).map((rd) => rmRoundHTML(rd, busy)).join("");
   return `<div class="rm-box" role="group" aria-label="הערות על המכוון">
     <h4 style="margin:16px 0 6px">הערות על המכוון</h4>
@@ -48,22 +60,23 @@ export function rbRemarksHTML(r) {
       <button class="btn secondary small" data-act="rm-flush">שליחה עכשיו</button></div></div>` : ""}
     ${running ? `<div class="banner" role="status">${ICON.spin}<div id="rb-job-line">${esc(NM.jobLine(job) || "הוועדה בסבב הערות…")}</div></div>` : ""}${jobError}
     ${open.length ? `<ul class="rm-list">${list}</ul>` : ""}
-    <div class="rm-add">
-      <label class="tb-note">הערה חדשה על המכוון<textarea class="tb-in" id="rm-text" rows="2" dir="auto" maxlength="${NM.REMARK_MAX}" data-rm="text" placeholder="מה לשנות במכוון, ולמה">${esc(S.rm.text)}</textarea></label>
-      <div class="row-start" style="gap:8px"><select class="tb-in" data-rm="q" aria-label="שאלה" style="max-width:220px"><option value="">כל המטלה</option>${NM.questionsToPick(cur()).map((q) => `<option value="${esc(q.label)}" ${q.label === S.rm.q ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
-        <input class="tb-in" data-rm="letter" value="${esc(S.rm.letter)}" placeholder="סעיף" aria-label="סעיף" style="max-width:80px">
-        <button class="btn secondary small" data-act="rm-add" ${busy || why ? "disabled" : ""} title="${esc(why)}">הוספת הערה</button></div></div>
+    ${rmAddHTML(busy)}
     <div class="rb-acts"><button class="btn primary" data-act="rm-round" ${busy || !picked.length || none ? "disabled" : ""}>לכנס את הוועדה${picked.length ? ` (${picked.length})` : ""}</button>
       <span class="hint">${none ? esc(none) : `${esc(NM.ROUND_COST)} מהמנוי של Claude שלך`}</span></div>
     ${rounds}</div>`;
 }
-async function rmAdd() {
-  const A = cur();
-  if (!A || S.rb.busy) return;
+// sends the remark typed in the box, if there is one; the ids it got
+export const rmTypedNow = () => (NM.remarkCheck(S.rm.text) ? 0 : 1);
+export async function rmKeep(A) {
+  if (!rmTypedNow()) return [];
+  const got = await NA.addRemark(NM.remarkBody(A, S.rm, "rubric"));
+  S.rm.text = "";
+  return got.remark ? [got.remark.id] : [];
+}
+function rmAdd() {
   const why = NM.remarkCheck(S.rm.text);
   if (why) { toast(why, ICON.warn); return; }
-  const body = NM.remarkBody(A, S.rm, "rubric");
-  await rbDo("remark", async () => { await NA.addRemark(body); S.rm.text = ""; toast("ההערה נוספה."); });
+  rbDo("remark", async (A) => { await rmKeep(A); toast("ההערה נוספה."); });
 }
 const rmDel = (id) => {
   if (!confirm(NM.noRound(S.rb.data) ? "להסיר את ההערה?" : "להסיר את ההערה? היא לא תגיע לוועדה.")) return;

@@ -330,7 +330,7 @@ def assignment_labels(a_dir: Path) -> list[str]:
 
 
 def first_rows(a_dir: Path, r: dict) -> list[dict] | None:
-    """השורות של `rubric.questions` כשבפרטי המטלה עוד אין ניקוד משלהם, לפי הניקוד `r` של מחוון מיובא: לשאלות שהוגדרו שם, או,
+    """השורות של `rubric.questions` כשבפרטי המטלה עוד אין ניקוד משלהם, לפי הניקוד `r` של מחוון מיובא (או של טבלה, `new_rows`): לשאלות שהוגדרו שם, או,
     כשלא הוגדרו שאלות, כל שאלה וסעיף של המחוון ("8א", "8ב", "16"; כך כתובות מטלות 1-6 של הצוות). None כשיש כבר ניקוד בפרטים
     או במכוון, כשנבדקו עבודות, או כשהניקוד לא שלם או לא בחצאים."""
     rubric = (grade.read_details(a_dir) or {}).get("rubric")
@@ -350,7 +350,10 @@ def first_rows(a_dir: Path, r: dict) -> list[dict] | None:
 
 def new_rows(a_dir: Path, rubric: dict | None, points: dict | None) -> list[dict] | None:
     """השאלות והניקוד שהמסירה תכתוב בפרטי המטלה, או None כשהשאלות שם נשארות כמו שהן: לפי הסעיפים של rubric.json, או של
-    `points` (הניקוד של מחוון מיובא, `importing.as_rubric`), שגם ממלא פרטים שעוד אין בהם ניקוד."""
+    `points` (הניקוד של מחוון מיובא, `importing.as_rubric`), שגם ממלא פרטים שעוד אין בהם ניקוד. מטלה שאין בפרטים שלה שאלות
+    מקבלת את השאלות והניקוד של הטבלה (Matan, 2027-01-02: בונים מכוון גם בלי למלא פרטים)."""
+    if rubric is not None and not assignment_labels(a_dir):
+        return first_rows(a_dir, rubric)
     if rubric is not None or points is None:
         return section_rows(a_dir, rubric)
     return section_rows(a_dir, points) or first_rows(a_dir, points)

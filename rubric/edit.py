@@ -39,6 +39,8 @@ NO_DRAFT = "אין טיוטה לערוך: פותחים טיוטה קודם"
 STALE = ("ה-PDF וה-Rubric.md של הטיוטה לא נבנו מהטבלה האחרונה (הבנייה האחרונה נכשלה או לא רצתה): "
          "בונים אותם שוב מהמסך לפני האישור")
 CHANGED = "הטבלה השתנתה בזמן שה-PDF נבנה: הבנייה של הטבלה החדשה היא הקובעת"
+NO_ROWS = ("בפרטי המטלה אין שאלות, והשאלות והניקוד נלקחים מהטבלה, אבל אי אפשר לקחת אותם ממנה: לכל שאלה צריך שם אחר, ולכל סעיף "
+           "אות אחרת וניקוד שלם או בחצאים")
 NOTHING_DELIVERED = "אין מכוון שנמסר, ולכן אין מה לאשר: מוסרים טיוטה"
 ALREADY = "המכוון כבר מאושר"
 IMPORTED_TEXT = "מכוון מיובא נערך כטקסט (Rubric.md), לא כטבלה: אין לו rubric.json"
@@ -78,6 +80,15 @@ def _questions(a_dir: Path) -> list:
 def question_points(a_dir: Path) -> dict[str, float]:
     """הניקוד של כל שאלה כמו שהבדיקה משתמשת בו עכשיו (`load_context(...).questions`): הפרטים שאושרו, המכוון, או מחוון שנמסר."""
     return {q.label: _clean(q.points) for q in _questions(a_dir)}
+
+
+def table_points(a_dir: Path, r: dict | None) -> dict[str, float]:
+    """`question_points`, ולמטלה שאין בפרטים שלה שאלות: השאלות של הטבלה `r` עצמה, כמו שהאישור יכתוב אותן בפרטים
+    (`deliver.first_rows`), בלי ניקוד היום (0). כך טבלה שנבנתה בלי פרטי מטלה נבדקת ומוצגת לפי השאלות שלה."""
+    if not isinstance(r, dict) or deliver.assignment_labels(a_dir):
+        return question_points(a_dir)
+    rows = deliver.first_rows(a_dir, r)
+    return {row["label"]: 0 for row in rows} if rows else question_points(a_dir)
 
 
 def _source(a_dir: Path, label: str) -> str:
@@ -122,7 +133,7 @@ def coverage(a_dir: Path, r: dict) -> list[str]:
     אותן (אותיות ו-`n` לא נערכים שם)."""
     if pdf.problems(r):
         return []
-    return _coverage(r, list(question_points(a_dir)))
+    return _coverage(r, list(table_points(a_dir, r)))
 
 
 def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
@@ -133,8 +144,11 @@ def check_table(a_dir: Path, r: dict) -> tuple[list[str], list[str]]:
     blocking = list(pdf.problems(r))
     if blocking:
         return blocking, []
-    now = question_points(a_dir)
+    now = table_points(a_dir, r)
     labels = list(now)
+    own = not deliver.assignment_labels(a_dir)                # the details have no questions: an approval writes the table's own there
+    if own and labels == [deliver.WHOLE]:
+        return ([] if grade.read_grades(a_dir) else [NO_ROWS]), []
     for key in ("questions", "american"):
         for q in r.get(key) or []:
             if isinstance(q, dict) and not deliver.rubric_points({"questions": [q]}, labels):
@@ -164,7 +178,7 @@ def question_matches(a_dir: Path, r: dict) -> list[list[dict]]:
     הסעיף שהתווית שלו כשהמיפוי ברמת הסעיף ("8א" של "וקטורים 8" סעיף א) ו-"" ברמת השאלה. האות באה מהסעיף שהמיפוי מצא
     (`deliver.label_matches`, המיפוי היחיד), לא מחיתוך התווית; אותיות הסעיפים של שאלה שונות זו מזו (המאמת), ולכן האות אומרת
     למסך איזה סעיף. המסך משווה לפיו ולא מנחש בעצמו."""
-    labels = list(question_points(a_dir))
+    labels = list(table_points(a_dir, r))
     return [[{"label": m["label"], "letter": m["letter"]} for m in deliver.label_matches(q, labels)] if isinstance(q, dict) else []
             for q in r.get("questions") or []]
 

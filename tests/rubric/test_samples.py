@@ -244,6 +244,32 @@ def test_a_new_run_replaces_the_last_one(assignment, built_draft, fake_ask):
     assert sorted(p.name for p in _files(samples.folder(ID))) == ["0004.json", "0004.pdf", samples.RUN]
 
 
+def test_every_round_takes_works_that_were_not_in_one_yet(assignment, built_draft, fake_ask):
+    """5 works, remarks, another 5 (Matan, 2027-01-02): 6 works here, so the rounds are of 2."""
+    first = samples.pick(assignment, 2)
+    run(assignment, fake_ask, numbers=first)
+    second = samples.pick(assignment, 2)
+    assert samples.shown(assignment) == first and not set(first) & set(second)
+    run(assignment, fake_ask, numbers=second)
+    third = samples.pick(assignment, 2)
+    assert samples.shown(assignment) == [*first, *second] and not set(third) & {*first, *second}
+    assert [r["number"] for r in samples.results(assignment)] == second                     # the screen shows the last round only
+    run(assignment, fake_ask, numbers=third)
+    v = samples.view(assignment)
+    assert v["over"] == 6 and samples.pick(assignment, 2) == first                          # every work was in a round: the oldest again
+    assert set(v["again"]) == set(v["next"]) and len(v["next"]) == 5
+    # another draft starts over
+    draft.write_state(assignment, opened_at="2026-12-28T09:00:00")
+    assert samples.shown(assignment) == [] and samples.view(assignment)["over"] == 0 and samples.pick(assignment, 2) == first
+
+
+def test_no_round_of_works_on_a_build_that_stopped(assignment, built_draft, fake_ask):
+    draft.write_state(assignment, step="building")
+    with pytest.raises(ValueError, match="הבנייה"):
+        run(assignment, fake_ask)
+    assert fake_ask.requests == []
+
+
 def test_a_work_that_failed_does_not_stop_the_others(assignment, built_draft, fake_ask):
     calls = []
 

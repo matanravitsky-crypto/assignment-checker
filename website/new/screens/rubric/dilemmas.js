@@ -74,7 +74,7 @@ const dlMineHTML = (m) => `<div class="dl-card" data-dl-form="mine">
     <label class="tb-note">השאלה<textarea class="tb-in" rows="3" dir="auto" data-dl-mine="text">${esc(m.text)}</textarea></label>
     <div class="rb-acts"><button class="btn primary small" data-act="dl-add" ${dlOff()}>הוספה</button><button class="btn ghost small" data-act="dl-mine-off">ביטול</button></div></div>`;
 export function rbDilemmasHTML(r) {
-  const D = S.dl, foot = rbStepFoot([["approve", "דלג לאישור"], ["samples", "המשך ל-5 עבודות לדוגמה", true]]);
+  const D = S.dl, foot = rbStepFoot([["approve", "דלג לאישור"], ["samples", "המשך ל-5 העבודות", true]]);
   const head = rbDraftHTML(r, "כל תשובה נכנסת למכוון ולבדיקה. שאלה שלא עונים עליה נקבעת לפי האפשרות הראשונה.");
   const error = D.error ? `<div class="banner warn" role="alert">${ICON.warn}<div>${esc(D.error)}</div></div>` : "";
   if (D.loading || !D.data) return `${head}${error || `<div class="banner">${ICON.spin}<div>קורא את השאלות…</div></div>`}${foot}`;

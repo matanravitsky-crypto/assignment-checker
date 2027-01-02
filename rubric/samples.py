@@ -1,4 +1,8 @@
-"""5 עבודות לדוגמה, נבדקות לפי **הטיוטה** לפני שמאשרים אותה (item 19, Plan B Task 12).
+"""5 עבודות שהוועדה עוברת עליהן לפי **הטיוטה** לפני שמאשרים אותה (item 19, Plan B Task 12), ובכל סבב 5 אחרות.
+
+**הסבבים (Matan, 2027-01-02):** הוועדה עוברת על 5 עבודות, האדם כותב מה לא נכון, ההערות נכנסות לטיוטה, ואז היא עוברת על עוד 5, עד
+שהוא מרוצה. לכן `pick` נותנת כל פעם עבודות שעוד לא היו בסבב של אותה טיוטה (`run.json`: `before` = אלה של הסבבים הקודמים, הישנות
+קודם, ו-`opened` = מתי הטיוטה נפתחה), ורק כשכולן כבר היו היא חוזרת לישנות ביותר.
 
 `run_samples` בודקת כמה עבודות (קודם כול כאלה שלא שימשו לבנייה, `pick`) בדיוק כמו שהבדיקה תבדוק אותן אחרי המסירה של הטיוטה, ולא כותבת כלום
 לתיקיית המטלה (ריצה דרך Claude Code מוסיפה, כמו כל ריצה של Claude, שורת שימוש של טוקנים ועלות בלבד ל-`Grading usage by <PC>.jsonl`
@@ -46,6 +50,7 @@ COST = "≈ $0.6–1.1 לעבודה"                  # מה בדיקה של ע�
 FOLDER = "samples"                          # בתוך תיקיית העבודה המקומית של המטלה
 RUN = "run.json"
 NO_DRAFT = "אין טיוטה של מכוון: עבודות לדוגמה נבדקות רק לפי טיוטה, לפני האישור שלה"
+BUILDING = "הבנייה של הטיוטה לא הסתיימה: ממשיכים אותה, ואז הוועדה עוברת על עבודות"
 NONE_LEFT = "אין עבודות לבדוק: עוד לא נמשכו עבודות"
 PARALLEL = 5                                     # כולן ביחד: 5 עבודות בזמן של אחת (הבדיקה הרגילה: grade.DEFAULT_PARALLEL)
 NOT_FRESH = "המכוון שהבדיקה קוראת לא נבנה מהטבלה האחרונה, ולכן לא בודקים לפיו עבודות לדוגמה. "
@@ -89,17 +94,30 @@ def _read_by_build(moodle_id: str) -> set[str]:
     return read
 
 
+def _opened(a_dir: Path) -> str:
+    """Which draft is open: the rounds of 5 works start again with another one."""
+    return str((draft.read_state(a_dir) or {}).get("opened_at") or "")
+
+
+def shown(a_dir: Path) -> list[str]:
+    """The works the committee has gone over by this draft, the oldest round first."""
+    run = _run_of(a_dir) or {}
+    if run.get("opened") != _opened(a_dir):
+        return []
+    return list(dict.fromkeys(str(n) for key in ("before", "done") for n in run.get(key) or []))
+
+
 def pick(a_dir: Path, n: int = N) -> list[str]:
-    """`n` works, the same ones every time for the same folder (by the Moodle id), by number: works that the build did not read,
-    and only when there are fewer than `n` of those, works it did read too (`view` says which: `seen`). Until 2026-12-25 a
-    rubric built from every work had no samples at all."""
+    """The `n` works of the next round, by number, the same ones until that round runs (by the Moodle id): works the build did not read
+    and no round of this draft had, then works the build did read (`view` says which: `seen`), and only when every work
+    has been in a round, the ones of the oldest rounds again (`again`)."""
     a_dir = Path(a_dir)
     moodle_id = _moodle_id(a_dir)
-    every, read, n = set(grade.submission_numbers(a_dir)), _read_by_build(moodle_id), max(n, 0)
-    left, rng = sorted(every - read), random.Random(int(moodle_id))
-    got = rng.sample(left, k=min(n, len(left)))
-    more = sorted(every & read)
-    return sorted(got + rng.sample(more, k=min(n - len(got), len(more))))
+    every, read, had, n = set(grade.submission_numbers(a_dir)), _read_by_build(moodle_id), shown(a_dir), max(n, 0)
+    rng, got = random.Random(int(moodle_id)), []
+    for pool in (every - read - set(had), (every & read) - set(had)):
+        got += rng.sample(sorted(pool), k=min(n - len(got), len(pool)))
+    return sorted(got + [x for x in had if x in every][:n - len(got)])
 
 
 def _of_numbers(name: str, numbers: set[str]) -> bool:
@@ -204,8 +222,11 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
     `touched`), `grade.ClaudeLimit`."""
     a_dir = Path(a_dir)
     moodle_id = _moodle_id(a_dir)
-    if draft.read_state(a_dir) is None:
+    state = draft.read_state(a_dir)
+    if state is None:
         raise ValueError(NO_DRAFT)
+    if state.get("step") == "building":
+        raise ValueError(BUILDING)
     held = draft.busy(a_dir)
     if held is not None:
         raise draft.Busy(*held)
@@ -231,9 +252,10 @@ def run_samples(a_dir: Path, job, *, by: str, numbers: list[str] | None = None, 
     every = grade.student_names(a_dir)                             # only to scrub what is written here
     out = folder(moodle_id)
     before = _grading_state(a_dir, numbers)
+    earlier, opened = [n for n in shown(a_dir) if n not in numbers], _opened(a_dir)     # read before the last round's files go
     _clear(out)
     out.mkdir(parents=True, exist_ok=True)
-    run = {"at": datetime.now().isoformat(timespec="seconds"), "by": by, "numbers": numbers, "draft": sha,
+    run = {"at": datetime.now().isoformat(timespec="seconds"), "by": by, "numbers": numbers, "draft": sha, "opened": opened, "before": earlier,
            "model": model or grade.default_model(), "done": [], "failed": {}, "stopped": False, "finished": False}
     _write_run(out, run)
     failure: Exception | None = None
@@ -331,20 +353,22 @@ def results(a_dir: Path) -> list[dict]:
 def view(a_dir: Path) -> dict:
     """What the screen shows: {count, numbers, at, by, failed, stopped, finished (False with no error and no stop and no job
     running = the run was cut: a crash, a closed laptop), touched (Ruling T12-touched), older (the draft changed since), error?,
-    next (the works a new run would grade), seen (those of `next` that the build read), cost, results}."""
+    next (the works of the next round), seen (those of `next` that the build read), over (how many works the rounds of this draft went
+    over), again (those of `next` that were in a round already: no others are left), cost, results}."""
     a_dir = Path(a_dir)
     run = _run_of(a_dir) or {}
     rows = results(a_dir)
     try:
-        upcoming = pick(a_dir)
+        upcoming, had = pick(a_dir), shown(a_dir)
         read = _read_by_build(_moodle_id(a_dir))
     except ValueError:
-        upcoming, read = [], set()
+        upcoming, had, read = [], [], set()
     out = {"count": len(rows), "numbers": run.get("numbers") or [], "at": run.get("at"), "by": run.get("by"),
            "failed": run.get("failed") or {}, "stopped": bool(run.get("stopped")), "finished": bool(run.get("finished")),
            "touched": bool(run.get("touched")),
            "older": bool(run) and run.get("draft") != _draft_sha(a_dir), "next": upcoming,
-           "seen": [x for x in upcoming if x in read], "cost": COST, "results": rows}
+           "seen": [x for x in upcoming if x in read], "over": len(had), "again": [x for x in upcoming if x in had],
+           "cost": COST, "results": rows}
     if run.get("error"):
         out["error"] = run["error"]
     return out
